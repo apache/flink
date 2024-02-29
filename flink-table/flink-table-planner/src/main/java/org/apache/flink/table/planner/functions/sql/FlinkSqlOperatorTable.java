@@ -1135,6 +1135,8 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
                     .withSyntax(SqlSyntax.FUNCTION)
                     .withAllowsNullTreatment(true);
 
+    public static final SqlAggFunction MODE_AGG = SqlStdOperatorTable.MODE;
+
     // ARRAY OPERATORS
     public static final SqlOperator ARRAY_VALUE_CONSTRUCTOR = new SqlArrayConstructor();
     public static final SqlFunction ELEMENT = SqlStdOperatorTable.ELEMENT;

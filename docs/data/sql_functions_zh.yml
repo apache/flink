@@ -1133,6 +1133,10 @@ aggregate:
   - sql: LISTAGG(expression [, separator])
     table: FIELD.listagg
     description: 连接字符串表达式的值并在它们之间放置分隔符值。字符串末尾不添加分隔符。分隔符的默认值为“,”。
+  - sql: MODE(n)
+    description: Returns the most frequent value in a group of values.
+      If there are multiple values that appear the same number of times, one of them will be returned.
+      NULL values are ignored. If there is no non-null value, the function returns NULL.
   - sql: ARRAY_AGG([ ALL | DISTINCT ] expression [ RESPECT NULLS | IGNORE NULLS ])
     table: FIELD.arrayAgg
     description: |
