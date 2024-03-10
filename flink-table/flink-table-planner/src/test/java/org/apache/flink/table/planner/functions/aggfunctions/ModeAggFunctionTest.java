@@ -22,11 +22,15 @@ import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.runtime.functions.aggregate.ModeAggFunction;
 import org.apache.flink.table.types.logical.VarCharType;
 
+import org.junit.jupiter.api.Test;
+
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.apache.flink.table.data.StringData.fromString;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** Test case for built-in MODE with retraction aggregate function. */
 final class ModeAggFunctionTest
@@ -44,12 +48,13 @@ final class ModeAggFunctionTest
                         fromString("1"),
                         fromString("2"),
                         fromString("2"),
-                        fromString("1")));
+                        fromString("1")),
+                Collections.singletonList(null));
     }
 
     @Override
     protected List<StringData> getExpectedResults() {
-        return Arrays.asList(fromString("1"), fromString("4"), null, fromString("2"));
+        return Arrays.asList(fromString("1"), fromString("4"), null, fromString("2"), null);
     }
 
     @Override
@@ -63,12 +68,16 @@ final class ModeAggFunctionTest
     }
 
     @Override
-    protected Method getAccumulateFunc() throws NoSuchMethodException {
-        return getAggregator().getClass().getMethod("accumulate", getAccClass(), Object.class);
-    }
-
-    @Override
     protected Method getRetractFunc() throws NoSuchMethodException {
         return getAggregator().getClass().getMethod("retract", getAccClass(), Object.class);
+    }
+
+    @Test
+    void testRetractBeforeAccumulate() throws Exception {
+        final ModeAggFunction<StringData> aggregator = getAggregator();
+        final ModeAggFunction.ModeAcc<StringData> acc = aggregator.createAccumulator();
+        aggregator.retract(acc, fromString("1"));
+        aggregator.accumulate(acc, fromString("1"));
+        assertThat(aggregator.getValue(acc)).isNull();
     }
 }

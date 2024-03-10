@@ -150,9 +150,6 @@ class AggFunctionFactory(
       case a: SqlAggFunction if a.getKind == SqlKind.ARRAY_AGG =>
         createArrayAggFunction(argTypes, call.ignoreNulls)
 
-      case a: SqlAggFunction if a.getKind == SqlKind.MODE =>
-        createModeAggFunction(argTypes)
-
       case fn: SqlAggFunction if fn.getKind == SqlKind.JSON_OBJECTAGG =>
         val onNull = fn.asInstanceOf[SqlJsonObjectAggAggFunction].getNullClause
         new JsonObjectAggFunction(argTypes, onNull == SqlJsonConstructorNullClause.ABSENT_ON_NULL)
@@ -175,6 +172,8 @@ class AggFunctionFactory(
             createWelfordM2AggFunction(argTypes)
           case BuiltInFunctionDefinitions.PERCENTILE =>
             createPercentileAggFunction(argTypes)
+          case BuiltInFunctionDefinitions.MODE =>
+            new ModeAggFunction(argTypes(0))
           case BuiltInFunctionDefinitions.BITMAP_BUILD_AGG =>
             createBitmapBuildAggFunction(argTypes, index)
           case BuiltInFunctionDefinitions.BITMAP_BUILD_CARDINALITY_AGG =>
@@ -752,9 +751,5 @@ class AggFunctionFactory(
     } else {
       new AbstractBitmapXorAggFunction.BitmapXorCardinalityAggFunction(argTypes(0))
     }
-  }
-
-  private def createModeAggFunction(types: Array[LogicalType]): UserDefinedFunction = {
-    new ModeAggFunction(types(0))
   }
 }

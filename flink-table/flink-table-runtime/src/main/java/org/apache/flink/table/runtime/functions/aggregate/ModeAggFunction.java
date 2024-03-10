@@ -24,7 +24,8 @@ import org.apache.flink.table.api.dataview.MapView;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.logical.LogicalType;
 
-import java.util.Collections;
+import javax.annotation.Nullable;
+
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,7 +44,7 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
 
     @Override
     public List<DataType> getArgumentDataTypes() {
-        return Collections.singletonList(valueDataType);
+        return List.of(valueDataType);
     }
 
     @Override
@@ -52,7 +53,7 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
     }
 
     @Override
-    public T getValue(ModeAcc<T> accumulator) {
+    public @Nullable T getValue(ModeAcc<T> accumulator) {
         return accumulator.curMode;
     }
 
@@ -60,8 +61,6 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
     public ModeAcc<T> createAccumulator() {
         final ModeAcc<T> acc = new ModeAcc<>();
         acc.buffer = new MapView<>();
-        acc.curCnt = 0;
-        acc.curMode = null;
         return acc;
     }
 
@@ -79,7 +78,7 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
     /** Accumulator for MODE. */
     public static class ModeAcc<T> {
         public long curCnt;
-        public T curMode;
+        public @Nullable T curMode;
         public MapView<T, Long> buffer;
 
         @Override
@@ -90,10 +89,10 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
             if (o == null || getClass() != o.getClass()) {
                 return false;
             }
-            ModeAcc<?> lagAcc = (ModeAcc<?>) o;
-            return curCnt == lagAcc.curCnt
-                    && Objects.equals(curMode, lagAcc.curMode)
-                    && Objects.equals(buffer, lagAcc.buffer);
+            ModeAcc<?> that = (ModeAcc<?>) o;
+            return curCnt == that.curCnt
+                    && Objects.equals(curMode, that.curMode)
+                    && Objects.equals(buffer, that.buffer);
         }
 
         @Override
@@ -102,43 +101,15 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
         }
     }
 
-    public void accumulate(ModeAcc<T> acc, T value) throws Exception {
-        if (value == null) {
-            return;
-        }
-        Long cnt = acc.buffer.get(value);
-        cnt = cnt == null ? 1 : cnt + 1;
-        acc.buffer.put(value, cnt);
-        if (Objects.equals(value, acc.curMode)) {
-            acc.curCnt = cnt;
-        } else if (cnt > acc.curCnt) {
-            acc.curMode = value;
-            acc.curCnt = cnt;
+    public void accumulate(ModeAcc<T> acc, @Nullable T value) throws Exception {
+        if (value != null) {
+            add(acc, value, 1);
         }
     }
 
-    public void retract(ModeAcc<T> acc, T value) throws Exception {
-        if (value == null) {
-            return;
-        }
-        Long cnt = acc.buffer.get(value);
-        cnt = cnt == null ? 0L : cnt - 1;
-        if (cnt <= 0) {
-            acc.buffer.remove(value);
-        } else {
-            acc.buffer.put(value, cnt);
-        }
-        acc.curCnt = cnt;
-        if (Objects.equals(value, acc.curMode)) {
-            for (Map.Entry<T, Long> entry : acc.buffer.entries()) {
-                if (entry.getValue() > acc.curCnt) {
-                    acc.curMode = entry.getKey();
-                    acc.curCnt = entry.getValue();
-                }
-            }
-        }
-        if (acc.curCnt == 0) {
-            acc.curMode = null;
+    public void retract(ModeAcc<T> acc, @Nullable T value) throws Exception {
+        if (value != null) {
+            add(acc, value, -1);
         }
     }
 
@@ -148,27 +119,41 @@ public class ModeAggFunction<T> extends BuiltInAggregateFunction<T, ModeAggFunct
         acc.curMode = null;
     }
 
-    public void merge(ModeAggFunction.ModeAcc<T> acc, Iterable<ModeAggFunction.ModeAcc<T>> its)
-            throws Exception {
-        for (ModeAggFunction.ModeAcc<T> otherAcc : its) {
-            if (!otherAcc.buffer.iterator().hasNext()) {
-                // otherAcc is empty, skip it
-                continue;
-            }
+    public void merge(ModeAcc<T> acc, Iterable<ModeAcc<T>> its) throws Exception {
+        for (ModeAcc<T> otherAcc : its) {
             for (Map.Entry<T, Long> entry : otherAcc.buffer.entries()) {
-                final T key = entry.getKey();
-                final long newValue;
-                if (acc.buffer.contains(key)) {
-                    newValue = acc.buffer.get(key) + entry.getValue();
-                    acc.buffer.put(key, newValue);
-                } else {
-                    newValue = entry.getValue();
-                    acc.buffer.put(key, newValue);
-                }
-                if (newValue > acc.curCnt) {
-                    acc.curMode = key;
-                    acc.curCnt = newValue;
-                }
+                add(acc, entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    private void add(ModeAcc<T> acc, T value, long delta) throws Exception {
+        final Long cnt = acc.buffer.get(value);
+        final long newCnt = (cnt == null ? 0L : cnt) + delta;
+        if (newCnt == 0) {
+            acc.buffer.remove(value);
+        } else {
+            acc.buffer.put(value, newCnt);
+        }
+        if (value.equals(acc.curMode)) {
+            if (newCnt < acc.curCnt) {
+                rescan(acc);
+            } else {
+                acc.curCnt = newCnt;
+            }
+        } else if (newCnt > acc.curCnt) {
+            acc.curMode = value;
+            acc.curCnt = newCnt;
+        }
+    }
+
+    private void rescan(ModeAcc<T> acc) throws Exception {
+        acc.curMode = null;
+        acc.curCnt = 0;
+        for (Map.Entry<T, Long> entry : acc.buffer.entries()) {
+            if (entry.getValue() > acc.curCnt) {
+                acc.curMode = entry.getKey();
+                acc.curCnt = entry.getValue();
             }
         }
     }

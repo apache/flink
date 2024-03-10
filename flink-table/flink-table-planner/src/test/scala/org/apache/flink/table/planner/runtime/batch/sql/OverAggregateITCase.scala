@@ -2852,8 +2852,7 @@ class OverAggregateITCase extends BatchTestBase {
   @Test
   def testMode(): Unit = {
     checkResult(
-      "SELECT h, d, MODE(d) over(partition by h)" +
-        " FROM Table5",
+      "SELECT h, d, MODE(d) OVER(PARTITION BY h) FROM Table5",
       Seq(
         row(1, 1, 4),
         row(1, 2, 4),

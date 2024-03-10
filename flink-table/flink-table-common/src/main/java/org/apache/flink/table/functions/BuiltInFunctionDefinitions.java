@@ -1109,10 +1109,11 @@ public final class BuiltInFunctionDefinitions {
 
     public static final BuiltInFunctionDefinition MODE =
             BuiltInFunctionDefinition.newBuilder()
-                    .name("mode")
+                    .name("MODE")
                     .kind(AGGREGATE)
-                    .inputTypeStrategy(sequence(ANY))
+                    .inputTypeStrategy(sequence(List.of("expr"), List.of(ANY)))
                     .outputTypeStrategy(TypeStrategies.aggArg0(t -> t, true))
+                    .runtimeProvided()
                     .build();
 
     public static final BuiltInFunctionDefinition VAR_POP =
