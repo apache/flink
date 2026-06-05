@@ -57,6 +57,11 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.nio.charset.Charset;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
@@ -263,6 +268,8 @@ public class RexLiteral extends RexNode {
                 return value instanceof List;
             case GEOMETRY:
                 return value instanceof Geometry;
+            case MAP:
+                return value instanceof Map;
             case ANY:
                 // Literal of type ANY is not legal. "CAST(2 AS ANY)" remains
                 // an integer literal surrounded by a cast function.
@@ -1055,10 +1062,17 @@ public class RexLiteral extends RexNode {
                 break;
             case TIMESTAMP_TZ:
                 if (clazz == Long.class) {
-                    return clazz.cast(
-                            ((TimestampWithTimeZoneString) value)
-                                    .getLocalTimestampString()
-                                    .getMillisSinceEpoch());
+                    TimestampWithTimeZoneString tstz = (TimestampWithTimeZoneString) value;
+                    long ms = tstz.getLocalTimestampString().getMillisSinceEpoch();
+                    // Interpret the timestamp part as a UTC timestamp
+                    LocalDateTime local =
+                            Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDateTime();
+                    // Adjust for the time zone
+                    ZoneId id = tstz.getTimeZone().toZoneId();
+                    ZonedDateTime zoned = local.atZone(id);
+                    ZonedDateTime utc = zoned.withZoneSameInstant(ZoneOffset.UTC);
+                    ms = utc.toInstant().toEpochMilli();
+                    return clazz.cast(ms);
                 } else if (clazz == Calendar.class) {
                     TimestampWithTimeZoneString ts = (TimestampWithTimeZoneString) value;
                     return clazz.cast(ts.getLocalTimestampString().toCalendar(ts.getTimeZone()));
@@ -1164,6 +1178,11 @@ public class RexLiteral extends RexNode {
     public static long longValue(RexNode node) {
         final Number number = numberValue(node);
         return number.longValue();
+    }
+
+    /** Returns the value of a literal, cast, or unary minus, as a BigDecimal; never null. */
+    public static BigDecimal bigDecimalValue(RexNode node) {
+        return (BigDecimal) numberValue(node);
     }
 
     public static @Nullable String stringValue(RexNode node) {
