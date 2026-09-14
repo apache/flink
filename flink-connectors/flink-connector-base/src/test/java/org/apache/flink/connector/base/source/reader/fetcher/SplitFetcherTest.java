@@ -40,8 +40,10 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.lang.Thread.State.WAITING;
+import static org.apache.flink.runtime.testutils.CommonTestUtils.waitUntilCondition;
 import static org.apache.flink.test.util.TestUtils.waitUntil;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -309,6 +311,61 @@ class SplitFetcherTest {
         queue.getAvailabilityFuture().thenRun(() -> queue.poll().recycle());
         // Now pull the latch.
         fetcherThread.sync();
+    }
+
+    @Test
+    void testShutdownSynchronizationBatchIsRetriedAfterWakeUp() throws Exception {
+        final TestingSplitReader<Object, TestingSourceSplit> splitReader =
+                new TestingSplitReader<>(finishedSplitFetch("test-split"));
+        final FutureCompletingBlockingQueue<RecordsWithSplitIds<Object>> queue =
+                new FutureCompletingBlockingQueue<>(1);
+        // The hook runs after the batch was enqueued but before the fetch task let go of it. A
+        // wakeUp in that window is not consumed by the fetch and stays pending in the queue.
+        final AtomicReference<SplitFetcher<Object, TestingSourceSplit>> fetcherRef =
+                new AtomicReference<>();
+        final SplitFetcher<Object, TestingSourceSplit> fetcher =
+                new SplitFetcher<>(
+                        0,
+                        queue,
+                        splitReader,
+                        ExceptionUtils::rethrow,
+                        () -> {},
+                        (ignore) -> fetcherRef.get().wakeUp(true),
+                        false);
+        fetcherRef.set(fetcher);
+
+        fetcher.addSplits(Collections.singletonList(new TestingSourceSplit("test-split")));
+        while (!fetcher.isIdle()) {
+            fetcher.runOnce();
+        }
+        assertThat(queue.size()).isOne();
+        fetcher.shutdown(true);
+
+        // Spawn a new fetcher thread to go through the shutdown sequence.
+        final CheckedThread fetcherThread =
+                new CheckedThread() {
+                    @Override
+                    public void go() {
+                        fetcher.run();
+                    }
+                };
+        fetcherThread.start();
+
+        // Wait until the fetcher thread blocks, either on putting the synchronization batch or on
+        // the shutdown latch.
+        waitUntilCondition(() -> fetcherThread.getState() == WAITING);
+        assertThat(splitReader.isClosed())
+                .as("The split reader should have not been closed.")
+                .isFalse();
+
+        // Free the slot held by the data batch.
+        queue.poll().recycle();
+        waitUntilCondition(() -> queue.size() == 1);
+        // Recycling the synchronization batch pulls the shutdown latch.
+        queue.poll().recycle();
+
+        fetcherThread.sync();
+        assertThat(splitReader.isClosed()).isTrue();
     }
 
     // ------------------------------------------------------------------------
