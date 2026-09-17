@@ -896,6 +896,37 @@ function wait_for_restart_to_complete {
     done
 }
 
+###################################
+# Waits until a docker container is running.
+#
+# Arguments:
+#   $1 - the container id
+#   $2 - timeout in seconds, 60 by default
+# Returns:
+#   0 once the container is running, 1 if it has exited or is not running within the timeout
+###################################
+function wait_for_container_running {
+    local container_id=$1
+    local timeout=${2:-60}
+    local deadline=$((SECONDS + timeout))
+
+    while (( SECONDS < deadline )); do
+        case "$(docker inspect -f '{{.State.Status}}' "${container_id}" 2>/dev/null)" in
+            running)
+                return 0
+                ;;
+            exited|dead)
+                echo "Container ${container_id} exited"
+                return 1
+                ;;
+        esac
+        sleep 1
+    done
+
+    echo "Container ${container_id} was not running within a timeout of ${timeout} sec"
+    return 1
+}
+
 function find_latest_completed_checkpoint {
     local checkpoint_root_directory=$1
     # a completed checkpoint must contain the _metadata file

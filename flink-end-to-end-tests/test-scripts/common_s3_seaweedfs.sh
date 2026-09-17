@@ -29,7 +29,34 @@ export AWS_SECRET_ACCESS_KEY=secret_key
 
 IT_CASE_S3_BUCKET=test-data
 
+S3_CONTAINER_READY_TIMEOUT=120
+
 S3_TEST_DATA_WORDS_URI="s3://$IT_CASE_S3_BUCKET/words"
+
+###################################
+# Runs the seaweedfs container, removing it again if it was created but could not be started.
+#
+# Globals:
+#   AWS_ACCESS_KEY_ID
+#   AWS_SECRET_ACCESS_KEY
+#   SEAWEEDFS_CONTAINER_ID
+###################################
+function s3_run_container {
+  # Do not combine this with an export, that would hide the exit code of docker run.
+  if ! SEAWEEDFS_CONTAINER_ID=$(docker run -d \
+    -P \
+    -e "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID" -e "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY" \
+    chrislusf/seaweedfs:4.54 \
+    mini \
+    -s3.port=8333 \
+    -dir=/data \
+    -bucket="$IT_CASE_S3_BUCKET"); then
+    if [[ -n "$SEAWEEDFS_CONTAINER_ID" ]]; then
+      docker rm "$SEAWEEDFS_CONTAINER_ID"
+    fi
+    return 1
+  fi
+}
 
 ###################################
 # Starts a docker container for s3 seaweedfs.
@@ -44,24 +71,37 @@ S3_TEST_DATA_WORDS_URI="s3://$IT_CASE_S3_BUCKET/words"
 ###################################
 function s3_start {
   echo "Spawning seaweedfs for s3 tests"
-  export SEAWEEDFS_CONTAINER_ID=$(docker run -d \
-    -P \
-    -e "AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID" -e "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY" \
-    chrislusf/seaweedfs:4.54 \
-    mini \
-    -s3.port=8333 \
-    -dir=/data \
-    -bucket="$IT_CASE_S3_BUCKET")
-  while [[ "$(docker inspect -f {{.State.Running}} "$SEAWEEDFS_CONTAINER_ID")" -ne "true" ]]; do
-    sleep 0.1
-  done
-  export S3_ENDPOINT="http://$(docker port "$SEAWEEDFS_CONTAINER_ID" 8333 | grep -F '0.0.0.0' | sed s'/0\.0\.0\.0/localhost/')"
-  echo "Started seaweedfs @ $S3_ENDPOINT"
+  if ! retry_times 3 5 s3_run_container; then
+    exit 1
+  fi
+  export SEAWEEDFS_CONTAINER_ID
   on_exit s3_stop
 
+  if ! wait_for_container_running "$SEAWEEDFS_CONTAINER_ID"; then
+    docker logs "$SEAWEEDFS_CONTAINER_ID"
+    exit 1
+  fi
+
+  local port_mapping
+  port_mapping=$(docker port "$SEAWEEDFS_CONTAINER_ID" 8333 | grep -F '0.0.0.0' | sed s'/0\.0\.0\.0/localhost/')
+  if [[ -z "$port_mapping" ]]; then
+    echo "The seaweedfs container $SEAWEEDFS_CONTAINER_ID does not publish port 8333"
+    docker logs "$SEAWEEDFS_CONTAINER_ID"
+    exit 1
+  fi
+  export S3_ENDPOINT="http://$port_mapping"
+  echo "Started seaweedfs @ $S3_ENDPOINT"
+
   # mini pre-creates the bucket and reports readiness only once all components are up.
+  # No grep -q: it closes the pipe early, docker logs then fails and pipefail hides the match.
+  local deadline=$((SECONDS + S3_CONTAINER_READY_TIMEOUT))
   while ! docker logs "$SEAWEEDFS_CONTAINER_ID" 2>&1 | grep "All enabled components are running and ready to use"; do
-    sleep 0.1
+    if (( SECONDS >= deadline )) || [[ "$(docker inspect -f '{{.State.Running}}' "$SEAWEEDFS_CONTAINER_ID")" != "true" ]]; then
+      echo "Seaweedfs exited or was not ready within a timeout of ${S3_CONTAINER_READY_TIMEOUT} sec"
+      docker logs "$SEAWEEDFS_CONTAINER_ID"
+      exit 1
+    fi
+    sleep 1
   done
   echo "Seaweedfs S3 gateway is up @ $S3_ENDPOINT"
 }
