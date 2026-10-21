@@ -20,12 +20,18 @@ package org.apache.flink.runtime.rpc;
 
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.testutils.ManuallyTriggeredScheduledExecutorService;
+import org.apache.flink.util.ExceptionUtils;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -37,6 +43,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -396,8 +403,8 @@ class RpcEndpointTest {
     private static void testCancelScheduledTask(
             BiFunction<RpcEndpoint.MainThreadExecutor, CompletableFuture<Void>, ScheduledFuture<?>>
                     scheduler) {
-        final MainThreadExecutable mainThreadExecutable =
-                new TestMainThreadExecutable(Runnable::run);
+        final List<Throwable> gatewayFailures = new ArrayList<>();
+        final MainThreadExecutable mainThreadExecutable = recordingFailuresIn(gatewayFailures);
 
         final ManuallyTriggeredScheduledExecutorService manuallyTriggeredScheduledExecutorService =
                 new ManuallyTriggeredScheduledExecutorService();
@@ -413,7 +420,77 @@ class RpcEndpointTest {
 
         assertThat((Future<?>) scheduledFuture).isCancelled();
         assertThat(actionFuture).isNotDone();
+        assertThat(gatewayFailures).isEmpty();
         mainThreadExecutor.close();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("scheduledTaskFailures")
+    void testScheduledTaskFailureReachesTheMainThread(
+            Throwable failure,
+            BiFunction<RpcEndpoint.MainThreadExecutor, Throwable, ScheduledFuture<?>> scheduler,
+            Consumer<Throwable> gatewayFailureCheck) {
+        final List<Throwable> gatewayFailures = new ArrayList<>();
+        final ManuallyTriggeredScheduledExecutorService manuallyTriggeredScheduledExecutorService =
+                new ManuallyTriggeredScheduledExecutorService();
+        final RpcEndpoint.MainThreadExecutor mainThreadExecutor =
+                new RpcEndpoint.MainThreadExecutor(
+                        recordingFailuresIn(gatewayFailures),
+                        () -> {},
+                        manuallyTriggeredScheduledExecutorService);
+
+        final ScheduledFuture<?> scheduledFuture = scheduler.apply(mainThreadExecutor, failure);
+        manuallyTriggeredScheduledExecutorService.triggerAllNonPeriodicTasks();
+
+        assertThat(gatewayFailures).singleElement().satisfies(gatewayFailureCheck);
+        assertThatThrownBy(scheduledFuture::get)
+                .isInstanceOf(ExecutionException.class)
+                .hasCause(failure);
+        mainThreadExecutor.close();
+    }
+
+    private static Stream<Arguments> scheduledTaskFailures() {
+        final BiFunction<RpcEndpoint.MainThreadExecutor, Throwable, ScheduledFuture<?>> runnable =
+                (executor, failure) ->
+                        executor.schedule(
+                                () -> ExceptionUtils.rethrow(failure), 0, TimeUnit.MILLISECONDS);
+        final BiFunction<RpcEndpoint.MainThreadExecutor, Throwable, ScheduledFuture<?>> callable =
+                (executor, failure) ->
+                        executor.schedule(
+                                () -> {
+                                    ExceptionUtils.rethrowException(failure);
+                                    return null;
+                                },
+                                0,
+                                TimeUnit.MILLISECONDS);
+        final Throwable runtimeException = new RuntimeException("Expected test failure");
+        final Throwable error = new Error("Expected test failure");
+        final Throwable checkedException = new Exception("Expected test failure");
+        return Stream.of(
+                Arguments.of(runtimeException, runnable, sameAs(runtimeException)),
+                Arguments.of(error, runnable, sameAs(error)),
+                Arguments.of(
+                        checkedException, callable, runtimeExceptionCausedBy(checkedException)));
+    }
+
+    private static Consumer<Throwable> sameAs(Throwable failure) {
+        return gatewayFailure -> assertThat(gatewayFailure).isSameAs(failure);
+    }
+
+    private static Consumer<Throwable> runtimeExceptionCausedBy(Throwable failure) {
+        return gatewayFailure ->
+                assertThat(gatewayFailure).isInstanceOf(RuntimeException.class).hasCause(failure);
+    }
+
+    private static TestMainThreadExecutable recordingFailuresIn(List<Throwable> failures) {
+        return new TestMainThreadExecutable(
+                runnable -> {
+                    try {
+                        runnable.run();
+                    } catch (Throwable t) {
+                        failures.add(t);
+                    }
+                });
     }
 
     /**
