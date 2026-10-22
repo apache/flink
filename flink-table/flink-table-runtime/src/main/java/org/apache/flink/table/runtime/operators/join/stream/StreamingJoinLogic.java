@@ -239,7 +239,8 @@ final class StreamingJoinLogic {
 
     /**
      * Returns the full record that a retract record retracts. The retraction of a mini-batch pair
-     * is used as it is.
+     * is used as it is, because {@link MiniBatchStreamingJoinOperator} already looked up its full
+     * record.
      */
     private RowData lookUpRetractedRecord(
             RowData record,
