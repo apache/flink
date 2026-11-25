@@ -20,12 +20,13 @@ package org.apache.flink.table.runtime.functions;
 
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.core.memory.MemorySegment;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.data.binary.BinaryStringData;
 import org.apache.flink.table.data.binary.StringUtf8Utils;
 import org.apache.flink.table.runtime.functions.SqlJsonUtils.JsonValueContext;
+import org.apache.flink.table.utils.SimplePath;
 
-import org.apache.flink.shaded.com.jayway.jsonpath.JsonPath;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonFactory;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonParser;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonToken;
@@ -39,8 +40,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Parses a JSON document like {@link SqlJsonUtils#jsonParse}, but builds only what fixed paths
@@ -55,10 +54,6 @@ import java.util.regex.Pattern;
 public final class JsonPathReader implements Serializable {
 
     private static final long serialVersionUID = 1L;
-
-    // a property or an index of a compiled JsonPath, as it prints them
-    private static final Pattern STEP =
-            Pattern.compile("\\['([^'\\\\]*)']|\\[(0|[1-9][0-9]{0,8})]");
 
     // Bytes are always UTF-8, as the decoding of the full parse reads them. Charset detection would
     // skip a BOM or read NUL bytes as UTF-16 or UTF-32.
@@ -84,43 +79,16 @@ public final class JsonPathReader implements Serializable {
      */
     @Nullable
     public static Object[] steps(String path) {
-        // JsonPath prints a name without escaping it, so a name with a quote, which only an escape
-        // or double quotes allow, can't be read back from the compiled path
-        if (path.indexOf('\\') >= 0 || path.indexOf('"') >= 0) {
-            return null;
-        }
-        final String compiled;
+        final List<SimplePath.Step> steps;
         try {
-            // as JsonPath reads it, like "$['address']['city']" for "$.address.city"
-            compiled = JsonPath.compile(path).getPath();
-        } catch (RuntimeException e) {
+            // SimplePath reads the paths it accepts as JsonPath does
+            steps = SimplePath.parse(path).getSteps();
+        } catch (ValidationException e) {
             return null;
         }
-        if (!compiled.startsWith("$")) {
-            return null;
-        }
-        final List<Object> steps = new ArrayList<>();
-        final Matcher matcher = STEP.matcher(compiled);
-        int position = 1;
-        while (position < compiled.length()) {
-            if (!matcher.find(position) || matcher.start() != position) {
-                return null;
-            }
-            if (matcher.group(1) != null) {
-                steps.add(matcher.group(1));
-            } else {
-                steps.add(Integer.parseInt(matcher.group(2)));
-            }
-            position = matcher.end();
-        }
-        return steps.toArray();
-    }
-
-    /** Like {@link #steps}, for a path after its optional {@code lax} or {@code strict}. */
-    @Nullable
-    public static Object[] stepsAfterMode(String pathSpec) {
-        final Matcher matcher = SqlJsonUtils.JSON_PATH_BASE.matcher(pathSpec);
-        return steps(matcher.matches() ? matcher.group(2) : pathSpec);
+        return steps.stream()
+                .map(step -> step.isField() ? step.getFieldName() : (Object) step.getIndex())
+                .toArray();
     }
 
     /**
@@ -160,7 +128,7 @@ public final class JsonPathReader implements Serializable {
     }
 
     /** Parses {@code json} for the paths. */
-    public JsonValueContext parse(String json) {
+    private JsonValueContext parse(String json) {
         try (JsonParser parser = SqlJsonUtils.JSON_FACTORY.createParser(json)) {
             final JsonValueContext parsed = read(parser);
             if (parsed != null) {
@@ -182,7 +150,7 @@ public final class JsonPathReader implements Serializable {
 
     @Nullable
     private static Object read(JsonParser parser, JsonToken token, JsonPathNode node)
-            throws Exception {
+            throws IOException {
         if (token != JsonToken.START_OBJECT && token != JsonToken.START_ARRAY) {
             return scalar(parser, token);
         }

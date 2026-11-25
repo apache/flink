@@ -164,6 +164,18 @@ class JsonPathReaderTest {
         assertReadsLikeFullParse(BinaryStringData.fromAddress(segments, 0, json.length));
     }
 
+    @Test
+    void testOffset() {
+        // another document in front, which a read from the start of the segment would return
+        final String front = "{\"book\":{\"title\":\"wrong\"}}";
+        final byte[] bytes = (front + BOOK).getBytes(StandardCharsets.UTF_8);
+        assertReadsLikeFullParse(
+                BinaryStringData.fromAddress(
+                        new MemorySegment[] {MemorySegmentFactory.wrap(bytes)},
+                        front.length(),
+                        bytes.length - front.length()));
+    }
+
     private static void assertReadsLikeFullParse(BinaryStringData json) {
         // toString() would cache the string, and the reader would then skip its byte path
         final JsonValueContext full =
