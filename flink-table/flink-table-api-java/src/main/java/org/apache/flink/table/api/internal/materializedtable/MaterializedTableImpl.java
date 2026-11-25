@@ -19,6 +19,8 @@
 package org.apache.flink.table.api.internal.materializedtable;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.table.api.ExplainDetail;
+import org.apache.flink.table.api.ExplainFormat;
 import org.apache.flink.table.api.MaterializedTable;
 import org.apache.flink.table.api.MaterializedTableEvolution;
 import org.apache.flink.table.api.ValidationException;
@@ -96,6 +98,16 @@ public final class MaterializedTableImpl implements MaterializedTable {
     @Override
     public MaterializedTableEvolution alter() {
         return new MaterializedTableEvolutionImpl(tableEnvironment, this);
+    }
+
+    @Override
+    public String explain(ExplainFormat format, ExplainDetail... extraDetails) {
+        return tableEnvironment.explainSql(
+                String.format(
+                        "INSERT INTO %s\n%s",
+                        identifier.asSerializableString(), lookUp().getExpandedQuery()),
+                format,
+                extraDetails);
     }
 
     /** Looks the table up again, as the catalog stores it now. */
