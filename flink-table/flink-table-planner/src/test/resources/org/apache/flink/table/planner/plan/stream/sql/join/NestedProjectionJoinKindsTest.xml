@@ -34,16 +34,14 @@ LogicalProject(a=[$1.a], b=[$4.b])
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-Calc(select=[$f1 AS a, $f10 AS b])
-+- TemporalJoin(joinType=[InnerJoin], where=[AND(=(id, id0), __TEMPORAL_JOIN_CONDITION(ts, ts0, __TEMPORAL_JOIN_CONDITION_PRIMARY_KEY(id0), __TEMPORAL_JOIN_LEFT_KEY(id), __TEMPORAL_JOIN_RIGHT_KEY(id0)))], select=[id, $f1, ts, id0, $f10, ts0])
+Calc(select=[nested_a AS a, nested_b AS b])
++- TemporalJoin(joinType=[InnerJoin], where=[AND(=(id, id0), __TEMPORAL_JOIN_CONDITION(ts, ts0, __TEMPORAL_JOIN_CONDITION_PRIMARY_KEY(id0), __TEMPORAL_JOIN_LEFT_KEY(id), __TEMPORAL_JOIN_RIGHT_KEY(id0)))], select=[id, nested_a, ts, id0, nested_b, ts0])
    :- Exchange(distribution=[hash[id]])
-   :  +- Calc(select=[id, nested.a AS $f1, ts])
-   :     +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
-   :        +- TableSourceScan(table=[[default_catalog, default_database, Orders]], fields=[id, nested, ts])
+   :  +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, Orders, project=[id, nested_a, ts]]], fields=[id, nested_a, ts])
    +- Exchange(distribution=[hash[id]])
-      +- Calc(select=[id, nested.b AS $f1, ts])
-         +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
-            +- TableSourceScan(table=[[default_catalog, default_database, Rates]], fields=[id, nested, ts])
+      +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
+         +- TableSourceScan(table=[[default_catalog, default_database, Rates, project=[id, nested_b, ts]]], fields=[id, nested_b, ts])
 ]]>
     </Resource>
   </TestCase>
@@ -63,16 +61,14 @@ LogicalProject(a=[$1.a], b=[$4.b])
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-Calc(select=[$f1 AS a, $f10 AS b])
-+- IntervalJoin(joinType=[InnerJoin], windowBounds=[isRowTime=true, leftLowerBound=-60000, leftUpperBound=0, leftTimeIndex=2, rightTimeIndex=2], where=[AND(=(id, id0), >=(ts, -(ts0, 60000:INTERVAL MINUTE)), <=(ts, ts0))], select=[id, $f1, ts, id0, $f10, ts0])
+Calc(select=[nested_a AS a, nested_b AS b])
++- IntervalJoin(joinType=[InnerJoin], windowBounds=[isRowTime=true, leftLowerBound=-60000, leftUpperBound=0, leftTimeIndex=2, rightTimeIndex=2], where=[AND(=(id, id0), >=(ts, -(ts0, 60000:INTERVAL MINUTE)), <=(ts, ts0))], select=[id, nested_a, ts, id0, nested_b, ts0])
    :- Exchange(distribution=[hash[id]])
-   :  +- Calc(select=[id, nested.a AS $f1, ts])
-   :     +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
-   :        +- TableSourceScan(table=[[default_catalog, default_database, Orders]], fields=[id, nested, ts])
+   :  +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, Orders, project=[id, nested_a, ts]]], fields=[id, nested_a, ts])
    +- Exchange(distribution=[hash[id]])
-      +- Calc(select=[id, nested.b AS $f1, ts])
-         +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
-            +- TableSourceScan(table=[[default_catalog, default_database, Orders2]], fields=[id, nested, ts])
+      +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
+         +- TableSourceScan(table=[[default_catalog, default_database, Orders2, project=[id, nested_b, ts]]], fields=[id, nested_b, ts])
 ]]>
     </Resource>
   </TestCase>
@@ -97,9 +93,9 @@ LogicalProject(a=[$1.a], b=[$4.b])
 Calc(select=[$f1 AS a, $f10 AS b])
 +- LateralSnapshotJoin(joinType=[InnerJoin], where=[=(id, id0)], select=[id, $f1, id0, $f10, ts], loadCompletedCondition=[user_time], loadCompletedTime=[1577836810000])
    :- Exchange(distribution=[hash[id]])
-   :  +- Calc(select=[id, nested.a AS $f1])
+   :  +- Calc(select=[id, nested_a AS $f1])
    :     +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
-   :        +- TableSourceScan(table=[[default_catalog, default_database, Orders]], fields=[id, nested, ts])
+   :        +- TableSourceScan(table=[[default_catalog, default_database, Orders, project=[id, nested_a, ts]]], fields=[id, nested_a, ts])
    +- Exchange(distribution=[hash[id]])
       +- Calc(select=[id, nested.b AS $f1, ts])
          +- WatermarkAssigner(rowtime=[ts], watermark=[-(ts, 1000:INTERVAL SECOND)])
