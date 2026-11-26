@@ -407,6 +407,10 @@ class JsonFunctionsITCase extends BuiltInFunctionTestBase {
                         "JSON_EXISTS(f0, 'lax $.type')",
                         true,
                         BOOLEAN())
+                .testSqlResult(
+                        "JSON_EXISTS(f0, IF(f0 IS NULL, 'lax $.miss', 'lax $.type'))",
+                        true,
+                        BOOLEAN())
                 .testResult(
                         $("f0").jsonExists("lax $.author.address.city"),
                         "JSON_EXISTS(f0, 'lax $.author.address.city')",
