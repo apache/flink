@@ -26,12 +26,14 @@ import org.apache.flink.configuration.DeploymentOptions;
 import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.core.execution.JobClient;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.table.api.MaterializedTable;
 import org.apache.flink.table.api.MaterializedTableDescriptor;
 import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.Tumble;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.WindowGroupedTable;
 import org.apache.flink.table.api.bridge.internal.AbstractStreamTableEnvironmentImpl;
 import org.apache.flink.table.api.bridge.java.internal.StreamTableEnvironmentImpl;
@@ -697,6 +699,133 @@ class DefaultMaterializedTableExecutorTest {
             assertThat(catalog.getTable(new ObjectPath(DATABASE, "my_mt")).getTableKind())
                     .isEqualTo(CatalogBaseTable.TableKind.TABLE);
             assertThat(jobSubmitter.submissions).isZero();
+        }
+    }
+
+    @Nested
+    class ReadAndDerive {
+
+        @Test
+        void materializedTableToTableReadsTheMaterializedTable() {
+            final TableEnvironment tableEnv =
+                    createTableEnvironment(
+                            new ScriptedJobSubmitter(
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING)));
+            tableEnv.executeSql(CREATE_MATERIALIZED_TABLE);
+
+            assertThat(tableEnv.fromMaterializedTable("my_mt").toTable().getResolvedSchema())
+                    .isEqualTo(getResolvedMaterializedTable(tableEnv).getResolvedSchema());
+        }
+
+        @Test
+        void materializedTableToTableRejectsATemporaryShadow() {
+            final TableEnvironment tableEnv =
+                    createTableEnvironment(
+                            new ScriptedJobSubmitter(
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING)));
+            tableEnv.executeSql(CREATE_MATERIALIZED_TABLE);
+            final MaterializedTable materializedTable = tableEnv.fromMaterializedTable("my_mt");
+            tableEnv.executeSql(
+                    "CREATE TEMPORARY TABLE my_mt (k INT, v BIGINT) WITH ('connector' = 'datagen')");
+
+            assertThatThrownBy(materializedTable::toTable)
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessage(
+                            "Table 'mt_cat.mt_db.my_mt' is not a materialized table, does not support materialized table related operation.");
+        }
+
+        @Test
+        void materializedTableToQueryAndToDescriptorRedeclareADerivedDefinition() throws Exception {
+            final TableEnvironment tableEnv =
+                    createTableEnvironment(
+                            new ScriptedJobSubmitter(
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING),
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING)));
+            tableEnv.executeSql(
+                    "CREATE TABLE keyed_source (k INT NOT NULL, v BIGINT, ts TIMESTAMP(3), ds STRING NOT NULL)"
+                            + " WITH ('connector' = 'datagen')");
+            final MaterializedTable materializedTable =
+                    tableEnv.from("keyed_source")
+                            .materializeInto(
+                                    "my_mt",
+                                    MaterializedTableDescriptor.newBuilder()
+                                            .schema(
+                                                    Schema.newBuilder()
+                                                            .columnByExpression(
+                                                                    "k_plus_one", "k + 1")
+                                                            .watermark(
+                                                                    "ts",
+                                                                    "ts - INTERVAL '5' SECOND")
+                                                            .primaryKey("k", "ds")
+                                                            .build())
+                                            .option("connector", "values")
+                                            .comment("keyed rows")
+                                            .distributedByHash(2, "k")
+                                            .partitionedBy("ds")
+                                            .continuousRefresh()
+                                            .build())
+                            .execute();
+            final MaterializedTableDescriptor descriptor = materializedTable.toDescriptor();
+
+            materializedTable
+                    .toQuery()
+                    .where($("v").isGreater(0))
+                    .materializeInto("my_mt", descriptor)
+                    .execute();
+
+            assertThat(getMaterializedTable().getExpandedQuery())
+                    .isEqualTo(
+                            "SELECT `$$T_FILTER`.`k`, `$$T_FILTER`.`v`, `$$T_FILTER`.`ts`, `$$T_FILTER`.`ds` FROM (\n"
+                                    + "    SELECT `$$T_SOURCE`.`k`, `$$T_SOURCE`.`v`, `$$T_SOURCE`.`ts`, `$$T_SOURCE`.`ds`\n"
+                                    + "    FROM `mt_cat`.`mt_db`.`keyed_source` AS `$$T_SOURCE`\n"
+                                    + ") $$T_FILTER WHERE `$$T_FILTER`.`v` > 0");
+            assertThat(materializedTable.toDescriptor()).isEqualTo(descriptor);
+        }
+
+        @Test
+        void materializedTableToQueryAndToDescriptorRedeclareASqlCreatedDefinition()
+                throws Exception {
+            final TableEnvironment tableEnv =
+                    createTableEnvironment(
+                            new ScriptedJobSubmitter(
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING),
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING)));
+            tableEnv.executeSql(
+                    "CREATE TABLE keyed_source (k INT NOT NULL, v BIGINT, ts TIMESTAMP(3))"
+                            + " WITH ('connector' = 'datagen')");
+            tableEnv.executeSql(
+                    "CREATE MATERIALIZED TABLE my_mt (\n"
+                            + "  k_plus_one AS k + 1,\n"
+                            + "  PRIMARY KEY (k) NOT ENFORCED,\n"
+                            + "  WATERMARK FOR ts AS ts - INTERVAL '5' SECOND\n"
+                            + ") WITH ('connector' = 'values')\n"
+                            + "FRESHNESS = INTERVAL '30' SECOND\n"
+                            + "REFRESH_MODE = CONTINUOUS\n"
+                            + "AS SELECT k, v, ts FROM keyed_source");
+            final MaterializedTable materializedTable = tableEnv.fromMaterializedTable("my_mt");
+            final MaterializedTableDescriptor descriptor = materializedTable.toDescriptor();
+            assertThat(getMaterializedTable().getUnresolvedSchema().getColumns().get(0).getName())
+                    .isEqualTo("k_plus_one");
+
+            materializedTable.toQuery().materializeInto("my_mt", descriptor).execute();
+
+            assertThat(materializedTable.toDescriptor()).isEqualTo(descriptor);
+        }
+
+        @Test
+        void materializedTableToQueryPlansTheExpandedQuery() {
+            final TableEnvironment tableEnv =
+                    createTableEnvironment(
+                            new ScriptedJobSubmitter(
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING)));
+            tableEnv.executeSql(CREATE_MATERIALIZED_TABLE);
+
+            assertThat(
+                            tableEnv.fromMaterializedTable("my_mt")
+                                    .toQuery()
+                                    .getResolvedSchema()
+                                    .getColumnNames())
+                    .containsExactly("k", "v");
         }
     }
 
