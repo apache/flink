@@ -19,7 +19,9 @@
 package org.apache.flink.runtime.rest;
 
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.IllegalConfigurationException;
 import org.apache.flink.configuration.RestOptions;
+import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.configuration.WebOptions;
 import org.apache.flink.util.ConfigurationException;
 
@@ -28,7 +30,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 
+import static org.apache.flink.util.Preconditions.checkNotNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for the {@link RestServerEndpointConfiguration}. */
 class RestServerEndpointConfigurationTest {
@@ -37,6 +41,12 @@ class RestServerEndpointConfigurationTest {
     private static final String BIND_ADDRESS = "023.023.023.023";
     private static final String BIND_PORT = "7282";
     private static final int CONTENT_LENGTH = 1234;
+
+    private static final String KEY_STORE_PATH =
+            checkNotNull(
+                            RestServerEndpointConfigurationTest.class.getResource(
+                                    "/local127.keystore"))
+                    .getFile();
 
     @Test
     void testBasicMapping(@TempDir File file) throws ConfigurationException {
@@ -55,5 +65,24 @@ class RestServerEndpointConfigurationTest {
         assertThat(result.getMaxContentLength()).isEqualTo(CONTENT_LENGTH);
         assertThat(result.getUploadDir().toAbsolutePath().toString())
                 .contains(file.getAbsolutePath());
+    }
+
+    @Test
+    void testMutualAuthWithoutTrustStore(@TempDir File file) {
+        Configuration config = new Configuration();
+        config.set(RestOptions.ADDRESS, ADDRESS);
+        config.set(WebOptions.TMP_DIR, file.getAbsolutePath());
+        config.set(SecurityOptions.SSL_REST_ENABLED, true);
+        config.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+        config.set(SecurityOptions.SSL_REST_KEYSTORE, KEY_STORE_PATH);
+        config.set(SecurityOptions.SSL_REST_KEYSTORE_PASSWORD, "password");
+        config.set(SecurityOptions.SSL_REST_KEY_PASSWORD, "password");
+
+        assertThatThrownBy(() -> RestServerEndpointConfiguration.fromConfiguration(config))
+                .isInstanceOf(ConfigurationException.class)
+                .hasMessage("Failed to initialize SSLEngineFactory for REST server endpoint.")
+                .cause()
+                .isInstanceOf(IllegalConfigurationException.class)
+                .hasMessageContaining("no truststore is configured");
     }
 }

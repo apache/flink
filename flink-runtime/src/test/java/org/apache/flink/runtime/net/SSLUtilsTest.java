@@ -139,7 +139,10 @@ public class SSLUtilsTest {
         config.set(SecurityOptions.SSL_REST_TRUSTSTORE_PASSWORD, "some password");
 
         assertThatThrownBy(() -> SSLUtils.createRestClientSSLEngineFactory(config))
-                .isInstanceOf(IllegalConfigurationException.class);
+                .isInstanceOf(IllegalConfigurationException.class)
+                .hasMessage(
+                        "The config option security.ssl.rest.truststore "
+                                + "or security.ssl.truststore is missing.");
     }
 
     /** Tests that REST Client SSL creation fails with bad SSL configuration. */
@@ -150,7 +153,10 @@ public class SSLUtilsTest {
         config.set(SecurityOptions.SSL_REST_TRUSTSTORE, TRUST_STORE_PATH);
 
         assertThatThrownBy(() -> SSLUtils.createRestClientSSLEngineFactory(config))
-                .isInstanceOf(IllegalConfigurationException.class);
+                .isInstanceOf(IllegalConfigurationException.class)
+                .hasMessage(
+                        "The config option security.ssl.rest.truststore-password "
+                                + "or security.ssl.truststore-password is missing.");
     }
 
     /** Tests that REST Client SSL creation fails with bad SSL configuration. */
@@ -244,6 +250,101 @@ public class SSLUtilsTest {
 
         assertThatThrownBy(() -> SSLUtils.createRestServerSSLEngineFactory(serverConfig))
                 .isInstanceOf(KeyStoreException.class);
+    }
+
+    // ------------------- REST server mutual authentication ---------------------
+
+    /**
+     * Tests that REST mutual authentication without a truststore fails instead of being skipped.
+     */
+    @ParameterizedTest
+    @MethodSource("parameters")
+    void testRESTServerSSLMutualAuthWithoutTrustStore(String sslProvider) {
+        Configuration serverConfig = createRestSslConfigWithKeyStore(sslProvider);
+        serverConfig.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+
+        assertThatThrownBy(() -> SSLUtils.createRestServerSSLEngineFactory(serverConfig))
+                .isInstanceOf(IllegalConfigurationException.class)
+                .hasMessage(
+                        "Mutual authentication is enabled for the REST endpoints "
+                                + "(security.ssl.rest.authentication-enabled), but no truststore is "
+                                + "configured to verify the client certificates. The config option "
+                                + "security.ssl.rest.truststore or security.ssl.truststore is missing.");
+    }
+
+    /** Tests that a REST server with mutual authentication requires a client certificate. */
+    @ParameterizedTest
+    @MethodSource("parameters")
+    void testRESTServerSSLMutualAuthEnforcesClientCertificate(String sslProvider) throws Exception {
+        Configuration serverConfig = createRestSslConfigWithKeyAndTrustStores(sslProvider);
+        serverConfig.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+
+        assertRESTMutualAuthEnforced(serverConfig, sslProvider);
+    }
+
+    /** Tests that the generic truststore options are accepted for REST mutual authentication. */
+    @ParameterizedTest
+    @MethodSource("parameters")
+    void testRESTServerSSLMutualAuthWithGenericTrustStore(String sslProvider) throws Exception {
+        Configuration serverConfig = createRestSslConfigWithKeyStore(sslProvider);
+        serverConfig.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+        serverConfig.set(SecurityOptions.SSL_TRUSTSTORE, TRUST_STORE_PATH);
+        serverConfig.set(SecurityOptions.SSL_TRUSTSTORE_PASSWORD, TRUST_STORE_PASSWORD);
+
+        assertRESTMutualAuthEnforced(serverConfig, sslProvider);
+    }
+
+    /**
+     * Tests that only the REST server needs a truststore for mutual authentication: a REST client
+     * without one is created and verifies the server against the default truststore of the JDK.
+     */
+    @ParameterizedTest
+    @MethodSource("parameters")
+    void testRESTClientSSLMutualAuthWithoutTrustStore(String sslProvider) throws Exception {
+        Configuration serverConfig =
+                withTlsCiphers(createRestSslConfigWithKeyAndTrustStores(sslProvider), sslProvider);
+        serverConfig.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+        Configuration clientConfig = createRestSslConfigWithKeyStore(sslProvider);
+        clientConfig.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+
+        SSLHandlerFactory server = SSLUtils.createRestServerSSLEngineFactory(serverConfig);
+        SSLHandlerFactory client = SSLUtils.createRestClientSSLEngineFactory(clientConfig);
+
+        // the default truststore of the JDK does not contain the self-signed test certificate
+        assertThatThrownBy(() -> negotiate(server, client))
+                .hasCauseInstanceOf(SSLHandshakeException.class);
+    }
+
+    /**
+     * Asserts that a REST server with mutual authentication rejects a client without a certificate
+     * and accepts a client with a certificate it trusts.
+     */
+    private void assertRESTMutualAuthEnforced(Configuration serverConfig, String sslProvider)
+            throws Exception {
+        SSLHandlerFactory server =
+                SSLUtils.createRestServerSSLEngineFactory(
+                        withTlsCiphers(serverConfig, sslProvider));
+
+        // trusts the server, but has no certificate of its own
+        Configuration withoutCertificate =
+                withTlsCiphers(createRestSslConfigWithTrustStore(sslProvider), sslProvider);
+        SSLHandlerFactory clientWithoutCertificate =
+                SSLUtils.createRestClientSSLEngineFactory(withoutCertificate);
+        assertThatThrownBy(() -> negotiate(server, clientWithoutCertificate))
+                .hasCauseInstanceOf(SSLHandshakeException.class);
+
+        Configuration withCertificate =
+                withTlsCiphers(createRestSslConfigWithKeyAndTrustStores(sslProvider), sslProvider);
+        withCertificate.set(SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED, true);
+        SSLSession session =
+                negotiate(server, SSLUtils.createRestClientSSLEngineFactory(withCertificate));
+        assertThat(session.getLocalCertificates()).hasSize(1);
+    }
+
+    private static Configuration withTlsCiphers(Configuration config, String sslProvider) {
+        config.set(
+                SecurityOptions.SSL_ALGORITHMS, tls12Ciphers(sslProvider) + "," + TLS_13_CIPHERS);
+        return config;
     }
 
     // ----------------------- mutual auth contexts --------------------------
