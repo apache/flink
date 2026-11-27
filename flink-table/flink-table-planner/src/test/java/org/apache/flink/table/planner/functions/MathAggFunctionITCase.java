@@ -18,7 +18,9 @@
 
 package org.apache.flink.table.planner.functions;
 
+import org.apache.flink.table.api.config.AggregatePhaseStrategy;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
+import org.apache.flink.table.api.config.OptimizerConfigOptions;
 import org.apache.flink.types.Row;
 
 import java.math.BigDecimal;
@@ -222,6 +224,35 @@ class MathAggFunctionITCase extends BuiltInAggregateFunctionTestBase {
                                         Row.of("B", null, null, null, null),
                                         Row.of("C", 0.000000, null, 0.000000, null),
                                         Row.of("D", 0.010000, 0.014142, 0.000100, 0.000200))),
+                TestSpec.forExpression("variance over updating group sums")
+                        .withConfiguration(
+                                OptimizerConfigOptions.TABLE_OPTIMIZER_AGG_PHASE_STRATEGY,
+                                AggregatePhaseStrategy.TWO_PHASE)
+                        .withConfiguration(
+                                ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ENABLED, true)
+                        .withConfiguration(ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_SIZE, 1L)
+                        .withConfiguration(
+                                ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ALLOW_LATENCY,
+                                Duration.ofSeconds(1))
+                        .withSource(
+                                ROW(INT(), DOUBLE()),
+                                List.of(
+                                        Row.of(1, 1.0),
+                                        Row.of(1, 2.0),
+                                        Row.of(1, 4.0),
+                                        Row.of(2, 10.0),
+                                        Row.of(2, 20.0),
+                                        Row.of(3, 7.0),
+                                        Row.of(3, 1.0)))
+                        .testSqlResult(
+                                source ->
+                                        "SELECT ROUND(VAR_POP(s), 6), ROUND(VAR_SAMP(s), 6), "
+                                                + "ROUND(STDDEV_POP(s), 6), ROUND(STDDEV_SAMP(s), 6) "
+                                                + "FROM (SELECT SUM(f1) AS s FROM "
+                                                + source
+                                                + " GROUP BY f0)",
+                                ROW(DOUBLE(), DOUBLE(), DOUBLE(), DOUBLE()),
+                                List.of(Row.of(112.666667, 169.0, 10.614456, 13.0))),
                 TestSpec.forExpression("merge")
                         .withConfiguration(
                                 ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ENABLED, Boolean.TRUE)
