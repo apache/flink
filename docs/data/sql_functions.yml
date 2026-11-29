@@ -935,11 +935,11 @@ structured:
 
 grouping:
   - sql: GROUP_ID()
-    description: Returns an integer that uniquely identifies the combination of grouping keys.
+    page: group-id
   - sql: |
       GROUPING(expression1 [, expression2]* )
       GROUPING_ID(expression1 [, expression2]* )
-    description: Returns a bit vector of the given grouping expressions.
+    page: grouping
 
 hashfunctions:
   - sql: MD5(string)
@@ -1057,118 +1057,65 @@ bitmap:
       Returns a `BITMAP`. `NULL` if any of the arguments are `NULL`.
 
 aggregate:
+  - sql: ARRAY_AGG([ ALL | DISTINCT ] expression [ RESPECT NULLS | IGNORE NULLS ])
+    table: FIELD.arrayAgg
+    page: array-agg
+  - sql: AVG([ ALL | DISTINCT ] expression)
+    table: FIELD.avg
+    page: avg
+  - sql: COLLECT([ ALL | DISTINCT ] expression)
+    table: FIELD.collect
+    page: collect
   - sql: COUNT([ ALL ] expression | DISTINCT expression1 [, expression2]*)
-    description: By default or with ALL, returns the number of input rows for which expression is not NULL. Use DISTINCT for one unique instance of each value.
+    page: count
   - sql: |
       COUNT(*)
       COUNT(1)
     table: FIELD.count
-    description: Returns the number of input rows.
-  - sql: AVG([ ALL | DISTINCT ] expression)
-    table: FIELD.avg
-    description: By default or with keyword ALL, returns the average (arithmetic mean) of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: SUM([ ALL | DISTINCT ] expression)
-    table: FIELD.sum
-    description: By default or with keyword ALL, returns the sum of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - table: FIELD.sum0
-    description: Returns the sum of numeric field FIELD across all input rows. If all values are NULL, returns 0.
-  - sql: MAX([ ALL | DISTINCT ] expression)
-    table: FIELD.max
-    description: By default or with keyword ALL, returns the maximum value of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: MIN([ ALL | DISTINCT ] expression )
-    table: FIELD.min
-    description: By default or with keyword ALL, returns the minimum value of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: STDDEV_POP([ ALL | DISTINCT ] expression)
-    table: FIELD.stddevPop
-    description: By default or with keyword ALL, returns the population standard deviation of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: STDDEV_SAMP([ ALL | DISTINCT ] expression)
-    table: FIELD.stddevSamp
-    description: By default or with keyword ALL, returns the sample standard deviation of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: VAR_POP([ ALL | DISTINCT ] expression)
-    table: FIELD.varPop
-    description: By default or with keyword ALL, returns the population variance (square of the population standard deviation) of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: VAR_SAMP([ ALL | DISTINCT ] expression)
-    table: FIELD.varSamp
-    description: By default or with keyword ALL, returns the sample variance (square of the sample standard deviation) of expression across all input rows. Use DISTINCT for one unique instance of each value.
-  - sql: COLLECT([ ALL | DISTINCT ] expression)
-    table: FIELD.collect
-    description: By default or with keyword ALL, returns a multiset of expression across all input rows. NULL values will be ignored. Use DISTINCT for one unique instance of each value.
-  - sql: VARIANCE([ ALL | DISTINCT ] expression)
-    description: Synonyms for VAR_SAMP().
+    page: count
   - sql: FIRST_VALUE(expression)
     table: FIELD.firstValue
-    description: Returns the first value in an ordered set of values.
-  - sql: LAST_VALUE(expression)
-    table: FIELD.lastValue
-    description: Returns the last value in an ordered set of values.
-  - sql: LISTAGG(expression [, separator])
-    table: FIELD.listagg
-    description: Concatenates the values of string expressions and places separator values between them. The separator is not added at the end of string. The default value of separator is ','.
-  - sql: ARRAY_AGG([ ALL | DISTINCT ] expression [ RESPECT NULLS | IGNORE NULLS ])
-    table: FIELD.arrayAgg
-    description: |
-      By default or with keyword `ALL` and, return an array that concatenates the input rows
-      and returns `NULL` if there are no input rows. Use `DISTINCT` for one unique instance of each value.
-      By default `NULL` values are respected, use `IGNORE NULLS` to skip `NULL` values.
-      The `ORDER BY` clause is currently not supported.
-  - sql: JSON_OBJECTAGG([KEY] key VALUE value [ { NULL | ABSENT } ON NULL ])
-    table: jsonObjectAgg(JsonOnNull, keyExpression, valueExpression)
-    description: |
-      Builds a JSON object string by aggregating key-value expressions into a single JSON object.
-
-      The key expression must return a non-nullable character string. Value expressions can be
-      arbitrary, including other JSON functions. If a value is `NULL`, the `ON NULL` behavior
-      defines what to do. If omitted, `NULL ON NULL` is assumed by default.
-
-      Note that keys must be unique. If a key occurs multiple times, an error will be thrown.
-
-      This function is currently not supported in `OVER` windows.
-
-      ```sql
-      -- '{"Apple":2,"Banana":17,"Orange":0}'
-      SELECT
-        JSON_OBJECTAGG(KEY product VALUE cnt)
-      FROM orders
-      ```
+    page: first-value
   - sql: JSON_ARRAYAGG(items [ { NULL | ABSENT } ON NULL ])
     table: jsonArrayAgg(JsonOnNull, itemExpression)
-    description: |
-      Builds a JSON object string by aggregating items into an array.
-
-      Item expressions can be arbitrary, including other JSON functions. If a value is `NULL`, the
-      `ON NULL` behavior defines what to do. If omitted, `ABSENT ON NULL` is assumed by default.
-
-      This function is currently not supported in `OVER` windows, unbounded session windows, or hop
-      windows.
-
-      ```sql
-      -- '["Apple","Banana","Orange"]'
-      SELECT
-        JSON_ARRAYAGG(product)
-      FROM orders
-      ```
+    page: json-arrayagg
+  - sql: JSON_OBJECTAGG([KEY] key VALUE value [ { NULL | ABSENT } ON NULL ])
+    table: jsonObjectAgg(JsonOnNull, keyExpression, valueExpression)
+    page: json-objectagg
+  - sql: LAST_VALUE(expression)
+    table: FIELD.lastValue
+    page: last-value
+  - sql: LISTAGG(expression [, separator])
+    table: FIELD.listagg
+    page: listagg
+  - sql: MAX([ ALL | DISTINCT ] expression)
+    table: FIELD.max
+    page: max
+  - sql: MIN([ ALL | DISTINCT ] expression )
+    table: FIELD.min
+    page: min
   - sql: PERCENTILE(expr, percentage[, frequency])
     table: expr.percentile(percentage[, frequency])
-    description: |
-      Returns the percentile value of expr at the specified percentage using continuous distribution.
-      
-      E.g., SELECT PERCENTILE(age, 0.25) FROM (VALUES  (10), (20), (30), (40)) AS age or $('age').percentile(0.25) returns 17.5
-      
-      The percentage must be a literal numeric value between `[0.0, 1.0]` or an array of such values. 
-      If a variable expression is passed to this function, the result will be calculated using any one of them.
-      frequency describes how many times expr should be counted, the default value is 1.
-      
-      If no expr lies exactly at the desired percentile, the result is calculated using linear interpolation of the two nearest exprs. 
-      If expr or frequency is `NULL`, or frequency is not positive, the input row will be ignored.
-      
-      NOTE: It is recommended to use this function in a window scenario, as it typically offers better performance. 
-      In a regular group aggregation scenario, users should be aware of the performance overhead caused by a full sort triggered by each record.
-      
-      `value <NUMERIC>, percentage [<NUMERIC NOT NULL> | <ARRAY<NUMERIC NOT NULL> NOT NULL>], frequency <INTEGER_NUMERIC>`
-      `(INTEGER_NUMERIC: TINYINT, SMALLINT, INTEGER, BIGINT)`
-      `(NUMERIC: INTEGER_NUMERIC, FLOAT, DOUBLE, DECIMAL)`
-      
-      Returns a `DOUBLE` if percentage is numeric, or an `ARRAY<DOUBLE>` if percentage is an array. `NULL` if percentage is an empty array.
+    page: percentile
+  - sql: STDDEV_POP([ ALL | DISTINCT ] expression)
+    table: FIELD.stddevPop
+    page: stddev-pop
+  - sql: STDDEV_SAMP([ ALL | DISTINCT ] expression)
+    table: FIELD.stddevSamp
+    page: stddev-samp
+  - sql: SUM([ ALL | DISTINCT ] expression)
+    table: FIELD.sum
+    page: sum
+  - table: FIELD.sum0
+    page: sum0
+  - sql: VAR_POP([ ALL | DISTINCT ] expression)
+    table: FIELD.varPop
+    page: var-pop
+  - sql: VAR_SAMP([ ALL | DISTINCT ] expression)
+    table: FIELD.varSamp
+    page: var-samp
+  - sql: VARIANCE([ ALL | DISTINCT ] expression)
+    page: variance
 
 window:
   - sql: CUME_DIST()
