@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: BITMAP_BUILD
+summary: Returns a bitmap that holds the values of an integer array.
+
+syntax:
+  sql: BITMAP_BUILD(int_array)
+  java: $("intArray").bitmapBuild()
+  python: col("int_array").bitmap_build()
+
+arguments:
+  - name: int_array
+    type: An array of TINYINT, SMALLINT or INT values
+    required: true
+
+returns:
+  description: A bitmap that holds each value of `int_array` once. Duplicates and the order of the elements don't matter, and NULL elements are skipped.
+  nulls: Returns NULL if `int_array` is NULL, and an empty bitmap if `int_array` holds only NULL elements.
+  type: "`BITMAP`, NOT NULL if `int_array` is NOT NULL."
+
+notes:
+  - Negative values are kept. `BITMAP_TO_ARRAY` returns them as negative `INT` values, while `BITMAP_TO_STRING` and a `BITMAP` in a query result show them as unsigned numbers, such as `-1` as `4294967295`.
+  - To pass an array of `BIGINT`, cast it to `ARRAY<INT>`, but only if its values fit an `INT`. See [CAST]({{< ref "docs/sql/built-in-functions/cast/cast" >}}) for what happens to a larger value.
+  - A `COALESCE`, `CASE`, `UNION ALL` or multi-row `VALUES` fails at planning when it combines a nullable and a NOT NULL bitmap, as [Bitmap Functions]({{< ref "docs/sql/built-in-functions/bitmap" >}}) explains. To replace a NULL array, coalesce the array instead, as in `BITMAP_BUILD(COALESCE(arr, ARRAY[0]))`.
+
+see_also:
+  - {name: BITMAP_BUILD_AGG, ref: bitmap/bitmap-build-agg}
+  - {name: BITMAP_FROM_BYTES, ref: bitmap/bitmap-from-bytes}
+  - {name: BITMAP_TO_ARRAY, ref: bitmap/bitmap-to-array}
+
+examples:
+  - title: Build a bitmap from an array
+    description: Each value is kept once, and the order of the elements doesn't matter.
+    sql: |
+      SELECT arr, BITMAP_BUILD(arr) AS `BITMAP_BUILD(arr)`
+      FROM (VALUES (ARRAY[3, 1, 2]), (ARRAY[5, 5, 1])) AS t(arr);
+    result: |
+      | arr       | BITMAP_BUILD(arr) |
+      |-----------|-------------------|
+      | [3, 1, 2] | {1,2,3}           |
+      | [5, 5, 1] | {1,5}             |
+
+  - title: Negative values
+    description: Negative values come after all other values. `BITMAP_TO_ARRAY` returns them as negative `INT` values, while the bitmap shows them as unsigned numbers.
+    sql: |
+      SELECT arr,
+        BITMAP_BUILD(arr) AS `BITMAP_BUILD(arr)`,
+        BITMAP_TO_ARRAY(BITMAP_BUILD(arr)) AS `BITMAP_TO_ARRAY(BITMAP_BUILD(arr))`
+      FROM (VALUES (ARRAY[-1, 0, 2147483647, -2147483648]), (ARRAY[-5, 5])) AS t(arr);
+    result: |
+      | arr                              | BITMAP_BUILD(arr)                    | BITMAP_TO_ARRAY(BITMAP_BUILD(arr)) |
+      |----------------------------------|--------------------------------------|------------------------------------|
+      | [-1, 0, 2147483647, -2147483648] | {0,2147483647,2147483648,4294967295} | [0, 2147483647, -2147483648, -1]   |
+      | [-5, 5]                          | {5,4294967291}                       | [5, -5]                            |
+
+  - title: NULL elements and a NULL array
+    description: NULL elements are skipped, so an array of only NULL elements gives an empty bitmap. `BITMAP_BUILD` returns NULL for a NULL array.
+    sql: |
+      SELECT arr, BITMAP_BUILD(arr) AS `BITMAP_BUILD(arr)`
+      FROM (VALUES
+        (ARRAY[1, CAST(NULL AS INT), 2]),
+        (ARRAY[CAST(NULL AS INT)]),
+        (CAST(NULL AS ARRAY<INT>))) AS t(arr);
+    result: |
+      | arr          | BITMAP_BUILD(arr) |
+      |--------------|-------------------|
+      | [1, NULL, 2] | {1,2}             |
+      | [NULL]       | {}                |
+      | NULL         | NULL              |

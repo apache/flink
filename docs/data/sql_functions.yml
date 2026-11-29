@@ -967,94 +967,34 @@ hashfunctions:
 bitmap:
   - sql: BITMAP_AND(bitmap1, bitmap2)
     table: bitmap1.bitmapAnd(bitmap2)
-    description: |
-      Computes the AND (intersection) of two bitmaps.
-            
-      `bitmap1 BITMAP, bitmap2 BITMAP`
-      
-      Returns a `BITMAP`. `NULL` if any of the arguments are `NULL`.
+    page: bitmap-and
   - sql: BITMAP_ANDNOT(bitmap1, bitmap2)
     table: bitmap1.bitmapAndnot(bitmap2)
-    description: |
-      Computes the AND NOT (difference) of two bitmaps.
-            
-      `bitmap1 BITMAP, bitmap2 BITMAP`
-      
-      Returns a `BITMAP`. `NULL` if any of the arguments are `NULL`.
+    page: bitmap-andnot
   - sql: BITMAP_BUILD(array)
     table: array.bitmapBuild()
-    description: |
-      Creates a bitmap from an array of 32-bit integers.
-      
-      `array ARRAY<INT>`
-      
-      Returns a `BITMAP`. `NULL` if the argument is `NULL`.
+    page: bitmap-build
   - sql: BITMAP_CARDINALITY(bitmap)
     table: bitmap.bitmapCardinality()
-    description: |
-      Returns the cardinality of a bitmap.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BIGINT`. `NULL` if the argument is `NULL`.
+    page: bitmap-cardinality
   - sql: BITMAP_FROM_BYTES(bytes)
     table: bytes.bitmapFromBytes()
-    description: |
-      Converts an array of bytes to a bitmap.
-      
-      Following the format defined in [32-bit RoaringBitmap format specification](https://github.com/RoaringBitmap/RoaringFormatSpec).
-            
-      `bytes <BINARY | VARBINARY>`
-      
-      Returns a `BITMAP`. `NULL` if the argument is `NULL`.
+    page: bitmap-from-bytes
   - sql: BITMAP_OR(bitmap1, bitmap2)
     table: bitmap1.bitmapOr(bitmap2)
-    description: |
-      Computes the OR (union) of two bitmaps.
-            
-      `bitmap1 BITMAP, bitmap2 BITMAP`
-      
-      Returns a `BITMAP`. `NULL` if any of the arguments are `NULL`.
+    page: bitmap-or
   - sql: BITMAP_TO_ARRAY(bitmap)
     table: bitmap.bitmapToArray()
-    description: |
-      Converts a bitmap to an array of 32-bit integers, the values are sorted by `Integer.compareUnsigned`.
-            
-      `bitmap BITMAP`
-      
-      Returns an `ARRAY<INT>`. `NULL` if the argument is `NULL`.
+    page: bitmap-to-array
   - sql: BITMAP_TO_BYTES(bitmap)
     table: bitmap.bitmapToBytes()
-    description: |
-      Converts a bitmap to an array of bytes.
-      
-      Following the format defined in [32-bit RoaringBitmap format specification](https://github.com/RoaringBitmap/RoaringFormatSpec).
-      
-      `bitmap BITMAP`
-      
-      Returns a `VARBINARY`. `NULL` if the argument is `NULL`.
+    page: bitmap-to-bytes
   - sql: BITMAP_TO_STRING(bitmap)
     table: bitmap.bitmapToString()
-    description: |
-      Converts a bitmap to a string, the values are sorted by `Integer.compareUnsigned`. The string will be truncated and end with "..." if it is too long.
-      
-      For example:
-      
-      - `"{}"`, `"{1,2,3,4,5}"`
-      - Negative values (converted to unsigned): `"{0,1,4294967294,4294967295}"`
-      - String too long: `"{1,2,3,...}"`
-      
-      `bitmap BITMAP`
-      
-      Returns a `STRING`. `NULL` if the argument is `NULL`.
+    page: bitmap-to-string
   - sql: BITMAP_XOR(bitmap1, bitmap2)
     table: bitmap1.bitmapXor(bitmap2)
-    description: |
-      Computes the XOR (symmetric difference) of two bitmaps.
-            
-      `bitmap1 BITMAP, bitmap2 BITMAP`
-      
-      Returns a `BITMAP`. `NULL` if any of the arguments are `NULL`.
+    page: bitmap-xor
 
 aggregate:
   - sql: ARRAY_AGG([ ALL | DISTINCT ] expression [ RESPECT NULLS | IGNORE NULLS ])
@@ -1142,76 +1082,28 @@ window:
 bitmapagg:
   - sql: BITMAP_AND_AGG(bitmap)
     table: bitmap.bitmapAndAgg()
-    description: |
-      Aggregates the AND (intersection) of multiple bitmaps.
-      
-      NOTE: The retraction variant of this function may have significant performance overhead with large bitmaps.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BITMAP`.
+    page: bitmap-and-agg
   - sql: BITMAP_AND_CARDINALITY_AGG(bitmap)
     table: bitmap.bitmapAndCardinalityAgg()
-    description: |
-      Aggregates the AND (intersection) of multiple bitmaps and returns its 64-bit cardinality.
-      
-      NOTE: The retraction variant of this function may have significant performance overhead with large bitmaps.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BIGINT`.
+    page: bitmap-and-cardinality-agg
   - sql: BITMAP_BUILD_AGG(value)
     table: value.bitmapBuildAgg()
-    description: |
-      Aggregates 32-bit integers into a bitmap.
-      
-      `value INT`
-      
-      Returns a `BITMAP`.
+    page: bitmap-build-agg
   - sql: BITMAP_BUILD_CARDINALITY_AGG(value)
     table: value.bitmapBuildCardinalityAgg()
-    description: |
-      Aggregates 32-bit integers into a bitmap and returns its 64-bit cardinality.
-      
-      `value INT`
-      
-      Returns a `BIGINT`.
+    page: bitmap-build-cardinality-agg
   - sql: BITMAP_OR_AGG(bitmap)
     table: bitmap.bitmapOrAgg()
-    description: |
-      Aggregates the OR (union) of multiple bitmaps.
-      
-      NOTE: The retraction variant of this function may have significant performance overhead with large bitmaps.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BITMAP`.
+    page: bitmap-or-agg
   - sql: BITMAP_OR_CARDINALITY_AGG(bitmap)
     table: bitmap.bitmapOrCardinalityAgg()
-    description: |
-      Aggregates the OR (union) of multiple bitmaps and returns its 64-bit cardinality.
-      
-      NOTE: The retraction variant of this function may have significant performance overhead with large bitmaps.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BIGINT`.
+    page: bitmap-or-cardinality-agg
   - sql: BITMAP_XOR_AGG(bitmap)
     table: bitmap.bitmapXorAgg()
-    description: |
-      Aggregates the XOR (symmetric difference) of multiple bitmaps.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BITMAP`.
+    page: bitmap-xor-agg
   - sql: BITMAP_XOR_CARDINALITY_AGG(bitmap)
     table: bitmap.bitmapXorCardinalityAgg()
-    description: |
-      Aggregates the XOR (symmetric difference) of multiple bitmaps and returns its 64-bit cardinality.
-      
-      `bitmap BITMAP`
-      
-      Returns a `BIGINT`.
+    page: bitmap-xor-cardinality-agg
 
 utility:
   - table: ANY.as(NAME1, NAME2, ...)
