@@ -33,7 +33,6 @@ import org.apache.flink.table.types.logical.LogicalTypeFamily;
 
 import java.time.DateTimeException;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -106,24 +105,11 @@ public class ToTimestampLtzInputTypeStrategy implements InputTypeStrategy {
             final CallContext callContext, final boolean throwOnFailure) {
         final Optional<DataType> patternArg =
                 CHARACTER_STRING_FAMILY_ARG.inferArgumentType(callContext, 1, throwOnFailure);
-        if (patternArg.isEmpty()) {
+        if (patternArg.isEmpty()
+                || !StrategyUtils.validateLiteralDateTimePattern(
+                        callContext, 1, "TIMESTAMP_LTZ", throwOnFailure)) {
             return Optional.empty();
         }
-
-        if (callContext.isArgumentLiteral(1)) {
-            final Optional<String> patternOpt = callContext.getArgumentValue(1, String.class);
-            if (patternOpt.isEmpty()) {
-                return callContext.fail(throwOnFailure, "Pattern can not be a null literal");
-            }
-            final Optional<String> errorMsg = isPatternInvalid(patternOpt.get());
-            if (errorMsg.isPresent()) {
-                return callContext.fail(
-                        throwOnFailure,
-                        "Invalid pattern for parsing TIMESTAMP_LTZ: %s",
-                        errorMsg.get());
-            }
-        }
-
         return patternArg;
     }
 
@@ -156,16 +142,6 @@ public class ToTimestampLtzInputTypeStrategy implements InputTypeStrategy {
         try {
             ZoneId.of(timezone);
         } catch (DateTimeException e) {
-            return Optional.of(e.getMessage());
-        }
-
-        return Optional.empty();
-    }
-
-    private Optional<String> isPatternInvalid(String pattern) {
-        try {
-            DateTimeFormatter.ofPattern(pattern);
-        } catch (IllegalArgumentException e) {
             return Optional.of(e.getMessage());
         }
 
