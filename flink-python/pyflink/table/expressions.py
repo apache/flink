@@ -326,12 +326,30 @@ def to_date(date_str: Union[str, Expression[str]],
 def to_timestamp(timestamp_str: Union[str, Expression[str]],
                  format: Union[str, Expression[str]] = None) -> Expression:
     """
-    Converts the date time string with the given format (by default: 'yyyy-MM-dd HH:mm:ss')
-    under the 'UTC+0' time zone to a timestamp.
+    Converts a datetime string to a TIMESTAMP without time zone. Returns NULL if an argument
+    is NULL or the string cannot be parsed.
 
-    :param timestamp_str: The date time string
-    :param format: The format of the string
-    :return: The date value with TIMESTAMP type.
+    Supported signatures:
+
+    1. to_timestamp(string) -> TIMESTAMP(3)
+       Parses the string using the default format 'yyyy-MM-dd HH:mm:ss'.
+
+    2. to_timestamp(string, format) -> TIMESTAMP(precision)
+       Parses the string using the given format pattern. The precision is inferred from the
+       longest run of 'S' characters in a literal format (outside quoted literal sections),
+       clamped to [3, 9]. E.g., 'SSS' -> 3, 'SSSSSS' -> 6. A format that is not a literal
+       gives TIMESTAMP(3).
+
+    Example:
+    ::
+
+        >>> to_timestamp('2023-01-01 12:30:00.12345', 'yyyy-MM-dd HH:mm:ss.SSSSS')
+
+    :param timestamp_str: The datetime string to parse.
+    :param format: The format pattern, following Java's `DateTimeFormatter
+        <https://github.com/openjdk/jdk/blob/jdk-11%2B28/src/java.base/share/classes/java/time/format/DateTimeFormatter.java>`_
+        syntax.
+    :return: The timestamp value with TIMESTAMP type.
     """
     if format is None:
         return _unary_op("toTimestamp", timestamp_str)

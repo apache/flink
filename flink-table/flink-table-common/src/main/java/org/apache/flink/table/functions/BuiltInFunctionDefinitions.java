@@ -2659,7 +2659,7 @@ public final class BuiltInFunctionDefinitions {
                     .name("TO_TIMESTAMP")
                     .kind(SCALAR)
                     .inputTypeStrategy(SpecificInputTypeStrategies.TO_TIMESTAMP)
-                    .outputTypeStrategy(explicit(TIMESTAMP(3)))
+                    .outputTypeStrategy(SpecificTypeStrategies.TO_TIMESTAMP)
                     .runtimeClass(
                             "org.apache.flink.table.runtime.functions.scalar.ToTimestampFunction")
                     .build();

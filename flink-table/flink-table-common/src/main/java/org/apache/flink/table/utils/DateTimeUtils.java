@@ -458,9 +458,8 @@ public class DateTimeUtils {
     // Parsing functions
     // --------------------------------------------------------------------------------------------
 
+    /** Parses a timestamp string in the default format, truncating to millisecond precision. */
     public static TimestampData parseTimestampData(String dateStr) throws DateTimeException {
-        // Precision is hardcoded to match signature of TO_TIMESTAMP
-        //  https://issues.apache.org/jira/browse/FLINK-14925
         return parseTimestampData(dateStr, 3);
     }
 
@@ -478,12 +477,7 @@ public class DateTimeUtils {
                         .toInstant());
     }
 
-    /**
-     * Parses a timestamp string with the given format, truncating to millisecond precision.
-     * Precision is hardcoded to match signature of TO_TIMESTAMP.
-     *
-     * @see <a href="https://issues.apache.org/jira/browse/FLINK-14925">FLINK-14925</a>
-     */
+    /** Parses a timestamp string with the given format, truncating to millisecond precision. */
     public static TimestampData parseTimestampData(String dateStr, String format) {
         return parseTimestampData(dateStr, format, 3);
     }
