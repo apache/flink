@@ -2656,8 +2656,7 @@ public final class BuiltInFunctionDefinitions {
 
     public static final BuiltInFunctionDefinition TO_TIMESTAMP =
             BuiltInFunctionDefinition.newBuilder()
-                    .name("toTimestamp")
-                    .sqlName("TO_TIMESTAMP")
+                    .name("TO_TIMESTAMP")
                     .kind(SCALAR)
                     .inputTypeStrategy(
                             or(
@@ -2665,7 +2664,9 @@ public final class BuiltInFunctionDefinitions {
                                     sequence(
                                             logical(LogicalTypeFamily.CHARACTER_STRING),
                                             logical(LogicalTypeFamily.CHARACTER_STRING))))
-                    .outputTypeStrategy(nullableIfArgs(explicit(TIMESTAMP(3))))
+                    .outputTypeStrategy(explicit(TIMESTAMP(3)))
+                    .runtimeClass(
+                            "org.apache.flink.table.runtime.functions.scalar.ToTimestampFunction")
                     .build();
 
     // --------------------------------------------------------------------------------------------
