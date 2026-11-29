@@ -40,6 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -195,6 +196,47 @@ class BinaryStringDataTest {
                 .flatMap(mode -> Arrays.stream(inputs).map(input -> arguments(mode, input)));
     }
 
+    private static BinaryStringData offHeap(String text) {
+        return offHeap(text.getBytes(UTF_8));
+    }
+
+    private static BinaryStringData offHeap(byte[] bytes) {
+        final MemorySegment segment =
+                MemorySegmentFactory.allocateUnpooledOffHeapMemory(bytes.length);
+        segment.put(0, bytes);
+        return BinaryStringData.fromAddress(new MemorySegment[] {segment}, 0, bytes.length);
+    }
+
+    // the UTF-8 bytes of text from offset, in a segment that has bytes before and after them
+    private static BinaryStringData slice(String text, int offset, int numBytes) {
+        return BinaryStringData.fromAddress(
+                new MemorySegment[] {MemorySegmentFactory.wrap(text.getBytes(UTF_8))},
+                offset,
+                numBytes);
+    }
+
+    // text in two segments of its size, with its first cut bytes at the end of the first one, so
+    // cut 0 puts it in the second segment only; the bytes around it are filler
+    private static BinaryStringData inTwoSegments(String text, int cut, String filler) {
+        return inTwoSegments(text.getBytes(UTF_8), cut, filler.getBytes(UTF_8));
+    }
+
+    private static BinaryStringData inTwoSegments(byte[] bytes, int cut, byte[] fillerBytes) {
+        final int size = bytes.length;
+        final byte[] all = new byte[2 * size];
+        for (int i = 0; i < all.length; i++) {
+            all[i] = fillerBytes[i % fillerBytes.length];
+        }
+        System.arraycopy(bytes, 0, all, size - cut, size);
+        return BinaryStringData.fromAddress(
+                new MemorySegment[] {
+                    MemorySegmentFactory.wrap(Arrays.copyOfRange(all, 0, size)),
+                    MemorySegmentFactory.wrap(Arrays.copyOfRange(all, size, 2 * size))
+                },
+                size - cut,
+                size);
+    }
+
     /** Decodes UTF-8 bytes through one of the {@link StringUtf8Utils#decodeUTF8} entry points. */
     @FunctionalInterface
     private interface Utf8Decoder {
@@ -287,22 +329,6 @@ class BinaryStringDataTest {
             // no heap array, so the ASCII check is skipped
             assertThat(offHeap("hello world").numChars()).isEqualTo(11);
             assertThat(offHeap("hello world¡").numChars()).isEqualTo(12);
-        }
-
-        private BinaryStringData offHeap(String text) {
-            final byte[] bytes = text.getBytes(UTF_8);
-            final MemorySegment segment =
-                    MemorySegmentFactory.allocateUnpooledOffHeapMemory(bytes.length);
-            segment.put(0, bytes);
-            return BinaryStringData.fromAddress(new MemorySegment[] {segment}, 0, bytes.length);
-        }
-
-        // the UTF-8 bytes of text from offset, in a segment that has bytes before and after them
-        private BinaryStringData slice(String text, int offset, int numBytes) {
-            return BinaryStringData.fromAddress(
-                    new MemorySegment[] {MemorySegmentFactory.wrap(text.getBytes(UTF_8))},
-                    offset,
-                    numBytes);
         }
 
         @ParameterizedTest(name = "{0}")
@@ -448,6 +474,7 @@ class BinaryStringDataTest {
 
     @Nested
     @DisplayName("Search")
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
     class Search {
 
         @ParameterizedTest(name = "{0}")
@@ -505,6 +532,126 @@ class BinaryStringDataTest {
             assertThat(fromString(mode, "数据砖头").indexOf(fromString(mode, "数"), 3)).isEqualTo(-1);
             assertThat(fromString(mode, "数据砖头").indexOf(fromString(mode, "数"), 0)).isZero();
             assertThat(fromString(mode, "数据砖头").indexOf(fromString(mode, "头"), 0)).isEqualTo(3);
+        }
+
+        // texts longer than a word, so that the search goes through whole words; the needle,
+        // the text and the start of the search for each case
+        Stream<Arguments> longSearches() {
+            return Stream.of(
+                    arguments("abc", "abababababababababababababc", 0),
+                    arguments("abd", "abababababababababababababc", 0),
+                    // a negative start is the start of the text
+                    arguments("abc", "abababababababababababababc", -5),
+                    arguments("y", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxy", 0),
+                    arguments("world", "hello world, hello world", 7),
+                    arguments("xyz", "数据砖头数据砖头数据砖头xyz", 0),
+                    arguments("数据", "数据砖头数据砖头数据砖头", 5),
+                    arguments("abc", "ab数据ab数据ab数据abc", 3),
+                    // a match would end after the text
+                    arguments("aab", "xxxxxxxxxxxxxxxa", 0),
+                    arguments("aaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", 0),
+                    // characters above U+FFFF are 4 bytes and one character
+                    arguments("b", "😀a😀😀😀😀😀😀b", 0),
+                    arguments("😀b", "a😀😀😀😀😀😀😀😀b", 3),
+                    arguments("xyz", "abcdefghij😀klmnop😀xyz", 0));
+        }
+
+        // the needle before and after the text must not be found
+        @ParameterizedTest(name = "{0} in {1} from {2}")
+        @MethodSource("longSearches")
+        void searchInSlicedText(String needle, String text, int from) {
+            final int pad = needle.getBytes(UTF_8).length;
+            final BinaryStringData sliced =
+                    slice(needle + text + needle, pad, text.getBytes(UTF_8).length);
+            checkSearch(sliced, BinaryStringData.fromString(needle), needle, text, from);
+        }
+
+        @ParameterizedTest(name = "{0} in {1} from {2}")
+        @MethodSource("longSearches")
+        void searchInOffHeapText(String needle, String text, int from) {
+            checkSearch(offHeap(text), BinaryStringData.fromString(needle), needle, text, from);
+        }
+
+        // every split of the text, with copies of the needle around it that must not be found;
+        // a cut of the text's length is the text in one segment
+        @ParameterizedTest(name = "{0} in {1} from {2}")
+        @MethodSource("longSearches")
+        void searchInTextOverTwoSegments(String needle, String text, int from) {
+            final BinaryStringData sub = BinaryStringData.fromString(needle);
+            for (int cut = 0; cut <= text.getBytes(UTF_8).length; cut++) {
+                checkSearch(
+                        inTwoSegments(text, cut, needle), sub, needle, text, from, "cut " + cut);
+            }
+        }
+
+        // every split of the needle, searched for in a text in one segment
+        @ParameterizedTest(name = "{0} in {1} from {2}")
+        @MethodSource("longSearches")
+        void searchForNeedleOverTwoSegments(String needle, String text, int from) {
+            final BinaryStringData str = BinaryStringData.fromString(text);
+            for (int cut = 0; cut <= needle.getBytes(UTF_8).length; cut++) {
+                checkSearch(str, inTwoSegments(needle, cut, "#"), needle, text, from, "cut " + cut);
+            }
+        }
+
+        @Test
+        void indexOfSkipsMatchInsideCharacter() {
+            // 0xA4 is the second byte of '¤' (C2 A4); alone, it counts as one character
+            final byte[] bytes = new byte[17];
+            for (int i = 0; i < 16; i += 2) {
+                bytes[i] = (byte) 0xC2;
+                bytes[i + 1] = (byte) 0xA4;
+            }
+            bytes[16] = (byte) 0xA4;
+            final BinaryStringData needle = fromBytes(new byte[] {(byte) 0xA4});
+            checkSkipsMatchInsideCharacter(fromBytes(bytes), needle, "one segment");
+            checkSkipsMatchInsideCharacter(offHeap(bytes), needle, "off-heap");
+            for (int cut = 0; cut <= bytes.length; cut++) {
+                checkSkipsMatchInsideCharacter(
+                        inTwoSegments(bytes, cut, new byte[] {'#'}), needle, "cut " + cut);
+            }
+        }
+
+        @Test
+        void indexOfInEmptyOffHeapText() {
+            // the off-heap segment has no bytes
+            final BinaryStringData empty = offHeap("");
+            assertThat(empty.indexOf(BinaryStringData.fromString("a"), 0)).isEqualTo(-1);
+            assertThat(empty.indexOf(BinaryStringData.fromString(""), 0)).isZero();
+        }
+
+        private void checkSkipsMatchInsideCharacter(
+                BinaryStringData str, BinaryStringData needle, String description) {
+            assertThat(str.indexOf(needle, 0)).as(description).isEqualTo(8);
+            assertThat(str.contains(needle)).as(description).isTrue();
+        }
+
+        private void checkSearch(
+                BinaryStringData str, BinaryStringData sub, String needle, String text, int from) {
+            checkSearch(str, sub, needle, text, from, "");
+        }
+
+        // the expected results come from String, with indices in code points, as
+        // BinaryStringData counts characters
+        private void checkSearch(
+                BinaryStringData str,
+                BinaryStringData sub,
+                String needle,
+                String text,
+                int from,
+                String description) {
+            // indexOf starts at the start of the text for a negative from, and finds nothing after
+            // its end
+            final int start = Math.min(Math.max(from, 0), text.codePointCount(0, text.length()));
+            final int index = text.indexOf(needle, text.offsetByCodePoints(0, start));
+            assertThat(str.indexOf(sub, from))
+                    .as(description)
+                    .isEqualTo(index < 0 ? -1 : text.codePointCount(0, index));
+            assertThat(str.contains(sub)).as(description).isEqualTo(text.contains(needle));
+            assertThat(splitByWholeSeparatorPreserveAllTokens(str, sub))
+                    .as(description)
+                    .extracting(BinaryStringData::toString)
+                    .containsExactly(text.split(Pattern.quote(needle), -1));
         }
     }
 

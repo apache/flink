@@ -94,8 +94,29 @@ class SwarUtilsTest {
                 .isFalse();
     }
 
+    // the other bytes differ from b in the lowest bit, as the byte after a match, which the word
+    // check can flag too
+    @ParameterizedTest
+    @MethodSource("searchedBytesAtEveryIndex")
+    void testIndexOf(byte b, int index) {
+        final byte[] bytes = filled((byte) (b ^ 1));
+        bytes[index] = b;
+        bytes[LENGTH - 1] = b;
+        assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, b)).isEqualTo(index);
+        assertThat(SwarUtils.indexOf(bytes, index + 1, LENGTH, b))
+                .isEqualTo(index == LENGTH - 1 ? -1 : LENGTH - 1);
+        assertThat(SwarUtils.indexOf(bytes, 0, index, b)).isEqualTo(-1);
+        assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, (byte) (b ^ 2))).isEqualTo(-1);
+    }
+
     static IntStream indices() {
         return IntStream.range(0, LENGTH);
+    }
+
+    // bytes of 0x80 and above are negative as Java bytes
+    static Stream<Arguments> searchedBytesAtEveryIndex() {
+        return atEveryIndex(
+                (byte) 0x00, (byte) 'x', (byte) 0x7F, (byte) 0x80, (byte) 0xA4, (byte) 0xFF);
     }
 
     static Stream<Arguments> escapesAtEveryIndex() {

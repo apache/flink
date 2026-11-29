@@ -35,6 +35,10 @@ public final class SwarUtils {
     private static final VarHandle LONG_VIEW =
             MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.nativeOrder());
 
+    // Little-endian, so that the lowest match bit of a word is the first matching byte.
+    private static final VarHandle LONG_VIEW_LE =
+            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+
     private static final long ONES = 0x0101010101010101L;
     private static final long HIGH_BITS = 0x8080808080808080L;
 
@@ -56,6 +60,23 @@ public final class SwarUtils {
             i++;
         }
         return i - offset;
+    }
+
+    /** The index of the first {@code b} in {@code bytes[from, end)}, or -1. */
+    public static int indexOf(byte[] bytes, int from, int end, byte b) {
+        int i = from;
+        for (; end - i >= Long.BYTES; i += Long.BYTES) {
+            final long found = hasByte((long) LONG_VIEW_LE.get(bytes, i), b);
+            if (found != 0) {
+                return i + (Long.numberOfTrailingZeros(found) >>> 3);
+            }
+        }
+        for (; i < end; i++) {
+            if (bytes[i] == b) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
