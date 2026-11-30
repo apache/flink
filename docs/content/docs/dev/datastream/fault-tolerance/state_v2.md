@@ -123,21 +123,20 @@ The return bype is T. It provides multiple methods to handle the result, listed 
 
 Those methods are similar to the corresponding ones of the `CompletableFuture`. Besides these methods,
 keep in mind that `StateFuture` does not provide a `get()` method to block the current thread until the
-state access is done. This is because blocking the current thread may cause recursive blocking. The 
-`StateFuture<T>` also provides conditional version of `thenAccept`, `thenApply`, `thenCompose` and `thenCombine`,
-which is for the case that the state access is done and the following logic will be split into two branches
-based on the result of the state access. The conditional version of those methods are `thenConditionallyAccept`,
-`thenConditionallyApply`, `thenConditionallyCompose` and `thenConditionallyCombine`.
+state access is done. This is because blocking the current thread may cause recursive blocking.
 
-`StateIterator<T>` is an iterator that can be used to iterate over the elements of a state. It provides
-the following methods:
-* `boolean isEmpty()` : A synchronous method returns a `true` if the iterator has no elements, and `false` otherwise.
-* `StateFuture<Void> onNext(Consumer<T>)` : This method takes a `Consumer` that will be called with the next element
-  when the state access is done. It returns a `StateFuture<Void>`, which will be finished when the `Consumer` is done.
-  Also, a function version of `onNext` is provided, which is `StateFuture<Collection<R>> onNext(Function<T, R>)`. This method
-  takes a `Function` that will be called with the next element when the state access is done. The return value of the function 
-  will be collected and returned as a collection of the following `StateFuture`, which will be
-  finished when the `Function` is done.
+Use `thenConditionallyAccept`, `thenConditionallyApply`, or
+`thenConditionallyCompose` to choose a callback based on a predicate on the result.
+To combine two futures, use `thenCombine`.
+
+`StateIterator<T>` provides the following methods to iterate over state entries.
+
+* `isEmpty()` returns whether the iterator is empty.
+* `onNext` with a `ThrowingConsumer` calls the consumer once for each element. The returned
+  `StateFuture<Void>` completes when iteration finishes.
+* `onNext` with a `FunctionWithException` takes a callback that returns a `StateFuture` for
+  each element. The returned `StateFuture<Collection<R>>` completes when iteration finishes
+  and all the callback futures complete. Its collection contains their results.
 
 We also provide a `StateFutureUtils` class that contains some utility methods to handle `StateFuture`s.
 These methods are:
