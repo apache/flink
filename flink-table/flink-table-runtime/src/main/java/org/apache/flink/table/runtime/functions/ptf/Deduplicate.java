@@ -64,44 +64,30 @@ public class Deduplicate extends BuiltInSpecializedFunction {
                 CallContextUtils.getTableSemanticsOrThrow(callContext, ARG_INPUT);
         final ChangelogMode inputMode =
                 tableSemantics.changelogMode().orElseThrow(IllegalStateException::new);
-        if (!inputMode.containsOnly(RowKind.INSERT)) {
-            return specializeUpdating(context, tableSemantics, inputMode);
-        }
-
-        final boolean isKeepFirst = DeduplicateDefinition.keep(callContext) == Keep.FIRST;
-
-        if (isKeepFirst) {
-            final boolean hasSequenceBy =
-                    DeduplicateDefinition.sequenceByOutputIndices(callContext).length > 0;
-            if (!hasSequenceBy) {
-                return new DeduplicateEmitOnceFunction(context);
-            } else {
-                return new DeduplicateCurrentRowFunction(context);
-            }
-        } else {
-            return new DeduplicateCurrentRowFunction(context);
-        }
-    }
-
-    private static UserDefinedFunction specializeUpdating(
-            final SpecializedContext context,
-            final TableSemantics tableSemantics,
-            final ChangelogMode inputMode) {
-        if (!isPartitionByUpsertKey(tableSemantics)) {
-            return new DeduplicateLiveRowsFunction(context);
-        }
         final ChangelogMode outputMode =
-                context.getCallContext()
-                        .getOutputChangelogMode()
-                        .orElseThrow(IllegalStateException::new);
+                callContext.getOutputChangelogMode().orElseThrow(IllegalStateException::new);
+
+        final boolean isInsertOnly = inputMode.containsOnly(RowKind.INSERT);
+        final boolean isKeepFirst = DeduplicateDefinition.keep(callContext) == Keep.FIRST;
+        final boolean hasSequenceBy =
+                DeduplicateDefinition.sequenceByOutputIndices(callContext).length > 0;
+        final boolean hasOneRowPerKey = isPartitionByUpsertKey(tableSemantics);
         final boolean needsUpdateBefore =
                 outputMode.contains(RowKind.UPDATE_BEFORE)
                         && !inputMode.contains(RowKind.UPDATE_BEFORE);
         final boolean needsFullDeletes = inputMode.keyOnlyDeletes() && !outputMode.keyOnlyDeletes();
-        if (needsUpdateBefore || needsFullDeletes) {
-            return new DeduplicateKeyedRowFunction(context);
+
+        if (isInsertOnly) {
+            return isKeepFirst && !hasSequenceBy
+                    ? new DeduplicateEmitOnceFunction(context)
+                    : new DeduplicateCurrentRowFunction(context);
         }
-        return new DeduplicatePassThroughFunction(context);
+        if (hasOneRowPerKey) {
+            return needsUpdateBefore || needsFullDeletes
+                    ? new DeduplicateKeyedRowFunction(context)
+                    : new DeduplicatePassThroughFunction(context);
+        }
+        return new DeduplicateLiveRowsFunction(context);
     }
 
     /** Returns whether the PARTITION BY columns contain an upsert key of the input. */
