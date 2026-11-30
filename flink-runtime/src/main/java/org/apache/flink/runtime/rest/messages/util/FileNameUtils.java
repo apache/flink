@@ -18,6 +18,9 @@
 
 package org.apache.flink.runtime.rest.messages.util;
 
+import org.apache.flink.runtime.rest.messages.ConversionException;
+
+import java.io.File;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -40,6 +43,19 @@ public final class FileNameUtils {
             return false;
         }
         return fileName != null && fileName.toString().equals(name);
+    }
+
+    /**
+     * Returns {@code value} if the last path segment is a valid plain file name.
+     *
+     * @throws ConversionException if {@code value} fails {@link #isPlainFileName(String)}
+     */
+    public static String checkFileName(final String key, final String value)
+            throws ConversionException {
+        if (!isPlainFileName(new File(value).getName())) {
+            throw new ConversionException(String.format("%s must name a file (%s)", key, value));
+        }
+        return value;
     }
 
     private FileNameUtils() {}

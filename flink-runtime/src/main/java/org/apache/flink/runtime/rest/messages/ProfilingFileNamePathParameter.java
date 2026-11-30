@@ -21,8 +21,6 @@ package org.apache.flink.runtime.rest.messages;
 import org.apache.flink.runtime.rest.handler.cluster.JobManagerProfilingFileHandler;
 import org.apache.flink.runtime.rest.messages.util.FileNameUtils;
 
-import java.io.File;
-
 /** Parameters used by {@link JobManagerProfilingFileHandler}. */
 public class ProfilingFileNamePathParameter extends MessagePathParameter<String> {
 
@@ -34,10 +32,7 @@ public class ProfilingFileNamePathParameter extends MessagePathParameter<String>
 
     @Override
     protected String convertFromString(String value) throws ConversionException {
-        if (!FileNameUtils.isPlainFileName(new File(value).getName())) {
-            throw new ConversionException(String.format("%s must name a file (%s)", KEY, value));
-        }
-        return value;
+        return FileNameUtils.checkFileName(KEY, value);
     }
 
     @Override
