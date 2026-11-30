@@ -41,7 +41,7 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * {@code kept} state.
  */
 @Internal
-public class DeduplicateCurrentRowFunction extends DeduplicateRowFunctionBase {
+public class DeduplicateCurrentRowFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 

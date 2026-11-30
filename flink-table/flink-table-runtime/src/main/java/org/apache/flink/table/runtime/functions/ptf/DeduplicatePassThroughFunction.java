@@ -36,7 +36,7 @@ import java.util.LinkedHashMap;
  * to another key.
  */
 @Internal
-public class DeduplicatePassThroughFunction extends DeduplicateRowFunctionBase {
+public class DeduplicatePassThroughFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
