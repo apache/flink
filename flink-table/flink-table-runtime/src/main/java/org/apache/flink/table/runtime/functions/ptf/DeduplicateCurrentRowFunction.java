@@ -82,8 +82,9 @@ public class DeduplicateCurrentRowFunction extends DeduplicateFunctionBase {
             return;
         }
         if (replacesCurrent(input, current)) {
-            final BinaryRowData candidate = toStateRow(input);
-            if (!candidate.equals(current)) {
+            final BinaryRowData row = toBinaryRow(input);
+            if (!isSameAsStateRow(row, current)) {
+                final BinaryRowData candidate = copyAsStateRow(row);
                 currentState.setValue(candidate);
                 if (isUpdateBeforeEmitted) {
                     emit(RowKind.UPDATE_BEFORE, current);
