@@ -98,6 +98,9 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         final BinaryRowData row = toStateRow(input);
         final RowData current = currentState.getValue();
         final RowKind kind = input.getRowKind();
+        if (isTtlEnabled && current != null) {
+            currentState.setValue(current);
+        }
         if (kind == RowKind.INSERT || kind == RowKind.UPDATE_AFTER) {
             add(rows, currentState, arrivalState, row, current);
         } else {
@@ -133,8 +136,6 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
                 emit(RowKind.UPDATE_BEFORE, current);
             }
             emit(RowKind.UPDATE_AFTER, row);
-        } else if (isTtlEnabled) {
-            currentState.setValue(current);
         }
     }
 
@@ -157,9 +158,6 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         final long count = entry.getLong(COUNT);
         if (count > 1) {
             rows.put(row, GenericRowData.of(count - 1, entry.getLong(ARRIVAL)));
-            if (isTtlEnabled && current != null) {
-                currentState.setValue(current);
-            }
             return;
         }
         rows.remove(row);

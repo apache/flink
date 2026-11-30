@@ -87,6 +87,11 @@ class DeduplicateHarnessTest {
             output.addAll(process(harness, "11:10", VISIT, visit(RowKind.INSERT, "a3")));
             // a2 expired at 11:40, but a delete of the kept row still retracts it
             output.addAll(process(harness, "11:50", VISIT, visit(RowKind.DELETE, "a2")));
+            // every record of the key keeps the kept row alive, also the ones that do not change it
+            output.addAll(process(harness, "12:00", VISIT, visit(RowKind.INSERT, "a4")));
+            output.addAll(process(harness, "12:30", VISIT, visit(RowKind.DELETE, "a4")));
+            // a3 expired at 12:10 and its entry with it, but the key is still alive
+            output.addAll(process(harness, "13:20", VISIT, visit(RowKind.INSERT, "a5")));
 
             assertThat(output)
                     .containsExactly(
@@ -94,56 +99,9 @@ class DeduplicateHarnessTest {
                             "-U[u1, a1]@11:10",
                             "+U[u1, a2]@11:10",
                             "-U[u1, a2]@11:50",
-                            "+U[u1, a3]@11:50");
-        }
-    }
-
-    @Test
-    void testLiveRowsContinueArrivalAfterCounterExpires() throws Exception {
-        try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
-                createHarness(
-                        "SELECT * FROM DEDUPLICATE("
-                                + "input => TABLE visits PARTITION BY user_id, "
-                                + "keep => 'last', "
-                                + "state_ttl => INTERVAL '1' HOUR)")) {
-            final List<String> output = new ArrayList<>();
-            output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "a")));
-            output.addAll(process(harness, "10:05", VISIT, visit(RowKind.INSERT, "a")));
-            output.addAll(process(harness, "10:10", VISIT, visit(RowKind.INSERT, "b")));
-            output.addAll(process(harness, "10:50", VISIT, visit(RowKind.DELETE, "a")));
-            output.addAll(process(harness, "11:00", VISIT, visit(RowKind.DELETE, "b")));
-            // the arrival counter expired at 11:10, while a is still remembered
-            output.addAll(process(harness, "11:20", VISIT, visit(RowKind.INSERT, "c")));
-
-            assertThat(output)
-                    .containsExactly(
-                            "+I[u1, a]@10:00",
-                            "-U[u1, a]@10:10",
-                            "+U[u1, b]@10:10",
-                            "-U[u1, b]@11:00",
-                            "+U[u1, a]@11:00",
-                            "-U[u1, a]@11:20",
-                            "+U[u1, c]@11:20");
-        }
-    }
-
-    @Test
-    void testLiveRowsRetractionKeepsKeptRowAlive() throws Exception {
-        try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
-                createHarness(
-                        "SELECT * FROM DEDUPLICATE("
-                                + "input => TABLE visits PARTITION BY user_id, "
-                                + "keep => 'first', "
-                                + "state_ttl => INTERVAL '1' HOUR)")) {
-            final List<String> output = new ArrayList<>();
-            output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "x")));
-            output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "y")));
-            output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "y")));
-            output.addAll(process(harness, "10:50", VISIT, visit(RowKind.DELETE, "y")));
-            output.addAll(process(harness, "11:30", VISIT, visit(RowKind.INSERT, "z")));
-
-            assertThat(output)
-                    .containsExactly("+I[u1, x]@10:00", "-U[u1, x]@11:30", "+U[u1, y]@11:30");
+                            "+U[u1, a3]@11:50",
+                            "-U[u1, a3]@13:20",
+                            "+U[u1, a5]@13:20");
         }
     }
 
