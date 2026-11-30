@@ -829,6 +829,21 @@ variant:
     page: xml-string
 
 structured:
+  - sql: tableName.compositeType.field
+    table: |
+      COMPOSITE.get(STRING)
+      COMPOSITE.get(INT)
+    page: field-access
+  - sql: tableName.compositeType.*
+    table: ANY.flatten()
+    page: flatten
+
+  - sql: OBJECT_OF(className, [key, value [, key, value , ...]])
+    table: objectOf(STRING, Object...)
+    page: object-of
+  - sql: OBJECT_UPDATE(object, key, value [, key, value , ...])
+    table: OBJECT.objectUpdate(key, value [, key, value , ...])
+    page: object-update
   - sql: |
       **implicit** constructor with parenthesis 
       
@@ -838,62 +853,7 @@ structured:
       
       ROW(value1 [, value2]*)
     table: row(ANY1, ANY2, ...)
-    description: |
-      Returns a row created from a list of values (value1, value2,...).
-
-      The implicit row constructor requires at least two fields. The explicit row constructor can deal with an arbitrary number of fields. Both of them support arbitrary expressions as fields.
-  - sql: OBJECT_OF(className, [key, value [, key, value , ...]])
-    table: objectOf(STRING, Object...)
-    description: |
-      Creates a structured object from a list of key-value pairs.
-      
-      This function creates an instance of a structured type identified by the given class name.
-      The structured type is created by providing alternating key-value pairs where keys must be
-      string literals and values can be arbitrary expressions.
-      
-      Note: The class name is only used for distinguishing two structured types with identical fields.
-      Structured types are internally handled with suitable data structures. Thus, serialization and equality checks are managed by the system.
-      In Table API and UDF calls, the system will attempt to resolve the class name to an actual implementation class.
-      In this case the class name needs to be present in the user classpath. If resolution fails, Row is used as a fallback.
-
-      ```sql
-      -- Creates a User object with complex fields "name", "age", and "address"
-      OBJECT_OF('com.example.User', 'name', 'Bob', 'age', 21, 'address', OBJECT_OF('com.example.Address', 'street', 'primary', 'city', 'Berlin'))
-      ```
-  - sql: tableName.compositeType.field
-    table: |
-      COMPOSITE.get(STRING)
-      COMPOSITE.get(INT)
-    description: Returns the value of a field from a Flink composite type (e.g., Tuple, POJO) by name.
-  - sql: tableName.compositeType.*
-    table: ANY.flatten()
-    description: Returns a flat representation of a Flink composite type (e.g., Tuple, POJO) that converts each of its direct subtype into a separate field. In most cases the fields of the flat representation are named similarly to the original fields but with a dollar separator (e.g., mypojo$mytuple$f0).
-
-  - sql: OBJECT_UPDATE(object, key, value [, key, value , ...])
-    table: OBJECT.objectUpdate(key, value [, key, value , ...])
-    description: |
-      Updates existing fields in a structured object by providing key-value pairs.
-      
-      This function takes a structured object and updates specified fields with new values.
-      The keys must be string literals that correspond to existing fields in the structured type.
-      If a key does not exist in the input object, an exception will be thrown.
-      
-      The function expects alternating key-value pairs where keys are field names (non-null strings) 
-      and values are the new values for those fields. At least one key-value pair must be provided.
-      The total number of arguments must be odd (object + pairs of key-value arguments).
-      
-      The result type is the same structured type class, with the specified fields
-      updated to their new values.
-      
-      ```sql
-      -- Update the 'name' field of a user object
-      OBJECT_UPDATE(OBJECT_OF('com.example.User', 'name', 'Bob', 'age', 14), 'name', 'Alice')
-      -- Returns: User{name='Alice', age=14}
-      
-      -- Update multiple fields
-      OBJECT_UPDATE(OBJECT_OF('com.example.User', 'name', 'Bob', 'age', 14), 'name', 'Alice', 'age', 30)
-      -- Returns: User{name='Alice', age=30}
-      ```
+    page: row-constructor
 
 grouping:
   - sql: GROUP_ID()

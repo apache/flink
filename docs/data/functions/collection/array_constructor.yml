@@ -41,6 +41,7 @@ see_also:
   - {name: ARRAY subscript, ref: collection/array-subscript}
   - {name: CARDINALITY, ref: collection/cardinality}
   - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: ROW constructor, ref: row-and-structured-types/row-constructor}
 
 examples:
   - title: Build an array from columns
