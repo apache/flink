@@ -21,11 +21,14 @@ package org.apache.flink.architecture.rules;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.junit.ArchTest;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
-import static com.tngtech.archunit.lang.conditions.ArchConditions.be;
+import static com.tngtech.archunit.lang.ConditionEvent.createMessage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.freeze.FreezingArchRule.freeze;
 
@@ -39,12 +42,25 @@ public class BanJunit4Rules {
 
     // Catches tests that get JUnit 4 through a base class such as TestLogger without referencing
     // JUnit 4 themselves.
-    private static final DescribedPredicate<JavaClass> SUBCLASS_OF_JUNIT4_CLASS =
-            DescribedPredicate.describe(
-                    "a subclass of a class that depends on JUnit 4",
-                    clazz ->
+    private static final ArchCondition<JavaClass> EXTEND_A_CLASS_THAT_DEPENDS_ON_JUNIT4 =
+            new ArchCondition<JavaClass>("extend a class that depends on JUnit 4") {
+                @Override
+                public void check(JavaClass clazz, ConditionEvents events) {
+                    final boolean extendsJunit4Class =
                             clazz.getAllRawSuperclasses().stream()
-                                    .anyMatch(BanJunit4Rules::dependsOnJunit4));
+                                    .anyMatch(BanJunit4Rules::dependsOnJunit4);
+                    final String message =
+                            extendsJunit4Class
+                                    ? "extends <"
+                                            + clazz.getRawSuperclass().get().getName()
+                                            + ">, which brings in JUnit 4"
+                                    : "does not extend a class that depends on JUnit 4";
+                    // noClasses() inverts the events, so a satisfied event is the one reported.
+                    events.add(
+                            new SimpleConditionEvent(
+                                    clazz, extendsJunit4Class, createMessage(clazz, message)));
+                }
+            };
 
     @ArchTest
     public static final ArchRule NO_NEW_ADDED_JUNIT4_TEST_RULE =
@@ -54,7 +70,7 @@ public class BanJunit4Rules {
                             .resideInAPackage("org.apache.flink..")
                             .should()
                             .dependOnClassesThat(JUNIT4_CLASSES)
-                            .orShould(be(SUBCLASS_OF_JUNIT4_CLASS))
+                            .orShould(EXTEND_A_CLASS_THAT_DEPENDS_ON_JUNIT4)
                             .as("Junit4 is forbidden, please use Junit5 instead"));
 
     private static boolean dependsOnJunit4(JavaClass clazz) {
