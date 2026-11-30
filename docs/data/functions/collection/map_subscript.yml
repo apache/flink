@@ -1,0 +1,86 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP subscript
+summary: Returns the value of a key in a map.
+
+syntax:
+  sql: m[key_expr]
+  java: $("m").at(keyExpr)
+  python: col("m").at(key_expr)
+
+arguments:
+  - name: m
+    type: A map
+    required: true
+    description: The map to read from.
+  - name: key_expr
+    type: A value of the same kind as the keys of `m`
+    required: true
+    description: The key to look up, such as a number for numeric keys or a string for string keys.
+
+returns:
+  description: The value of `key_expr` in `m`.
+  nulls: Returns NULL if `m` or `key_expr` is NULL, if `m` has no key `key_expr`, or if its value is NULL.
+  type: The value type of `m`, nullable.
+
+notes:
+  - If `m` holds a key twice, which the MAP constructor allows for keys that are equal only at runtime, the first of their values comes back.
+  - In SQL, a `DECIMAL` `key_expr` on a map with keys of another numeric type fails the query, and so does a key of another numeric type on a map with `DECIMAL` keys, such as `m[1]`. Cast `key_expr` to the key type of `m` first. In the Table API, `key_expr` is cast to the key type of `m` instead, as in MAP_CONTAINS_KEY.
+
+see_also:
+  - {name: ARRAY subscript, ref: collection/array-subscript}
+  - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: MAP_CONTAINS_KEY, ref: collection/map-contains-key}
+  - {name: VARIANT subscript, ref: variant/variant-subscript}
+
+examples:
+  - title: Look up a key
+    description: The value of `b` is NULL in the second map, and the third map has no key `b`. Both return NULL.
+    sql: |
+      SELECT m, m['b'] AS `m['b']`
+      FROM (VALUES (MAP['a', 1, 'b', 2]), (MAP['a', 3, 'b', CAST(NULL AS INT)]), (MAP['a', 5])) AS t(m);
+    result: |
+      | m             | m['b'] |
+      |---------------|--------|
+      | {a=1, b=2}    | 2      |
+      | {a=3, b=NULL} | NULL   |
+      | {a=5}         | NULL   |
+
+  - title: A key from a column
+    description: The key can be any expression of the key type.
+    sql: |
+      SELECT m, k, m[k] AS `m[k]`
+      FROM (VALUES
+        (MAP['color', 'red', 'fit', CAST(NULL AS STRING)], 'color'),
+        (MAP['color', 'blue', 'fit', 'slim'], 'fit')) AS t(m, k);
+    result: |
+      | m                      | k     | m[k] |
+      |------------------------|-------|------|
+      | {color=red, fit=NULL}  | color | red  |
+      | {color=blue, fit=slim} | fit   | slim |
+
+  - title: Nested maps
+    description: Chain a subscript with another subscript.
+    sql: |
+      SELECT m, m['dims']['w'] AS `m['dims']['w']`
+      FROM (VALUES (MAP['dims', MAP['w', 10, 'h', 20]]), (MAP['dims', MAP['w', 30, 'h', CAST(NULL AS INT)]])) AS t(m);
+    result: |
+      | m                     | m['dims']['w'] |
+      |-----------------------|----------------|
+      | {dims={w=10, h=20}}   | 10             |
+      | {dims={w=30, h=NULL}} | 30             |

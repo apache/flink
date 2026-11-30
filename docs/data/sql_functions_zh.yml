@@ -700,127 +700,92 @@ conversion:
 collection:
   - sql: ARRAY '[' value1 [, value2 ]* ']'
     table: array(ANY1, ANY2, ...)
-    description: 返回从值列表 (value1, value2, ...) 创建的数组。
-  - sql: CARDINALITY(array)
-    table: ARRAY.cardinality()
-    description: 返回数组中元素的数量。
+    page: array-constructor
   - sql: array '[' INT ']'
     table: ARRAY.at(INT)
-    description: 返回数组中 INT 位置的元素。索引从 1 开始。
-  - sql: ELEMENT(array)
-    table: ARRAY.element()
-    description: 返回数组的唯一元素（其基数应为 1）；如果数组为空，则返回 `NULL`。如果数组有多个元素，则抛出异常。
-  - sql: MAP '[' value1, value2 [, value3, value4 ]* ']'
-    table: map(ANY1, ANY2, ANY3, ANY4, ...)
-    description: 返回从键值对列表 ((value1, value2), (value3, value4), ...) 创建的 map。
-  - sql: CARDINALITY(map)
-    table: MAP.cardinality()
-    description: 返回 map 中的 entries 数量。
-  - sql: map '[' value ']'
-    table: MAP.at(ANY)
-    description: 返回 map 中指定 key 对应的值。
+    page: array-subscript
   - sql: ARRAY_APPEND(array, element)
     table: array.arrayAppend(element)
-    description: Appends an element to the end of the array and returns the result. If the array itself is null, the function will return null. If an element to add is null, the null element will be added to the end of the array.
-  - sql: ARRAY_CONTAINS(haystack, needle)
-    table: haystack.arrayContains(needle)
-    description: 返回是否数组 haystack 中包含指定元素 needle。支持检查数组中是否存在 null。 如果数组本身是null，函数会返回 null。如果需要，指定元素会隐式转换为数组的元素类型。
-  - sql: ARRAY_DISTINCT(haystack)
-    table: haystack.arrayDistinct()
-    description: 返回没有重复元素的新数组。如果数组本身是null，函数会返回 null。函数会保留数组中元素的顺序。
-  - sql: ARRAY_POSITION(haystack, needle)
-    table: haystack.arrayPosition(needle)
-    description: 返回数组中第一次出现 needle 元素的位置，返回类型为 int。如果数组中不存在该元素则返回 0。如果两个参数中任何一个参数为 null，则返回 null。序号不是从 0 开始，而是从 1 开始，第一个元素的序号为 1。
-  - sql: ARRAY_PREPEND(array, element)
-    table: array.arrayPrepend(element)
-    description: Appends an element to the beginning of the array and returns the result. If the array itself is null, the function will return null. If an element to add is null, the null element will be added to the beginning of the array.
-  - sql: ARRAY_REMOVE(haystack, needle)
-    table: haystack.arrayRemove(needle)
-    description: 删除数组中所有和元素 needle 相等的元素。如果数组是 null，则返回 null。函数会保留数组中元素的顺序。
-  - sql: ARRAY_REVERSE(haystack)
-    table: haystack.arrayReverse()
-    description: 翻转并返回数组 haystack。 如果数组是 null，则返回 null。
-  - sql: ARRAY_SLICE(array, start_offset[, end_offset])
-    table: array.arraySlice(start_offset[, end_offset])
-    description: 返回输入数组的子数组，位于“start_offset”和“end_offset”之间
-      包含“start_offset”和“end_offset”）。偏移量从 1 开始，但 0 也被视为数组的开头。正值从数组开头开始计数，
-      负值从数组末尾开始计数。如果省略“end_offset”，则该偏移量将被视为数组的长度。如果“start_offset”在
-      “end_offset”之后或者两者都超出数组范围，则将返回空数组。如果任何输入为 null，则返回 null。
-  - sql: ARRAY_UNION(array1, array2)
-    table: haystack.arrayUnion(array)
-    description: 返回由 array1 和 array2 的全部元素构成的数组，不包含重复元素。如果任意一个数组是 null，该函数返回 null。
+    page: array-append
   - sql: ARRAY_CONCAT(array1, ...)
     table: array1.arrayConcat(...)
-    description: 返回一个数组，该数组是连接至少一个数组的结果。该数组包含第一个数组中的所有元素，然后是第二个数组中的所有元素，依此类推，直到第 N 个数组。如果任何输入数组为 NULL，则函数返回 NULL。
+    page: array-concat
+  - sql: ARRAY_CONTAINS(haystack, needle)
+    table: haystack.arrayContains(needle)
+    page: array-contains
+  - sql: ARRAY_DISTINCT(haystack)
+    table: haystack.arrayDistinct()
+    page: array-distinct
   - sql: ARRAY_EXCEPT(array1, array2)
     table: arrayOne.arrayExcept(arrayTwo)
-    description: Returns an ARRAY that contains the elements from array1 that are not in array2, without duplicates. If no elements remain after excluding the elements in array2 from array1, the function returns an empty ARRAY. If one or both arguments are NULL, the function returns NULL. The order of the elements from array1 is kept.
+    page: array-except
   - sql: ARRAY_INTERSECT(array1, array2)
     table: array1.arrayIntersect(array2)
-    description: Returns an ARRAY that contains the elements from array1 that are also in array2, without duplicates. If no elements that are both in array1 and array2, the function returns an empty ARRAY. If any of the array is null, the function will return null. The order of the elements from array1 is kept.
+    page: array-intersect
+  - sql: ARRAY_JOIN(array, delimiter[, nullReplacement])
+    page: array-join
   - sql: ARRAY_MAX(array)
     table: array.arrayMax()
-    description: 返回数组中的最大值，如果数组是 null，则返回 null。
-  - sql: ARRAY_JOIN(array, delimiter[, nullReplacement])
-    table: array.arrayJoin(delimiter[, nullReplacement])
-    description: 返回一个字符串，表示给定数组中元素的串联，并且给定数组中元素的数据类型为字符串。 分隔符 delimiter 是一个字符串，用于分隔数组的每对连续元素。 可选的参数 nullReplacement 是一个字符串，用于替换数组中的 null 元素。 如果未指定 nullReplacement，则结果字符串中将从数组中省略 null 元素。 如果输入数组或分隔符或 nullReplacement 为 null，则返回 null。
-  - sql: MAP_KEYS(map)
-    table: MAP.mapKeys()
-    description: 以数组形式返回 map 中的所有 key，不保证顺序。
-  - sql: MAP_VALUES(map)
-    table: MAP.mapValues()
-    description: 以数组形式返回 map 中的所有 value，不保证顺序。
-  - sql: MAP_ENTRIES(map)
-    table: MAP.mapEntries()
-    description: 以数组形式返回 map 中的所有 entry，不保证顺序。
+    page: array-max
+  - sql: ARRAY_MIN(array)
+    table: array.arrayMin()
+    page: array-min
+  - sql: ARRAY_POSITION(haystack, needle)
+    table: haystack.arrayPosition(needle)
+    page: array-position
+  - sql: ARRAY_PREPEND(array, element)
+    table: array.arrayPrepend(element)
+    page: array-prepend
+  - sql: ARRAY_REMOVE(haystack, needle)
+    table: haystack.arrayRemove(needle)
+    page: array-remove
+  - sql: ARRAY_REVERSE(haystack)
+    table: haystack.arrayReverse()
+    page: array-reverse
+  - sql: ARRAY_SLICE(array, start_offset[, end_offset])
+    table: array.arraySlice(start_offset[, end_offset])
+    page: array-slice
+  - sql: ARRAY_SORT(array[, ascending_order[, null_first]])
+    page: array-sort
+  - sql: ARRAY_UNION(array1, array2)
+    table: haystack.arrayUnion(array)
+    page: array-union
+  - sql: CARDINALITY(array)
+    table: ARRAY.cardinality()
+    page: cardinality
+  - sql: CARDINALITY(map)
+    table: MAP.cardinality()
+    page: cardinality
+  - sql: ELEMENT(array)
+    table: ARRAY.element()
+    page: element
+  - sql: MAP '[' value1, value2 [, value3, value4 ]* ']'
+    table: map(ANY1, ANY2, ANY3, ANY4, ...)
+    page: map-constructor
+  - sql: map '[' value ']'
+    table: MAP.at(ANY)
+    page: map-subscript
   - sql: MAP_CONTAINS_KEY(map, key)
     table: MAP.mapContainsKey(key)
-    description: |
-      Returns TRUE if the given key exists in the map, FALSE otherwise. Returns NULL if the map is
-      NULL. 
-      
-      If the search key is NULL, the function returns TRUE when the map contains a NULL key.
-      The given key is cast implicitly to the map's key type where Flink's implicit casting rules
-      allow it; otherwise the call fails validation.
-      
-      Examples
-        -- TRUE
-        MAP_CONTAINS_KEY(MAP['a', 1, 'b', 2], 'a')
-        -- FALSE
-        MAP_CONTAINS_KEY(MAP['a', 1, 'b', 2], 'z')
-        -- TRUE
-        MAP_CONTAINS_KEY(MAP[CAST(NULL AS STRING), 1], CAST(NULL AS STRING))
-        -- TRUE, the TINYINT key is cast to the map's INT key type
-        MAP_CONTAINS_KEY(MAP[1, 'a'], CAST(1 AS TINYINT))
+    page: map-contains-key
+  - sql: MAP_ENTRIES(map)
+    table: MAP.mapEntries()
+    page: map-entries
   - sql: MAP_FROM_ARRAYS(array_of_keys, array_of_values)
     table: mapFromArrays(array_of_keys, array_of_values)
-    description: 返回由 key 的数组 keys 和 value 的数组 values 创建的 map。请注意两个数组的长度应该相等。
+    page: map-from-arrays
   - sql: MAP_FROM_ENTRIES(array_of_entries)
     table: array.mapFromEntries()
-    description: |
-      Returns a map created from the given array of entries. Each entry must be a ROW with exactly
-      two fields, where the first field becomes the key and the second one the value.
-
-      If there are duplicate keys, the value of the last entry with that key wins; NULL keys are
-      treated as equal and collapse into a single entry. If the array itself or any of its entries
-      is NULL, NULL is returned.
-
-      ```sql
-      -- Returns {1=one, 2=two}
-      MAP_FROM_ENTRIES(ARRAY[ROW(1, 'one'), ROW(2, 'two')])
-
-      -- Returns {1=uno, 2=two}
-      MAP_FROM_ENTRIES(ARRAY[ROW(1, 'one'), ROW(2, 'two'), ROW(1, 'uno')])
-
-      -- Returns {NULL=b}
-      MAP_FROM_ENTRIES(ARRAY[ROW(CAST(NULL AS INT), 'a'), ROW(CAST(NULL AS INT), 'b')])
-
-      -- Returns NULL
-      MAP_FROM_ENTRIES(ARRAY[ROW(1, 'one'), CAST(NULL AS ROW(k INT, v STRING))])
-      ```
+    page: map-from-entries
+  - sql: MAP_KEYS(map)
+    table: MAP.mapKeys()
+    page: map-keys
   - sql: MAP_UNION(map1, map2)
     table: map1.mapUnion(map2)
-    description: 返回一个通过合并两个图 'map1' 和 'map2' 创建的图。这两个图应该具有共同的图类型。如果有重叠的键，'map2' 的值将覆盖 'map1' 的值。如果任一图为空，则返回 null。
+    page: map-union
+  - sql: MAP_VALUES(map)
+    table: MAP.mapValues()
+    page: map-values
 
 json:
   - sql: IS JSON [ { VALUE | SCALAR | ARRAY | OBJECT } ]

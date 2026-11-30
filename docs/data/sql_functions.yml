@@ -671,130 +671,92 @@ conversion:
 collection:
   - sql: ARRAY '[' value1 [, value2 ]* ']'
     table: array(ANY1, ANY2, ...)
-    description: Returns an array created from a list of values (value1, value2, ...).
-  - sql: CARDINALITY(array)
-    table: ARRAY.cardinality()
-    description: Returns the number of elements in array.
+    page: array-constructor
   - sql: array '[' INT ']'
     table: ARRAY.at(INT)
-    description: Returns the element at position INT in array. The index starts from 1.
-  - sql: ELEMENT(array)
-    table: ARRAY.element()
-    description: Returns the sole element of array (whose cardinality should be one); returns NULL if array is empty. Throws an exception if array has more than one element.
-  - sql: MAP '[' value1, value2 [, value3, value4 ]* ']'
-    table: map(ANY1, ANY2, ANY3, ANY4, ...)
-    description: Returns a map created from a list of key-value pairs ((value1, value2), (value3, value4), ...).
-  - sql: CARDINALITY(map)
-    table: MAP.cardinality()
-    description: Returns the number of entries in map.
-  - sql: map '[' value ']'
-    table: MAP.at(ANY)
-    description: Returns the value specified by key value in map.
+    page: array-subscript
   - sql: ARRAY_APPEND(array, element)
     table: array.arrayAppend(element)
-    description: Appends an element to the end of the array and returns the result. If the array itself is null, the function will return null. If an element to add is null, the null element will be added to the end of the array.
-  - sql: ARRAY_CONTAINS(haystack, needle)
-    table: haystack.arrayContains(needle)
-    description: Returns whether the given element exists in an array. Checking for null elements in the array is supported. If the array itself is null, the function will return null. The given element is cast implicitly to the array's element type if necessary.
-  - sql: ARRAY_DISTINCT(haystack)
-    table: haystack.arrayDistinct()
-    description: Returns an array with unique elements. If the array itself is null, the function will return null. Keeps ordering of elements.
-  - sql: ARRAY_POSITION(haystack, needle)
-    table: haystack.arrayPosition(needle)
-    description: Returns the position of the first occurrence of element in the given array as int. Returns 0 if the given value could not be found in the array. Returns null if either of the arguments are null. And this is not zero based, but 1-based index. The first element in the array has index 1.
-  - sql: ARRAY_PREPEND(array, element)
-    table: array.arrayPrepend(element)
-    description: Appends an element to the beginning of the array and returns the result. If the array itself is null, the function will return null. If an element to add is null, the null element will be added to the beginning of the array.
-  - sql: ARRAY_REMOVE(haystack, needle)
-    table: haystack.arrayRemove(needle)
-    description: Removes all elements that equal to element from array. If the array itself is null, the function will return null. Keeps ordering of elements.
-  - sql: ARRAY_REVERSE(haystack)
-    table: haystack.arrayReverse()
-    description: Returns an array in reverse order. If the array itself is null, the function will return null.
-  - sql: ARRAY_SLICE(array, start_offset[, end_offset])
-    table: array.arraySlice(start_offset[, end_offset])
-    description: Returns a subarray of the input array between 'start_offset' and 'end_offset' inclusive. The offsets are 1-based however 0 is also treated as the beginning of the array. Positive values are counted from the beginning of the array while negative from the end. If 'end_offset' is omitted then this offset is treated as the length of the array. If 'start_offset' is after 'end_offset' or both are out of array bounds an empty array will be returned. Returns null if any input is null.
-  - sql: ARRAY_SORT(array[, ascending_order[, null_first]])
-    table: array.arraySort([, ascendingOrder[, null_first]])
-    description: Returns the array in sorted order.The function sorts an array, defaulting to ascending order with NULLs at the start when only the array is input. Specifying ascending_order as true orders the array in ascending with NULLs first, and setting it to false orders it in descending with NULLs last. Independently, null_first as true moves NULLs to the beginning, and as false to the end, irrespective of the sorting order. The function returns null if any input is null.
-  - sql: ARRAY_UNION(array1, array2)
-    table: haystack.arrayUnion(array)
-    description: Returns an array of the elements in the union of array1 and array2, without duplicates. If any of the array is null, the function will return null.
+    page: array-append
   - sql: ARRAY_CONCAT(array1, ...)
     table: array1.arrayConcat(...)
-    description: Returns an array that is the result of concatenating at least one array. This array contains all the elements in the first array, followed by all the elements in the second array, and so forth, up to the Nth array. If any input array is NULL, the function returns NULL.
+    page: array-concat
+  - sql: ARRAY_CONTAINS(haystack, needle)
+    table: haystack.arrayContains(needle)
+    page: array-contains
+  - sql: ARRAY_DISTINCT(haystack)
+    table: haystack.arrayDistinct()
+    page: array-distinct
   - sql: ARRAY_EXCEPT(array1, array2)
     table: arrayOne.arrayExcept(arrayTwo)
-    description: Returns an ARRAY that contains the elements from array1 that are not in array2, without duplicates. If no elements remain after excluding the elements in array2 from array1, the function returns an empty ARRAY. If one or both arguments are NULL, the function returns NULL. The order of the elements from array1 is kept.
+    page: array-except
   - sql: ARRAY_INTERSECT(array1, array2)
     table: array1.arrayIntersect(array2)
-    description: Returns an ARRAY that contains the elements from array1 that are also in array2, without duplicates. If no elements that are both in array1 and array2, the function returns an empty ARRAY. If any of the array is null, the function will return null. The order of the elements from array1 is kept.
+    page: array-intersect
+  - sql: ARRAY_JOIN(array, delimiter[, nullReplacement])
+    page: array-join
   - sql: ARRAY_MAX(array)
     table: array.arrayMax()
-    description: Returns the maximum value from the array, if array itself is null, the function returns null.
-  - sql: ARRAY_JOIN(array, delimiter[, nullReplacement])
-    table: array.arrayJoin(delimiter[, nullReplacement])
-    description: Returns a string that represents the concatenation of the elements in the given array and the elements' data type in the given array is string. The delimiter is a string that separates each pair of consecutive elements of the array. The optional nullReplacement is a string that replaces null elements in the array. If nullReplacement is not specified, null elements in the array will be omitted from the resulting string. Returns null if input array or delimiter or nullReplacement are null.
+    page: array-max
   - sql: ARRAY_MIN(array)
     table: array.arrayMin()
-    description: Returns the minimum value from the array, if array itself is null, the function returns null.
-  - sql: MAP_KEYS(map)
-    table: MAP.mapKeys()
-    description: Returns the keys of the map as array. No order guaranteed.
-  - sql: MAP_UNION(map1, ...)
-    table: map1.mapUnion(...)
-    description: Returns a map created by merging at least one map. These maps should have a common map type. If there are overlapping keys, the value from 'map2' will overwrite the value from 'map1',  the value from 'map3' will overwrite the value from 'map2',  the value from 'mapn' will overwrite the value from 'map(n-1)'. If any of maps is null, return null.
-  - sql: MAP_VALUES(map)
-    table: MAP.mapValues()
-    description: Returns the values of the map as array. No order guaranteed.
-  - sql: MAP_ENTRIES(map)
-    table: MAP.mapEntries()
-    description: Returns an array of all entries in the given map. No order guaranteed.
+    page: array-min
+  - sql: ARRAY_POSITION(haystack, needle)
+    table: haystack.arrayPosition(needle)
+    page: array-position
+  - sql: ARRAY_PREPEND(array, element)
+    table: array.arrayPrepend(element)
+    page: array-prepend
+  - sql: ARRAY_REMOVE(haystack, needle)
+    table: haystack.arrayRemove(needle)
+    page: array-remove
+  - sql: ARRAY_REVERSE(haystack)
+    table: haystack.arrayReverse()
+    page: array-reverse
+  - sql: ARRAY_SLICE(array, start_offset[, end_offset])
+    table: array.arraySlice(start_offset[, end_offset])
+    page: array-slice
+  - sql: ARRAY_SORT(array[, ascending_order[, null_first]])
+    page: array-sort
+  - sql: ARRAY_UNION(array1, array2)
+    table: haystack.arrayUnion(array)
+    page: array-union
+  - sql: CARDINALITY(array)
+    table: ARRAY.cardinality()
+    page: cardinality
+  - sql: CARDINALITY(map)
+    table: MAP.cardinality()
+    page: cardinality
+  - sql: ELEMENT(array)
+    table: ARRAY.element()
+    page: element
+  - sql: MAP '[' value1, value2 [, value3, value4 ]* ']'
+    table: map(ANY1, ANY2, ANY3, ANY4, ...)
+    page: map-constructor
+  - sql: map '[' value ']'
+    table: MAP.at(ANY)
+    page: map-subscript
   - sql: MAP_CONTAINS_KEY(map, key)
     table: MAP.mapContainsKey(key)
-    description: |
-      Returns TRUE if the given key exists in the map, FALSE otherwise. Returns NULL if the map is
-      NULL. 
-      
-      If the search key is NULL, the function returns TRUE when the map contains a NULL key.
-      The given key is cast implicitly to the map's key type where Flink's implicit casting rules
-      allow it; otherwise the call fails validation.
-      
-      Examples
-        -- TRUE
-        MAP_CONTAINS_KEY(MAP['a', 1, 'b', 2], 'a')
-        -- FALSE
-        MAP_CONTAINS_KEY(MAP['a', 1, 'b', 2], 'z')
-        -- TRUE
-        MAP_CONTAINS_KEY(MAP[CAST(NULL AS STRING), 1], CAST(NULL AS STRING))
-        -- TRUE, the TINYINT key is cast to the map's INT key type
-        MAP_CONTAINS_KEY(MAP[1, 'a'], CAST(1 AS TINYINT))
+    page: map-contains-key
+  - sql: MAP_ENTRIES(map)
+    table: MAP.mapEntries()
+    page: map-entries
   - sql: MAP_FROM_ARRAYS(array_of_keys, array_of_values)
     table: mapFromArrays(array_of_keys, array_of_values)
-    description: Returns a map created from an arrays of keys and values. Note that the lengths of two arrays should be the same.
+    page: map-from-arrays
   - sql: MAP_FROM_ENTRIES(array_of_entries)
     table: array.mapFromEntries()
-    description: |
-      Returns a map created from the given array of entries. Each entry must be a ROW with exactly
-      two fields, where the first field becomes the key and the second one the value.
-
-      If there are duplicate keys, the value of the last entry with that key wins; NULL keys are
-      treated as equal and collapse into a single entry. If the array itself or any of its entries
-      is NULL, NULL is returned.
-
-      ```sql
-      -- Returns {1=one, 2=two}
-      MAP_FROM_ENTRIES(ARRAY[ROW(1, 'one'), ROW(2, 'two')])
-
-      -- Returns {1=uno, 2=two}
-      MAP_FROM_ENTRIES(ARRAY[ROW(1, 'one'), ROW(2, 'two'), ROW(1, 'uno')])
-
-      -- Returns {NULL=b}
-      MAP_FROM_ENTRIES(ARRAY[ROW(CAST(NULL AS INT), 'a'), ROW(CAST(NULL AS INT), 'b')])
-
-      -- Returns NULL
-      MAP_FROM_ENTRIES(ARRAY[ROW(1, 'one'), CAST(NULL AS ROW(k INT, v STRING))])
-      ```
+    page: map-from-entries
+  - sql: MAP_KEYS(map)
+    table: MAP.mapKeys()
+    page: map-keys
+  - sql: MAP_UNION(map1, ...)
+    table: map1.mapUnion(...)
+    page: map-union
+  - sql: MAP_VALUES(map)
+    table: MAP.mapValues()
+    page: map-values
 
 json:
   - sql: IS JSON [ { VALUE | SCALAR | ARRAY | OBJECT } ]

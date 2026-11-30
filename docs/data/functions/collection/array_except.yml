@@ -1,0 +1,87 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_EXCEPT
+summary: Returns an array of the distinct elements of an array that aren't in a second array.
+
+syntax:
+  sql: ARRAY_EXCEPT(arr1, arr2)
+  java: $("arr1").arrayExcept(arr2)
+  python: col("arr1").array_except(arr2)
+
+arguments:
+  - name: arr1
+    type: An array
+    required: true
+    description: The array to take the elements from.
+  - name: arr2
+    type: An array
+    required: true
+    description: The array of the elements to leave out.
+
+returns:
+  description: The elements of `arr1` that aren't in `arr2`, each value once, in the order in which they first occur in `arr1`. One occurrence in `arr2` removes every occurrence in `arr1`. NULL elements are equal to each other, so a NULL in `arr2` removes the NULL elements of `arr1`. An empty array if no element remains.
+  nulls: Returns NULL if `arr1` or `arr2` is NULL.
+  type: "`ARRAY` of the common element type of `arr1` and `arr2`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - Outside the argument of `UNNEST`, the elements of both arrays are cast to their common type first, such as `DOUBLE` for an `ARRAY<INT>` and an `ARRAY<DOUBLE>`.
+  - "Inside the argument of `UNNEST`, the elements aren't cast to their common type unless both arguments are constants, so a number of another type comes back wrong or fails the job: `UNNEST(ARRAY_EXCEPT(ARRAY[1.5, 2.5], ARRAY[d]))` returns 0.15 and 0.25 instead of 2.50 for a `DECIMAL(5, 2)` column `d` of 1.50. Compute the array in a subquery and unnest its column instead."
+  - Elements that are arrays, maps or rows compare by value. Arrays compare element by element in order, and maps entry by entry in any order. NULL elements of arrays and NULL fields of rows are equal to each other.
+
+see_also:
+  - {name: ARRAY_INTERSECT, ref: collection/array-intersect}
+  - {name: ARRAY_REMOVE, ref: collection/array-remove}
+  - {name: ARRAY_UNION, ref: collection/array-union}
+
+examples:
+  - title: Remove the elements of a second array
+    description: Duplicates are removed, and the order of the first array is kept. If no element remains, the result is an empty array.
+    sql: |
+      SELECT arr1, arr2, ARRAY_EXCEPT(arr1, arr2) AS `ARRAY_EXCEPT(arr1, arr2)`
+      FROM (VALUES (ARRAY[1, 2, 2, 3, 1], ARRAY[3]), (ARRAY[1, 2], ARRAY[2, 1])) AS t(arr1, arr2);
+    result: |
+      | arr1            | arr2   | ARRAY_EXCEPT(arr1, arr2) |
+      |-----------------|--------|--------------------------|
+      | [1, 2, 2, 3, 1] | [3]    | [1, 2]                   |
+      | [1, 2]          | [2, 1] | []                       |
+
+  - title: NULL elements and NULL arrays
+    description: A NULL in the second array removes the NULL from the first. `ARRAY_EXCEPT` returns NULL for a NULL array.
+    sql: |
+      SELECT arr1, arr2, ARRAY_EXCEPT(arr1, arr2) AS `ARRAY_EXCEPT(arr1, arr2)`
+      FROM (VALUES
+        (ARRAY[1, CAST(NULL AS INT), 2], ARRAY[CAST(NULL AS INT)]),
+        (ARRAY[1, CAST(NULL AS INT), 2], ARRAY[1]),
+        (ARRAY[1, 2], CAST(NULL AS ARRAY<INT>))) AS t(arr1, arr2);
+    result: |
+      | arr1         | arr2   | ARRAY_EXCEPT(arr1, arr2) |
+      |--------------|--------|--------------------------|
+      | [1, NULL, 2] | [NULL] | [1, 2]                   |
+      | [1, NULL, 2] | [1]    | [NULL, 2]                |
+      | [1, 2]       | NULL   | NULL                     |
+
+  - title: Remove tags
+    description: Remove the tag `java` from each array. The repeated `sql` comes back once.
+    sql: |
+      SELECT tags, ARRAY_EXCEPT(tags, ARRAY['java']) AS `ARRAY_EXCEPT(tags, ARRAY['java'])`
+      FROM (VALUES (ARRAY['sql', 'flink', 'java', 'sql']), (ARRAY['go'])) AS t(tags);
+    result: |
+      | tags                    | ARRAY_EXCEPT(tags, ARRAY['java']) |
+      |-------------------------|-----------------------------------|
+      | [sql, flink, java, sql] | [sql, flink]                      |
+      | [go]                    | [go]                              |
