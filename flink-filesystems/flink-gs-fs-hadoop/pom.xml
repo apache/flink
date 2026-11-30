@@ -35,7 +35,7 @@ under the License.
 		<!-- If updating these dependency versions, please also update the corresponding links -->
 		<!-- in the GCS file system documentation. -->
 		<fs.gs.sdk.version>2.79.0</fs.gs.sdk.version>
-		<fs.gs.connector.version>3.1.22</fs.gs.connector.version>
+		<fs.gs.connector.version>3.1.23</fs.gs.connector.version>
 		<fs.gs.cloud.nio.version>0.143.0</fs.gs.cloud.nio.version>
 		<!-- Set this to the highest version of grpc artifacts from gcs-connector and google-cloud-storage -->
 		<fs.gs.grpc.version>1.85.1</fs.gs.grpc.version>
@@ -176,6 +176,10 @@ under the License.
 					<groupId>com.google.guava</groupId>
 					<artifactId>failureaccess</artifactId>
 				</exclusion>
+				<exclusion>
+					<groupId>org.jspecify</groupId>
+					<artifactId>jspecify</artifactId>
+				</exclusion>
 				<!-- gcsio declares grpc-testing (and through it junit and hamcrest) in compile scope -->
 				<exclusion>
 					<groupId>io.grpc</groupId>
@@ -218,6 +222,15 @@ under the License.
 						<artifactId>slf4j-reload4j</artifactId>
 					</exclusion>
 				</exclusions>
+			</dependency>
+
+			<!-- gcsio also depends on google-cloud-storage-control, which is released together with google-cloud-storage -->
+			<dependency>
+				<groupId>com.google.cloud</groupId>
+				<artifactId>google-cloud-storage-bom</artifactId>
+				<version>${fs.gs.sdk.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
 			</dependency>
 
 			<!-- Force grpc dependencies to the same version -->
