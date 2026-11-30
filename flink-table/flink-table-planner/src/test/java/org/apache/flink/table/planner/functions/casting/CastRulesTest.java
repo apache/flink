@@ -669,6 +669,41 @@ class CastRulesTest {
                                 STRING(),
                                 fromString("2021-09-27 12:34:56.123456789"),
                                 DateTimeUtils.toInternal(LocalDate.of(2021, 9, 27)))
+                        .fromCase(
+                                STRING(),
+                                fromString("2021-09"),
+                                DateTimeUtils.toInternal(LocalDate.of(2021, 9, 1)))
+                        // the hyphens after the first space are not part of the date
+                        .fromCase(
+                                STRING(),
+                                fromString("2021 09-27"),
+                                DateTimeUtils.toInternal(LocalDate.of(2021, 1, 1)))
+                        .fromCase(
+                                STRING(),
+                                fromString("2021-09 27-01"),
+                                DateTimeUtils.toInternal(LocalDate.of(2021, 9, 1)))
+                        .fromCase(
+                                STRING(),
+                                fromString("2021-9-7"),
+                                DateTimeUtils.toInternal(LocalDate.of(2021, 9, 7)))
+                        // a leading space doesn't end the date
+                        .fromCase(
+                                STRING(),
+                                fromString(" 2021-09-27"),
+                                DateTimeUtils.toInternal(LocalDate.of(2021, 9, 27)))
+                        .fail(STRING(), fromString(""), TableRuntimeException.class)
+                        .fail(STRING(), fromString("2021--27"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("2021-0x-27"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("2021-13-01"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("2021-02-29"), TableRuntimeException.class)
+                        .fail(
+                                STRING(),
+                                fromString("99999999999-01-01"),
+                                TableRuntimeException.class)
+                        .fail(
+                                STRING(),
+                                fromString("99999999999a-01-01"),
+                                TableRuntimeException.class)
                         .fail(STRING(), fromString("2021/09/27"), TableRuntimeException.class)
                         .fromCase(
                                 TIMESTAMP(9),
@@ -689,6 +724,46 @@ class CastRulesTest {
                                 STRING(),
                                 fromString("23:45"),
                                 DateTimeUtils.toInternal(LocalTime.of(23, 45, 0)))
+                        .fromCase(
+                                STRING(),
+                                fromString(" 12 : 30 : 45 "),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45)))
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45+02"),
+                                DateTimeUtils.toInternal(LocalTime.of(14, 30, 45)))
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45+02:00"),
+                                DateTimeUtils.toInternal(LocalTime.of(14, 30, 45)))
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45-02:30"),
+                                DateTimeUtils.toInternal(LocalTime.of(10, 0, 45)))
+                        .fail(STRING(), fromString(""), TableRuntimeException.class)
+                        .fail(STRING(), fromString("12::45"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("1a:00:00"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("12:30:4x"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("12:30:45+0x:00"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("24:00:00"), TableRuntimeException.class)
+                        .fail(STRING(), fromString("12:60:00"), TableRuntimeException.class)
+                        // a part too large for an int fails as a number, unless it has a
+                        // character other than a digit
+                        .fail(
+                                STRING(),
+                                fromString("99999999999:00"),
+                                TableRuntimeException.class,
+                                "NumberFormatException")
+                        .fail(
+                                STRING(),
+                                fromString("12:30:45+99999999999"),
+                                TableRuntimeException.class,
+                                "NumberFormatException")
+                        .fail(
+                                STRING(),
+                                fromString("99999999999a:00"),
+                                TableRuntimeException.class,
+                                "Invalid time format")
                         .fail(STRING(), fromString("2021-09-27"), TableRuntimeException.class)
                         .fail(
                                 STRING(),
@@ -2338,6 +2413,19 @@ class CastRulesTest {
                 // A variant keeps microseconds for TIME, so fractional seconds beyond the target
                 // precision are truncated, matching a regular cast into a narrower TIME.
                 CastTestSpecBuilder.testCastTo(TIME(3))
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45.123"),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 123_000_000)))
+                        // the digit after the milliseconds rounds them
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45.1235"),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 124_000_000)))
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45. 123 "),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 123_000_000)))
                         .fromCase(
                                 VARIANT(),
                                 Variant.newBuilder()
