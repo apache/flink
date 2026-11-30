@@ -20,6 +20,7 @@ package org.apache.flink.table.api.internal.materializedtable;
 
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.table.api.MaterializedTable;
+import org.apache.flink.table.api.MaterializedTableEvolution;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.internal.TableEnvironmentInternal;
 import org.apache.flink.table.catalog.CatalogBaseTable.TableKind;
@@ -92,7 +93,13 @@ public final class MaterializedTableImpl implements MaterializedTable {
         return lookUp().getRefreshHandlerDescription();
     }
 
-    private ResolvedCatalogMaterializedTable lookUp() {
+    @Override
+    public MaterializedTableEvolution alter() {
+        return new MaterializedTableEvolutionImpl(tableEnvironment, this);
+    }
+
+    /** Looks the table up again, as the catalog stores it now. */
+    ResolvedCatalogMaterializedTable lookUp() {
         final ContextResolvedTable table =
                 tableEnvironment
                         .getCatalogManager()

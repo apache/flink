@@ -137,6 +137,27 @@ created in SQL or by another program, and resolves the path like `from(path)`. T
 made elsewhere. The lookup fails with a `ValidationException` if no materialized table exists at
 the path, or if a temporary table or view shadows it.
 
+# Altering a Materialized Table
+
+```java
+MaterializedTable revenue = tEnv.fromMaterializedTable("revenue");
+
+revenue.alter()
+        .query(tEnv.from("orders")
+                .where($("amount").isGreater(0))
+                .groupBy($("region"))
+                .select($("region"), $("amount").sum().as("revenue")))
+        .option("sink.rolling-policy.file-size", "256 mb")
+        .resetOption("sink.rolling-policy.rollover-interval")
+        .execute();
+```
+
+`alter()` collects changes, and `execute()` applies them in call order to the current definition
+as one `CREATE OR ALTER MATERIALIZED TABLE`, with the effects described in
+[Redeploying](#redeploying). Unlike a redeploy, it keeps the options it doesn't edit, the
+distribution and the start mode. An alter that changes nothing leaves the materialized table and
+its refresh job untouched. In `explain()`, options that the alter resets still apply to the sink.
+
 # Dropping a Materialized Table
 
 ```java

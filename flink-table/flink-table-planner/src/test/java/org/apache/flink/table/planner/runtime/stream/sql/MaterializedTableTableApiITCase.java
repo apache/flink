@@ -46,6 +46,7 @@ import org.apache.flink.streaming.util.TestStreamEnvironment;
 import org.apache.flink.table.api.CreateMode;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.EnvironmentSettings;
+import org.apache.flink.table.api.GroupedTable;
 import org.apache.flink.table.api.MaterializedPipeline;
 import org.apache.flink.table.api.MaterializedTable;
 import org.apache.flink.table.api.MaterializedTableDescriptor;
@@ -544,13 +545,15 @@ class MaterializedTableTableApiITCase {
     @Test
     void testAlterMaterializedTableAsQueryInContinuousMode(@TempDir Path temporaryPath)
             throws Exception {
-        tEnv.from("datagenSource")
-                .select(
-                        $("user_id"),
-                        $("shop_id"),
-                        dateFormat($("order_created_at"), "yyyy-MM-dd").as("ds"),
-                        $("payment_amount_cents"))
-                .groupBy($("user_id"), $("shop_id"), $("ds"))
+        final GroupedTable usersShops =
+                tEnv.from("datagenSource")
+                        .select(
+                                $("user_id"),
+                                $("shop_id"),
+                                dateFormat($("order_created_at"), "yyyy-MM-dd").as("ds"),
+                                $("payment_amount_cents"))
+                        .groupBy($("user_id"), $("shop_id"), $("ds"));
+        usersShops
                 .select(
                         coalesce($("user_id"), 0).as("user_id"),
                         $("shop_id"),
@@ -569,18 +572,16 @@ class MaterializedTableTableApiITCase {
 
         setupSavepointDir(temporaryPath);
 
-        tEnv.executeSql(
-                "ALTER MATERIALIZED TABLE users_shops"
-                        + " AS SELECT \n"
-                        + "  coalesce(user_id, 0) as user_id,\n"
-                        + "  shop_id,\n"
-                        + "  coalesce(ds, '') as ds,\n"
-                        + "  SUM (payment_amount_cents) AS payed_buy_fee_sum,\n"
-                        + "  SUM (1) AS pv\n"
-                        + " FROM (\n"
-                        + "    SELECT user_id, shop_id, DATE_FORMAT(order_created_at, 'yyyy-MM-dd') AS ds, payment_amount_cents FROM datagenSource"
-                        + " ) AS tmp\n"
-                        + " GROUP BY (user_id, shop_id, ds)");
+        tEnv.fromMaterializedTable("users_shops")
+                .alter()
+                .query(
+                        usersShops.select(
+                                coalesce($("user_id"), 0).as("user_id"),
+                                $("shop_id"),
+                                coalesce($("ds"), "").as("ds"),
+                                $("payment_amount_cents").sum().as("payed_buy_fee_sum"),
+                                lit(1).sum().as("pv")))
+                .execute();
         final ResolvedCatalogMaterializedTable newTable = getUsersShops();
 
         assertThat(getAddedColumns(newTable.getResolvedSchema(), oldTable.getResolvedSchema()))
@@ -592,10 +593,14 @@ class MaterializedTableTableApiITCase {
         assertThat(newTable.getExpandedQuery())
                 .hasToString(
                         String.format(
-                                "SELECT COALESCE(`tmp`.`user_id`, 0) AS `user_id`, `tmp`.`shop_id`, COALESCE(`tmp`.`ds`, '') AS `ds`, SUM(`tmp`.`payment_amount_cents`) AS `payed_buy_fee_sum`, SUM(1) AS `pv`\n"
-                                        + "FROM (SELECT `datagenSource`.`user_id`, `datagenSource`.`shop_id`, DATE_FORMAT(`datagenSource`.`order_created_at`, 'yyyy-MM-dd') AS `ds`, `datagenSource`.`payment_amount_cents`\n"
-                                        + "FROM `%s`.`%s`.`datagenSource` AS `datagenSource`) AS `tmp`\n"
-                                        + "GROUP BY ROW(`tmp`.`user_id`, `tmp`.`shop_id`, `tmp`.`ds`)",
+                                "SELECT (COALESCE(`$$T_PROJECT`.`user_id`, CAST(0 AS BIGINT))) AS `user_id`, `$$T_PROJECT`.`shop_id`, (COALESCE(`$$T_PROJECT`.`ds`, '')) AS `ds`, `$$T_PROJECT`.`EXPR$0` AS `payed_buy_fee_sum`, `$$T_PROJECT`.`EXPR$1` AS `pv` FROM (\n"
+                                        + "    SELECT `$$T_AGG`.`user_id`, `$$T_AGG`.`shop_id`, `$$T_AGG`.`ds`, (SUM(`$$T_AGG`.`payment_amount_cents`)) AS `EXPR$0`, (SUM(1)) AS `EXPR$1` FROM (\n"
+                                        + "        SELECT `$$T_PROJECT`.`user_id`, `$$T_PROJECT`.`shop_id`, (DATE_FORMAT(`$$T_PROJECT`.`order_created_at`, 'yyyy-MM-dd')) AS `ds`, `$$T_PROJECT`.`payment_amount_cents` FROM (\n"
+                                        + "            SELECT `$$T_SOURCE`.`order_id`, `$$T_SOURCE`.`order_number`, `$$T_SOURCE`.`user_id`, `$$T_SOURCE`.`shop_id`, `$$T_SOURCE`.`product_id`, `$$T_SOURCE`.`status`, `$$T_SOURCE`.`order_type`, `$$T_SOURCE`.`order_created_at`, `$$T_SOURCE`.`payment_amount_cents` FROM `%s`.`%s`.`datagenSource` $$T_SOURCE\n"
+                                        + "        ) $$T_PROJECT\n"
+                                        + "    ) $$T_AGG\n"
+                                        + "    GROUP BY `$$T_AGG`.`user_id`, `$$T_AGG`.`shop_id`, `$$T_AGG`.`ds`\n"
+                                        + ") $$T_PROJECT",
                                 CATALOG, DATABASE));
         assertThat(oldTable.getSerializedRefreshHandler())
                 .isNotEqualTo(newTable.getSerializedRefreshHandler());
@@ -616,18 +621,7 @@ class MaterializedTableTableApiITCase {
 
         tEnv.executeSql("ALTER MATERIALIZED TABLE users_shops SUSPEND");
 
-        tEnv.executeSql(
-                "ALTER MATERIALIZED TABLE users_shops"
-                        + " AS SELECT \n"
-                        + "  user_id,\n"
-                        + "  shop_id,\n"
-                        + "  ds,\n"
-                        + "  SUM (payment_amount_cents) AS payed_buy_fee_sum,\n"
-                        + "  SUM (1) AS pv\n"
-                        + " FROM (\n"
-                        + "    SELECT user_id, shop_id, DATE_FORMAT(order_created_at, 'yyyy-MM-dd') AS ds, payment_amount_cents FROM datagenSource"
-                        + " ) AS tmp\n"
-                        + " GROUP BY (user_id, shop_id, ds)");
+        tEnv.fromMaterializedTable("users_shops").alter().query(usersShopsQuery()).execute();
         final ResolvedCatalogMaterializedTable newTable = getUsersShops();
 
         assertThat(getAddedColumns(newTable.getResolvedSchema(), oldTable.getResolvedSchema()))
@@ -635,10 +629,14 @@ class MaterializedTableTableApiITCase {
         assertThat(newTable.getExpandedQuery())
                 .hasToString(
                         String.format(
-                                "SELECT `tmp`.`user_id`, `tmp`.`shop_id`, `tmp`.`ds`, SUM(`tmp`.`payment_amount_cents`) AS `payed_buy_fee_sum`, SUM(1) AS `pv`\n"
-                                        + "FROM (SELECT `datagenSource`.`user_id`, `datagenSource`.`shop_id`, DATE_FORMAT(`datagenSource`.`order_created_at`, 'yyyy-MM-dd') AS `ds`, `datagenSource`.`payment_amount_cents`\n"
-                                        + "FROM `%s`.`%s`.`datagenSource` AS `datagenSource`) AS `tmp`\n"
-                                        + "GROUP BY ROW(`tmp`.`user_id`, `tmp`.`shop_id`, `tmp`.`ds`)",
+                                "SELECT `$$T_PROJECT`.`user_id`, `$$T_PROJECT`.`shop_id`, `$$T_PROJECT`.`ds`, `$$T_PROJECT`.`EXPR$0` AS `payed_buy_fee_sum`, `$$T_PROJECT`.`EXPR$1` AS `pv` FROM (\n"
+                                        + "    SELECT `$$T_AGG`.`user_id`, `$$T_AGG`.`shop_id`, `$$T_AGG`.`ds`, (SUM(`$$T_AGG`.`payment_amount_cents`)) AS `EXPR$0`, (SUM(1)) AS `EXPR$1` FROM (\n"
+                                        + "        SELECT `$$T_PROJECT`.`user_id`, `$$T_PROJECT`.`shop_id`, (DATE_FORMAT(`$$T_PROJECT`.`order_created_at`, 'yyyy-MM-dd')) AS `ds`, `$$T_PROJECT`.`payment_amount_cents` FROM (\n"
+                                        + "            SELECT `$$T_SOURCE`.`order_id`, `$$T_SOURCE`.`order_number`, `$$T_SOURCE`.`user_id`, `$$T_SOURCE`.`shop_id`, `$$T_SOURCE`.`product_id`, `$$T_SOURCE`.`status`, `$$T_SOURCE`.`order_type`, `$$T_SOURCE`.`order_created_at`, `$$T_SOURCE`.`payment_amount_cents` FROM `%s`.`%s`.`datagenSource` $$T_SOURCE\n"
+                                        + "        ) $$T_PROJECT\n"
+                                        + "    ) $$T_AGG\n"
+                                        + "    GROUP BY `$$T_AGG`.`user_id`, `$$T_AGG`.`shop_id`, `$$T_AGG`.`ds`\n"
+                                        + ") $$T_PROJECT",
                                 CATALOG, DATABASE));
         assertThat(oldTable.getSerializedRefreshHandler())
                 .isEqualTo(newTable.getSerializedRefreshHandler());

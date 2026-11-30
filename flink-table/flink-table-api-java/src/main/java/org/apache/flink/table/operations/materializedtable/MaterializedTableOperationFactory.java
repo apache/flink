@@ -114,6 +114,20 @@ public final class MaterializedTableOperationFactory {
         }
     }
 
+    /** Builds the CREATE OR ALTER derivation of the definition against the stored table. */
+    public AlterMaterializedTableChangeOperation alter(
+            ObjectIdentifier identifier,
+            ResolvedCatalogMaterializedTable oldTable,
+            MaterializedTableMergeContext definition) {
+        return new AlterMaterializedTableChangeOperation(
+                identifier,
+                currentTable ->
+                        buildTableChanges(
+                                currentTable, definition, catalogManager.getSchemaResolver()),
+                oldTable,
+                definition.getQueryOperation());
+    }
+
     private Operation handleCreateOrAlter(
             ObjectIdentifier identifier, MaterializedTableMergeContext declaration) {
         final Optional<ResolvedCatalogBaseTable<?>> resolvedBaseTable =

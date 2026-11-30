@@ -26,22 +26,30 @@ import org.apache.flink.configuration.DeploymentOptions;
 import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.core.execution.JobClient;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.table.api.MaterializedTableDescriptor;
+import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.api.Tumble;
+import org.apache.flink.table.api.WindowGroupedTable;
 import org.apache.flink.table.api.bridge.internal.AbstractStreamTableEnvironmentImpl;
 import org.apache.flink.table.api.bridge.java.internal.StreamTableEnvironmentImpl;
 import org.apache.flink.table.api.config.TableConfigOptions;
+import org.apache.flink.table.api.internal.TableEnvironmentInternal;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogBaseTable;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.CatalogMaterializedTable;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshStatus;
+import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.FunctionCatalog;
 import org.apache.flink.table.catalog.GenericInMemoryCatalog;
 import org.apache.flink.table.catalog.IntervalFreshness;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.catalog.ObjectPath;
+import org.apache.flink.table.catalog.ResolvedCatalogMaterializedTable;
+import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.exceptions.CatalogException;
 import org.apache.flink.table.catalog.exceptions.TableNotExistException;
 import org.apache.flink.table.delegation.Executor;
@@ -65,6 +73,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import javax.annotation.Nullable;
 
 import java.net.URL;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -77,6 +86,8 @@ import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import static org.apache.flink.table.api.Expressions.$;
+import static org.apache.flink.table.api.Expressions.lit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -96,6 +107,19 @@ class DefaultMaterializedTableExecutorTest {
 
     private static final String ALTER_MATERIALIZED_TABLE_QUERY =
             "ALTER MATERIALIZED TABLE my_mt AS SELECT k, v FROM datagen_source WHERE k > 0";
+
+    private static final String CREATE_KEYED_MATERIALIZED_TABLE =
+            "CREATE MATERIALIZED TABLE my_mt (\n"
+                    + "  k_plus_one AS k + 1,\n"
+                    + "  m STRING METADATA,\n"
+                    + "  PRIMARY KEY (k) NOT ENFORCED,\n"
+                    + "  WATERMARK FOR ts AS ts - INTERVAL '5' SECOND\n"
+                    + ") WITH ('connector' = 'values', 'sink-insert-only' = 'false',"
+                    + " 'writable-metadata' = 'm:STRING')\n"
+                    + "FRESHNESS = INTERVAL '30' SECOND\n"
+                    + "REFRESH_MODE = CONTINUOUS\n"
+                    + "AS SELECT k, SUM(v) AS v, MAX(ts) AS ts, CAST('M' AS STRING) AS m"
+                    + " FROM ts_source GROUP BY k";
 
     private final FailingCatalog catalog = new FailingCatalog(CATALOG, DATABASE);
 
@@ -825,6 +849,69 @@ class DefaultMaterializedTableExecutorTest {
         assertThat(refreshHandler.getClusterId()).isEqualTo("c1");
     }
 
+    @Test
+    void newQueryKeepsComputedColumnPrimaryKeyAndWatermark() {
+        final TableEnvironment tableEnv =
+                createTableEnvironment(
+                        new ScriptedJobSubmitter(
+                                new JobClientMock(new JobID(), JobStatus.RUNNING)));
+        tableEnv.executeSql(CREATE_KEYED_MATERIALIZED_TABLE);
+        tableEnv.executeSql("ALTER MATERIALIZED TABLE my_mt SUSPEND");
+        final ResolvedCatalogMaterializedTable before = getResolvedMaterializedTable(tableEnv);
+
+        tableEnv.fromMaterializedTable("my_mt")
+                .alter()
+                .query(
+                        "SELECT k, SUM(v) AS v, MAX(ts) AS ts, CAST('M' AS STRING) AS m, COUNT(*) AS cnt"
+                                + " FROM ts_source GROUP BY k")
+                .execute();
+        final ResolvedSchema after = getResolvedMaterializedTable(tableEnv).getResolvedSchema();
+
+        assertThat(after.getColumn("k_plus_one"))
+                .hasValueSatisfying(
+                        column -> assertThat(column).isInstanceOf(Column.ComputedColumn.class));
+        assertThat(after.getPrimaryKey()).isEqualTo(before.getResolvedSchema().getPrimaryKey());
+        assertThat(after.getWatermarkSpecs())
+                .isEqualTo(before.getResolvedSchema().getWatermarkSpecs());
+        assertThat(after.getColumnNames()).endsWith("cnt");
+    }
+
+    @Test
+    void alterAcceptsATableApiQueryWhoseTypesDifferFromItsStoredText() throws Exception {
+        final TableEnvironment tableEnv =
+                createTableEnvironment(
+                        new ScriptedJobSubmitter(
+                                new JobClientMock(new JobID(), JobStatus.RUNNING)));
+        final WindowGroupedTable windowGroups =
+                tableEnv.from("ts_source")
+                        .window(Tumble.over(lit(1).seconds()).on($("ts")).as("w"))
+                        .groupBy($("w"));
+        windowGroups
+                .select($("w").start().as("window_start"), $("k").count().as("cnt"))
+                .materializeInto(
+                        "my_mt",
+                        MaterializedTableDescriptor.newBuilder()
+                                .option("connector", "values")
+                                .freshness(Duration.ofSeconds(30))
+                                .continuousRefresh()
+                                .build())
+                .execute();
+        tableEnv.executeSql("ALTER MATERIALIZED TABLE my_mt SUSPEND");
+
+        tableEnv.fromMaterializedTable("my_mt")
+                .alter()
+                .query(
+                        windowGroups.select(
+                                $("w").start().as("window_start"),
+                                $("k").count().as("cnt"),
+                                $("v").sum().as("total")))
+                .execute();
+
+        assertThat(getMaterializedTable().getUnresolvedSchema().getColumns())
+                .extracting(Schema.UnresolvedColumn::getName)
+                .containsExactly("window_start", "cnt", "total");
+    }
+
     private TableEnvironment createTableEnvironment(ScriptedJobSubmitter jobSubmitter) {
         final Configuration rootConfiguration = new Configuration();
         rootConfiguration.set(DeploymentOptions.TARGET, "remote");
@@ -880,6 +967,10 @@ class DefaultMaterializedTableExecutorTest {
                         jobSubmitter);
         tableEnv.executeSql(
                 "CREATE TABLE datagen_source (k INT, v BIGINT) WITH ('connector' = 'datagen')");
+        tableEnv.executeSql(
+                "CREATE TABLE ts_source (k INT NOT NULL, v BIGINT, ts TIMESTAMP(3),"
+                        + " WATERMARK FOR ts AS ts - INTERVAL '1' SECOND)"
+                        + " WITH ('connector' = 'datagen')");
         return tableEnv;
     }
 
@@ -893,6 +984,15 @@ class DefaultMaterializedTableExecutorTest {
 
     private CatalogMaterializedTable getMaterializedTable() throws Exception {
         return (CatalogMaterializedTable) catalog.getTable(new ObjectPath(DATABASE, "my_mt"));
+    }
+
+    private static ResolvedCatalogMaterializedTable getResolvedMaterializedTable(
+            TableEnvironment tableEnv) {
+        return (ResolvedCatalogMaterializedTable)
+                ((TableEnvironmentInternal) tableEnv)
+                        .getCatalogManager()
+                        .getTableOrError(ObjectIdentifier.of(CATALOG, DATABASE, "my_mt"))
+                        .getResolvedTable();
     }
 
     private static JobClientMock uncancellableJob() {

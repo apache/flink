@@ -121,6 +121,27 @@ public class ExplainTest extends TableTestBase {
     }
 
     @Test
+    void testExplainOptionsOnlyAlterMaterializedTable() {
+        createMaterializedTableInCatalog(
+                "CREATE OR ALTER MATERIALIZED TABLE MyMTTable\n"
+                        + " WITH (\n"
+                        + "   'connector' = 'values'\n"
+                        + ") AS\n"
+                        + "  SELECT\n"
+                        + "    `a`,\n"
+                        + "    `b`\n"
+                        + "  FROM\n"
+                        + "    MyTable");
+        verifyExplainResult(
+                util.getTableEnv()
+                        .fromMaterializedTable("MyMTTable")
+                        .alter()
+                        .option("sink.drop-late-event", "false")
+                        .explain(),
+                "testExplainOptionsOnlyAlterMaterializedTable");
+    }
+
+    @Test
     void testExplainFullAlterMaterializedTable() {
         createMaterializedTableInCatalog(
                 "CREATE OR ALTER MATERIALIZED TABLE MyMTTable\n"
@@ -268,7 +289,10 @@ public class ExplainTest extends TableTestBase {
     }
 
     private void verifyExplain(final String statement, final String fileName) {
-        final String actual = util.getTableEnv().explainSql(statement);
+        verifyExplainResult(util.getTableEnv().explainSql(statement), fileName);
+    }
+
+    private void verifyExplainResult(final String actual, final String fileName) {
         final String fullFileName = fileName + ".out";
         if (REGENERATE_FILES) {
             writeToResource(fullFileName, actual);

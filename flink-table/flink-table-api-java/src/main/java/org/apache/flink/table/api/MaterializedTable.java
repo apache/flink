@@ -83,4 +83,12 @@ public interface MaterializedTable {
      * @throws ValidationException if no materialized table exists at its path anymore.
      */
     Optional<String> getRefreshHandlerDescription();
+
+    /**
+     * Begins a change to this table's definition. The changes are applied together, as one {@code
+     * CREATE OR ALTER MATERIALIZED TABLE} of the edited definition.
+     *
+     * @return A pending change to this table.
+     */
+    MaterializedTableEvolution alter();
 }
