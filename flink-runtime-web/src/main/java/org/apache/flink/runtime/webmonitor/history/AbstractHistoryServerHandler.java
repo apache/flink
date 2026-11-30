@@ -19,6 +19,7 @@
 
 package org.apache.flink.runtime.webmonitor.history;
 
+import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.configuration.HistoryServerOptions;
 import org.apache.flink.core.fs.Path;
 import org.apache.flink.runtime.rest.NotFoundException;
@@ -90,8 +91,14 @@ public abstract class AbstractHistoryServerHandler<Entry>
     /** Matches applications/{appId}. */
     private static final Pattern APPLICATION_ID_PATTERN = Pattern.compile("^applications/([^/]+)$");
 
-    /** The path in which the static documents are. */
+    /** Subdirectory of {@link #rootPath} under which fetched web UI assets are cached on disk. */
+    @VisibleForTesting static final String WEB_UI_DIR = "flink-web-ui";
+
+    /** The content root; also the security boundary enforced by {@link #responseWithFile}. */
     protected final File rootPath;
+
+    /** Directory under {@link #rootPath} in which classloader-fetched web UI assets are cached. */
+    protected final File webUiDir;
 
     protected final ArchiveStorage<Entry> archiveStorage;
 
@@ -113,6 +120,7 @@ public abstract class AbstractHistoryServerHandler<Entry>
         this.archiveFetcher = archiveFetcher;
         this.applicationArchiveFetcher = applicationArchiveFetcher;
         this.rootPath = checkNotNull(rootPath).getCanonicalFile();
+        this.webUiDir = new File(this.rootPath, WEB_UI_DIR);
     }
 
     // -------------------------------------------------------------------------
@@ -181,7 +189,7 @@ public abstract class AbstractHistoryServerHandler<Entry>
 
             respondWithResource(ctx, routedRequest.getRequest(), requestPath, resource);
         } else {
-            File destFile = new File(rootPath, requestPath);
+            File destFile = new File(webUiDir, requestPath);
             if (!destFile.exists()) {
                 tryLoadFromClassloader(destFile, requestPath);
             }
