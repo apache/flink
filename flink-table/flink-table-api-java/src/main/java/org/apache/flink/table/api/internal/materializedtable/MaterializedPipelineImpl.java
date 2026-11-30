@@ -41,6 +41,9 @@ import javax.annotation.Nullable;
 
 import java.util.Optional;
 
+import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.parseQuery;
+import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.serializeQuery;
+
 /**
  * Implementation of {@link MaterializedPipeline}. It serializes the query when it is constructed
  * and builds the operation against the catalog state at execute time.
@@ -67,22 +70,6 @@ public final class MaterializedPipelineImpl implements MaterializedPipeline {
                         Preconditions.checkNotNull(
                                 queryOperation, "Query operation must not be null."),
                         tableEnvironment.getCatalogManager());
-    }
-
-    private static String serializeQuery(
-            QueryOperation queryOperation, CatalogManager catalogManager) {
-        try {
-            return queryOperation.asSerializableString(catalogManager.getSqlFactory());
-        } catch (UnsupportedOperationException | TableException | ValidationException e) {
-            final String cause = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
-            throw new ValidationException(
-                    "The query of a materialized table must be expressible in SQL. The refresh job"
-                            + " re-runs the stored query text, which rules out, for example,"
-                            + " functions that are not registered in a catalog, tables created from"
-                            + " a TableDescriptor and tables backed by a DataStream. Cause: "
-                            + cause,
-                    e);
-        }
     }
 
     @Override
@@ -140,9 +127,8 @@ public final class MaterializedPipelineImpl implements MaterializedPipeline {
                                 identifier.asSummaryString()));
             }
         }
-        // A query statement parses to exactly one query operation.
         final QueryOperation storedQueryOperation =
-                (QueryOperation) tableEnvironment.getParser().parse(serializedQuery).get(0);
+                parseQuery(serializedQuery, tableEnvironment.getParser());
         return new MaterializedTableOperationFactory(catalogManager, tableEnvironment.getConfig())
                 .build(
                         identifier,

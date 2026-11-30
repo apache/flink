@@ -328,7 +328,7 @@ public final class MaterializedTableOperationFactory {
             boolean hasConstraintDefinition) {
         final List<TableChange> changes =
                 new ArrayList<>(
-                        MaterializedTableSchemaUtils.validateAndExtractColumnChanges(
+                        MaterializedTableDefinitionUtils.validateAndExtractColumnChanges(
                                 oldSchema, newSchema, hasSchemaDefinition));
         getConstraintChange(oldSchema, newSchema, hasConstraintDefinition).ifPresent(changes::add);
         getWatermarkChange(oldSchema, newSchema, hasSchemaDefinition).ifPresent(changes::add);

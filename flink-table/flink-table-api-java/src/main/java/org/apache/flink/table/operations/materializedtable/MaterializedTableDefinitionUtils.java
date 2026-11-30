@@ -19,13 +19,25 @@
 package org.apache.flink.table.operations.materializedtable;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.table.api.Schema;
+import org.apache.flink.table.api.Schema.UnresolvedColumn;
+import org.apache.flink.table.api.Schema.UnresolvedMetadataColumn;
+import org.apache.flink.table.api.Schema.UnresolvedPhysicalColumn;
+import org.apache.flink.table.api.Schema.UnresolvedWatermarkSpec;
+import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.Column.ComputedColumn;
 import org.apache.flink.table.catalog.Column.MetadataColumn;
+import org.apache.flink.table.catalog.DataTypeFactory;
 import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.TableChange;
 import org.apache.flink.table.catalog.TableChange.ColumnPosition;
+import org.apache.flink.table.delegation.Parser;
+import org.apache.flink.table.operations.QueryOperation;
+import org.apache.flink.table.operations.utils.AsQuerySchemaMerger;
+import org.apache.flink.table.types.AbstractDataType;
 import org.apache.flink.table.types.DataType;
 
 import javax.annotation.Nullable;
@@ -39,9 +51,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Utils for materialized table schema. */
+import static org.apache.flink.table.types.utils.TypeConversions.fromLogicalToDataType;
+
+/** Utils for the schema and the defining query of materialized tables. */
 @Internal
-public final class MaterializedTableSchemaUtils {
+public final class MaterializedTableDefinitionUtils {
 
     /** The column kind of a physical column. */
     public static final String PHYSICAL_COLUMN_KIND = "physical";
@@ -55,7 +69,30 @@ public final class MaterializedTableSchemaUtils {
                     + "in the schema part need to be present in the query part.\n"
                     + "However, %s column `%s` could not be found in the query.";
 
-    private MaterializedTableSchemaUtils() {}
+    private MaterializedTableDefinitionUtils() {}
+
+    /** Serializes a defining query into the SQL text that the materialized table stores. */
+    public static String serializeQuery(
+            QueryOperation queryOperation, CatalogManager catalogManager) {
+        try {
+            return queryOperation.asSerializableString(catalogManager.getSqlFactory());
+        } catch (UnsupportedOperationException | TableException | ValidationException e) {
+            final String cause = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
+            throw new ValidationException(
+                    "The query of a materialized table must be expressible in SQL. The refresh job"
+                            + " re-runs the stored query text, which rules out, for example,"
+                            + " functions that are not registered in a catalog, tables created from"
+                            + " a TableDescriptor and tables backed by a DataStream. Cause: "
+                            + cause,
+                    e);
+        }
+    }
+
+    /** Parses the stored SQL text of a defining query. */
+    public static QueryOperation parseQuery(String query, Parser parser) {
+        // A query statement parses to exactly one query operation.
+        return (QueryOperation) parser.parse(query).get(0);
+    }
 
     /**
      * Rejects a declared persisted column that the query does not produce.
@@ -74,6 +111,106 @@ public final class MaterializedTableSchemaUtils {
                             operationName,
                             columnKind,
                             columnName));
+        }
+    }
+
+    /** Produces physical columns with default conversion classes. */
+    public static ResolvedSchema toPhysicalSchema(ResolvedSchema schema) {
+        final List<DataType> dataTypes =
+                schema.getColumnDataTypes().stream()
+                        .map(dataType -> fromLogicalToDataType(dataType.getLogicalType()))
+                        .collect(Collectors.toUnmodifiableList());
+        return ResolvedSchema.physical(schema.getColumnNames(), dataTypes);
+    }
+
+    public static Schema mergeDeclaredSchema(
+            @Nullable Schema declaredSchema,
+            ResolvedSchema querySchema,
+            DataTypeFactory dataTypeFactory,
+            String operationName) {
+        final Schema querySchemaDeclaration =
+                Schema.newBuilder().fromResolvedSchema(querySchema).build();
+        if (declaredSchema == null) {
+            return querySchemaDeclaration;
+        }
+        rejectUnsupportedSchemaParts(declaredSchema);
+        checkPersistedColumnsProducedByQuery(declaredSchema, querySchema, operationName);
+
+        final AsQuerySchemaMerger merger =
+                new AsQuerySchemaMerger(querySchemaDeclaration.getColumns(), dataTypeFactory);
+        final List<UnresolvedColumn> declaredColumns = declaredSchema.getColumns();
+        for (int position = 0; position < declaredColumns.size(); position++) {
+            final UnresolvedColumn column = declaredColumns.get(position);
+            merger.addDeclaredColumn(withDefaultConversionClass(column, dataTypeFactory), position);
+        }
+
+        final Schema.Builder mergedSchema =
+                Schema.newBuilder().fromColumns(merger.getMergedColumns());
+        for (UnresolvedWatermarkSpec watermark : declaredSchema.getWatermarkSpecs()) {
+            mergedSchema.watermark(watermark.getColumnName(), watermark.getWatermarkExpression());
+        }
+        declaredSchema
+                .getPrimaryKey()
+                .ifPresent(
+                        primaryKey ->
+                                mergedSchema.primaryKeyNamed(
+                                        primaryKey.getConstraintName(),
+                                        primaryKey.getColumnNames()));
+        return mergedSchema.build();
+    }
+
+    private static UnresolvedColumn withDefaultConversionClass(
+            UnresolvedColumn column, DataTypeFactory dataTypeFactory) {
+        final String comment = column.getComment().orElse(null);
+        if (column instanceof UnresolvedPhysicalColumn) {
+            return new UnresolvedPhysicalColumn(
+                    column.getName(),
+                    withDefaultConversionClass(
+                            ((UnresolvedPhysicalColumn) column).getDataType(), dataTypeFactory),
+                    comment);
+        }
+        if (column instanceof UnresolvedMetadataColumn) {
+            final UnresolvedMetadataColumn metadataColumn = (UnresolvedMetadataColumn) column;
+            return new UnresolvedMetadataColumn(
+                    column.getName(),
+                    withDefaultConversionClass(metadataColumn.getDataType(), dataTypeFactory),
+                    metadataColumn.getMetadataKey(),
+                    metadataColumn.isVirtual(),
+                    comment);
+        }
+        return column;
+    }
+
+    private static DataType withDefaultConversionClass(
+            AbstractDataType<?> dataType, DataTypeFactory dataTypeFactory) {
+        return fromLogicalToDataType(dataTypeFactory.createDataType(dataType).getLogicalType());
+    }
+
+    private static void rejectUnsupportedSchemaParts(Schema declaredSchema) {
+        if (!declaredSchema.getIndexes().isEmpty()) {
+            throw new ValidationException("Indexes are not supported for materialized tables.");
+        }
+        if (declaredSchema.getImmutableColumns().isPresent()) {
+            throw new ValidationException(
+                    "Immutable columns are not supported for materialized tables.");
+        }
+    }
+
+    private static void checkPersistedColumnsProducedByQuery(
+            Schema declaredSchema, ResolvedSchema querySchema, String operationName) {
+        final Set<String> queryColumns = new HashSet<>(querySchema.getColumnNames());
+        for (UnresolvedColumn column : declaredSchema.getColumns()) {
+            if (column instanceof UnresolvedPhysicalColumn) {
+                checkPersistedColumnProducedByQuery(
+                        column.getName(), PHYSICAL_COLUMN_KIND, queryColumns, operationName);
+            } else if (column instanceof UnresolvedMetadataColumn
+                    && !((UnresolvedMetadataColumn) column).isVirtual()) {
+                checkPersistedColumnProducedByQuery(
+                        column.getName(),
+                        METADATA_PERSISTED_COLUMN_KIND,
+                        queryColumns,
+                        operationName);
+            }
         }
     }
 

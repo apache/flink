@@ -45,14 +45,14 @@ import static org.apache.flink.table.catalog.Column.physical;
 import static org.apache.flink.table.operations.materializedtable.AlterMaterializedTableChangeOperationValidationTest.resolvedTable;
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Tests for {@link MaterializedTableSchemaUtils#validateAndExtractColumnChanges}. */
+/** Tests for {@link MaterializedTableDefinitionUtils#validateAndExtractColumnChanges}. */
 class ValidateAndExtractColumnChangesTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("input")
     void test(TestSpec spec) {
         assertThat(
-                        MaterializedTableSchemaUtils.validateAndExtractColumnChanges(
+                        MaterializedTableDefinitionUtils.validateAndExtractColumnChanges(
                                 spec.oldSchema, spec.newSchema, spec.schemaDeclared))
                 .containsExactlyInAnyOrderElementsOf(spec.expected);
     }
@@ -66,7 +66,7 @@ class ValidateAndExtractColumnChangesTest {
             boolean schemaDeclared,
             List<String> expectedPersistedOrder) {
         final List<TableChange> changes =
-                MaterializedTableSchemaUtils.validateAndExtractColumnChanges(
+                MaterializedTableDefinitionUtils.validateAndExtractColumnChanges(
                         oldSchema, newSchema, schemaDeclared);
         assertThat(persistedColumnsAfter(oldSchema, changes))
                 .containsExactlyElementsOf(expectedPersistedOrder);

@@ -66,9 +66,9 @@ import java.util.List;
 import java.util.Set;
 
 import static java.time.temporal.ChronoField.MONTH_OF_YEAR;
-import static org.apache.flink.table.operations.materializedtable.MaterializedTableSchemaUtils.METADATA_PERSISTED_COLUMN_KIND;
-import static org.apache.flink.table.operations.materializedtable.MaterializedTableSchemaUtils.PHYSICAL_COLUMN_KIND;
-import static org.apache.flink.table.operations.materializedtable.MaterializedTableSchemaUtils.checkPersistedColumnProducedByQuery;
+import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.METADATA_PERSISTED_COLUMN_KIND;
+import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.PHYSICAL_COLUMN_KIND;
+import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.checkPersistedColumnProducedByQuery;
 
 /** The utils for materialized table. */
 @Internal
