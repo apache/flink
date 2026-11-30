@@ -23,8 +23,6 @@ import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.dataview.ValueView;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
-import org.apache.flink.table.data.utils.ProjectedRowData;
-import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
 import org.apache.flink.types.ColumnList;
 import org.apache.flink.types.RowKind;
@@ -44,18 +42,10 @@ public class DeduplicateEmitOnceFunction extends DeduplicateFunctionBase {
 
     private static final String EMITTED_STATE = "emitted";
 
-    private transient ProjectedRowData projectedOutput;
-
     DeduplicateEmitOnceFunction(final SpecializedContext context) {
         super(
                 context,
                 valueState(context, EMITTED_STATE, DataTypes.BOOLEAN().notNull(), ARG_STATE_TTL));
-    }
-
-    @Override
-    public void open(final FunctionContext context) throws Exception {
-        super.open(context);
-        projectedOutput = ProjectedRowData.from(outputIndices);
     }
 
     public void eval(
@@ -67,9 +57,7 @@ public class DeduplicateEmitOnceFunction extends DeduplicateFunctionBase {
             @Nullable final Long stateTtl)
             throws Exception {
         if (emitted.getValue() == null) {
-            projectedOutput.replaceRow(input);
-            projectedOutput.setRowKind(RowKind.INSERT);
-            collect(projectedOutput);
+            emit(RowKind.INSERT, input);
             emitted.setValue(true);
         } else if (isTtlEnabled) {
             emitted.setValue(true);
