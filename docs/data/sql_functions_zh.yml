@@ -790,6 +790,8 @@ temporal:
 
       The output precision is inferred from the longest run of 'S' characters in the format pattern (outside quoted literal sections), clamped to [3, 9]. E.g., format 'yyyy-MM-dd HH:mm:ss.SS' returns TIMESTAMP_LTZ(3), format 'yyyy-MM-dd HH:mm:ss.SSSSSS' returns TIMESTAMP_LTZ(6), format 'yyyy-MM-dd HH:mm:ss.SSSSSS X' also returns TIMESTAMP_LTZ(6).
 
+      Fractional digits beyond the output precision are truncated. E.g., TO_TIMESTAMP_LTZ('2023-01-01 12:30:00.12348', 'yyyy-MM-dd HH:mm:ss.SSSS') returns TIMESTAMP_LTZ(4) '2023-01-01 12:30:00.1234'.
+
       Note: this inference only applies when the format pattern is a literal at plan time. If the format is supplied as a non-literal expression (e.g., a column reference), the pattern cannot be inspected at plan time and the output defaults to TIMESTAMP_LTZ(3). The runtime still parses with the actual row pattern, but any sub-millisecond digits are truncated to fit the declared type. To get TIMESTAMP_LTZ(6) or TIMESTAMP_LTZ(9), the format argument must appear as a literal in the SQL text.
 
       Returns NULL if any input is NULL.

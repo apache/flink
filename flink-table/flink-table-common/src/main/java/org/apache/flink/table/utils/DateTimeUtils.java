@@ -506,8 +506,10 @@ public class DateTimeUtils {
                 dateStr = dateStr.trim();
                 int space = dateStr.indexOf(' ');
                 if (space >= 0) {
+                    // Timestamp.valueOf keeps up to nine fractional digits, more than the
+                    // format may ask for.
                     Timestamp ts = Timestamp.valueOf(dateStr);
-                    return TimestampData.fromTimestamp(ts);
+                    return truncate(TimestampData.fromTimestamp(ts), precision);
                 } else {
                     java.sql.Date dt = java.sql.Date.valueOf(dateStr);
                     return TimestampData.fromLocalDateTime(

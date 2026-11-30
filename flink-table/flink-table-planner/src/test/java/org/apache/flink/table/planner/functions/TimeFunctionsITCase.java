@@ -822,7 +822,8 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                 DecimalDataUtils.castFrom(-Double.MAX_VALUE, 38, 18),
                                 100.01f,
                                 "unparsable",
-                                null)
+                                null,
+                                "2023-01-01 12:30:00.12348")
                         .andDataTypes(
                                 DOUBLE(),
                                 BIGINT(),
@@ -830,7 +831,8 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                 DataTypes.DECIMAL(38, 18),
                                 FLOAT(),
                                 STRING(),
-                                STRING().nullable())
+                                STRING().nullable(),
+                                STRING())
                         .testResult(
                                 toTimestampLtz($("f0")),
                                 "TO_TIMESTAMP_LTZ(f0)",
@@ -920,6 +922,14 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                         .atZone(ZoneOffset.UTC)
                                         .toInstant(),
                                 TIMESTAMP_LTZ(3).nullable())
+                        // a column isn't folded at planning time, so the parse runs per row
+                        .testResult(
+                                toTimestampLtz($("f7"), "yyyy-MM-dd HH:mm:ss.SSSS"),
+                                "TO_TIMESTAMP_LTZ(f7, 'yyyy-MM-dd HH:mm:ss.SSSS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 123400000)
+                                        .atZone(ZoneOffset.UTC)
+                                        .toInstant(),
+                                TIMESTAMP_LTZ(4).nullable())
                         .testResult(
                                 toTimestampLtz(
                                         "2023-01-01 00:00:00.1", "yyyy-MM-dd HH:mm:ss.SSSSSS"),
