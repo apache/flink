@@ -49,8 +49,8 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
 /**
  * {@link Deduplicate} on updating input whose PARTITION BY columns contain no upsert key: a key can
  * have several live rows. The {@code rows} state counts each live row and stamps it with its
- * arrival, the {@code current} state holds the kept row, and the {@code arrival} state numbers the
- * rows of a key. When the kept row is retracted, the next one is found among the live rows.
+ * arrival, the {@code currentRow} state holds the kept row, and the {@code arrival} state numbers
+ * the rows of a key. When the kept row is retracted, the next one is found among the live rows.
  */
 @Internal
 public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
@@ -59,7 +59,7 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
 
     private static final String ROWS_STATE = "rows";
 
-    private static final String CURRENT_STATE = "current";
+    private static final String CURRENT_ROW_STATE = "currentRow";
 
     private static final String ARRIVAL_STATE = "arrival";
 
@@ -244,7 +244,7 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
                         DataTypes.FIELD("arrival", DataTypes.BIGINT().notNull()));
         return internalState(
                 stateEntry(ROWS_STATE, MapView.newMapViewDataType(rowType, entryType), ttl),
-                stateEntry(CURRENT_STATE, ValueView.newValueViewDataType(rowType), ttl),
+                stateEntry(CURRENT_ROW_STATE, ValueView.newValueViewDataType(rowType), ttl),
                 stateEntry(ARRIVAL_STATE, ValueView.newValueViewDataType(DataTypes.BIGINT()), ttl));
     }
 

@@ -38,21 +38,23 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
 /**
  * {@link Deduplicate} with {@code keep => 'last'}, or {@code keep => 'first'} with {@code
  * sequence_by}: a later record can replace the current one, so the current input row is held in the
- * {@code kept} state.
+ * {@code currentRow} state.
  */
 @Internal
 public class DeduplicateCurrentRowFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String CURRENT_STATE = "kept";
+    private static final String CURRENT_ROW_STATE = "currentRow";
 
     private final Keep keepMode;
 
     private final @Nullable SequenceComparator sequenceComparator;
 
     DeduplicateCurrentRowFunction(final SpecializedContext context) {
-        super(context, valueState(context, CURRENT_STATE, inputRowType(context), ARG_STATE_TTL));
+        super(
+                context,
+                valueState(context, CURRENT_ROW_STATE, inputRowType(context), ARG_STATE_TTL));
         this.keepMode = DeduplicateDefinition.keep(context.getCallContext());
         this.sequenceComparator = DeduplicateUtils.sequenceComparator(context);
     }
