@@ -24,21 +24,28 @@ import org.apache.flink.testutils.logging.LoggerAuditingExtension;
 
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystemConfiguration;
-import com.google.cloud.hadoop.util.HadoopCredentialsConfiguration;
+import com.google.cloud.hadoop.util.HadoopConfigurationProperty;
 import com.google.cloud.hadoop.util.HadoopCredentialsConfiguration.AuthenticationType;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.event.Level;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 
+import static com.google.cloud.hadoop.util.HadoopCredentialsConfiguration.AuthenticationType.APPLICATION_DEFAULT;
+import static com.google.cloud.hadoop.util.HadoopCredentialsConfiguration.AuthenticationType.COMPUTE_ENGINE;
+import static com.google.cloud.hadoop.util.HadoopCredentialsConfiguration.AuthenticationType.SERVICE_ACCOUNT_JSON_KEYFILE;
+import static com.google.cloud.hadoop.util.HadoopCredentialsConfiguration.AuthenticationType.USER_CREDENTIALS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Tests that the two documented credential setups give gcs-connector and the RecoverableWriter the
- * same credentials, and that Flink warns when they don't.
+ * Tests which credentials gcs-connector and the RecoverableWriter use, and that Flink warns when
+ * they differ. Without 'gs.auth.type', gcs-connector uses the credentials that gcs-connector 2.2
+ * selected in CredentialFactory#getCredential.
  */
 class ConfigUtilsAuthTypeTest {
 
@@ -52,163 +59,191 @@ class ConfigUtilsAuthTypeTest {
     private final LoggerAuditingExtension warnings =
             new LoggerAuditingExtension(ConfigUtils.class, Level.WARN);
 
-    @Test
-    void warnsForApplicationCredentialsWithoutAuthType() {
-        final org.apache.hadoop.conf.Configuration hadoopConfig =
-                loadCredentials(
-                        Collections.emptyMap(),
-                        Collections.emptyMap(),
-                        APPLICATION_CREDENTIALS,
-                        APPLICATION_CREDENTIALS);
-
-        assertThat(hadoopConfig.get("fs.gs.auth.type")).isNull();
-        assertThat(connectorAuthType(hadoopConfig)).isEqualTo(AuthenticationType.COMPUTE_ENGINE);
-        assertThat(warnings.getMessages())
-                .singleElement()
-                .asString()
-                .contains(APPLICATION_CREDENTIALS, "uses COMPUTE_ENGINE", "to APPLICATION_DEFAULT");
+    private static Stream<Case> cases() {
+        return Stream.of(
+                new Case("nothing set").connector(COMPUTE_ENGINE),
+                new Case("GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .connector(APPLICATION_DEFAULT)
+                        .writer(APPLICATION_CREDENTIALS),
+                new Case("keyfile in core-site.xml")
+                        .coreSite("google.cloud.auth.service.account.json.keyfile", KEYFILE)
+                        .connector(SERVICE_ACCOUNT_JSON_KEYFILE)
+                        .writer(KEYFILE),
+                // the RecoverableWriter only reads the google.cloud. key
+                new Case("keyfile in the Flink configuration")
+                        .flink("gs.auth.service.account.json.keyfile", KEYFILE)
+                        .connector(SERVICE_ACCOUNT_JSON_KEYFILE),
+                // 2.2 prefers the keyfile, the RecoverableWriter the environment variable
+                new Case("keyfile and GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .coreSite("google.cloud.auth.service.account.json.keyfile", KEYFILE)
+                        .connector(SERVICE_ACCOUNT_JSON_KEYFILE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
+                // 2.2 used the P12 keyfile, which 3.x doesn't support
+                new Case("P12 keyfile and GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .coreSite("google.cloud.auth.service.account.keyfile", "/opt/key.p12")
+                        .connector(COMPUTE_ENGINE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
+                new Case("deprecated P12 keyfile key and GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .coreSite("google.cloud.service.account.auth.keyfile", "/opt/key.p12")
+                        .connector(COMPUTE_ENGINE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
+                // 2.2 used the private key in the configuration, which 3.x doesn't support
+                new Case("private key and GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .coreSite("google.cloud.auth.service.account.private.key.id", "id")
+                        .connector(COMPUTE_ENGINE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
+                new Case("user credentials")
+                        .coreSite("google.cloud.auth.client.id", "client")
+                        .coreSite("google.cloud.auth.client.secret", "secret")
+                        .coreSite("google.cloud.auth.refresh.token", "token")
+                        .connector(USER_CREDENTIALS),
+                new Case("user credentials and GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .coreSite("google.cloud.auth.client.id", "client")
+                        .coreSite("google.cloud.auth.client.secret", "secret")
+                        .coreSite("google.cloud.auth.refresh.token", "token")
+                        .connector(APPLICATION_DEFAULT)
+                        .writer(APPLICATION_CREDENTIALS),
+                // 2.2 failed without service accounts, unless null credentials were enabled
+                new Case("service accounts disabled")
+                        .env()
+                        .coreSite("google.cloud.auth.service.account.enable", "false")
+                        .connector(COMPUTE_ENGINE),
+                // the RecoverableWriter doesn't read the deprecated key
+                new Case("service accounts disabled with the deprecated key")
+                        .env()
+                        .coreSite("google.cloud.enable.service.account.auth", "false")
+                        .connector(COMPUTE_ENGINE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
+                new Case("gs.auth.type set to the RecoverableWriter credentials")
+                        .env()
+                        .flink("gs.auth.type", "APPLICATION_DEFAULT")
+                        .connector(APPLICATION_DEFAULT)
+                        .writer(APPLICATION_CREDENTIALS),
+                new Case("gs.auth.type set to other credentials")
+                        .env()
+                        .flink("gs.auth.type", "COMPUTE_ENGINE")
+                        .connector(COMPUTE_ENGINE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
+                new Case("google.cloud.auth.type set to other credentials")
+                        .coreSite("google.cloud.auth.service.account.json.keyfile", KEYFILE)
+                        .coreSite("google.cloud.auth.type", "APPLICATION_DEFAULT")
+                        .connector(APPLICATION_DEFAULT)
+                        .writer(KEYFILE)
+                        .warns());
     }
 
-    @Test
-    void warnsForKeyfileWithoutAuthType() {
-        final org.apache.hadoop.conf.Configuration hadoopConfig =
-                loadCredentials(
-                        Collections.emptyMap(),
-                        Collections.singletonMap(
-                                "google.cloud.auth.service.account.json.keyfile", KEYFILE),
-                        null,
-                        KEYFILE);
-
-        assertThat(hadoopConfig.get("fs.gs.auth.type")).isNull();
-        assertThat(warnings.getMessages())
-                .singleElement()
-                .asString()
-                .contains(KEYFILE, "to SERVICE_ACCOUNT_JSON_KEYFILE");
-    }
-
-    @Test
-    void warnsForApplicationCredentialsWhenKeyfileIsAlsoSet() {
-        loadCredentials(
-                Collections.emptyMap(),
-                Collections.singletonMap("google.cloud.auth.service.account.json.keyfile", KEYFILE),
-                APPLICATION_CREDENTIALS,
-                APPLICATION_CREDENTIALS);
-
-        assertThat(warnings.getMessages())
-                .singleElement()
-                .asString()
-                .contains(APPLICATION_CREDENTIALS, "to APPLICATION_DEFAULT")
-                .doesNotContain(KEYFILE);
-    }
-
-    @Test
-    void applicationDefaultSetupUsesApplicationCredentials() {
-        final org.apache.hadoop.conf.Configuration hadoopConfig =
-                loadCredentials(
-                        Collections.singletonMap("gs.auth.type", "APPLICATION_DEFAULT"),
-                        Collections.emptyMap(),
-                        APPLICATION_CREDENTIALS,
-                        APPLICATION_CREDENTIALS);
-
-        assertThat(connectorAuthType(hadoopConfig))
-                .isEqualTo(AuthenticationType.APPLICATION_DEFAULT);
-        assertThat(warnings.getMessages()).isEmpty();
-    }
-
-    @Test
-    void keyfileSetupUsesKeyfile() {
-        final org.apache.hadoop.conf.Configuration hadoopConfig =
-                loadCredentials(
-                        Collections.singletonMap("gs.auth.type", "SERVICE_ACCOUNT_JSON_KEYFILE"),
-                        Collections.singletonMap(
-                                "google.cloud.auth.service.account.json.keyfile", KEYFILE),
-                        null,
-                        KEYFILE);
-
-        assertThat(connectorAuthType(hadoopConfig))
-                .isEqualTo(AuthenticationType.SERVICE_ACCOUNT_JSON_KEYFILE);
-        assertThat(
-                        HadoopCredentialsConfiguration.SERVICE_ACCOUNT_JSON_KEYFILE_SUFFIX
-                                .withPrefixes(
-                                        GoogleHadoopFileSystemConfiguration.CONFIG_KEY_PREFIXES)
-                                .get(hadoopConfig, hadoopConfig::get))
-                .isEqualTo(KEYFILE);
-        assertThat(warnings.getMessages()).isEmpty();
-    }
-
-    @Test
-    void doesNotWarnForAuthTypeWithHadoopPrefix() {
-        final org.apache.hadoop.conf.Configuration hadoopConfig =
-                loadCredentials(
-                        Collections.emptyMap(),
-                        Collections.singletonMap("google.cloud.auth.type", "APPLICATION_DEFAULT"),
-                        APPLICATION_CREDENTIALS,
-                        APPLICATION_CREDENTIALS);
-
-        assertThat(connectorAuthType(hadoopConfig))
-                .isEqualTo(AuthenticationType.APPLICATION_DEFAULT);
-        assertThat(warnings.getMessages()).isEmpty();
-    }
-
-    @Test
-    void doesNotWarnWithoutCredentialsFile() {
-        loadCredentials(Collections.emptyMap(), Collections.emptyMap(), null, null);
-
-        assertThat(warnings.getMessages()).isEmpty();
-    }
-
-    @Test
-    void doesNotWarnWhenServiceAccountIsDisabled() {
-        loadCredentials(
-                Collections.emptyMap(),
-                Collections.singletonMap("google.cloud.auth.service.account.enable", "false"),
-                APPLICATION_CREDENTIALS,
-                null);
-
-        assertThat(warnings.getMessages()).isEmpty();
-    }
-
-    /**
-     * Builds the Hadoop config the way GSFileSystemFactory does, loads the RecoverableWriter
-     * credentials and checks which file they came from.
-     */
-    private static org.apache.hadoop.conf.Configuration loadCredentials(
-            Map<String, String> flinkOptions,
-            Map<String, String> coreSite,
-            String applicationCredentials,
-            String expectedCredentialsFile) {
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cases")
+    void selectsCredentials(Case testCase) {
         final Map<String, String> envs = new HashMap<>();
         envs.put("HADOOP_CONF_DIR", CONF_DIR);
-        if (applicationCredentials != null) {
-            envs.put("GOOGLE_APPLICATION_CREDENTIALS", applicationCredentials);
+        if (testCase.env) {
+            envs.put("GOOGLE_APPLICATION_CREDENTIALS", APPLICATION_CREDENTIALS);
         }
-        final GoogleCredentials credentials = GoogleCredentials.newBuilder().build();
         final Map<String, GoogleCredentials> credentialsFiles = new HashMap<>();
-        if (expectedCredentialsFile != null) {
-            credentialsFiles.put(expectedCredentialsFile, credentials);
-        }
+        credentialsFiles.put(APPLICATION_CREDENTIALS, GoogleCredentials.newBuilder().build());
+        credentialsFiles.put(KEYFILE, GoogleCredentials.newBuilder().build());
         final TestingConfigContext configContext =
                 new TestingConfigContext(
                         envs,
-                        Collections.singletonMap(CONF_DIR, TestUtils.hadoopConfigFromMap(coreSite)),
+                        Collections.singletonMap(
+                                CONF_DIR, TestUtils.hadoopConfigFromMap(testCase.coreSite)),
                         credentialsFiles);
 
         final org.apache.hadoop.conf.Configuration hadoopConfig =
                 ConfigUtils.getHadoopConfiguration(
-                        Configuration.fromMap(flinkOptions), configContext);
-        if (expectedCredentialsFile == null) {
+                        Configuration.fromMap(testCase.flinkOptions), configContext);
+
+        assertThat(connectorAuthType(hadoopConfig)).isEqualTo(testCase.connectorAuthType);
+        if (testCase.writerCredentials == null) {
             assertThat(ConfigUtils.getStorageCredentials(hadoopConfig, configContext)).isEmpty();
         } else {
             assertThat(ConfigUtils.getStorageCredentials(hadoopConfig, configContext))
-                    .containsSame(credentials);
+                    .containsSame(credentialsFiles.get(testCase.writerCredentials));
         }
-        return hadoopConfig;
+        if (testCase.warns) {
+            final AuthenticationType writerAuthType =
+                    testCase.writerCredentials.equals(APPLICATION_CREDENTIALS)
+                            ? APPLICATION_DEFAULT
+                            : SERVICE_ACCOUNT_JSON_KEYFILE;
+            assertThat(warnings.getMessages())
+                    .singleElement()
+                    .asString()
+                    .contains(
+                            testCase.writerCredentials,
+                            "uses " + testCase.connectorAuthType + " credentials",
+                            "to " + writerAuthType);
+        } else {
+            assertThat(warnings.getMessages()).isEmpty();
+        }
     }
 
+    /** Reads the authentication type the way gcs-connector does. */
     private static AuthenticationType connectorAuthType(
             org.apache.hadoop.conf.Configuration hadoopConfig) {
-        return HadoopCredentialsConfiguration.AUTHENTICATION_TYPE_SUFFIX
+        return new HadoopConfigurationProperty<>(".auth.type", COMPUTE_ENGINE)
                 .withPrefixes(GoogleHadoopFileSystemConfiguration.CONFIG_KEY_PREFIXES)
                 .get(hadoopConfig, hadoopConfig::getEnum);
+    }
+
+    private static final class Case {
+        private final String name;
+        private final Map<String, String> flinkOptions = new HashMap<>();
+        private final Map<String, String> coreSite = new HashMap<>();
+        private boolean env;
+        private AuthenticationType connectorAuthType;
+        private String writerCredentials;
+        private boolean warns;
+
+        private Case(String name) {
+            this.name = name;
+        }
+
+        private Case env() {
+            env = true;
+            return this;
+        }
+
+        private Case flink(String key, String value) {
+            flinkOptions.put(key, value);
+            return this;
+        }
+
+        private Case coreSite(String key, String value) {
+            coreSite.put(key, value);
+            return this;
+        }
+
+        private Case connector(AuthenticationType authType) {
+            connectorAuthType = authType;
+            return this;
+        }
+
+        private Case writer(String credentialsFile) {
+            writerCredentials = credentialsFile;
+            return this;
+        }
+
+        private Case warns() {
+            warns = true;
+            return this;
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 }

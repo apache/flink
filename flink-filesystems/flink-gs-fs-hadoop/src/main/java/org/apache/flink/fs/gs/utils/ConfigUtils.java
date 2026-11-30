@@ -56,6 +56,10 @@ public class ConfigUtils {
     private static final String HADOOP_OPTION_SERVICE_ACCOUNT_JSON_KEYFILE =
             "google.cloud.auth.service.account.json.keyfile";
 
+    private static final String HADOOP_OPTION_AUTH_TYPE = "fs.gs.auth.type";
+
+    private static final String GOOGLE_APPLICATION_CREDENTIALS = "GOOGLE_APPLICATION_CREDENTIALS";
+
     private static final HadoopConfigurationProperty<AuthenticationType> CONNECTOR_AUTH_TYPE =
             HadoopCredentialsConfiguration.AUTHENTICATION_TYPE_SUFFIX;
 
@@ -102,7 +106,89 @@ public class ConfigUtils {
 
         // reload the config resources and return it
         hadoopConfig.reloadConfiguration();
+
+        if (!findConnectorKey(hadoopConfig, CONNECTOR_AUTH_TYPE.getKey()).isPresent()) {
+            final Optional<AuthenticationType> authType =
+                    getConnector2AuthType(hadoopConfig, configContext);
+            if (authType.isPresent()) {
+                LOGGER.info(
+                        "Setting '{}' to {}, the credentials that gcs-connector 2.x used for this"
+                                + " configuration",
+                        HADOOP_OPTION_AUTH_TYPE,
+                        authType.get());
+                hadoopConfig.setEnum(HADOOP_OPTION_AUTH_TYPE, authType.get());
+            }
+        }
         return hadoopConfig;
+    }
+
+    /**
+     * Returns the authentication type for the credentials that gcs-connector 2.x used when no
+     * authentication type is set, so that the upgrade to 3.x keeps them. Empty if 2.x used the
+     * Compute Engine credentials, which 3.x uses by default, or credentials that 3.x doesn't
+     * support.
+     */
+    private static Optional<AuthenticationType> getConnector2AuthType(
+            org.apache.hadoop.conf.Configuration hadoopConfig, ConfigContext configContext) {
+        // the order of CredentialFactory#getCredential in gcs-connector 2.2
+        final boolean serviceAccountEnabled =
+                findConnectorKey(
+                                hadoopConfig,
+                                ".auth.service.account.enable",
+                                ".enable.service.account.auth")
+                        .map(key -> hadoopConfig.getBoolean(key, true))
+                        .orElse(true);
+        if (!serviceAccountEnabled
+                || isConnectorKeySet(hadoopConfig, ".auth.service.account.private.key.id")) {
+            return Optional.empty();
+        }
+        if (isConnectorKeySet(
+                hadoopConfig,
+                HadoopCredentialsConfiguration.SERVICE_ACCOUNT_JSON_KEYFILE_SUFFIX.getKey())) {
+            return Optional.of(AuthenticationType.SERVICE_ACCOUNT_JSON_KEYFILE);
+        }
+        if (isConnectorKeySet(
+                hadoopConfig, ".auth.service.account.keyfile", ".service.account.auth.keyfile")) {
+            return Optional.empty();
+        }
+        if (configContext.getenv(GOOGLE_APPLICATION_CREDENTIALS).isPresent()) {
+            return Optional.of(AuthenticationType.APPLICATION_DEFAULT);
+        }
+        if (isConnectorKeySet(
+                        hadoopConfig, HadoopCredentialsConfiguration.AUTH_CLIENT_ID_SUFFIX.getKey())
+                && isConnectorKeySet(
+                        hadoopConfig,
+                        HadoopCredentialsConfiguration.AUTH_CLIENT_SECRET_SUFFIX.getKey())
+                && isConnectorKeySet(
+                        hadoopConfig,
+                        HadoopCredentialsConfiguration.AUTH_REFRESH_TOKEN_SUFFIX.getKey())) {
+            return Optional.of(AuthenticationType.USER_CREDENTIALS);
+        }
+        return Optional.empty();
+    }
+
+    private static boolean isConnectorKeySet(
+            org.apache.hadoop.conf.Configuration hadoopConfig, String... keys) {
+        return findConnectorKey(hadoopConfig, keys)
+                .map(hadoopConfig::get)
+                .filter(value -> !value.isEmpty())
+                .isPresent();
+    }
+
+    /**
+     * Returns the first of the given keys and gcs-connector key prefixes that is set, in the order
+     * in which gcs-connector looks them up.
+     */
+    private static Optional<String> findConnectorKey(
+            org.apache.hadoop.conf.Configuration hadoopConfig, String... keys) {
+        for (String prefix : GoogleHadoopFileSystemConfiguration.CONFIG_KEY_PREFIXES) {
+            for (String key : keys) {
+                if (hadoopConfig.get(prefix + key) != null) {
+                    return Optional.of(prefix + key);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -121,7 +207,8 @@ public class ConfigUtils {
         // 2) use GOOGLE_APPLICATION_CREDENTIALS as location of credentials, if supplied
         // 3) use Hadoop "google.cloud.auth.service.account.json.keyfile" as location of
         // credentials, if supplied
-        // 4) use no credentials
+        // 4) set no credentials, so that the Storage client uses the application default
+        // credentials
 
         // store any credentials we are to use, here
         Optional<String> credentialsPath = Optional.empty();
@@ -135,7 +222,7 @@ public class ConfigUtils {
 
             // load google application credentials, and then fall back to
             // "google.cloud.auth.service.account.json.keyfile" from Hadoop
-            credentialsPath = configContext.getenv("GOOGLE_APPLICATION_CREDENTIALS");
+            credentialsPath = configContext.getenv(GOOGLE_APPLICATION_CREDENTIALS);
             if (credentialsPath.isPresent()) {
                 matchingAuthType = AuthenticationType.APPLICATION_DEFAULT;
                 LOGGER.info(
@@ -159,33 +246,26 @@ public class ConfigUtils {
             LOGGER.info(
                     "Creating GSRecoverableWriter using credentials from {}",
                     credentialsPath.get());
-            if (!isConnectorAuthTypeSet(hadoopConfig)) {
+            final AuthenticationType connectorAuthType =
+                    findConnectorKey(hadoopConfig, CONNECTOR_AUTH_TYPE.getKey())
+                            .map(key -> hadoopConfig.getEnum(key, CONNECTOR_AUTH_TYPE.getDefault()))
+                            .orElse(CONNECTOR_AUTH_TYPE.getDefault());
+            if (connectorAuthType != matchingAuthType) {
                 LOGGER.warn(
                         "GSRecoverableWriter uses the credentials from {}, but gcs-connector uses"
-                                + " {} credentials because 'gs.auth.type' is not set. Set"
-                                + " 'gs.auth.type' to {} to use the same credentials for both.",
+                                + " {} credentials. Set 'gs.auth.type' to {} to use the same"
+                                + " credentials for both.",
                         credentialsPath.get(),
-                        CONNECTOR_AUTH_TYPE.getDefault(),
+                        connectorAuthType,
                         matchingAuthType);
             }
             GoogleCredentials credentials =
                     configContext.loadStorageCredentialsFromFile(credentialsPath.get());
             return Optional.of(credentials);
         } else {
-            LOGGER.info("Creating GSRecoverableWriter using no credentials");
+            LOGGER.info("Creating GSRecoverableWriter using application default credentials");
             return Optional.empty();
         }
-    }
-
-    private static boolean isConnectorAuthTypeSet(
-            org.apache.hadoop.conf.Configuration hadoopConfig) {
-        // gcs-connector reads the authentication type under each of its key prefixes
-        for (String prefix : GoogleHadoopFileSystemConfiguration.CONFIG_KEY_PREFIXES) {
-            if (hadoopConfig.get(prefix + CONNECTOR_AUTH_TYPE.getKey()) != null) {
-                return true;
-            }
-        }
-        return false;
     }
 
     public static Optional<String> getGcsRootUrl(
