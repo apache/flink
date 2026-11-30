@@ -130,6 +130,11 @@ public class ConfigUtils {
      */
     private static Optional<AuthenticationType> getConnector2AuthType(
             org.apache.hadoop.conf.Configuration hadoopConfig, ConfigContext configContext) {
+        // 2.2 used an access token provider before any other credentials, and 3.x reads the
+        // provider class from another key
+        if (isConnectorKeySet(hadoopConfig, ".auth.access.token.provider.impl")) {
+            return Optional.empty();
+        }
         // the order of CredentialFactory#getCredential in gcs-connector 2.2
         final boolean serviceAccountEnabled =
                 findConnectorKey(

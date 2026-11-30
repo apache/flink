@@ -101,6 +101,13 @@ class ConfigUtilsAuthTypeTest {
                         .connector(COMPUTE_ENGINE)
                         .writer(APPLICATION_CREDENTIALS)
                         .warns(),
+                // 2.2 used the access token provider, whose class 3.x reads from another key
+                new Case("access token provider and GOOGLE_APPLICATION_CREDENTIALS")
+                        .env()
+                        .flink("gs.auth.access.token.provider.impl", "com.example.Provider")
+                        .connector(COMPUTE_ENGINE)
+                        .writer(APPLICATION_CREDENTIALS)
+                        .warns(),
                 new Case("user credentials")
                         .coreSite("google.cloud.auth.client.id", "client")
                         .coreSite("google.cloud.auth.client.secret", "secret")
