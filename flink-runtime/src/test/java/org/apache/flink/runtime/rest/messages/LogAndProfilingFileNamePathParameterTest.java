@@ -57,6 +57,7 @@ class LogAndProfilingFileNamePathParameterTest {
     @ValueSource(strings = {"", ".", "..", "/", "dir/..", "dir/.", "../.."})
     void testFileNameThatDoesNotNameAFileIsRejected(final String fileName) {
         assertThatThrownBy(() -> parameter.convertFromString(fileName))
-                .isInstanceOf(ConversionException.class);
+                .isInstanceOf(ConversionException.class)
+                .hasMessage(parameter.getKey() + " must name a file (" + fileName + ")");
     }
 }
