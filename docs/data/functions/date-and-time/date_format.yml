@@ -1,0 +1,130 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: DATE_FORMAT
+summary: Returns a timestamp as a string in the form of a pattern.
+
+syntax:
+  sql: DATE_FORMAT(ts, format)
+  java: dateFormat($("ts"), format)
+  python: date_format(col("ts"), format)
+
+arguments:
+  - name: ts
+    type: A timestamp, a timestamp with local time zone, or a character string
+    required: true
+    description: The value to format. A string must start with a date and a time in the form `yyyy-MM-dd HH:mm:ss`. To format a `DATE` or a `TIME`, cast it to `TIMESTAMP` first.
+  - name: format
+    type: A character string
+    required: true
+    description: The pattern of the result, such as `'yyyy-MM-dd HH:mm'`, in the syntax of [DateTimeFormatter](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/format/DateTimeFormatter.html). For a string `ts`, in the syntax of [SimpleDateFormat](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/text/SimpleDateFormat.html). Month and day names, `AM` and `PM`, and the first day of a week follow the default locale of the JVM. The examples use `en_US`.
+
+returns:
+  description: The value of `ts`, written in the form of `format`. A `TIMESTAMP_LTZ` is written in the session [time zone]({{< ref "docs/sql/timezone" >}}).
+  nulls: Returns NULL if any argument is NULL, or if a string `ts` doesn't start with `yyyy-MM-dd HH:mm:ss`, such as a date alone or a date and time with a `T` between them. In the Table API, with NOT NULL arguments, selecting such a NULL fails the job, while `isNull()` and `coalesce()` see it.
+  type: "`STRING`, nullable. In the Table API, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - In a string `ts`, text after the seconds is ignored, so a fraction of a second or an offset is dropped. `DATE_FORMAT('2024-01-05 10:20:30.123', 'HH:mm:ss.SSS')` returns `10:20:30.000` instead of `10:20:30.123`. To keep the fraction, cast the string to `TIMESTAMP(3)` first.
+  - An invalid date in a string `ts`, such as `2024-02-30`, rolls over into the next month, `2024-03-01`.
+  - Use `yyyy` for the year. `YYYY` is the week-based year, so `DATE_FORMAT(TIMESTAMP '2024-12-30 00:00:00', 'YYYY')` returns `2025`.
+  - The zone and offset letters, such as `X`, `Z` and `z`, fail the job for a `TIMESTAMP` and for a `TIMESTAMP_LTZ`. For a string `ts`, they print UTC, such as `Z` for `X`, in any session time zone.
+  - An invalid `format` fails the job, also when `format` is a literal.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: FROM_UNIXTIME, ref: date-and-time/from-unixtime}
+  - {name: TO_TIMESTAMP, ref: date-and-time/to-timestamp}
+
+examples:
+  - title: Format a timestamp
+    description: Write each timestamp with two patterns.
+    sql: |
+      SELECT ts,
+        DATE_FORMAT(ts, 'yyyy-MM-dd') AS `DATE_FORMAT(ts, 'yyyy-MM-dd')`,
+        DATE_FORMAT(ts, 'EEE, d MMM yyyy HH:mm') AS `DATE_FORMAT(ts, 'EEE, d MMM yyyy HH:mm')`
+      FROM (VALUES (TIMESTAMP '2024-01-05 10:20:30'), (TIMESTAMP '2024-07-14 22:05:00')) AS t(ts);
+    result: |
+      | ts                  | DATE_FORMAT(ts, 'yyyy-MM-dd') | DATE_FORMAT(ts, 'EEE, d MMM yyyy HH:mm') |
+      |---------------------|-------------------------------|------------------------------------------|
+      | 2024-01-05 10:20:30 | 2024-01-05                    | Fri, 5 Jan 2024 10:20                    |
+      | 2024-07-14 22:05:00 | 2024-07-14                    | Sun, 14 Jul 2024 22:05                   |
+
+  - title: Fractions of a second
+    description: Each `S` prints one digit of the fraction, cut, not rounded.
+    sql: |
+      SELECT ts,
+        DATE_FORMAT(ts, 'HH:mm:ss.SSS') AS `DATE_FORMAT(ts, 'HH:mm:ss.SSS')`,
+        DATE_FORMAT(ts, 'HH:mm:ss.SSSSSSSSS') AS `DATE_FORMAT(ts, 'HH:mm:ss.SSSSSSSSS')`
+      FROM (VALUES (TIMESTAMP '2024-01-05 10:20:30.123456789'), (TIMESTAMP '2024-01-05 10:20:30.999999999')) AS t(ts);
+    result: |
+      | ts                            | DATE_FORMAT(ts, 'HH:mm:ss.SSS') | DATE_FORMAT(ts, 'HH:mm:ss.SSSSSSSSS') |
+      |-------------------------------|---------------------------------|---------------------------------------|
+      | 2024-01-05 10:20:30.123456789 | 10:20:30.123                    | 10:20:30.123456789                    |
+      | 2024-01-05 10:20:30.999999999 | 10:20:30.999                    | 10:20:30.999999999                    |
+
+  - title: A timestamp with local time zone
+    description: A `TIMESTAMP_LTZ` is written in the session time zone, here `America/Los_Angeles`.
+    sql: |
+      SET 'table.local-time-zone' = 'America/Los_Angeles';
+      SELECT ltz, DATE_FORMAT(ltz, 'yyyy-MM-dd HH:mm') AS `DATE_FORMAT(ltz, 'yyyy-MM-dd HH:mm')`
+      FROM (VALUES (TO_TIMESTAMP_LTZ(0, 0)), (TO_TIMESTAMP_LTZ(1704450030, 0))) AS t(ltz);
+    result: |
+      | ltz                     | DATE_FORMAT(ltz, 'yyyy-MM-dd HH:mm') |
+      |-------------------------|--------------------------------------|
+      | 1969-12-31 16:00:00.000 | 1969-12-31 16:00                     |
+      | 2024-01-05 02:20:30.000 | 2024-01-05 02:20                     |
+
+  - title: The week-based year
+    description: With `YYYY`, the last days of December can belong to the next year.
+    sql: |
+      SELECT ts,
+        DATE_FORMAT(ts, 'yyyy') AS `DATE_FORMAT(ts, 'yyyy')`,
+        DATE_FORMAT(ts, 'YYYY') AS `DATE_FORMAT(ts, 'YYYY')`
+      FROM (VALUES (TIMESTAMP '2024-12-28 00:00:00'), (TIMESTAMP '2024-12-30 00:00:00')) AS t(ts);
+    result: |
+      | ts                  | DATE_FORMAT(ts, 'yyyy') | DATE_FORMAT(ts, 'YYYY') |
+      |---------------------|-------------------------|-------------------------|
+      | 2024-12-28 00:00:00 | 2024                    | 2024                    |
+      | 2024-12-30 00:00:00 | 2024                    | 2025                    |
+
+  - title: Format a string
+    description: A string loses its fraction of a second, an invalid date rolls over into the next month, and a date alone returns NULL.
+    sql: |
+      SELECT str, DATE_FORMAT(str, 'yyyy-MM-dd HH:mm:ss.SSS') AS `DATE_FORMAT(str, 'yyyy-MM-dd HH:mm:ss.SSS')`
+      FROM (VALUES ('2024-01-05 10:20:30.123'), ('2024-02-30 10:00:00'), ('2024-01-05')) AS t(str);
+    result: |
+      | str                     | DATE_FORMAT(str, 'yyyy-MM-dd HH:mm:ss.SSS') |
+      |-------------------------|---------------------------------------------|
+      | 2024-01-05 10:20:30.123 | 2024-01-05 10:20:30.000                     |
+      | 2024-02-30 10:00:00     | 2024-03-01 10:00:00.000                     |
+      | 2024-01-05              | NULL                                        |
+
+  - title: NULL arguments
+    description: "`DATE_FORMAT` returns NULL if any argument is NULL."
+    sql: |
+      SELECT ts, fmt, DATE_FORMAT(ts, fmt) AS `DATE_FORMAT(ts, fmt)`
+      FROM (VALUES
+        (TIMESTAMP '2024-01-05 10:20:30', 'yyyy'),
+        (TIMESTAMP '2024-01-05 10:20:30', CAST(NULL AS STRING)),
+        (CAST(NULL AS TIMESTAMP(0)), 'yyyy')) AS t(ts, fmt);
+    result: |
+      | ts                  | fmt  | DATE_FORMAT(ts, fmt) |
+      |---------------------|------|----------------------|
+      | 2024-01-05 10:20:30 | yyyy | 2024                 |
+      | 2024-01-05 10:20:30 | NULL | NULL                 |
+      | NULL                | yyyy | NULL                 |

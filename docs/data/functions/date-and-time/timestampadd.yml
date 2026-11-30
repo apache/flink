@@ -1,0 +1,123 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TIMESTAMPADD
+summary: Returns a date or time value with a number of units added.
+
+syntax:
+  sql: TIMESTAMPADD(unit, amount, temporal)
+
+arguments:
+  - name: unit
+    type: A unit keyword
+    required: true
+    description: The unit of `amount`, `YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `HOUR`, `MINUTE` or `SECOND`, or `MILLISECOND` on a `TIMESTAMP`, or on a `TIME` or `TIMESTAMP_LTZ` with at least 3 fraction digits. `MICROSECOND` and `NANOSECOND` fail the statement.
+  - name: amount
+    type: An integer
+    required: true
+    description: The number of units to add. A negative amount subtracts.
+  - name: temporal
+    type: A date, a time, a timestamp or a timestamp with local time zone
+    required: true
+
+returns:
+  description: "`temporal` plus `amount` units. Months, quarters and years added to a day that the target month doesn't have give the last day of that month, so January 31 plus one month is February 29 in 2024. A `TIME` wraps around midnight."
+  nulls: Returns NULL if any argument is NULL.
+  type: The type of `temporal`, NOT NULL if `amount` and `temporal` are NOT NULL. A `DATE` with `HOUR`, `MINUTE` or `SECOND` returns a `TIMESTAMP(6)`, and `MILLISECOND` returns a `TIMESTAMP(3)` for a `TIMESTAMP` with fewer fraction digits.
+
+notes:
+  - "Months and years on a `TIMESTAMP_LTZ` are counted on the UTC calendar, not in the session [time zone]({{< ref \"docs/sql/timezone\" >}}): in `Asia/Tokyo`, `2024-01-31 08:00:00` plus one month is `2024-03-01 08:00:00` instead of `2024-02-29 08:00:00`. Days and shorter units add elapsed time, so in `America/Los_Angeles`, `2024-03-09 12:00:00` plus one day is `2024-03-10 13:00:00`, 24 hours later across the change to daylight saving time."
+  - The result is the same as `temporal + amount * INTERVAL '1' unit`, except for `MILLISECOND`, which has no `INTERVAL` unit, and for a `DATE` with `HOUR`, `MINUTE` or `SECOND`, where `+` keeps a `DATE` and drops the part smaller than a day.
+  - On a `TIMESTAMP` with fewer than 3 fraction digits, a cast of a `MILLISECOND` result to a string keeps only the fraction digits of `temporal`, so `CAST(TIMESTAMPADD(MILLISECOND, 500, TIMESTAMP '2024-01-31 10:00:00') AS STRING)` returns `2024-01-31 10:00:00`. Cast `temporal` to `TIMESTAMP(3)` first.
+
+see_also:
+  - {name: DATE literal, ref: date-and-time/date-literal}
+  - {name: INTERVAL literal, ref: date-and-time/interval-literal}
+  - {name: TIMESTAMPDIFF, ref: date-and-time/timestampdiff}
+
+examples:
+  - title: Add months, quarters and years
+    description: Added to January 31, a month gives the last day of February and a quarter the last day of April.
+    sql: |
+      SELECT ts,
+        TIMESTAMPADD(MONTH, 1, ts) AS `TIMESTAMPADD(MONTH, 1, ts)`,
+        TIMESTAMPADD(QUARTER, 1, ts) AS `TIMESTAMPADD(QUARTER, 1, ts)`,
+        TIMESTAMPADD(YEAR, 1, ts) AS `TIMESTAMPADD(YEAR, 1, ts)`
+      FROM (VALUES (TIMESTAMP '2024-01-31 10:00:00'), (TIMESTAMP '2024-02-29 10:00:00')) AS t(ts);
+    result: |
+      | ts                  | TIMESTAMPADD(MONTH, 1, ts) | TIMESTAMPADD(QUARTER, 1, ts) | TIMESTAMPADD(YEAR, 1, ts) |
+      |---------------------|----------------------------|------------------------------|---------------------------|
+      | 2024-01-31 10:00:00 | 2024-02-29 10:00:00        | 2024-04-30 10:00:00          | 2025-01-31 10:00:00       |
+      | 2024-02-29 10:00:00 | 2024-03-29 10:00:00        | 2024-05-29 10:00:00          | 2025-02-28 10:00:00       |
+
+  - title: Take the amount from a column
+    description: A negative amount subtracts. A NULL amount gives NULL.
+    sql: |
+      SELECT n, ts,
+        TIMESTAMPADD(DAY, n, ts) AS `TIMESTAMPADD(DAY, n, ts)`,
+        TIMESTAMPADD(HOUR, n, ts) AS `TIMESTAMPADD(HOUR, n, ts)`
+      FROM (VALUES
+        (1, TIMESTAMP '2024-02-28 23:30:00'),
+        (-1, TIMESTAMP '2024-03-01 00:30:00'),
+        (CAST(NULL AS INT), TIMESTAMP '2024-03-01 00:30:00')) AS t(n, ts);
+    result: |
+      | n    | ts                  | TIMESTAMPADD(DAY, n, ts) | TIMESTAMPADD(HOUR, n, ts) |
+      |------|---------------------|--------------------------|---------------------------|
+      | 1    | 2024-02-28 23:30:00 | 2024-02-29 23:30:00      | 2024-02-29 00:30:00       |
+      | -1   | 2024-03-01 00:30:00 | 2024-02-29 00:30:00      | 2024-02-29 23:30:00       |
+      | NULL | 2024-03-01 00:30:00 | NULL                     | NULL                      |
+
+  - title: Add to a date or a time
+    description: On a `DATE`, `DAY` returns a date and `HOUR` a timestamp. A `TIME` wraps around midnight.
+    sql: |
+      SELECT d, tod,
+        TIMESTAMPADD(DAY, 1, d) AS `TIMESTAMPADD(DAY, 1, d)`,
+        TIMESTAMPADD(HOUR, 36, d) AS `TIMESTAMPADD(HOUR, 36, d)`,
+        TIMESTAMPADD(HOUR, 2, tod) AS `TIMESTAMPADD(HOUR, 2, tod)`
+      FROM (VALUES (DATE '2024-02-28', TIME '09:00:00'), (DATE '2024-12-31', TIME '23:00:00')) AS t(d, tod);
+    result: |
+      | d          | tod      | TIMESTAMPADD(DAY, 1, d) | TIMESTAMPADD(HOUR, 36, d)  | TIMESTAMPADD(HOUR, 2, tod) |
+      |------------|----------|-------------------------|----------------------------|----------------------------|
+      | 2024-02-28 | 09:00:00 | 2024-02-29              | 2024-02-29 12:00:00.000000 | 11:00:00                   |
+      | 2024-12-31 | 23:00:00 | 2025-01-01              | 2025-01-01 12:00:00.000000 | 01:00:00                   |
+
+  - title: Add milliseconds
+    description: Add one and a half seconds.
+    sql: |
+      SELECT ts, TIMESTAMPADD(MILLISECOND, 1500, ts) AS `TIMESTAMPADD(MILLISECOND, 1500, ts)`
+      FROM (VALUES (TIMESTAMP '2024-01-31 10:00:00.000'), (TIMESTAMP '2024-12-31 23:59:59.999')) AS t(ts);
+    result: |
+      | ts                      | TIMESTAMPADD(MILLISECOND, 1500, ts) |
+      |-------------------------|-------------------------------------|
+      | 2024-01-31 10:00:00.000 | 2024-01-31 10:00:01.500             |
+      | 2024-12-31 23:59:59.999 | 2025-01-01 00:00:01.499             |
+
+  - title: Months on a TIMESTAMP_LTZ
+    description: In `Asia/Tokyo`, a month added to a `TIMESTAMP_LTZ` follows the UTC calendar, while the `TIMESTAMP` of the same wall-clock time gets the expected month.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT ltz, ts,
+        TIMESTAMPADD(MONTH, 1, ltz) AS `TIMESTAMPADD(MONTH, 1, ltz)`,
+        TIMESTAMPADD(MONTH, 1, ts) AS `TIMESTAMPADD(MONTH, 1, ts)`
+      FROM (VALUES
+        (CAST('2024-01-31 08:00:00' AS TIMESTAMP_LTZ(0)), TIMESTAMP '2024-01-31 08:00:00'),
+        (CAST('2024-03-01 05:00:00' AS TIMESTAMP_LTZ(0)), TIMESTAMP '2024-03-01 05:00:00')) AS t(ltz, ts);
+    result: |
+      | ltz                 | ts                  | TIMESTAMPADD(MONTH, 1, ltz) | TIMESTAMPADD(MONTH, 1, ts) |
+      |---------------------|---------------------|-----------------------------|----------------------------|
+      | 2024-01-31 08:00:00 | 2024-01-31 08:00:00 | 2024-03-01 08:00:00         | 2024-02-29 08:00:00        |
+      | 2024-03-01 05:00:00 | 2024-03-01 05:00:00 | 2024-03-30 05:00:00         | 2024-04-01 05:00:00        |
