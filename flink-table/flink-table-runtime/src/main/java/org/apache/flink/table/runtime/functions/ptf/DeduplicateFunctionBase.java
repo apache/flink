@@ -108,9 +108,27 @@ abstract class DeduplicateFunctionBase extends BuiltInProcessTableFunction<RowDa
 
     /** Returns a copy of the input row with row kind INSERT, so that equal rows compare equal. */
     protected BinaryRowData toStateRow(final RowData input) {
-        final BinaryRowData row = inputSerializer.toBinaryRow(input).copy();
+        return copyAsStateRow(toBinaryRow(input));
+    }
+
+    /** Returns the input as a binary row without copying it, valid until the next call. */
+    protected BinaryRowData toBinaryRow(final RowData input) {
+        return inputSerializer.toBinaryRow(input);
+    }
+
+    protected static BinaryRowData copyAsStateRow(final BinaryRowData row) {
+        final BinaryRowData copy = row.copy();
+        copy.setRowKind(RowKind.INSERT);
+        return copy;
+    }
+
+    /** Returns whether the row equals the state row, ignoring its row kind. */
+    protected static boolean isSameAsStateRow(final BinaryRowData row, final RowData stateRow) {
+        final RowKind kind = row.getRowKind();
         row.setRowKind(RowKind.INSERT);
-        return row;
+        final boolean isSame = row.equals(stateRow);
+        row.setRowKind(kind);
+        return isSame;
     }
 
     /** Emits the output columns of an input row with the given row kind, leaving the row as is. */
