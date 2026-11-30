@@ -1,0 +1,78 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: LOWER
+summary: Returns a string with every letter in lower case.
+
+syntax:
+  sql: LOWER(str)
+  java: $("str").lowerCase()
+  python: col("str").lower_case
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to convert.
+
+returns:
+  description: "`str` with every letter in lower case, also letters outside ASCII such as `É`."
+  nulls: Returns NULL if `str` is NULL.
+  type: The type of `str`, such as `VARCHAR(10)`, although the result can be longer. NOT NULL if `str` is NOT NULL.
+
+notes:
+  - A few letters become two in lower case, so the result can be longer than `str`. `İ` becomes `i` followed by a combining dot.
+  - With a literal argument, a longer result is cut to the length of the literal, so `LOWER('İstanbul')` loses its last letter. Cast the literal to `STRING` to get the whole result, as in `LOWER(CAST('İstanbul' AS STRING))`.
+
+see_also:
+  - {name: UPPER, ref: string-and-binary/upper}
+  - {name: INITCAP, ref: string-and-binary/initcap}
+
+examples:
+  - title: Convert to lower case
+    description: Letters outside ASCII convert too. A NULL string returns NULL.
+    sql: |
+      SELECT str, LOWER(str) AS `LOWER(str)`
+      FROM (VALUES ('Hello World'), ('ÉLAN VITAL'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str         | LOWER(str)  |
+      |-------------|-------------|
+      | Hello World | hello world |
+      | ÉLAN VITAL  | élan vital  |
+      | NULL        | NULL        |
+
+  - title: Other alphabets
+    description: Greek and Cyrillic letters convert too.
+    sql: |
+      SELECT str, LOWER(str) AS `LOWER(str)`
+      FROM (VALUES ('ΑΘΗΝΑ'), ('МОСКВА')) AS t(str);
+    result: |
+      | str    | LOWER(str) |
+      |--------|------------|
+      | ΑΘΗΝΑ  | αθηνα      |
+      | МОСКВА | москва     |
+
+  - title: Compare strings ignoring case
+    description: Convert both sides to compare two strings without regard to case.
+    sql: |
+      SELECT a, b, LOWER(a) = LOWER(b) AS `LOWER(a) = LOWER(b)`
+      FROM (VALUES ('Flink', 'FLINK'), ('Flink', 'Flank')) AS t(a, b);
+    result: |
+      | a     | b     | LOWER(a) = LOWER(b) |
+      |-------|-------|---------------------|
+      | Flink | FLINK | TRUE                |
+      | Flink | Flank | FALSE               |

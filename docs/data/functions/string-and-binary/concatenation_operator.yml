@@ -1,0 +1,76 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: Concatenation operator
+summary: Returns two strings joined into one, with `||`.
+
+syntax:
+  sql: str1 || str2
+  java: $("str1").plus(str2)
+  python: col("str1") + str2
+
+arguments:
+  - name: str1, str2
+    type: A character string
+    required: true
+    description: The strings to join, `str1` first.
+
+returns:
+  description: "`str1` followed by `str2`."
+  nulls: Returns NULL if `str1` or `str2` is NULL.
+  type: A `CHAR` whose length is the sum of the two lengths if both operands are `CHAR`, otherwise a `VARCHAR` of that length, or `STRING` if an operand is a `STRING`. NOT NULL if both operands are NOT NULL.
+
+notes:
+  - In SQL, a number, a date or another type isn't converted to a string. Cast it first, such as `'order-' || CAST(id AS STRING)`.
+
+see_also:
+  - {name: CONCAT, ref: string-and-binary/concat}
+  - {name: CONCAT_WS, ref: string-and-binary/concat-ws}
+
+examples:
+  - title: Join strings
+    description: Join a first and a last name with a space between them.
+    sql: |
+      SELECT first_name, last_name, first_name || ' ' || last_name AS `first_name || ' ' || last_name`
+      FROM (VALUES ('Ada', 'Lovelace'), ('Alan', 'Turing')) AS t(first_name, last_name);
+    result: |
+      | first_name | last_name | first_name \|\| ' ' \|\| last_name |
+      |------------|-----------|------------------------------------|
+      | Ada        | Lovelace  | Ada Lovelace                       |
+      | Alan       | Turing    | Alan Turing                        |
+
+  - title: A NULL operand
+    description: A NULL operand makes the whole result NULL. To skip NULL strings, use CONCAT_WS.
+    sql: |
+      SELECT first_name, last_name, first_name || ' ' || last_name AS `first_name || ' ' || last_name`
+      FROM (VALUES ('Ada', 'Lovelace'), ('Grace', CAST(NULL AS STRING))) AS t(first_name, last_name);
+    result: |
+      | first_name | last_name | first_name \|\| ' ' \|\| last_name |
+      |------------|-----------|------------------------------------|
+      | Ada        | Lovelace  | Ada Lovelace                       |
+      | Grace      | NULL      | NULL                               |
+
+  - title: Join a number
+    description: Cast a number to a string before you join it.
+    sql: |
+      SELECT id, 'order-' || CAST(id AS STRING) AS `'order-' || CAST(id AS STRING)`
+      FROM (VALUES (7), (42)) AS t(id);
+    result: |
+      | id | 'order-' \|\| CAST(id AS STRING) |
+      |----|----------------------------------|
+      | 7  | order-7                          |
+      | 42 | order-42                         |
