@@ -19,6 +19,7 @@
 package org.apache.flink.table.runtime.operators.join.stream;
 
 import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
+import org.apache.flink.streaming.util.KeyedTwoInputStreamOperatorTestHarness;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.runtime.keyselector.RowDataKeySelector;
 import org.apache.flink.table.runtime.operators.bundle.trigger.CountCoBundleTrigger;
@@ -35,6 +36,8 @@ import org.apache.flink.types.RowKind;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,6 +51,7 @@ import static org.apache.flink.table.runtime.util.StreamRecordUtils.insertRecord
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.rowOfKind;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.updateAfterRecord;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.updateBeforeRecord;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 /** Test for StreamingMiniBatchJoinOperatorTest. */
 final class StreamingMiniBatchJoinOperatorTest extends StreamingJoinOperatorTestBase {
@@ -1928,6 +1932,44 @@ final class StreamingMiniBatchJoinOperatorTest extends StreamingJoinOperatorTest
             testHarness.processElement2(row);
         }
         assertor.shouldEmitNothing(testHarness);
+    }
+
+    /**
+     * A task that fails or is cancelled while it restores state closes all operators of its chain,
+     * including the ones it did not open. If close() throws there, the TaskManager shuts down.
+     */
+    @ParameterizedTest
+    @EnumSource(
+            value = FlinkJoinType.class,
+            names = {"INNER", "LEFT", "RIGHT", "FULL"})
+    void testCloseWithoutOpen(FlinkJoinType joinType) throws Exception {
+        final MiniBatchStreamingJoinOperator operator =
+                MiniBatchStreamingJoinOperator.newMiniBatchStreamJoinOperator(
+                        joinType,
+                        leftTypeInfo,
+                        rightTypeInfo,
+                        joinCondition,
+                        JoinInputSideSpec.withoutUniqueKey(),
+                        JoinInputSideSpec.withoutUniqueKey(),
+                        joinType.isLeftOuter(),
+                        joinType.isRightOuter(),
+                        null,
+                        null,
+                        false,
+                        new boolean[] {true},
+                        0,
+                        0,
+                        new CountCoBundleTrigger<>(3));
+        final KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> harness =
+                new KeyedTwoInputStreamOperatorTestHarness<>(
+                        operator, leftKeySelector, rightKeySelector, joinKeyTypeInfo);
+        try {
+            harness.initializeEmptyState();
+            assertThatCode(operator::close).doesNotThrowAnyException();
+        } finally {
+            // not harness.close(): it calls finish(), which a task only calls on opened operators
+            harness.getEnvironment().close();
+        }
     }
 
     @Override
