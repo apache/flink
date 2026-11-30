@@ -47,9 +47,9 @@ notes:
   - A document that isn't well-formed XML fails the job, and so does content after the root element. [XML to VARIANT]({{< ref "docs/sql/built-in-functions/variant/xml" >}}#xml-to-variant) lists what else fails. To get NULL instead, use `TRY_PARSE_XML`.
 
 see_also:
+  - {name: PARSE_JSON, ref: variant/parse-json}
   - {name: TRY_PARSE_XML, ref: variant/try-parse-xml}
   - {name: XML_STRING, ref: variant/xml-string}
-  - {name: PARSE_JSON, ref: variant/parse-json}
 
 examples:
   - title: Parse an XML document

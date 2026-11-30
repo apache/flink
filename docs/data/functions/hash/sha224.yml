@@ -41,7 +41,7 @@ see_also:
 
 examples:
   - title: Hash each string
-    description: A NULL string returns NULL.
+    description: "`SHA224` returns NULL for a NULL `str`."
     sql: |
       SELECT str, SHA224(str) AS `SHA224(str)`
       FROM (VALUES ('Flink'), ('Alice'), (CAST(NULL AS STRING))) AS t(str);

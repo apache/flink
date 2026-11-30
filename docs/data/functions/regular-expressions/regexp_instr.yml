@@ -44,9 +44,9 @@ notes:
   - A `regex` that doesn't compile returns NULL, even a literal one.
 
 see_also:
-  - {name: REGEXP_SUBSTR, ref: regular-expressions/regexp-substr}
-  - {name: REGEXP_COUNT, ref: regular-expressions/regexp-count}
   - {name: POSITION, ref: string-and-binary}
+  - {name: REGEXP_COUNT, ref: regular-expressions/regexp-count}
+  - {name: REGEXP_SUBSTR, ref: regular-expressions/regexp-substr}
 
 examples:
   - title: Find the first match
@@ -84,7 +84,7 @@ examples:
       | 😀ab | 3                      | 2                    |
 
   - title: NULL arguments
-    description: A NULL argument returns NULL.
+    description: "`REGEXP_INSTR` returns NULL if any argument is NULL."
     sql: |
       SELECT str, regex, REGEXP_INSTR(str, regex) AS `REGEXP_INSTR(str, regex)`
       FROM (VALUES

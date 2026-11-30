@@ -40,12 +40,12 @@ notes:
   - "`JSON_STRING` quotes a string as JSON without these two problems."
 
 see_also:
-  - {name: JSON_UNQUOTE, ref: json/json-unquote}
   - {name: JSON_STRING, ref: json/json-string}
+  - {name: JSON_UNQUOTE, ref: json/json-unquote}
 
 examples:
   - title: Quote a string
-    description: Double quotes, backslashes and slashes are escaped. A NULL string returns NULL.
+    description: Double quotes, backslashes and slashes are escaped. `JSON_QUOTE` returns NULL for a NULL `string`.
     sql: |
       SELECT s, JSON_QUOTE(s) AS `JSON_QUOTE(s)`
       FROM (VALUES ('Hello, World!'), ('say "hi"'), ('a/b\c'), (CAST(NULL AS STRING))) AS t(s);

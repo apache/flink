@@ -44,8 +44,8 @@ notes:
   - A `ROW` whose fields are all NULL isn't NULL, so `ROW(CAST(NULL AS INT)) IS NULL` is FALSE.
 
 see_also:
-  - {name: IS DISTINCT FROM, ref: comparison/is-distinct-from}
   - {name: COALESCE, ref: conditional/coalesce}
+  - {name: IS DISTINCT FROM, ref: comparison/is-distinct-from}
   - {name: IS UNKNOWN, ref: boolean/is-unknown}
 
 examples:

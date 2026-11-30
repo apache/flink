@@ -46,7 +46,7 @@ see_also:
 
 examples:
   - title: Test each row
-    description: Only the NaN is NaN. An infinity isn't, and NULL returns NULL.
+    description: Only the NaN is NaN. An infinity isn't, and `IS_NAN` returns NULL for NULL.
     sql: |
       SELECT d, IS_NAN(d) AS `IS_NAN(d)`
       FROM (VALUES (CAST('NaN' AS DOUBLE)), (1.5), (CAST('Infinity' AS DOUBLE)), (CAST(NULL AS DOUBLE))) AS t(d);

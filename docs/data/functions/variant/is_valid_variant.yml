@@ -52,12 +52,12 @@ notes:
   - The children of an object or array may point at the same bytes, which the spec allows. `IS_VALID_VARIANT` returns FALSE once checking them would read more bytes than the value has, so that a small value can't make the check slow.
 
 see_also:
-  - {name: TRY_VARIANT_GET, ref: variant/try-variant-get}
   - {name: IS JSON, ref: json/is-json}
+  - {name: TRY_VARIANT_GET, ref: variant/try-variant-get}
 
 examples:
   - title: Check parsed values
-    description: A result of `PARSE_JSON` is always valid. A NULL input returns NULL.
+    description: A result of `PARSE_JSON` is always valid. `IS_VALID_VARIANT` returns NULL for a NULL `variant_expr`.
     sql: |
       SELECT doc, IS_VALID_VARIANT(PARSE_JSON(doc)) AS `IS_VALID_VARIANT(PARSE_JSON(doc))`
       FROM (VALUES ('{"order_id": 17, "items": [{"qty": 2.5}]}'), ('"text"'), ('null'), (CAST(NULL AS STRING))) AS t(doc);

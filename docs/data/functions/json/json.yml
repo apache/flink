@@ -40,8 +40,8 @@ notes:
   - Use it to insert JSON from a value that isn't a `JSON_OBJECT` or `JSON_ARRAY` call, such as a string column, or the result of `JSON_ARRAYAGG` or `JSON_QUERY`.
 
 see_also:
-  - {name: JSON_OBJECT, ref: json/json-object}
   - {name: JSON_ARRAY, ref: json/json-array}
+  - {name: JSON_OBJECT, ref: json/json-object}
 
 examples:
   - title: JSON text from a column

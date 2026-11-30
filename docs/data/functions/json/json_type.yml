@@ -49,8 +49,8 @@ notes:
   - Only the first JSON value is read, and content after it is ignored. So `JSON_TYPE('{"a":1} x')` returns `object`.
 
 see_also:
-  - {name: JSON_LENGTH, ref: json/json-length}
   - {name: IS JSON, ref: json/is-json}
+  - {name: JSON_LENGTH, ref: json/json-length}
 
 examples:
   - title: Type of a JSON value
@@ -69,7 +69,7 @@ examples:
       | 11.1         | number         |
 
   - title: JSON null and SQL NULL
-    description: A JSON `null` returns the string `null`. A missing value, invalid JSON and NULL input return NULL.
+    description: "`JSON_TYPE` returns the string `null` for a JSON `null`, and NULL for a missing value, invalid JSON and a NULL `json_string`."
     sql: |
       SELECT doc, JSON_TYPE(doc, '$.v') AS `JSON_TYPE(doc, '$.v')`
       FROM (VALUES ('{"v": 1}'), ('{"v": "1"}'), ('{"v": [1]}'), ('{"v": null}'), ('{"w": 1}'), ('oops'), (CAST(NULL AS STRING))) AS t(doc);
