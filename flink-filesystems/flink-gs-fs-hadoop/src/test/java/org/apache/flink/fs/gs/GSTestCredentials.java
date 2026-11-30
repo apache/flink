@@ -59,13 +59,12 @@ class GSTestCredentials {
     }
 
     /**
-     * Returns a configuration that makes gcs-connector use application default credentials, like
-     * the Google Cloud Storage client of the recoverable writer.
+     * Returns the configuration for the tests. It doesn't set 'gs.auth.type': Flink sets it to
+     * APPLICATION_DEFAULT from GOOGLE_APPLICATION_CREDENTIALS, the file the recoverable writer
+     * uses.
      */
     static Configuration createConfiguration() {
-        final Configuration config = new Configuration();
-        config.setString("gs.auth.type", "APPLICATION_DEFAULT");
-        return config;
+        return new Configuration();
     }
 
     /** Returns the URI of the test bucket, e.g. {@code gs://my-bucket/temp/}. */

@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.util.Collections;
 import java.util.Optional;
@@ -133,7 +134,7 @@ public class ConfigUtils {
         // 2.2 used an access token provider before any other credentials, and 3.x reads the
         // provider class from another key
         if (isConnectorKeySet(hadoopConfig, ".auth.access.token.provider.impl")) {
-            return Optional.empty();
+            return unsupportedConnector2Option(hadoopConfig, ".auth.access.token.provider.impl");
         }
         // the order of CredentialFactory#getCredential in gcs-connector 2.2
         final boolean serviceAccountEnabled =
@@ -143,9 +144,18 @@ public class ConfigUtils {
                                 ".enable.service.account.auth")
                         .map(key -> hadoopConfig.getBoolean(key, true))
                         .orElse(true);
-        if (!serviceAccountEnabled
-                || isConnectorKeySet(hadoopConfig, ".auth.service.account.private.key.id")) {
-            return Optional.empty();
+        if (!serviceAccountEnabled) {
+            final boolean nullCredentialsEnabled =
+                    findConnectorKey(hadoopConfig, ".auth.null.enable")
+                            .map(key -> hadoopConfig.getBoolean(key, false))
+                            .orElse(false);
+            return nullCredentialsEnabled
+                    ? Optional.of(AuthenticationType.UNAUTHENTICATED)
+                    : Optional.empty();
+        }
+        if (isConnectorPasswordSet(hadoopConfig, ".auth.service.account.private.key.id")) {
+            return unsupportedConnector2Option(
+                    hadoopConfig, ".auth.service.account.private.key.id");
         }
         if (isConnectorKeySet(
                 hadoopConfig,
@@ -154,21 +164,33 @@ public class ConfigUtils {
         }
         if (isConnectorKeySet(
                 hadoopConfig, ".auth.service.account.keyfile", ".service.account.auth.keyfile")) {
-            return Optional.empty();
+            return unsupportedConnector2Option(
+                    hadoopConfig, ".auth.service.account.keyfile", ".service.account.auth.keyfile");
         }
         if (configContext.getenv(GOOGLE_APPLICATION_CREDENTIALS).isPresent()) {
             return Optional.of(AuthenticationType.APPLICATION_DEFAULT);
         }
         if (isConnectorKeySet(
                         hadoopConfig, HadoopCredentialsConfiguration.AUTH_CLIENT_ID_SUFFIX.getKey())
-                && isConnectorKeySet(
+                && isConnectorPasswordSet(
                         hadoopConfig,
                         HadoopCredentialsConfiguration.AUTH_CLIENT_SECRET_SUFFIX.getKey())
-                && isConnectorKeySet(
+                && isConnectorPasswordSet(
                         hadoopConfig,
                         HadoopCredentialsConfiguration.AUTH_REFRESH_TOKEN_SUFFIX.getKey())) {
             return Optional.of(AuthenticationType.USER_CREDENTIALS);
         }
+        return Optional.empty();
+    }
+
+    private static Optional<AuthenticationType> unsupportedConnector2Option(
+            org.apache.hadoop.conf.Configuration hadoopConfig, String... keys) {
+        LOGGER.warn(
+                "gcs-connector 3.x doesn't read '{}', which selected the credentials in 2.x. Set"
+                        + " '{}' to choose the credentials; without it, gcs-connector uses the"
+                        + " Compute Engine credentials.",
+                findConnectorKey(hadoopConfig, keys).orElse(keys[0]),
+                HADOOP_OPTION_AUTH_TYPE);
         return Optional.empty();
     }
 
@@ -181,8 +203,25 @@ public class ConfigUtils {
     }
 
     /**
-     * Returns the first of the given keys and gcs-connector key prefixes that is set, in the order
-     * in which gcs-connector looks them up.
+     * Like gcs-connector 2.2 for secrets, also looks the key up in the Hadoop credential providers.
+     */
+    private static boolean isConnectorPasswordSet(
+            org.apache.hadoop.conf.Configuration hadoopConfig, String key) {
+        final String lookupKey =
+                findConnectorKey(hadoopConfig, key)
+                        .orElse(
+                                GoogleHadoopFileSystemConfiguration.CONFIG_KEY_PREFIXES.get(0)
+                                        + key);
+        try {
+            return hadoopConfig.getPassword(lookupKey) != null;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Returns the first of the given keys, under each gcs-connector key prefix, that is set, in the
+     * order in which gcs-connector looks them up.
      */
     private static Optional<String> findConnectorKey(
             org.apache.hadoop.conf.Configuration hadoopConfig, String... keys) {
