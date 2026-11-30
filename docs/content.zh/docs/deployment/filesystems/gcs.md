@@ -109,7 +109,7 @@ You can also set `gcs-connector` options directly in the Hadoop `core-site.xml` 
 
 Most operations on GCS require authentication. `flink-gs-fs-hadoop` uses two clients, which select their credentials separately:
 
-* `gcs-connector` handles checkpoints, savepoints and all other file system access. It uses the credentials that `gs.auth.type` selects. If `gs.auth.type` isn't set, Flink sets it to the credentials that earlier versions of Flink used, for example to `SERVICE_ACCOUNT_JSON_KEYFILE` if `google.cloud.auth.service.account.json.keyfile` is set, or to `APPLICATION_DEFAULT` if `GOOGLE_APPLICATION_CREDENTIALS` is set. If Flink doesn't set it, `gcs-connector` uses the credentials of the Compute Engine or GKE service account (`COMPUTE_ENGINE`). See the [gcs-connector configuration](https://github.com/GoogleCloudDataproc/hadoop-connectors/blob/v3.1.23/gcs/CONFIGURATION.md#authentication) for all values.
+* `gcs-connector` handles checkpoints, savepoints and all other file system access. It uses the credentials that `gs.auth.type` selects. If `gs.auth.type` isn't set, Flink sets it to the credentials that earlier versions of Flink used, for example to `SERVICE_ACCOUNT_JSON_KEYFILE` if `google.cloud.auth.service.account.json.keyfile` is set, or to `APPLICATION_DEFAULT` if `GOOGLE_APPLICATION_CREDENTIALS` is set. Otherwise `gcs-connector` uses the credentials of the Compute Engine or GKE service account (`COMPUTE_ENGINE`). See the [gcs-connector configuration](https://github.com/GoogleCloudDataproc/hadoop-connectors/blob/v3.1.23/gcs/CONFIGURATION.md#authentication) for all values.
 * The `google-cloud-storage` library handles `RecoverableWriter`, which the `FileSink` uses. It uses the JSON credentials file in the `GOOGLE_APPLICATION_CREDENTIALS` environment variable, then the one in the `google.cloud.auth.service.account.json.keyfile` property in `core-site.xml`, and otherwise the [application default credentials](https://cloud.google.com/docs/authentication/application-default-credentials).
 
 To use a JSON credentials file with both clients, either:
@@ -127,7 +127,7 @@ To use a JSON credentials file with both clients, either:
 </configuration>
 ```
 
-If both are set, `gcs-connector` uses the key file and `RecoverableWriter` the file in `GOOGLE_APPLICATION_CREDENTIALS`. Flink logs a warning at startup if the two clients use different credentials.
+If both are set, `gcs-connector` uses the key file and `RecoverableWriter` the file in `GOOGLE_APPLICATION_CREDENTIALS`. Flink logs a warning at startup if `RecoverableWriter` uses a credentials file that `gcs-connector` doesn't use.
 
 Setting `google.cloud.auth.service.account.enable` to `false` in `core-site.xml` makes `RecoverableWriter` ignore `google.cloud.auth.service.account.json.keyfile` and use the application default credentials, and Flink doesn't set `gs.auth.type`. `gcs-connector` doesn't read this property.
 
