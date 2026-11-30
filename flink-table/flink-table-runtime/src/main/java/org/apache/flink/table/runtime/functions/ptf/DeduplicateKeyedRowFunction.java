@@ -34,17 +34,19 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
 /**
  * {@link Deduplicate} on updating input whose PARTITION BY columns are an upsert key, when the
  * output needs a -U or a full -D that the input does not carry. A key has at most one live row,
- * which is held in the {@code current} state to produce them. The input carries no -U.
+ * which is held in the {@code currentRow} state to produce them. The input carries no -U.
  */
 @Internal
 public class DeduplicateKeyedRowFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String CURRENT_STATE = "current";
+    private static final String CURRENT_ROW_STATE = "currentRow";
 
     DeduplicateKeyedRowFunction(final SpecializedContext context) {
-        super(context, valueState(context, CURRENT_STATE, inputRowType(context), ARG_STATE_TTL));
+        super(
+                context,
+                valueState(context, CURRENT_ROW_STATE, inputRowType(context), ARG_STATE_TTL));
     }
 
     public void eval(
