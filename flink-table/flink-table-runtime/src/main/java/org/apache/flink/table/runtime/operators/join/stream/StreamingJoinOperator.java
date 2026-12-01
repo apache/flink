@@ -143,90 +143,25 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
     }
 
     /**
-     * Process an input element and output incremental joined records, retraction messages will be
-     * sent in some scenarios.
+     * Joins an input record with the records stored for the other side, sends the joined rows and
+     * the retractions of the rows it changes, and updates the state of both sides.
      *
-     * <p>Following is the pseudo code to describe the core logic of this method. The logic of this
-     * method is too complex, so we provide the pseudo code to help understand the logic. We should
-     * keep sync the following pseudo code with the real logic of the method.
+     * <p>An accumulate record (+I or +U) is joined with the matching records of the other side and
+     * stored. A retract record (-U or -D) is removed from the state, and the joined rows it
+     * produced are retracted. A record of an outer side is joined with nulls while it has no match
+     * (null padding). Each stored record of an outer side counts its matches (associations), so
+     * that its null padding is retracted when it gains its first match and sent again when it loses
+     * its last one.
      *
-     * <p>Note: "+I" represents "INSERT", "-D" represents "DELETE", "+U" represents "UPDATE_AFTER",
-     * "-U" represents "UPDATE_BEFORE". We forward input RowKind if it is inner join, otherwise, we
-     * always send insert and delete for simplification. We can optimize this to send -U & +U
-     * instead of D & I in the future (see FLINK-17337). They are equivalent in this join case. It
-     * may need some refactoring if we want to send -U & +U, so we still keep -D & +I for now for
-     * simplification. See {@code
+     * <p>Joined rows keep the RowKind of the input record where the outer sides allow it, and are
+     * sent as +I and -D otherwise, which is equivalent for this join. Sending -U and +U instead may
+     * need some refactoring, see FLINK-17337 and {@code
      * FlinkChangelogModeInferenceProgram.SatisfyModifyKindSetTraitVisitor}.
      *
-     * <pre>
-     * if input record is accumulate
-     * |  if the join key can never match
-     * |  |  if input side is outer, send +I[record+null]
-     * |  |  return without storing the record
-     * |  endif
-     * |  if record replaces a stored record (upsert) and the condition is non-equi
-     * |  |  for each other that the replaced record matches but the record does not
-     * |  |  |  send -D[replaced+other]
-     * |  |  |  if other side is outer
-     * |  |  |  |  if the matched num in the matched rows == 1, send +I[null+other]
-     * |  |  |  |  otherState.update(other, old - 1)
-     * |  |  |  endif
-     * |  |  endfor
-     * |  endif
-     * |  if input side is outer
-     * |  |  if there is no matched rows on the other side, send +I[record+null], state.add(record, 0)
-     * |  |  if there are matched rows on the other side
-     * |  |  | if the replaced record was null padded, send -D[replaced+null]
-     * |  |  | if other side is outer
-     * |  |  | |  if the matched num in the matched rows == 0, send -D[null+other] unless the paired
-     * |  |  | |  record matches other
-     * |  |  | |  if the matched num in the matched rows > 0, skip
-     * |  |  | |  if the replaced record did not match other, otherState.update(other, old + 1)
-     * |  |  | endif
-     * |  |  | send +I[record+other]s, state.add(record, other.size)
-     * |  |  endif
-     * |  endif
-     * |  if input side not outer
-     * |  |  state.add(record)
-     * |  |  if there is no matched rows on the other side, skip
-     * |  |  if there are matched rows on the other side
-     * |  |  |  if other side is outer
-     * |  |  |  |  if the matched num in the matched rows == 0, send -D[null+other] unless the
-     * |  |  |  |  paired record matches other
-     * |  |  |  |  if the matched num in the matched rows > 0, skip
-     * |  |  |  |  if the replaced record did not match other, otherState.update(other, old + 1)
-     * |  |  |  |  send +I[record+other]s
-     * |  |  |  else
-     * |  |  |  |  send +I/+U[record+other]s (using input RowKind)
-     * |  |  |  endif
-     * |  |  endif
-     * |  endif
-     * endif
-     *
-     * if input record is retract
-     * |  if record is a DELETE that may contain only the unique key and the condition is non-equi
-     * |  |  record = the stored record with the same unique key, if there is one
-     * |  endif
-     * |  state.retract(record) if there is no paired record
-     * |  if there is no matched rows on the other side
-     * |  | if input side is outer, send -D[record+null]
-     * |  endif
-     * |  if there are matched rows on the other side, send -D[record+other]s if outer, send -D/-U[record+other]s if inner.
-     * |  |  if other side is outer
-     * |  |  |  if the matched num in the matched rows == 0, this should never happen!
-     * |  |  |  if the matched num in the matched rows == 1, send +I[null+other] unless the paired
-     * |  |  |  record matches other
-     * |  |  |  if the matched num in the matched rows > 1, skip
-     * |  |  |  otherState.update(other, old - 1)
-     * |  |  endif
-     * |  endif
-     * endif
-     * </pre>
-     *
-     * @param input the input element
-     * @param inputSideStateView state of input side
-     * @param otherSideStateView state of other side
-     * @param inputIsLeft whether input side is left side
+     * @param input the input record
+     * @param inputSideStateView the state of the input side
+     * @param otherSideStateView the state of the other side
+     * @param inputIsLeft whether the input side is the left side
      * @param pairedRecord the other record of a -U/+U pair in mini-batch mode, or null. Null
      *     padding changes that the pair cancels out are suppressed.
      */
@@ -237,167 +172,237 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
             boolean inputIsLeft,
             @Nullable RowData pairedRecord)
             throws Exception {
-        final boolean isSuppress = pairedRecord != null;
-        boolean inputIsOuter = inputIsLeft ? leftIsOuter : rightIsOuter;
-        boolean otherIsOuter = inputIsLeft ? rightIsOuter : leftIsOuter;
-        boolean isAccumulateMsg = RowDataUtil.isAccumulateMsg(input);
-        RowKind inputRowKind = input.getRowKind();
+        final RowKind inputRowKind = input.getRowKind();
+        final boolean isAccumulateMsg = RowDataUtil.isAccumulateMsg(input);
         input.setRowKind(RowKind.INSERT); // erase RowKind for later state updating
+        if (isAccumulateMsg) {
+            accumulate(
+                    input,
+                    inputRowKind,
+                    inputSideStateView,
+                    otherSideStateView,
+                    inputIsLeft,
+                    pairedRecord);
+        } else {
+            retract(
+                    input,
+                    inputRowKind,
+                    inputSideStateView,
+                    otherSideStateView,
+                    inputIsLeft,
+                    pairedRecord);
+        }
+    }
 
-        if (isAccumulateMsg) { // record is accumulate
-            if (joinCondition.currentKeyCannotMatch()) {
-                // do not store a record that can never match
-                if (inputIsOuter) {
-                    // send +I[record+null]
-                    outRow.setRowKind(RowKind.INSERT);
-                    outputNullPadding(input, inputIsLeft);
-                }
-                return;
+    /**
+     * Joins an accumulate record (+I or +U) with the matching records of the other side and stores
+     * it.
+     *
+     * <p>A record whose join key can never match is null padded and not stored. If the record
+     * replaces a stored record of an upsert input, the joined rows that only the replaced record
+     * produced are retracted, and so is its null padding if the new record has a match.
+     */
+    private void accumulate(
+            RowData record,
+            RowKind recordKind,
+            JoinRecordStateView inputSideStateView,
+            JoinRecordStateView otherSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        if (joinCondition.currentKeyCannotMatch()) {
+            outputNullPaddingIfOuter(RowKind.INSERT, record, inputIsLeft);
+            return;
+        }
+        final RowData replacedRecord =
+                lookUpReplacedRecord(record, inputSideStateView, inputIsLeft, pairedRecord);
+        final boolean replacedRecordHadNoMatches =
+                replacedRecord != null
+                        && hasNonEquiCondition
+                        && !retractLostMatches(
+                                record, replacedRecord, otherSideStateView, inputIsLeft);
+        if (!isOuter(inputIsLeft)) {
+            inputSideStateView.addRecord(record);
+        }
+        final Iterator<OuterRecord> matches =
+                iterator(record, inputIsLeft, otherSideStateView, joinCondition);
+        if (!matches.hasNext()) {
+            outputNullPaddingIfOuter(RowKind.INSERT, record, inputIsLeft);
+            storeRecordIfOuter(record, 0, inputSideStateView, inputIsLeft);
+            return;
+        }
+        if (replacedRecordHadNoMatches && isOuter(inputIsLeft)) {
+            outputNullPadding(RowKind.DELETE, replacedRecord, inputIsLeft);
+        }
+        final int numOfAssociations =
+                joinMatches(
+                        record,
+                        recordKind,
+                        matches,
+                        otherSideStateView,
+                        inputIsLeft,
+                        replacedRecord,
+                        pairedRecord);
+        storeRecordIfOuter(record, numOfAssociations, inputSideStateView, inputIsLeft);
+    }
+
+    /**
+     * Removes a retract record (-U or -D) from the state and retracts the joined rows it produced,
+     * as -D if the input side is outer and with the RowKind of the record otherwise. The retraction
+     * of a mini-batch pair leaves the state to the accumulation of the pair.
+     */
+    private void retract(
+            RowData record,
+            RowKind recordKind,
+            JoinRecordStateView inputSideStateView,
+            JoinRecordStateView otherSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        final RowData retractedRecord =
+                lookUpRetractedRecord(
+                        record, recordKind, inputSideStateView, inputIsLeft, pairedRecord);
+        if (pairedRecord == null) {
+            inputSideStateView.retractRecord(retractedRecord);
+        }
+        final Iterator<OuterRecord> matches =
+                iterator(retractedRecord, inputIsLeft, otherSideStateView, joinCondition);
+        if (!matches.hasNext()) {
+            outputNullPaddingIfOuter(RowKind.DELETE, retractedRecord, inputIsLeft);
+            return;
+        }
+        final RowKind kind = isOuter(inputIsLeft) ? RowKind.DELETE : recordKind;
+        while (matches.hasNext()) {
+            retractMatch(
+                    kind,
+                    retractedRecord,
+                    matches.next(),
+                    otherSideStateView,
+                    inputIsLeft,
+                    pairedRecord);
+        }
+    }
+
+    /**
+     * Returns the stored record that an accumulate record replaces, or null. In a mini-batch pair,
+     * the retraction already handled the old version.
+     */
+    private @Nullable RowData lookUpReplacedRecord(
+            RowData record,
+            JoinRecordStateView inputSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        if (pairedRecord != null) {
+            return null;
+        }
+        return lookups.replacedRecord(
+                record, inputSideStateView, inputIsLeft, isOuter(!inputIsLeft));
+    }
+
+    /**
+     * Returns the full record that a retract record retracts. The retraction of a mini-batch pair
+     * is used as it is.
+     */
+    private RowData lookUpRetractedRecord(
+            RowData record,
+            RowKind recordKind,
+            JoinRecordStateView inputSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        if (pairedRecord != null) {
+            return record;
+        }
+        return lookups.retractedRecord(record, recordKind, inputSideStateView, inputIsLeft);
+    }
+
+    /**
+     * Sends the joined rows of an accumulate record with its matches and returns the number of
+     * matches. They are sent as +I if either side is outer, and with the RowKind of the record
+     * otherwise.
+     */
+    private int joinMatches(
+            RowData record,
+            RowKind recordKind,
+            Iterator<OuterRecord> matches,
+            JoinRecordStateView otherSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData replacedRecord,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        final boolean otherIsOuter = isOuter(!inputIsLeft);
+        final RowKind kind = isOuter(inputIsLeft) || otherIsOuter ? RowKind.INSERT : recordKind;
+        int numOfAssociations = 0;
+        while (matches.hasNext()) {
+            final OuterRecord match = matches.next();
+            if (otherIsOuter) {
+                gainMatch(match, otherSideStateView, inputIsLeft, replacedRecord, pairedRecord);
             }
-            // in a mini-batch pair, the retraction already handled the old version
-            final RowData replacedRecord =
-                    isSuppress
-                            ? null
-                            : lookups.replacedRecord(
-                                    input, inputSideStateView, inputIsLeft, otherIsOuter);
-            boolean replacedRecordHadNoMatches = false;
-            if (replacedRecord != null && hasNonEquiCondition) {
-                replacedRecordHadNoMatches =
-                        !retractLostMatches(input, replacedRecord, otherSideStateView, inputIsLeft);
-            }
-            if (inputIsOuter) { // input side is outer
-                Iterator<OuterRecord> associatedRecords =
-                        AbstractStreamingJoinOperator.iterator(
-                                input, inputIsLeft, otherSideStateView, joinCondition);
-                if (!associatedRecords.hasNext()) { // there is no matched rows on the other side
-                    // send +I[record+null]
-                    outRow.setRowKind(RowKind.INSERT);
-                    outputNullPadding(input, inputIsLeft);
-                    // state.add(record, 0)
-                    ((OuterJoinRecordStateView) inputSideStateView).addRecord(input, 0);
-                    return;
-                } else { // there are matched rows on the other side
-                    if (replacedRecordHadNoMatches) {
-                        // the replaced record was null padded, send -D[replaced+null]
-                        outRow.setRowKind(RowKind.DELETE);
-                        outputNullPadding(replacedRecord, inputIsLeft);
-                    }
-                    int numAssociations = 0;
-                    while (associatedRecords.hasNext()) {
-                        OuterRecord outerRecord = associatedRecords.next();
-                        RowData other = outerRecord.record;
-                        if (otherIsOuter) { // other side is outer
-                            // if the matched num in the matched rows == 0
-                            if (outerRecord.numOfAssociations == 0
-                                    && !pairCancelsNullPadding(pairedRecord, other, inputIsLeft)) {
-                                // send -D[null+other]
-                                outRow.setRowKind(RowKind.DELETE);
-                                outputNullPadding(other, !inputIsLeft);
-                            } // ignore matched number > 0
-                            // otherState.update(other, old + 1)
-                            if (isNewMatch(outerRecord, replacedRecord, inputIsLeft)) {
-                                ((OuterJoinRecordStateView) otherSideStateView)
-                                        .updateNumOfAssociations(
-                                                other, outerRecord.numOfAssociations + 1);
-                            }
-                        }
-                        // send +I[record+other]s
-                        outRow.setRowKind(RowKind.INSERT);
-                        output(input, other, inputIsLeft);
-                        numAssociations++;
-                    }
-                    // state.add(record, other.size)
-                    ((OuterJoinRecordStateView) inputSideStateView)
-                            .addRecord(input, numAssociations);
-                }
-            } else { // input side not outer
-                // state.add(record)
-                inputSideStateView.addRecord(input);
-                Iterator<OuterRecord> associatedRecords =
-                        AbstractStreamingJoinOperator.iterator(
-                                input, inputIsLeft, otherSideStateView, joinCondition);
-                if (associatedRecords.hasNext()) {
-                    if (otherIsOuter) { // if other side is outer
-                        OuterJoinRecordStateView otherSideOuterStateView =
-                                (OuterJoinRecordStateView) otherSideStateView;
-                        while (associatedRecords.hasNext()) {
-                            OuterRecord outerRecord = associatedRecords.next();
-                            if (outerRecord.numOfAssociations == 0
-                                    && !pairCancelsNullPadding(
-                                            pairedRecord, outerRecord.record, inputIsLeft)) {
-                                // send -D[null+other]
-                                outRow.setRowKind(RowKind.DELETE);
-                                outputNullPadding(outerRecord.record, !inputIsLeft);
-                            }
-                            // otherState.update(other, old + 1)
-                            if (isNewMatch(outerRecord, replacedRecord, inputIsLeft)) {
-                                otherSideOuterStateView.updateNumOfAssociations(
-                                        outerRecord.record, outerRecord.numOfAssociations + 1);
-                            }
-                            // send +I[record+other]s
-                            outRow.setRowKind(RowKind.INSERT);
-                            output(input, outerRecord.record, inputIsLeft);
-                        }
-                    } else {
-                        // send +I/+U[record+other]s (using input RowKind)
-                        outRow.setRowKind(inputRowKind);
-                        while (associatedRecords.hasNext()) {
-                            OuterRecord other = associatedRecords.next();
-                            output(input, other.record, inputIsLeft);
-                        }
-                    }
-                }
-                // skip when there is no matched rows on the other side
-            }
-        } else { // input record is retract
-            // the retraction of a mini-batch pair is used as it is
-            final RowData retractedRecord =
-                    isSuppress
-                            ? input
-                            : lookups.retractedRecord(
-                                    input, inputRowKind, inputSideStateView, inputIsLeft);
-            // state.retract(record)
-            if (!isSuppress) {
-                inputSideStateView.retractRecord(retractedRecord);
-            }
-            Iterator<OuterRecord> associatedRecords =
-                    AbstractStreamingJoinOperator.iterator(
-                            retractedRecord, inputIsLeft, otherSideStateView, joinCondition);
-            if (!associatedRecords.hasNext()) { // there is no matched rows on the other side
-                if (inputIsOuter) { // input side is outer
-                    // send -D[record+null]
-                    outRow.setRowKind(RowKind.DELETE);
-                    outputNullPadding(retractedRecord, inputIsLeft);
-                }
-                // nothing to do when input side is not outer
-            } else { // there are matched rows on the other side
-                while (associatedRecords.hasNext()) {
-                    if (inputIsOuter) {
-                        // send -D[record+other]s
-                        outRow.setRowKind(RowKind.DELETE);
-                    } else {
-                        // send -D/-U[record+other]s (using input RowKind)
-                        outRow.setRowKind(inputRowKind);
-                    }
-                    OuterRecord outerRecord = associatedRecords.next();
-                    output(retractedRecord, outerRecord.record, inputIsLeft);
-                    // if other side is outer
-                    if (otherIsOuter) {
-                        OuterJoinRecordStateView otherSideOuterStateView =
-                                (OuterJoinRecordStateView) otherSideStateView;
-                        if (outerRecord.numOfAssociations == 1
-                                && !pairCancelsNullPadding(
-                                        pairedRecord, outerRecord.record, inputIsLeft)) {
-                            // send +I[null+other]
-                            outRow.setRowKind(RowKind.INSERT);
-                            outputNullPadding(outerRecord.record, !inputIsLeft);
-                        } // nothing else to do when number of associations > 1
-                        // otherState.update(other, old - 1)
-                        otherSideOuterStateView.updateNumOfAssociations(
-                                outerRecord.record, outerRecord.numOfAssociations - 1);
-                    }
-                }
-            }
+            output(kind, record, match.record, inputIsLeft);
+            numOfAssociations++;
+        }
+        return numOfAssociations;
+    }
+
+    /**
+     * An outer record of the other side gains a match: its null padding is retracted if it had no
+     * match, unless the paired record matches it, and its number of associations increases unless
+     * the replaced record matched it.
+     */
+    private void gainMatch(
+            OuterRecord other,
+            JoinRecordStateView otherSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData replacedRecord,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        if (other.numOfAssociations == 0
+                && !pairCancelsNullPadding(pairedRecord, other.record, inputIsLeft)) {
+            outputNullPadding(RowKind.DELETE, other.record, !inputIsLeft);
+        }
+        if (isNewMatch(other, replacedRecord, inputIsLeft)) {
+            ((OuterJoinRecordStateView) otherSideStateView)
+                    .updateNumOfAssociations(other.record, other.numOfAssociations + 1);
+        }
+    }
+
+    /**
+     * Retracts the joined row of a record with a match. An outer record of the other side loses the
+     * match: it is null padded again if it was its last match, unless the paired record matches it.
+     */
+    private void retractMatch(
+            RowKind kind,
+            RowData record,
+            OuterRecord other,
+            JoinRecordStateView otherSideStateView,
+            boolean inputIsLeft,
+            @Nullable RowData pairedRecord)
+            throws Exception {
+        output(kind, record, other.record, inputIsLeft);
+        if (!isOuter(!inputIsLeft)) {
+            return;
+        }
+        if (other.numOfAssociations == 1
+                && !pairCancelsNullPadding(pairedRecord, other.record, inputIsLeft)) {
+            outputNullPadding(RowKind.INSERT, other.record, !inputIsLeft);
+        }
+        ((OuterJoinRecordStateView) otherSideStateView)
+                .updateNumOfAssociations(other.record, other.numOfAssociations - 1);
+    }
+
+    /**
+     * Stores an accumulate record of an outer input with its number of associations, once they are
+     * counted. The record of an inner input is stored before the other side is scanned.
+     */
+    private void storeRecordIfOuter(
+            RowData record,
+            int numOfAssociations,
+            JoinRecordStateView inputSideStateView,
+            boolean inputIsLeft)
+            throws Exception {
+        if (isOuter(inputIsLeft)) {
+            ((OuterJoinRecordStateView) inputSideStateView).addRecord(record, numOfAssociations);
         }
     }
 
@@ -428,30 +433,20 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
             JoinRecordStateView otherSideStateView,
             boolean inputIsLeft)
             throws Exception {
-        final boolean otherIsOuter = inputIsLeft ? rightIsOuter : leftIsOuter;
         final Iterator<OuterRecord> matchesOfReplacedRecord =
-                AbstractStreamingJoinOperator.iterator(
-                        replacedRecord, inputIsLeft, otherSideStateView, joinCondition);
+                iterator(replacedRecord, inputIsLeft, otherSideStateView, joinCondition);
         final boolean replacedRecordHadMatches = matchesOfReplacedRecord.hasNext();
         while (matchesOfReplacedRecord.hasNext()) {
             final OuterRecord other = matchesOfReplacedRecord.next();
             final boolean bothOldAndNewVersionsMatch = matches(record, other.record, inputIsLeft);
-            if (bothOldAndNewVersionsMatch) {
-                continue;
-            }
-            // send -D[replaced+other]
-            outRow.setRowKind(RowKind.DELETE);
-            output(replacedRecord, other.record, inputIsLeft);
-            if (otherIsOuter) {
-                final boolean wasLastMatch = other.numOfAssociations == 1;
-                if (wasLastMatch) {
-                    // send +I[null+other]
-                    outRow.setRowKind(RowKind.INSERT);
-                    outputNullPadding(other.record, !inputIsLeft);
-                }
-                // otherState.update(other, old - 1)
-                ((OuterJoinRecordStateView) otherSideStateView)
-                        .updateNumOfAssociations(other.record, other.numOfAssociations - 1);
+            if (!bothOldAndNewVersionsMatch) {
+                retractMatch(
+                        RowKind.DELETE,
+                        replacedRecord,
+                        other,
+                        otherSideStateView,
+                        inputIsLeft,
+                        null);
             }
         }
         return replacedRecordHadMatches;
@@ -467,9 +462,14 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
                 && (!hasNonEquiCondition || matches(pairedRecord, other, inputIsLeft));
     }
 
+    private boolean isOuter(boolean isLeft) {
+        return isLeft ? leftIsOuter : rightIsOuter;
+    }
+
     // -------------------------------------------------------------------------------------
 
-    private void output(RowData inputRow, RowData otherRow, boolean inputIsLeft) {
+    private void output(RowKind kind, RowData inputRow, RowData otherRow, boolean inputIsLeft) {
+        outRow.setRowKind(kind);
         if (inputIsLeft) {
             outRow.replace(inputRow, otherRow);
         } else {
@@ -478,7 +478,14 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
         collector.collect(outRow);
     }
 
-    private void outputNullPadding(RowData row, boolean isLeft) {
+    private void outputNullPaddingIfOuter(RowKind kind, RowData row, boolean isLeft) {
+        if (isOuter(isLeft)) {
+            outputNullPadding(kind, row, isLeft);
+        }
+    }
+
+    private void outputNullPadding(RowKind kind, RowData row, boolean isLeft) {
+        outRow.setRowKind(kind);
         if (isLeft) {
             outRow.replace(row, rightNullRow);
         } else {
