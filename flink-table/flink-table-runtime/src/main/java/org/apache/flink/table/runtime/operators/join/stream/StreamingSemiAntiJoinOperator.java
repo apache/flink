@@ -24,9 +24,7 @@ import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.util.RowDataUtil;
 import org.apache.flink.table.runtime.generated.GeneratedJoinCondition;
 import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateView;
-import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateView;
-import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.utils.JoinInputSideSpec;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
@@ -82,22 +80,9 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
     @Override
     public void open() throws Exception {
         super.open();
-
-        this.leftRecordStateView =
-                OuterJoinRecordStateViews.create(
-                        getRuntimeContext(),
-                        LEFT_RECORDS_STATE_NAME,
-                        leftInputSideSpec,
-                        leftType,
-                        leftStateRetentionTime);
-
-        this.rightRecordStateView =
-                JoinRecordStateViews.create(
-                        getRuntimeContext(),
-                        RIGHT_RECORDS_STATE_NAME,
-                        rightInputSideSpec,
-                        rightType,
-                        rightStateRetentionTime);
+        // like an outer side, the left side counts the matches of each record
+        this.leftRecordStateView = (OuterJoinRecordStateView) createRecordStateView(true, true);
+        this.rightRecordStateView = createRecordStateView(false, false);
     }
 
     /**
