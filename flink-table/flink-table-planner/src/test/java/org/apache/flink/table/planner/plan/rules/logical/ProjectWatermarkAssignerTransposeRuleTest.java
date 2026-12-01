@@ -129,6 +129,19 @@ class ProjectWatermarkAssignerTransposeRuleTest extends TableTestBase {
                         + "  'bounded' = 'false'\n"
                         + ")";
         util.tableEnv().executeSql(ddl6);
+
+        String ddl7 =
+                "CREATE TABLE CollisionTable(\n"
+                        + "  a INT,\n"
+                        + "  c_d ROW<e INT, x INT>,\n"
+                        + "  c ROW<d_e INT, y INT>,\n"
+                        + "  ts TIMESTAMP(3),\n"
+                        + "WATERMARK FOR ts AS ts\n"
+                        + ") WITH ("
+                        + "  'connector' = 'values',\n"
+                        + "  'bounded' = 'false'\n"
+                        + ")";
+        util.tableEnv().executeSql(ddl7);
     }
 
     @Test
@@ -214,5 +227,10 @@ class ProjectWatermarkAssignerTransposeRuleTest extends TableTestBase {
     @Test
     void transposeWithNestedFieldNameCollision() {
         util.verifyRelPlan("SELECT d_d1, d.d1 FROM DeepNestedTable");
+    }
+
+    @Test
+    void transposeWithCollidingNestedFieldNames() {
+        util.verifyRelPlan("SELECT c_d.e, c.d_e, c_d.e + c.d_e FROM CollisionTable");
     }
 }

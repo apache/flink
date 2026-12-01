@@ -94,6 +94,26 @@ LogicalWatermarkAssigner(rowtime=[c], watermark=[$2])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="transposeWithCollidingNestedFieldNames">
+    <Resource name="sql">
+      <![CDATA[SELECT c_d.e, c.d_e, c_d.e + c.d_e FROM CollisionTable]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(e=[$1.e], d_e=[$2.d_e], EXPR$2=[+($1.e, $2.d_e)])
++- LogicalWatermarkAssigner(rowtime=[ts], watermark=[$3])
+   +- LogicalTableScan(table=[[default_catalog, default_database, CollisionTable]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(e=[$0], d_e=[$1], EXPR$2=[+($0, $1)])
++- LogicalWatermarkAssigner(rowtime=[ts], watermark=[$2])
+   +- LogicalProject(c_d_e=[$1.e], c_d_e0=[$2.d_e], ts=[$3])
+      +- LogicalTableScan(table=[[default_catalog, default_database, CollisionTable]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="transposeWithDeepNestedField">
     <Resource name="sql">
       <![CDATA[SELECT a, d.d2.x FROM DeepNestedTable]]>
