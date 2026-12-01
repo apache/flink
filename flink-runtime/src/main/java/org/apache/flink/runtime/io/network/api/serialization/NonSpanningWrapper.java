@@ -39,17 +39,22 @@ import static org.apache.flink.runtime.io.network.buffer.Buffer.DataType.DATA_BU
 
 final class NonSpanningWrapper implements DataInputView {
 
-    private static final String BROKEN_SERIALIZATION_ERROR_MESSAGE =
-            "Serializer consumed more bytes than the record had. "
-                    + "This indicates broken serialization. If you are using custom serialization types "
-                    + "(Value or Writable), check their serialization methods. If you are using a "
+    private static final String BROKEN_SERIALIZATION_HINT =
+            "This indicates broken serialization. If you are using a custom TypeSerializer, "
+                    + "Value or Writable type, check its serialization methods. If you are using a "
                     + "Kryo-serialized type, check the corresponding Kryo serializer.";
+
+    static final String BROKEN_SERIALIZATION_ERROR_MESSAGE =
+            "Serializer consumed more bytes than the record had. " + BROKEN_SERIALIZATION_HINT;
 
     private MemorySegment segment;
 
     private int limit;
 
     private int position;
+
+    /** End of the record being read. A field: a local here measured slower per record. */
+    private int recordEnd;
 
     private byte[] utfByteBuffer; // reusable byte buffer for utf-8 decoding
     private char[] utfCharBuffer; // reusable char buffer for utf-8 decoding
@@ -332,19 +337,27 @@ final class NonSpanningWrapper implements DataInputView {
         clear();
     }
 
-    DeserializationResult readInto(IOReadableWritable target) throws IOException {
+    DeserializationResult readInto(IOReadableWritable target, int recordLength) throws IOException {
+        recordEnd = position + recordLength;
         try {
             target.read(this);
         } catch (IndexOutOfBoundsException e) {
             throw new IOException(BROKEN_SERIALIZATION_ERROR_MESSAGE, e);
         }
-        int remaining = remaining();
-        if (remaining < 0) {
-            throw new IOException(
-                    BROKEN_SERIALIZATION_ERROR_MESSAGE,
-                    new IndexOutOfBoundsException("Remaining = " + remaining));
+        if (position != recordEnd) {
+            throw wrongRecordLength(recordLength + position - recordEnd, recordLength);
         }
-        return remaining == 0 ? LAST_RECORD_FROM_BUFFER : INTERMEDIATE_RECORD_FROM_BUFFER;
+        return position == limit ? LAST_RECORD_FROM_BUFFER : INTERMEDIATE_RECORD_FROM_BUFFER;
+    }
+
+    static IOException wrongRecordLength(int consumed, int recordLength) {
+        return new IOException(
+                "Serializer consumed "
+                        + consumed
+                        + " bytes of a record of "
+                        + recordLength
+                        + " bytes. "
+                        + BROKEN_SERIALIZATION_HINT);
     }
 
     boolean hasCompleteLength() {

@@ -32,7 +32,6 @@ import org.apache.flink.test.junit5.MiniClusterExtension;
 import org.apache.flink.types.Value;
 import org.apache.flink.util.TestLoggerExtension;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -66,7 +65,6 @@ class CustomSerializationITCase {
     }
 
     @Test
-    @Disabled("TODO: This needs to be investigated why no exception is thrown.")
     void testIncorrectSerializer1() throws Exception {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(PARALLELISM);
@@ -115,7 +113,6 @@ class CustomSerializationITCase {
     }
 
     @Test
-    @Disabled("TODO: This needs to be investigated why no exception is thrown.")
     void testIncorrectSerializer3() throws Exception {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(PARALLELISM);
@@ -140,7 +137,6 @@ class CustomSerializationITCase {
     }
 
     @Test
-    @Disabled("TODO: This needs to be investigated why no exception is thrown.")
     void testIncorrectSerializer4() throws Exception {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(PARALLELISM);
