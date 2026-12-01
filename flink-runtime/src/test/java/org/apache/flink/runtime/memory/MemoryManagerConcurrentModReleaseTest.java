@@ -92,6 +92,7 @@ class MemoryManagerConcurrentModReleaseTest {
             modRunner.join();
         }
 
+        assertThat(mod.failure).isNull();
         // every pass that saw a modification was retried, then one pass succeeded
         assertThat(segs.getPasses()).isEqualTo(PASSES_WITH_MODIFICATION + 1);
         assertThat(segs).isEmpty();
@@ -103,6 +104,8 @@ class MemoryManagerConcurrentModReleaseTest {
         private final ModifiedWhileReleasingList toModify;
 
         private volatile boolean running = true;
+
+        private volatile Throwable failure;
 
         private Modifier(ModifiedWhileReleasingList toModify) {
             this.toModify = toModify;
@@ -120,6 +123,8 @@ class MemoryManagerConcurrentModReleaseTest {
                     toModify.add(seg);
                     toModify.modified();
                 }
+            } catch (Throwable t) {
+                failure = t;
             } finally {
                 toModify.modifierStopped();
             }
@@ -135,7 +140,8 @@ class MemoryManagerConcurrentModReleaseTest {
      * the modifier has moved a segment since the pass started, so the pass is guaranteed to see a
      * concurrent modification. Any later pass first waits until the modifier has stopped, so that
      * this pass and the {@code clear()} that {@code release()} calls on the list after its last
-     * pass never overlap with a move.
+     * pass never overlap with a move. If the modifier stops early because it failed, the halfway
+     * wait ends as well, so the test fails with the modifier's error instead of hanging.
      */
     private static class ModifiedWhileReleasingList extends ArrayList<MemorySegment> {
 
@@ -193,7 +199,7 @@ class MemoryManagerConcurrentModReleaseTest {
                 @Override
                 public MemorySegment next() {
                     if (++returned == waitAtSegment) {
-                        while (modifications.get() < seenModifications) {
+                        while (modifications.get() < seenModifications && !modifierStopped.get()) {
                             Thread.onSpinWait();
                         }
                     }
