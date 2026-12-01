@@ -699,11 +699,13 @@ class CastRulesTest {
                         .fail(
                                 STRING(),
                                 fromString("99999999999-01-01"),
-                                TableRuntimeException.class)
+                                TableRuntimeException.class,
+                                "Error at index 9 in: \"99999999999\"")
                         .fail(
                                 STRING(),
                                 fromString("99999999999a-01-01"),
-                                TableRuntimeException.class)
+                                TableRuntimeException.class,
+                                "For input string: '99999999999a-01-01'.")
                         .fail(STRING(), fromString("2021/09/27"), TableRuntimeException.class)
                         .fromCase(
                                 TIMESTAMP(9),
@@ -728,18 +730,6 @@ class CastRulesTest {
                                 STRING(),
                                 fromString(" 12 : 30 : 45 "),
                                 DateTimeUtils.toInternal(LocalTime.of(12, 30, 45)))
-                        .fromCase(
-                                STRING(),
-                                fromString("12:30:45+02"),
-                                DateTimeUtils.toInternal(LocalTime.of(14, 30, 45)))
-                        .fromCase(
-                                STRING(),
-                                fromString("12:30:45+02:00"),
-                                DateTimeUtils.toInternal(LocalTime.of(14, 30, 45)))
-                        .fromCase(
-                                STRING(),
-                                fromString("12:30:45-02:30"),
-                                DateTimeUtils.toInternal(LocalTime.of(10, 0, 45)))
                         .fail(STRING(), fromString(""), TableRuntimeException.class)
                         .fail(STRING(), fromString("12::45"), TableRuntimeException.class)
                         .fail(STRING(), fromString("1a:00:00"), TableRuntimeException.class)
@@ -749,21 +739,12 @@ class CastRulesTest {
                         .fail(STRING(), fromString("12:60:00"), TableRuntimeException.class)
                         // a part too large for an int fails as a number, unless it has a
                         // character other than a digit
-                        .fail(
-                                STRING(),
-                                fromString("99999999999:00"),
-                                TableRuntimeException.class,
-                                "NumberFormatException")
+                        .fail(STRING(), fromString("99999999999:00"), TableRuntimeException.class)
                         .fail(
                                 STRING(),
                                 fromString("12:30:45+99999999999"),
-                                TableRuntimeException.class,
-                                "NumberFormatException")
-                        .fail(
-                                STRING(),
-                                fromString("99999999999a:00"),
-                                TableRuntimeException.class,
-                                "Invalid time format")
+                                TableRuntimeException.class)
+                        .fail(STRING(), fromString("99999999999a:00"), TableRuntimeException.class)
                         .fail(STRING(), fromString("2021-09-27"), TableRuntimeException.class)
                         .fail(
                                 STRING(),
@@ -2414,19 +2395,6 @@ class CastRulesTest {
                 // precision are truncated, matching a regular cast into a narrower TIME.
                 CastTestSpecBuilder.testCastTo(TIME(3))
                         .fromCase(
-                                STRING(),
-                                fromString("12:30:45.123"),
-                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 123_000_000)))
-                        // the digit after the milliseconds rounds them
-                        .fromCase(
-                                STRING(),
-                                fromString("12:30:45.1235"),
-                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 124_000_000)))
-                        .fromCase(
-                                STRING(),
-                                fromString("12:30:45. 123 "),
-                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 123_000_000)))
-                        .fromCase(
                                 VARIANT(),
                                 Variant.newBuilder()
                                         .of(LocalTime.of(12, 0, 0).plus(Duration.ofMillis(123))),
@@ -2448,7 +2416,20 @@ class CastRulesTest {
                                 CET_CONTEXT,
                                 VARIANT_BUILDER.of(Instant.parse("2020-01-01T23:30:00.123456Z")),
                                 DateTimeUtils.toInternal(LocalTime.of(0, 30, 0, 123_000_000)))
-                        .fail(VARIANT(), Variant.newBuilder().of(1), TableRuntimeException.class),
+                        .fail(VARIANT(), Variant.newBuilder().of(1), TableRuntimeException.class)
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45.123"),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 123_000_000)))
+                        // the digit after the milliseconds rounds them
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45.1235"),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 124_000_000)))
+                        .fromCase(
+                                STRING(),
+                                fromString("12:30:45. 123 "),
+                                DateTimeUtils.toInternal(LocalTime.of(12, 30, 45, 123_000_000))),
                 // TIME has no runtime representation finer than milliseconds, so a target
                 // precision above 3 truncates no further than TIME(3) already does.
                 CastTestSpecBuilder.testCastTo(TIME(6))

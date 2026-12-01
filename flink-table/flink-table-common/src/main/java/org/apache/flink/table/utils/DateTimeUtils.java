@@ -30,6 +30,8 @@ import org.apache.flink.table.types.logical.TimestampType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.Nullable;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
@@ -586,21 +588,32 @@ public class DateTimeUtils {
         return ymdToUnixDate(zdt.getYear(), zdt.getMonthValue(), zdt.getDayOfMonth());
     }
 
-    public static Integer parseDate(String s) {
-        // allow timestamp str to date, e.g. 2017-12-12 09:30:00.0: the date ends at the first space
-        int end = s.indexOf(' ');
-        if (end <= 0) {
-            end = s.length();
-        }
-        int hyphen1 = s.indexOf('-');
-        if (hyphen1 >= end) {
-            hyphen1 = -1;
-        }
+    /**
+     * Parses a date string into days since 1970-01-01.
+     *
+     * <p>Supports these formats, each part with or without leading zeros and whitespace around it:
+     *
+     * <ul>
+     *   <li>yyyy - year only, as January 1st (e.g., "2021")
+     *   <li>yyyy-MM - year and month, as the 1st of the month (e.g., "2021-09")
+     *   <li>yyyy-MM-dd - full date (e.g., "2021-09-27")
+     *   <li>Any of the above followed by a space and anything else, which is ignored (e.g.,
+     *       "2021-09-27 12:34:56"). A space at the start doesn't end the date.
+     * </ul>
+     *
+     * @param s the date string to parse
+     * @return days since 1970-01-01, or {@code null} if parsing fails
+     */
+    public static @Nullable Integer parseDate(String s) {
+        // a timestamp is allowed, e.g. 2017-12-12 09:30:00.0: the date ends at the first space
+        final int space = s.indexOf(' ');
+        final int dateEnd = space > 0 ? space : s.length();
+        final int hyphen1 = s.indexOf('-');
         int y;
         int m;
         int d;
-        if (hyphen1 < 0) {
-            y = parseDateTimePart(s, 0, end);
+        if (hyphen1 < 0 || hyphen1 >= dateEnd) {
+            y = parseDateTimePart(s, 0, dateEnd);
             if (y < 0) {
                 return null;
             }
@@ -611,12 +624,9 @@ public class DateTimeUtils {
             if (y < 0) {
                 return null;
             }
-            int hyphen2 = s.indexOf('-', hyphen1 + 1);
-            if (hyphen2 >= end) {
-                hyphen2 = -1;
-            }
-            if (hyphen2 < 0) {
-                m = parseDateTimePart(s, hyphen1 + 1, end);
+            final int hyphen2 = s.indexOf('-', hyphen1 + 1);
+            if (hyphen2 < 0 || hyphen2 >= dateEnd) {
+                m = parseDateTimePart(s, hyphen1 + 1, dateEnd);
                 if (m < 0) {
                     return null;
                 }
@@ -626,7 +636,7 @@ public class DateTimeUtils {
                 if (m < 0) {
                     return null;
                 }
-                d = parseDateTimePart(s, hyphen2 + 1, end);
+                d = parseDateTimePart(s, hyphen2 + 1, dateEnd);
                 if (d < 0) {
                     return null;
                 }
@@ -657,7 +667,7 @@ public class DateTimeUtils {
      * @return milliseconds since midnight (0-86399999), or {@code null} if parsing fails
      * @see <a href="https://www.w3.org/TR/NOTE-datetime">W3C Date and Time Formats</a>
      */
-    public static Integer parseTime(final String v) {
+    public static @Nullable Integer parseTime(final String v) {
         final int start = 0;
         final int colon1 = v.indexOf(':', start);
         // timezone hh:mm:ss[.ssssss][[+|-]hh:mm:ss]
@@ -771,67 +781,48 @@ public class DateTimeUtils {
     }
 
     /**
-     * The number in {@code v[from, to)}, without the whitespace around it that {@link String#trim}
-     * removes, or -1 when it is empty or has a character other than a digit. Reads it in place, so
-     * that parsing a date or a time makes no strings.
+     * The trimmed number in {@code v[from, to)}, or -1 if it is empty or not only digits.
+     *
+     * <p>For example, in "12: 30:45" the part between the colons is 30, and in "12:3x:45" it is -1.
      */
     private static int parseDateTimePart(String v, int from, int to) {
-        while (from < to && v.charAt(from) <= ' ') {
-            from++;
-        }
+        from = skipWhitespace(v, from, to);
         while (to > from && v.charAt(to - 1) <= ' ') {
             to--;
         }
         if (from == to) {
             return -1;
         }
-        long value = 0;
         for (int i = from; i < to; i++) {
             final char c = v.charAt(i);
             if (c < '0' || c > '9') {
                 return -1;
             }
-            // stops growing once too large, as only digits are checked from there on
-            value = Math.min(value * 10 + (c - '0'), Integer.MAX_VALUE + 1L);
         }
-        if (value > Integer.MAX_VALUE) {
-            // as Integer.parseInt, for a number of digits only
-            throw new NumberFormatException("For input string: \"" + v.substring(from, to) + "\"");
-        }
-        return (int) value;
+        return Integer.parseInt(v, from, to, 10);
     }
 
     /**
-     * Parses a fraction, multiplying the first character by {@code multiplier}, the second
-     * character by {@code multiplier / 10}, the third character by {@code multiplier / 100}, and so
-     * forth.
-     *
-     * <p>Reads {@code v[from, to)} without the whitespace around it that {@link String#trim}
-     * removes. For example, {@code parseFraction("1234", 0, 4)} yields {@code 123}.
+     * The fraction in {@code v[from, to)} after leading whitespace, as milliseconds, plus 1 when
+     * the fourth character is '5' or above. A non-digit counts as 0, e.g. "1234" is 123, "1235" is
+     * 124 and "5" is 500.
      */
     private static int parseFraction(String v, int from, int to) {
+        from = skipWhitespace(v, from, to);
+        int millis = 0;
+        for (int i = from; i < from + 3; i++) {
+            final char c = i < to ? v.charAt(i) : '0';
+            millis = millis * 10 + (c < '0' || c > '9' ? 0 : c - '0');
+        }
+        return from + 3 < to && v.charAt(from + 3) >= '5' ? millis + 1 : millis;
+    }
+
+    /** The first index in {@code v[from, to)} that is not whitespace, or {@code to}. */
+    private static int skipWhitespace(String v, int from, int to) {
         while (from < to && v.charAt(from) <= ' ') {
             from++;
         }
-        while (to > from && v.charAt(to - 1) <= ' ') {
-            to--;
-        }
-        int multiplier = 100;
-        int r = 0;
-        for (int i = from; i < to; i++) {
-            char c = v.charAt(i);
-            int x = c < '0' || c > '9' ? 0 : (c - '0');
-            r += multiplier * x;
-            if (multiplier < 10) {
-                // We're at the last digit. Check for rounding.
-                if (i + 1 < to && v.charAt(i + 1) >= '5') {
-                    ++r;
-                }
-                break;
-            }
-            multiplier /= 10;
-        }
-        return r;
+        return from;
     }
 
     // --------------------------------------------------------------------------------------------
