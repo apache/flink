@@ -27,7 +27,9 @@ import org.apache.flink.table.runtime.generated.GeneratedJoinCondition;
 import org.apache.flink.table.runtime.generated.JoinCondition;
 import org.apache.flink.table.runtime.operators.join.JoinConditionWithNullFilters;
 import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateView;
+import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateView;
+import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.utils.JoinInputSideSpec;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
@@ -58,8 +60,6 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
     protected final JoinInputSideSpec leftInputSideSpec;
     protected final JoinInputSideSpec rightInputSideSpec;
 
-    // whether the join condition has a non-equi part, e.g. A JOIN B ON A.k = B.k AND A.v > B.v
-    protected final boolean hasNonEquiCondition;
     // the lookups of stored records of the input a record comes from
     protected final JoinInputLookups lookups;
 
@@ -88,7 +88,6 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
         this.generatedJoinCondition = generatedJoinCondition;
         this.leftInputSideSpec = leftInputSideSpec;
         this.rightInputSideSpec = rightInputSideSpec;
-        this.hasNonEquiCondition = hasNonEquiCondition;
         this.lookups =
                 new JoinInputLookups(
                         leftInputSideSpec,
@@ -121,10 +120,38 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
         }
     }
 
+    /** Creates the state view of the records of one input, with a count of matches if outer. */
+    protected JoinRecordStateView createRecordStateView(boolean isLeft, boolean isOuter) {
+        final String stateName = isLeft ? LEFT_RECORDS_STATE_NAME : RIGHT_RECORDS_STATE_NAME;
+        final JoinInputSideSpec inputSideSpec = isLeft ? leftInputSideSpec : rightInputSideSpec;
+        final InternalTypeInfo<RowData> recordType = isLeft ? leftType : rightType;
+        final long retentionTime = isLeft ? leftStateRetentionTime : rightStateRetentionTime;
+        return isOuter
+                ? OuterJoinRecordStateViews.create(
+                        getRuntimeContext(), stateName, inputSideSpec, recordType, retentionTime)
+                : JoinRecordStateViews.create(
+                        getRuntimeContext(), stateName, inputSideSpec, recordType, retentionTime);
+    }
+
+    /** Creates the join logic of a regular join over the opened join condition and collector. */
+    protected StreamingJoinLogic createJoinLogic(boolean leftIsOuter, boolean rightIsOuter) {
+        return new StreamingJoinLogic(
+                joinCondition, collector, lookups, leftType, rightType, leftIsOuter, rightIsOuter);
+    }
+
     protected boolean matches(RowData inputRecord, RowData otherRecord, boolean inputIsLeft) {
+        return matches(joinCondition, inputRecord, otherRecord, inputIsLeft);
+    }
+
+    /** Returns whether a record of the input side matches a record of the other side. */
+    static boolean matches(
+            JoinCondition condition,
+            RowData inputRecord,
+            RowData otherRecord,
+            boolean inputIsLeft) {
         return inputIsLeft
-                ? joinCondition.apply(inputRecord, otherRecord)
-                : joinCondition.apply(otherRecord, inputRecord);
+                ? condition.apply(inputRecord, otherRecord)
+                : condition.apply(otherRecord, inputRecord);
     }
 
     /** Wrap the passed iterator with filter and mapper. */
