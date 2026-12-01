@@ -905,8 +905,17 @@ public class DefaultDelegationTokenManager implements DelegationTokenManager {
                 provider.registerJob(jobId, jobConfiguration.clone());
             }
             registeredJobs.add(jobId);
-        } catch (Exception | LinkageError e) {
-            // LinkageError is included because provider plugin code can fail class resolution.
+        } catch (LinkageError e) {
+            // The deployment of the provider is broken, so the caller fails the process. The
+            // error is only logged with the provider and passed on: there is no rollback, the
+            // state which the providers hold for the job ends with the process.
+            LOG.error(
+                    "Failed to register job {} for provider {} with a linkage error",
+                    jobId,
+                    failedProvider == null ? "<none>" : failedProvider.serviceName(),
+                    e);
+            throw e;
+        } catch (Exception e) {
             if (previouslyRegistered) {
                 // A failed re-registration must not roll back: the job registered successfully
                 // before and its tasks may still be running.
@@ -944,6 +953,10 @@ public class DefaultDelegationTokenManager implements DelegationTokenManager {
      * <p>The job is removed even if cleanup fails. The manager does not retain it for a later
      * cleanup attempt. Providers are responsible for releasing any remaining state in {@link
      * DelegationTokenProvider#close()}.
+     *
+     * <p>Unlike in {@link #registerJob(JobID, Configuration)}, a linkage error is caught and logged
+     * here like an exception. This also runs when a leader session or the process ends, where
+     * failing does not fix the provider but keeps the rest of the cleanup from running.
      */
     @Override
     public void unregisterJob(JobID jobId) {

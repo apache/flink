@@ -109,6 +109,9 @@ public interface DelegationTokenManager {
      * Successful registration does not imply that tokens have been obtained or distributed, and
      * does not gate job initialization.
      *
+     * <p>A linkage error of a provider is neither handled nor rolled back: the deployment of the
+     * provider is broken, so the caller fails the process.
+     *
      * @param jobId The ID of the job being registered.
      * @param jobConfiguration The job's configuration.
      */

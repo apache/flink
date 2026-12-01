@@ -151,13 +151,17 @@ public interface DelegationTokenProvider {
      * <p>Must be idempotent: it may be called more than once for the same {@code jobId} (e.g. when
      * the JobMaster reconnects to the ResourceManager, or when a new JobMaster takes over the job).
      *
-     * <p>Should not throw: an unchecked exception or linkage error rejects the current registration
-     * attempt. If the manager does not currently track a successful registration for this job, it
-     * calls {@link #unregisterJob(JobID)} on all providers to attempt rollback. Otherwise, it keeps
-     * the existing registration and does not invoke {@code unregisterJob} for that failure, because
-     * the job's tasks may still be running. Keeping the registration does not undo changes
-     * providers made during the failed attempt. The JobMaster retries the registration, so a
-     * provider which keeps throwing keeps the job from getting resources.
+     * <p>Should not throw: an unchecked exception rejects the current registration attempt. If the
+     * manager does not currently track a successful registration for this job, it calls {@link
+     * #unregisterJob(JobID)} on all providers to attempt rollback. Otherwise, it keeps the existing
+     * registration and does not invoke {@code unregisterJob} for that failure, because the job's
+     * tasks may still be running. Keeping the registration does not undo changes providers made
+     * during the failed attempt. The JobMaster retries the registration, so a provider which keeps
+     * throwing keeps the job from getting resources.
+     *
+     * <p>A linkage error fails the JobManager process, and with it all jobs of a session cluster:
+     * it means that the deployment of the provider is broken, which no retry of the registration
+     * fixes.
      *
      * <p>Prefer deferring token retrieval to the retrying {@link #obtainDelegationTokens()} cycle
      * so transient fetch failures do not prevent registration. Note that an exception from {@code

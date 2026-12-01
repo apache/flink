@@ -417,23 +417,45 @@ public class DefaultDelegationTokenManagerTest {
         assertThat(rejecting.unregisteredJobs()).containsExactly(jobId, otherJobId);
     }
 
-    @Test
-    void registerJobFailureWithLinkageErrorMustRollBackProviders() {
+    @ParameterizedTest(name = "previously registered: {0}")
+    @ValueSource(booleans = {false, true})
+    void linkageErrorInRegisterJobIsLoggedAndPassedOn(boolean previouslyRegistered)
+            throws Exception {
         final NoClassDefFoundError linkageError =
                 new NoClassDefFoundError("provider library is missing");
         final TestingDelegationTokenProvider provider =
-                TestingDelegationTokenProvider.withoutExpiry("a").failingRegisterWith(linkageError);
+                TestingDelegationTokenProvider.withoutExpiry("a");
         final DefaultDelegationTokenManager delegationTokenManager = manager(provider);
         JobID jobId = JobID.generate();
+        if (previouslyRegistered) {
+            delegationTokenManager.registerJob(jobId, new Configuration());
+        }
+        provider.failingRegisterWith(linkageError);
 
-        // A LinkageError from provider plugin code must get the same treatment as an exception:
-        // roll back on all providers and rethrow.
+        // A LinkageError means that the deployment of the provider is broken. It is not a
+        // rejection of the registration: it reaches the caller as it is, which fails the
+        // process, so the manager does not roll back. A job which is registered already is not
+        // rolled back for an exception either, there the log tells the two apart.
         assertThatThrownBy(() -> delegationTokenManager.registerJob(jobId, new Configuration()))
                 .isSameAs(linkageError);
 
+        assertThat(provider.unregisteredJobs()).as("a LinkageError is not rolled back").isEmpty();
+        assertThat(loggerAuditingExtension.getEvents())
+                .as("the log names the job and the provider which failed")
+                .anySatisfy(
+                        event -> {
+                            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                            assertThat(event.getThrown()).isSameAs(linkageError);
+                            assertThat(event.getMessage().getFormattedMessage())
+                                    .contains(jobId.toString())
+                                    .contains("for provider a with a linkage error");
+                        });
+
+        // The failed attempt does not change whether the manager tracks the job.
+        delegationTokenManager.stop();
         assertThat(provider.unregisteredJobs())
-                .as("a registration that failed with a LinkageError is rolled back")
-                .containsExactly(jobId);
+                .containsExactlyElementsOf(
+                        previouslyRegistered ? List.of(jobId) : Collections.emptyList());
     }
 
     @ParameterizedTest(name = "linkage error: {0}")
@@ -1565,10 +1587,8 @@ public class DefaultDelegationTokenManagerTest {
         }
     }
 
-    @ParameterizedTest(name = "linkage error: {0}")
-    @ValueSource(booleans = {false, true})
-    void failedReregistrationMustNotWipePreviousRegistration(boolean linkageError)
-            throws Exception {
+    @Test
+    void failedReregistrationMustNotWipePreviousRegistration() throws Exception {
         final TestingDelegationTokenProvider provider =
                 TestingDelegationTokenProvider.withoutExpiry("a");
         final DefaultDelegationTokenManager delegationTokenManager = manager(provider);
@@ -1582,7 +1602,7 @@ public class DefaultDelegationTokenManagerTest {
         // timeout). A provider failure during the re-registration must not roll back the
         // per-job state the earlier successful registration established, or the obtains would
         // distribute token sets missing the running job until a registration retry succeeds.
-        final Throwable failure = providerFailure(linkageError);
+        final IllegalStateException failure = new IllegalStateException("provider rejects");
         provider.failingRegisterWith(failure);
         assertThatThrownBy(() -> delegationTokenManager.registerJob(jobId, new Configuration()))
                 .isSameAs(failure);

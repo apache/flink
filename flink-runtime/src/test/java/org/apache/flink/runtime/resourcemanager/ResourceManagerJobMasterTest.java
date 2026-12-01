@@ -269,6 +269,64 @@ class ResourceManagerJobMasterTest {
         assertThat(delegationTokenManager.registrations()).isEmpty();
     }
 
+    /**
+     * Verifies that a linkage error of a delegation token provider fails the process and not only
+     * the registration, which the JobMaster would keep retrying.
+     */
+    @Test
+    void testDelegationTokenLinkageErrorDuringRegistrationIsFatal() throws Exception {
+        stopResourceManagerService();
+        final NoClassDefFoundError linkageError =
+                new NoClassDefFoundError("provider library is missing");
+        createAndStartResourceManagerService(
+                new NoOpDelegationTokenManager() {
+                    @Override
+                    public void registerJob(JobID jobId, Configuration jobConfiguration) {
+                        throw linkageError;
+                    }
+                });
+
+        final CompletableFuture<RegistrationResponse> registrationFuture =
+                resourceManagerGateway.registerJobMaster(
+                        jobMasterGateway.getFencingToken(),
+                        jobMasterResourceId,
+                        jobMasterGateway.getAddress(),
+                        jobId,
+                        new Configuration(),
+                        RpcUtils.INF_TIMEOUT);
+
+        final Throwable fatalError =
+                resourceManagerService
+                        .getFatalErrorFuture()
+                        .get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        // The fatal error is the expected outcome. It is cleared before the assertions, so the
+        // teardown still closes the services if an assertion fails.
+        resourceManagerService.ignoreFatalErrors();
+        assertThat(fatalError)
+                .hasMessageContaining(jobId.toString())
+                .cause()
+                .isSameAs(linkageError);
+        assertThatFuture(registrationFuture)
+                .eventuallySucceeds()
+                .asInstanceOf(InstanceOfAssertFactories.type(RegistrationResponse.Failure.class))
+                .extracting(
+                        RegistrationResponse.Failure::getReason,
+                        InstanceOfAssertFactories.THROWABLE)
+                .hasMessageContaining("provider library is missing");
+        assertThatFuture(
+                        resourceManagerGateway.declareRequiredResources(
+                                jobMasterGateway.getFencingToken(),
+                                ResourceRequirements.create(
+                                        jobId,
+                                        jobMasterGateway.getAddress(),
+                                        Collections.emptyList()),
+                                RpcUtils.INF_TIMEOUT))
+                .eventuallyFails()
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(ResourceManagerException.class)
+                .withMessageContaining("Could not find registered job manager");
+    }
+
     @Test
     void testDisconnectTaskManagerInResourceManager()
             throws ExecutionException, InterruptedException, TimeoutException {
