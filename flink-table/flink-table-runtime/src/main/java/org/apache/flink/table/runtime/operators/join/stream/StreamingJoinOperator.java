@@ -258,7 +258,8 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
             final RowData replacedRecord =
                     isSuppress
                             ? null
-                            : replacedRecord(input, inputSideStateView, inputIsLeft, otherIsOuter);
+                            : lookups.replacedRecord(
+                                    input, inputSideStateView, inputIsLeft, otherIsOuter);
             boolean replacedRecordHadNoMatches = false;
             if (replacedRecord != null && hasNonEquiCondition) {
                 replacedRecordHadNoMatches =
@@ -353,7 +354,8 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
             final RowData retractedRecord =
                     isSuppress
                             ? input
-                            : retractedRecord(input, inputRowKind, inputSideStateView, inputIsLeft);
+                            : lookups.retractedRecord(
+                                    input, inputRowKind, inputSideStateView, inputIsLeft);
             // state.retract(record)
             if (!isSuppress) {
                 inputSideStateView.retractRecord(retractedRecord);
@@ -409,7 +411,7 @@ public class StreamingJoinOperator extends AbstractStreamingJoinOperator {
             return true;
         }
         // with at most one record per join key, the existing match is the replaced record
-        if (joinKeyContainsUniqueKey(inputIsLeft)) {
+        if (lookups.joinKeyContainsUniqueKey(inputIsLeft)) {
             return false;
         }
         return replacedRecord == null || !matches(replacedRecord, other.record, inputIsLeft);
