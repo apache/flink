@@ -144,10 +144,12 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
     protected boolean needsReplacedRecord(boolean isLeft, boolean otherIsOuter) {
         final boolean inputIsUpsertOrUnknown =
                 isLeft ? leftIsUpsertOrUnknown : rightIsUpsertOrUnknown;
+        // without a unique key, an equal record is a second record and not an update
+        final boolean mayReplace = inputIsUpsertOrUnknown && hasUniqueKey(isLeft);
         // with at most one record per join key, the count of the other side is right without it
         final boolean mayCountTwice = otherIsOuter && !joinKeyContainsUniqueKey(isLeft);
         final boolean mayMatchDifferently = hasNonEquiCondition;
-        return inputIsUpsertOrUnknown && (mayCountTwice || mayMatchDifferently);
+        return mayReplace && (mayCountTwice || mayMatchDifferently);
     }
 
     /**
