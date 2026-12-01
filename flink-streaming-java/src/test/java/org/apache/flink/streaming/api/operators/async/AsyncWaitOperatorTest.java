@@ -497,7 +497,7 @@ public class AsyncWaitOperatorTest {
     }
 
     @Test
-    void testWatermarkStatusIsRestoredInOrder() throws Exception {
+    void testWatermarkStatusIsNotRestored() throws Exception {
         final OneInputStreamOperatorTestHarness<Integer, Integer> snapshotHarness =
                 createTestHarness(
                         new ControllableAsyncFunction<>(new CompletableFuture<>()),
@@ -530,9 +530,9 @@ public class AsyncWaitOperatorTest {
             recoverHarness.close();
         }
 
+        // the IDLE status is not restored, so the output does not stay idle after recovery
         assertThat(recoverHarness.getOutput())
-                .containsExactly(
-                        new StreamRecord<>(1, 1L), new Watermark(100L), WatermarkStatus.IDLE);
+                .containsExactly(new StreamRecord<>(1, 1L), new Watermark(100L));
     }
 
     /** Test the AsyncWaitOperator with ordered mode and processing time. */

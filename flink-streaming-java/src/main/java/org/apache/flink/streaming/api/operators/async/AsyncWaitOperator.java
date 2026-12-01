@@ -65,6 +65,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import static org.apache.flink.streaming.util.retryable.AsyncRetryStrategies.NO_RETRY_STRATEGY;
 
@@ -234,8 +235,6 @@ public class AsyncWaitOperator<IN, OUT>
                     processElement(element.<IN>asRecord());
                 } else if (element.isWatermark()) {
                     processWatermark(element.asWatermark());
-                } else if (element.isWatermarkStatus()) {
-                    processWatermarkStatus(element.asWatermarkStatus());
                 } else if (element.isLatencyMarker()) {
                     processLatencyMarker(element.asLatencyMarker());
                 } else {
@@ -313,7 +312,12 @@ public class AsyncWaitOperator<IN, OUT>
                                 new ListStateDescriptor<>(STATE_NAME, inStreamElementSerializer));
 
         try {
-            partitionableState.update(queue.values());
+            // watermark statuses are not restored: after a restore every input starts ACTIVE,
+            // and a restored IDLE would keep the output idle and drop later watermarks
+            partitionableState.update(
+                    queue.values().stream()
+                            .filter(element -> !element.isWatermarkStatus())
+                            .collect(Collectors.toList()));
         } catch (Exception e) {
             partitionableState.clear();
 
