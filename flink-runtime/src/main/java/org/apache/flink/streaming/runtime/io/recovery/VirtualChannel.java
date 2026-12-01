@@ -43,7 +43,6 @@ public class VirtualChannel<T> {
 
     private Watermark lastWatermark = Watermark.UNINITIALIZED;
     private WatermarkStatus watermarkStatus = WatermarkStatus.ACTIVE;
-    private DeserializationResult lastResult;
 
     public VirtualChannel(
             RecordDeserializer<DeserializationDelegate<StreamElement>> deserializer,
@@ -65,6 +64,7 @@ public class VirtualChannel<T> {
      */
     public DeserializationResult getNextRecord(DeserializationDelegate<StreamElement> delegate)
             throws IOException {
+        DeserializationResult lastResult;
         do {
             lastResult = deserializer.getNextRecord(delegate);
 
@@ -102,12 +102,12 @@ public class VirtualChannel<T> {
     }
 
     /**
-     * Checks if there is partial data remaining in the buffer.
+     * Checks if the deserializer holds data that has not been returned as a full record yet.
      *
-     * @return true if the last result indicates the buffer was not fully consumed.
+     * @see RecordDeserializer#hasPartialData()
      */
     public boolean hasPartialData() {
-        return lastResult != null && !lastResult.isBufferConsumed();
+        return deserializer.hasPartialData();
     }
 
     /**
