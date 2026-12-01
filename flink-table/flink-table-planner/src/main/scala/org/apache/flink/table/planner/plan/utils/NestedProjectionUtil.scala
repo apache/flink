@@ -152,7 +152,7 @@ object NestedProjectionUtil {
    * ignores the nullability that a nullable enclosing struct (or an outer join) adds to the
    * projected column.
    */
-  private def rewrite(
+  def rewrite(
       exprs: JList[RexNode],
       schema: NestedSchema,
       builder: RexBuilder,
