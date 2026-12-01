@@ -135,6 +135,11 @@ public class SpillingAdaptiveSpanningRecordDeserializer<T extends IOReadableWrit
     }
 
     @Override
+    public boolean hasPartialData() {
+        return nonSpanningWrapper.hasRemaining() || spanningWrapper.getNumGatheredBytes() > 0;
+    }
+
+    @Override
     public void clear() {
         if (currentBuffer != null && !currentBuffer.isRecycled()) {
             currentBuffer.recycleBuffer();
