@@ -109,7 +109,7 @@ public class SpillingAdaptiveSpanningRecordDeserializer<T extends IOReadableWrit
             return PARTIAL_RECORD;
 
         } else if (spanningWrapper.hasFullRecord()) {
-            target.read(spanningWrapper.getInputView());
+            spanningWrapper.readInto(target);
             spanningWrapper.transferLeftOverTo(nonSpanningWrapper);
             return nonSpanningWrapper.hasRemaining()
                     ? INTERMEDIATE_RECORD_FROM_BUFFER
@@ -127,7 +127,7 @@ public class SpillingAdaptiveSpanningRecordDeserializer<T extends IOReadableWrit
         // performance too much
         int recordLen = nonSpanningWrapper.readInt();
         if (nonSpanningWrapper.canReadRecord(recordLen)) {
-            return nonSpanningWrapper.readInto(target);
+            return nonSpanningWrapper.readInto(target, recordLen);
         } else {
             spanningWrapper.transferFrom(nonSpanningWrapper, recordLen);
             return PARTIAL_RECORD;
