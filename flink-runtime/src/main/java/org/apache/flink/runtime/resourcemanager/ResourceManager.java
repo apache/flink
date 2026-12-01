@@ -432,11 +432,21 @@ public abstract class ResourceManager<WorkerType extends ResourceIDRetrievable>
                             (JobMasterGateway jobMasterGateway, JobMasterId leadingJobMasterId) -> {
                                 if (Objects.equals(leadingJobMasterId, jobMasterId)) {
                                     // Reject a failed provider registration before installing the
-                                    // JobMaster registration. Report plugin linkage errors as
-                                    // registration failures too.
+                                    // JobMaster registration.
                                     try {
                                         delegationTokenManager.registerJob(jobId, jobConfiguration);
-                                    } catch (Exception | LinkageError e) {
+                                    } catch (LinkageError e) {
+                                        // The deployment of a provider is broken, which no retry
+                                        // of the registration fixes.
+                                        onFatalError(
+                                                new FlinkException(
+                                                        "A delegation token provider failed with "
+                                                                + "a linkage error while "
+                                                                + "registering job "
+                                                                + jobId,
+                                                        e));
+                                        throw e;
+                                    } catch (Exception e) {
                                         return new RegistrationResponse.Failure(
                                                 new FlinkException(
                                                         "Failed to register job "
