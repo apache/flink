@@ -31,7 +31,6 @@ import org.apache.flink.util.Preconditions;
 import javax.annotation.Nullable;
 
 import java.io.IOException;
-import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -49,8 +48,6 @@ abstract class AbstractRecordReader<T extends IOReadableWritable> extends Abstra
         implements ReaderBase {
 
     private final Map<InputChannelInfo, RecordDeserializer<T>> recordDeserializers;
-
-    private final Map<RecordDeserializer<T>, Boolean> partialData = new IdentityHashMap<>();
 
     @Nullable private RecordDeserializer<T> currentRecordDeserializer;
 
@@ -81,9 +78,6 @@ abstract class AbstractRecordReader<T extends IOReadableWritable> extends Abstra
                                         channelInfo ->
                                                 new SpillingAdaptiveSpanningRecordDeserializer<>(
                                                         tmpDirectories)));
-        for (RecordDeserializer<T> serializer : recordDeserializers.values()) {
-            partialData.put(serializer, Boolean.FALSE);
-        }
     }
 
     protected boolean getNextRecord(T target) throws IOException, InterruptedException {
@@ -118,7 +112,6 @@ abstract class AbstractRecordReader<T extends IOReadableWritable> extends Abstra
                 DeserializationResult result = currentRecordDeserializer.getNextRecord(target);
 
                 if (result.isBufferConsumed()) {
-                    partialData.put(currentRecordDeserializer, Boolean.FALSE);
                     currentRecordDeserializer = null;
                 }
 
@@ -133,11 +126,10 @@ abstract class AbstractRecordReader<T extends IOReadableWritable> extends Abstra
             if (bufferOrEvent.isBuffer()) {
                 currentRecordDeserializer = recordDeserializers.get(bufferOrEvent.getChannelInfo());
                 currentRecordDeserializer.setNextBuffer(bufferOrEvent.getBuffer());
-                partialData.put(currentRecordDeserializer, Boolean.TRUE);
             } else {
                 // sanity check for leftover data in deserializers. events should only come between
                 // records, not in the middle of a fragment
-                if (partialData.get(recordDeserializers.get(bufferOrEvent.getChannelInfo()))) {
+                if (recordDeserializers.get(bufferOrEvent.getChannelInfo()).hasPartialData()) {
                     throw new IOException(
                             "Received an event in channel "
                                     + bufferOrEvent.getChannelInfo()
