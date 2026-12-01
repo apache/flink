@@ -1110,6 +1110,32 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .containsExactly("shop_id", "user_id", "oca", "order_id");
     }
 
+    @Test
+    void testCreateMaterializedTableNamesOnlyColumnListWritesEachColumn() throws Exception {
+        createBoundedValuesSource(List.of(Row.of(1L, 10L, 100L, "2024-01-01")));
+
+        String materializedTableDDL =
+                "CREATE MATERIALIZED TABLE users_shops (shop_id, user_id)"
+                        + " WITH ('format' = 'debezium-json')"
+                        + " FRESHNESS = INTERVAL '30' SECOND REFRESH_MODE = CONTINUOUS"
+                        + " AS SELECT user_id, shop_id FROM my_source";
+        OperationHandle handle = executeStatement(materializedTableDDL);
+        awaitOperationTermination(service, sessionHandle, handle);
+
+        CommonTestUtils.waitUtil(
+                () ->
+                        fetchTableData(sessionHandle, "SELECT shop_id, user_id FROM users_shops")
+                                        .size()
+                                == 1,
+                Duration.ofSeconds(20),
+                Duration.ofSeconds(2),
+                "Failed to verify the data in materialized table.");
+        RowData row =
+                fetchTableData(sessionHandle, "SELECT shop_id, user_id FROM users_shops").get(0);
+        assertThat(row.getLong(0)).isEqualTo(100L);
+        assertThat(row.getLong(1)).isEqualTo(10L);
+    }
+
     // Swaps the first two projections so existing columns are reordered rather than appended.
     private static final String REORDERED_QUERY =
             " AS SELECT \n"
@@ -1148,7 +1174,19 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 // ALTER ... AS reorders existing columns through the query projection.
                 "ALTER MATERIALIZED TABLE users_shops" + REORDERED_QUERY,
                 // CREATE OR ALTER ... AS reorders existing columns through the query projection.
-                "CREATE OR ALTER MATERIALIZED TABLE users_shops" + REORDERED_QUERY
+                "CREATE OR ALTER MATERIALIZED TABLE users_shops" + REORDERED_QUERY,
+                // Moving a column after the last existing one, with a new column in its old place.
+                "CREATE OR ALTER MATERIALIZED TABLE users_shops"
+                        + " PARTITIONED BY (ds)\n"
+                        + " WITH(\n"
+                        + "   'format' = 'debezium-json'\n"
+                        + " )\n"
+                        + " AS SELECT user_id, MAX(order_id) AS max_order, ds,"
+                        + " COUNT(order_id) AS order_cnt, shop_id\n"
+                        + " FROM (\n"
+                        + "    SELECT user_id, shop_id, order_created_at AS ds, order_id FROM my_source"
+                        + " ) AS tmp\n"
+                        + " GROUP BY (user_id, shop_id, ds)"
             })
     void rejectsReorderingExistingColumns(String statement) throws Exception {
         createAndVerifyCreateMaterializedTableWithData(
