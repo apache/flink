@@ -1,0 +1,157 @@
+<?xml version="1.0" ?>
+<!--
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements.  See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to you under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<Root>
+  <TestCase name="testAllLeavesUsedIsNotTransposed">
+    <Resource name="sql">
+      <![CDATA[SELECT s.a FROM U WHERE s.d > 0 AND t IS NOT NULL]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$1.a])
++- LogicalFilter(condition=[AND(>($1.d, 0), IS NOT NULL($2))])
+   +- LogicalTableScan(table=[[default_catalog, default_database, U]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$1.a])
++- LogicalFilter(condition=[AND(>($1.d, 0), IS NOT NULL($2))])
+   +- LogicalTableScan(table=[[default_catalog, default_database, U, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testConditionOnOtherStruct">
+    <Resource name="sql">
+      <![CDATA[SELECT id, s.a FROM U WHERE t.x > 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], a=[$1.a])
++- LogicalFilter(condition=[>($2.x, 0)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, U]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(id=[$0], a=[$1])
++- LogicalFilter(condition=[>($2, 0)])
+   +- LogicalProject(id=[$0], $f1=[$1.a], $f2=[$2.x])
+      +- LogicalTableScan(table=[[default_catalog, default_database, U, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testConditionOnSiblingLeaf">
+    <Resource name="sql">
+      <![CDATA[SELECT s.a.b, z FROM T WHERE s.d > 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(b=[$1.a.b], z=[$2])
++- LogicalFilter(condition=[>($1.d, 0)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, T]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(b=[$1], z=[$3])
++- LogicalFilter(condition=[>($2, 0)])
+   +- LogicalProject(id=[$0], $f1=[$1.a.b], $f2=[$1.d], z=[$2])
+      +- LogicalTableScan(table=[[default_catalog, default_database, T, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testDeeplyNestedLeavesAtDifferentDepths">
+    <Resource name="sql">
+      <![CDATA[SELECT deep.l1.l2.l3, deep.z FROM D WHERE deep.l1.y > 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(l3=[$1.l1.l2.l3], z=[$1.z])
++- LogicalFilter(condition=[>($1.l1.y, 0)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, D]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(l3=[$1], z=[$3])
++- LogicalFilter(condition=[>($2, 0)])
+   +- LogicalProject(id=[$0], $f1=[$1.l1.l2.l3], $f2=[$1.l1.y], $f3=[$1.z])
+      +- LogicalTableScan(table=[[default_catalog, default_database, D, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testExpressionIsEvaluatedAboveFilter">
+    <Resource name="sql">
+      <![CDATA[SELECT 10 / s.d, z FROM T WHERE s.d <> 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(EXPR$0=[/(10, $1.d)], z=[$2])
++- LogicalFilter(condition=[<>($1.d, 0)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, T]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(EXPR$0=[/(10, $1)], z=[$2])
++- LogicalFilter(condition=[<>($1, 0)])
+   +- LogicalProject(id=[$0], $f1=[$1.d], z=[$2])
+      +- LogicalTableScan(table=[[default_catalog, default_database, T, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testNotNullLeafOfNullableStructInCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT id, ns.w FROM N WHERE ns.v IS NULL]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], w=[$1.w])
++- LogicalFilter(condition=[IS NULL($1.v)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, N]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(id=[$0], w=[$1])
++- LogicalFilter(condition=[IS NULL($2)])
+   +- LogicalProject(id=[$0], $f1=[$1.w], $f2=[$1.v])
+      +- LogicalTableScan(table=[[default_catalog, default_database, N, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testStructUsedWholeInConditionIsNotTransposed">
+    <Resource name="sql">
+      <![CDATA[SELECT s.a FROM U WHERE s IS NOT NULL]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$1.a])
++- LogicalFilter(condition=[IS NOT NULL($1)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, U]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$1.a])
++- LogicalFilter(condition=[IS NOT NULL($1)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, U, filter=[]]])
+]]>
+    </Resource>
+  </TestCase>
+</Root>

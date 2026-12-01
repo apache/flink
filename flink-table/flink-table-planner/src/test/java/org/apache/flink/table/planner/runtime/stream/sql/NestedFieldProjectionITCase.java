@@ -32,10 +32,11 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Checks the results of queries whose nested field accesses are pushed through operators, such as
- * joins with {@code ProjectNestedFieldJoinTransposeRule}. The plans and the typing are covered by
- * plan and unit tests; this test is about the results at runtime, in particular with NULL structs
- * and outer joins.
+ * Checks the results of queries whose nested field accesses are pushed through operators: joins
+ * with {@code ProjectNestedFieldJoinTransposeRule} and filters with {@code
+ * ProjectNestedFieldFilterTransposeRule}. The plans and the typing are covered by plan and unit
+ * tests; this test is about the results at runtime, in particular with NULL structs and outer
+ * joins.
  */
 class NestedFieldProjectionITCase extends StreamingTestBase {
 
@@ -176,6 +177,35 @@ class NestedFieldProjectionITCase extends StreamingTestBase {
 
         assertStructsNotInJoin(query, "nested", "info");
         assertThat(collect(query)).containsExactlyInAnyOrder("+I[alice, lyon]", "+I[bob, null]");
+    }
+
+    @Test
+    void testFilterOnNotNullFieldOfNullableStruct() throws Exception {
+        // A NULL struct makes its NOT NULL field NULL, so `IS NULL` has to match for row 1.
+        createTable(
+                "N",
+                "id int, ns row<v int not null, w string, u int>",
+                ", 'nested-projection-supported' = 'true'",
+                Row.of(1, null),
+                Row.of(2, Row.of(5, "x", 7)),
+                Row.of(3, Row.of(6, "y", 8)));
+        assertThat(collect("SELECT id, ns.w AS w FROM N WHERE ns.v IS NULL OR ns.v > 5"))
+                .containsExactlyInAnyOrder("+I[1, null]", "+I[3, y]");
+    }
+
+    @Test
+    void testFilterOnNotNullFieldAboveOuterJoin() throws Exception {
+        // The outer join makes the NOT NULL fields of RNN nullable, so `IS NULL` has to match for
+        // the row of L without a join partner.
+        createTable(
+                "RNN",
+                "id int not null, "
+                        + "info row<city string not null, zip int not null, st string not null> not null",
+                Row.of(1, Row.of("paris", 10, "rue")));
+        final String query =
+                "SELECT L.id, RNN.info.city AS city FROM L LEFT JOIN RNN ON L.id = RNN.id "
+                        + "WHERE RNN.info.zip IS NULL";
+        assertThat(collect(query)).containsExactlyInAnyOrder("+I[2, null]");
     }
 
     private void createTable(String name, String columns, Row... rows) {
