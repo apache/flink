@@ -345,7 +345,8 @@ public class DeduplicateTestPrograms {
                             "deduplicate-live-rows",
                             "with several live rows per key, a retraction of the kept row falls "
                                     + "back to the next live row, and of the last row emits -D; "
-                                    + "with 'first', a row keeps the arrival of its earliest copy")
+                                    + "with 'first', a row keeps the arrival of its earliest copy; "
+                                    + "a -U of an aggregate input is retracted as -D")
                     .setupTableSource(
                             SourceTestStep.newBuilder("accounts")
                                     .addSchema(
@@ -394,9 +395,32 @@ public class DeduplicateTestPrograms {
                                     USER_EVENTS_UPSERT_SCHEMA,
                                     "+I[u1, B]",
                                     "+U[u1, A]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("clicks")
+                                    .addSchema("user_id STRING", "page STRING")
+                                    .producedValues(Row.of("u1", "A"), Row.of("u1", "A"))
+                                    .build())
+                    .setupSql(
+                            "CREATE VIEW page_counts AS SELECT user_id, page, COUNT(*) AS cnt "
+                                    + "FROM clicks GROUP BY user_id, page")
+                    .setupTableSink(
+                            upsertSink(
+                                    "last_page_counts",
+                                    new String[] {
+                                        "user_id STRING PRIMARY KEY NOT ENFORCED",
+                                        "page STRING",
+                                        "cnt BIGINT"
+                                    },
+                                    "+I[u1, A, 1]",
+                                    "-D[u1, A, 1]",
+                                    "+I[u1, A, 2]"))
                     .runSql(
                             "INSERT INTO sink SELECT * FROM DEDUPLICATE("
                                     + "input => TABLE accounts PARTITION BY customer_id, "
+                                    + "keep => 'last')")
+                    .runSql(
+                            "INSERT INTO last_page_counts SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_counts PARTITION BY user_id, "
                                     + "keep => 'last')")
                     .runSql(
                             "INSERT INTO first_visits SELECT * FROM DEDUPLICATE("

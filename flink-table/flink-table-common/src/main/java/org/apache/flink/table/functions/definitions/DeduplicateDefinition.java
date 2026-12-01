@@ -157,9 +157,7 @@ public final class DeduplicateDefinition {
         if (requiredMode != null && requiredMode.contains(RowKind.UPDATE_BEFORE)) {
             builder.addContainedKind(RowKind.UPDATE_BEFORE);
         }
-        if (inputMode != null
-                && (inputMode.contains(RowKind.DELETE)
-                        || inputMode.contains(RowKind.UPDATE_BEFORE))) {
+        if (inputMode != null && !inputMode.containsOnly(RowKind.INSERT)) {
             builder.addContainedKind(RowKind.DELETE);
         }
         builder.keyOnlyDeletes(
