@@ -31,6 +31,7 @@ import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.failure.FailureEnricher;
 import org.apache.flink.core.testutils.FlinkAssertions;
 import org.apache.flink.core.testutils.OneShotLatch;
+import org.apache.flink.runtime.application.ArchivedApplication;
 import org.apache.flink.runtime.blob.BlobServer;
 import org.apache.flink.runtime.blob.PermanentBlobKey;
 import org.apache.flink.runtime.checkpoint.CheckpointStatsSnapshot;
@@ -1101,8 +1102,9 @@ class DispatcherTest extends AbstractDispatcherTest {
 
     /**
      * The JobManager failed after the dirty write of the job and before the dirty write of its
-     * single-job application, which is not persisted. The Dispatcher completes the application from
-     * the job result and cleans the job up.
+     * single-job application, which is not persisted. The Dispatcher archives the application to
+     * the history server, completes the application from the job result and cleans the job up. The
+     * archive may already exist, so a failed archiving does not stop the recovery.
      */
     @Test
     public void testJobCleanupWithoutRecoveredJobGraphAndApplicationResult() throws Exception {
@@ -1119,10 +1121,21 @@ class DispatcherTest extends AbstractDispatcherTest {
                                     return FutureUtils.completedVoidFuture();
                                 })
                         .build());
+        final CompletableFuture<ArchivedApplication> archivedApplication =
+                new CompletableFuture<>();
+        final CompletableFuture<Acknowledge> archivingFuture = new CompletableFuture<>();
         dispatcher =
                 createTestingDispatcherBuilder()
                         .setJobManagerRunnerFactory(jobManagerRunnerFactory)
                         .setCleanupRunnerFactory(cleanupRunnerFactory)
+                        .setHistoryServerArchivist(
+                                TestingHistoryServerArchivist.builder()
+                                        .setArchiveApplicationFunction(
+                                                application -> {
+                                                    archivedApplication.complete(application);
+                                                    return archivingFuture;
+                                                })
+                                        .build())
                         .setRecoveredDirtyJobs(
                                 Collections.singleton(
                                         new JobResult.Builder()
@@ -1134,6 +1147,15 @@ class DispatcherTest extends AbstractDispatcherTest {
                         .build(rpcService);
 
         dispatcher.start();
+
+        final ArchivedApplication archive =
+                archivedApplication.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        assertThat(archive.getApplicationId()).isEqualTo(applicationId);
+        assertThat(archive.getJobs()).containsOnlyKeys(jobId);
+        assertThat(createdDirtyResult)
+                .as("The application is archived before its dirty result is written.")
+                .isNotDone();
+        archivingFuture.completeExceptionally(new FlinkException("The archive exists already."));
         dispatcher.waitUntilStarted();
 
         final ApplicationResult applicationResult =
