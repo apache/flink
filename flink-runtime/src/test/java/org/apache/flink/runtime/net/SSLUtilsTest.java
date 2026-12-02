@@ -56,6 +56,7 @@ import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.cert.CertPathBuilderException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
 import java.util.Arrays;
@@ -312,7 +313,7 @@ public class SSLUtilsTest {
 
         // the default truststore of the JDK does not contain the self-signed test certificate
         assertThatThrownBy(() -> negotiate(server, client))
-                .hasCauseInstanceOf(SSLHandshakeException.class);
+                .hasRootCauseInstanceOf(CertPathBuilderException.class);
     }
 
     /**
