@@ -114,10 +114,10 @@ The first record of a key is emitted as `+I`. A record that replaces the kept on
 
 ### Updating input
 
-On updating input, `DEDUPLICATE` returns the first or the last of the live rows of each key, that is, of the rows in the input table at that moment, as a batch query on the current table would. `sequence_by` orders different rows of a key, never versions of the same row, since the changelog of the input defines the versions.
+On updating input, such as a CDC table, `DEDUPLICATE` keeps the first or the last of the rows each key has right now, as a batch query on the table would.
 
-- If the `PARTITION BY` columns are an upsert key of the input, a key has at most one live row, so `keep` and `sequence_by` have no effect and every change is forwarded. A deleted row is emitted as `-D` with the full row, also if the input only carries its key.
-- Otherwise, a key can have several live rows, and all of them are kept in state. When the kept row is retracted, the best remaining row replaces it, or `-D` is emitted if none is left. An update of the only row of a key is emitted as `-D` followed by `+I`.
+- **One row per key.** If each key has at most one row, for example when a CDC table is partitioned by its primary key, the result is that row. An update always replaces it, so `keep` and `sequence_by` don't change the result.
+- **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place.
 
 ### Examples
 
