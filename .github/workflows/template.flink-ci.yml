@@ -394,12 +394,8 @@ jobs:
              curl -sSL -o kubectl "https://dl.k8s.io/release/$(curl -sSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" &&
              sudo install -m 0755 kubectl /usr/local/bin/kubectl
 
-      # netty-tcnative requires OpenSSL v1.0.0
-      - name: "Install OpenSSL"
-        run: |
-          sudo apt-get install -y bc libapr1
-          wget -r --no-parent -nd --accept=libssl1.0.0_*ubuntu5.*_amd64.deb http://security.ubuntu.com/ubuntu/pool/main/o/openssl1.0/
-          sudo apt install ./libssl1.0.0_*.deb
+      - name: "Install required software for netty-tcnative"
+        run: sudo apt-get install -y bc libapr1
 
       - name: "Download build artifacts from compile job"
         uses: actions/download-artifact@v8
