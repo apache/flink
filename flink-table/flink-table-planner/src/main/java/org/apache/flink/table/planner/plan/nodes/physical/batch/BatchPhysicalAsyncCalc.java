@@ -38,10 +38,6 @@ import java.util.List;
 
 /** Batch physical RelNode for {@link AsyncScalarFunction}. */
 public class BatchPhysicalAsyncCalc extends BatchPhysicalCalcBase {
-    private final RelOptCluster cluster;
-    private final RexProgram calcProgram;
-    private final RelDataType outputRowType;
-
     public BatchPhysicalAsyncCalc(
             RelOptCluster cluster,
             RelTraitSet traitSet,
@@ -49,20 +45,17 @@ public class BatchPhysicalAsyncCalc extends BatchPhysicalCalcBase {
             RexProgram calcProgram,
             RelDataType outputRowType) {
         super(cluster, traitSet, inputRel, calcProgram, outputRowType);
-        this.cluster = cluster;
-        this.calcProgram = calcProgram;
-        this.outputRowType = outputRowType;
     }
 
     @Override
     public Calc copy(RelTraitSet traitSet, RelNode child, RexProgram program) {
-        return new BatchPhysicalAsyncCalc(cluster, traitSet, child, program, outputRowType);
+        return new BatchPhysicalAsyncCalc(getCluster(), traitSet, child, program, getRowType());
     }
 
     @Override
     public ExecNode<?> translateToExecNode() {
         List<RexNode> projection =
-                AsyncUtil.expandAsyncCalcProjection(calcProgram, getRelTypeName());
+                AsyncUtil.expandAsyncCalcProjection(getProgram(), getRelTypeName());
 
         return new BatchExecAsyncCalc(
                 ShortcutUtils.unwrapTableConfig(this),

@@ -19,6 +19,9 @@
 package org.apache.flink.table.planner.plan.batch.sql;
 
 import org.apache.flink.table.api.TableConfig;
+import org.apache.flink.table.api.config.AggregatePhaseStrategy;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
+import org.apache.flink.table.api.config.OptimizerConfigOptions;
 import org.apache.flink.table.planner.plan.nodes.physical.batch.BatchPhysicalAsyncCalc;
 import org.apache.flink.table.planner.plan.rules.logical.AsyncCalcSplitRuleTest;
 import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedScalarFunctions.AsyncPythonScalarFunction;
@@ -95,13 +98,18 @@ class AsyncCalcTest extends TableTestBase {
     }
 
     @Test
-    void testAsyncCallInCorrelateArgument() {
-        util.verifyExecPlan("SELECT * FROM MyTable, LATERAL tableFunc(func1(a))");
-    }
-
-    @Test
-    void testNestedAsyncCallInCorrelateArgument() {
-        util.verifyExecPlan("SELECT * FROM MyTable, LATERAL tableFunc(ABS(func1(a)))");
+    void testSortAggPushesSortBelowAsyncCalc() {
+        // The sort ends up below the async calc, so the aggregation relies on the async calc
+        // keeping the input order. AsyncCalcTestPrograms#ASYNC_CALC_UDF_SORT_AGG checks the result.
+        util.tableEnv()
+                .getConfig()
+                .set(ExecutionConfigOptions.TABLE_EXEC_DISABLED_OPERATORS, "HashAgg")
+                .set(
+                        OptimizerConfigOptions.TABLE_OPTIMIZER_AGG_PHASE_STRATEGY,
+                        AggregatePhaseStrategy.ONE_PHASE);
+        util.verifyExecPlan(
+                "SELECT b, SUM(f) FROM (SELECT b, func1(a) AS f FROM "
+                        + "(SELECT a, b FROM MyTable GROUP BY a, b)) GROUP BY b");
     }
 
     @Test

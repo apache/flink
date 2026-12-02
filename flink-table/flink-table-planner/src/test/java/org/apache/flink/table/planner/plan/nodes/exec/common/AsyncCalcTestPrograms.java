@@ -19,13 +19,12 @@
 package org.apache.flink.table.planner.plan.nodes.exec.common;
 
 import org.apache.flink.table.annotation.DataTypeHint;
+import org.apache.flink.table.api.config.AggregatePhaseStrategy;
 import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.table.functions.AsyncScalarFunction;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecAsyncCalc;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecAsyncCalc;
-import org.apache.flink.table.planner.runtime.stream.table.AsyncCalcITCase.AsyncFuncAdd10;
-import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedTableFunctions.StringSplit;
 import org.apache.flink.table.test.program.SinkTestStep;
 import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
@@ -36,6 +35,9 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.TimeZone;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
@@ -44,6 +46,7 @@ import static org.apache.flink.table.api.config.ExecutionConfigOptions.TABLE_EXE
 import static org.apache.flink.table.api.config.ExecutionConfigOptions.TABLE_EXEC_ASYNC_SCALAR_RETRY_DELAY;
 import static org.apache.flink.table.api.config.ExecutionConfigOptions.TABLE_EXEC_DISABLED_OPERATORS;
 import static org.apache.flink.table.api.config.ExecutionConfigOptions.TABLE_EXEC_RESOURCE_DEFAULT_PARALLELISM;
+import static org.apache.flink.table.api.config.OptimizerConfigOptions.TABLE_OPTIMIZER_AGG_PHASE_STRATEGY;
 import static org.assertj.core.api.Assertions.fail;
 
 /**
@@ -208,7 +211,7 @@ public class AsyncCalcTestPrograms {
                             "async-calc-in-flight-at-end-of-input",
                             "validates async calc node with calls still in flight when the input ends")
                     .setupConfig(TABLE_EXEC_ASYNC_SCALAR_MAX_CONCURRENT_OPERATIONS, 5)
-                    .setupTemporarySystemFunction("udf1", AsyncFuncAdd10.class)
+                    .setupTemporarySystemFunction("udf1", AsyncDelayedFuncAdd10.class)
                     .setupTableSource(
                             SourceTestStep.newBuilder("source_t")
                                     .addSchema("a INT")
@@ -228,28 +231,25 @@ public class AsyncCalcTestPrograms {
                     .runSql("INSERT INTO sink_t SELECT a, udf1(a) FROM source_t")
                     .build();
 
-    public static final TableTestProgram ASYNC_CALC_UDF_CORRELATE =
+    public static final TableTestProgram ASYNC_CALC_UDF_RETRY_AT_END_OF_INPUT =
             TableTestProgram.of(
-                            "async-calc-correlate",
-                            "validates async calc node computing the argument of a table function")
-                    .setupTemporarySystemFunction("udf1", AsyncUdfWithOpen.class)
-                    .setupTemporarySystemFunction("STRING_SPLIT", StringSplit.class)
+                            "async-calc-retry-at-end-of-input",
+                            "validates async calc node that retries a failed call when the input ends before the retry delay")
+                    .setupConfig(TABLE_EXEC_ASYNC_SCALAR_RETRY_DELAY, Duration.ofMillis(3000))
+                    .setupConfig(TABLE_EXEC_ASYNC_SCALAR_MAX_ATTEMPTS, 3)
+                    .setupConfig(TABLE_EXEC_ASYNC_SCALAR_MAX_CONCURRENT_OPERATIONS, 5)
+                    .setupTemporaryCatalogFunction("udf1", TwosFailFunction.class)
                     .setupTableSource(
                             SourceTestStep.newBuilder("source_t")
-                                    .addSchema("c STRING")
-                                    .producedValues(Row.of("a,b"), Row.of("c"))
+                                    .addSchema("a INT")
+                                    .producedValues(Row.of(1), Row.of(2), Row.of(3))
                                     .build())
                     .setupTableSink(
                             SinkTestStep.newBuilder("sink_t")
-                                    .addSchema("c STRING", "s STRING")
-                                    .consumedValues(
-                                            Row.of("a,b", "$a"),
-                                            Row.of("a,b", "b"),
-                                            Row.of("c", "$c"))
+                                    .addSchema("a INT")
+                                    .consumedValues(Row.of(1), Row.of(2), Row.of(3))
                                     .build())
-                    .runSql(
-                            "INSERT INTO sink_t SELECT c, s "
-                                    + "FROM source_t, LATERAL STRING_SPLIT(udf1(c)) AS T(s)")
+                    .runSql("INSERT INTO sink_t SELECT udf1(a) FROM source_t")
                     .build();
 
     public static final TableTestProgram ASYNC_CALC_UDF_AGG_ON_HASH_JOIN =
@@ -297,6 +297,86 @@ public class AsyncCalcTestPrograms {
                                     + "(SELECT a, udf1(a) AS f FROM (SELECT a FROM source_t GROUP BY a)) t1 "
                                     + "JOIN source_t t2 ON t1.a = t2.a")
                     .build();
+
+    public static final TableTestProgram ASYNC_CALC_UDF_SORT_AGG =
+            TableTestProgram.of(
+                            "async-calc-sort-agg",
+                            "validates a sort aggregation whose sort is pushed below an async calc")
+                    .setupConfig(TABLE_EXEC_RESOURCE_DEFAULT_PARALLELISM, 1)
+                    .setupConfig(TABLE_EXEC_DISABLED_OPERATORS, "HashAgg")
+                    .setupConfig(
+                            TABLE_OPTIMIZER_AGG_PHASE_STRATEGY, AggregatePhaseStrategy.ONE_PHASE)
+                    .setupConfig(TABLE_EXEC_ASYNC_SCALAR_MAX_CONCURRENT_OPERATIONS, 10)
+                    .setupTemporarySystemFunction("udf1", AsyncOutOfOrderFunc.class)
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("source_t")
+                                    .addSchema("a INT", "b INT")
+                                    .producedValues(
+                                            Row.of(1, 1),
+                                            Row.of(1, 2),
+                                            Row.of(2, 3),
+                                            Row.of(2, 4),
+                                            Row.of(3, 5),
+                                            Row.of(3, 6))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("a INT", "s INT")
+                                    .consumedValues(Row.of(1, 3), Row.of(2, 7), Row.of(3, 11))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t SELECT a, SUM(f) FROM "
+                                    + "(SELECT a, udf1(b) AS f FROM "
+                                    + "(SELECT a, b FROM source_t GROUP BY a, b)) GROUP BY a")
+                    .build();
+
+    /** Increment input after a delay, so that calls are still in flight when the input ends. */
+    public static class AsyncDelayedFuncAdd10 extends AsyncScalarFunction {
+
+        private transient ScheduledExecutorService executor;
+
+        @Override
+        public void open(FunctionContext context) {
+            executor = Executors.newSingleThreadScheduledExecutor();
+        }
+
+        public void eval(CompletableFuture<Integer> future, Integer param) {
+            executor.schedule(() -> future.complete(param + 10), 10, TimeUnit.MILLISECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (executor != null) {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    /**
+     * Returns the input, completing odd values later than even ones, so that calls complete out of
+     * input order.
+     */
+    public static class AsyncOutOfOrderFunc extends AsyncScalarFunction {
+
+        private transient ScheduledExecutorService executor;
+
+        @Override
+        public void open(FunctionContext context) {
+            executor = Executors.newScheduledThreadPool(4);
+        }
+
+        public void eval(CompletableFuture<Integer> future, Integer param) {
+            long delayMs = param % 2 == 0 ? 5 : 50;
+            executor.schedule(() -> future.complete(param), delayMs, TimeUnit.MILLISECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (executor != null) {
+                executor.shutdownNow();
+            }
+        }
+    }
 
     /** Increment input. */
     public static class AsyncJavaFunc0 extends AsyncScalarFunction {

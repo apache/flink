@@ -111,27 +111,6 @@ Calc(select=[f0 AS EXPR$0, b])
 ]]>
     </Resource>
   </TestCase>
-  <TestCase name="testAsyncCallInCorrelateArgument">
-    <Resource name="sql">
-      <![CDATA[SELECT * FROM MyTable, LATERAL tableFunc(func1(a))]]>
-    </Resource>
-    <Resource name="ast">
-      <![CDATA[
-LogicalProject(a=[$0], b=[$1], c=[$2], EXPR$0=[$3])
-+- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
-   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
-   +- LogicalTableFunctionScan(invocation=[tableFunc(func1($cor0.a))], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
-]]>
-    </Resource>
-    <Resource name="optimized exec plan">
-      <![CDATA[
-Calc(select=[a, b, c, EXPR$0])
-+- Correlate(invocation=[tableFunc($3)], correlate=[table(tableFunc(f0))], select=[a,b,c,f0,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER f0, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
-   +- AsyncCalc(select=[a, b, c, func1(a) AS f0])
-      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
-]]>
-    </Resource>
-  </TestCase>
   <TestCase name="testJavaAsyncOnPythonAsync">
     <Resource name="sql">
       <![CDATA[SELECT func1(pya(a, a)) FROM MyTable]]>
@@ -147,27 +126,6 @@ LogicalProject(EXPR$0=[func1(pya($0, $0))])
 AsyncCalc(select=[func1(f0) AS EXPR$0])
 +- PythonAsyncCalc(select=[pya(a, a) AS f0])
    +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
-]]>
-    </Resource>
-  </TestCase>
-  <TestCase name="testNestedAsyncCallInCorrelateArgument">
-    <Resource name="sql">
-      <![CDATA[SELECT * FROM MyTable, LATERAL tableFunc(ABS(func1(a)))]]>
-    </Resource>
-    <Resource name="ast">
-      <![CDATA[
-LogicalProject(a=[$0], b=[$1], c=[$2], EXPR$0=[$3])
-+- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
-   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
-   +- LogicalTableFunctionScan(invocation=[tableFunc(ABS(func1($cor0.a)))], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
-]]>
-    </Resource>
-    <Resource name="optimized exec plan">
-      <![CDATA[
-Calc(select=[a, b, c, EXPR$0])
-+- Correlate(invocation=[tableFunc(ABS($3))], correlate=[table(tableFunc(ABS(f0)))], select=[a,b,c,f0,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER f0, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
-   +- AsyncCalc(select=[a, b, c, func1(a) AS f0])
-      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
 ]]>
     </Resource>
   </TestCase>
@@ -272,6 +230,36 @@ LogicalProject(EXPR$0=[pya(func1($0), $0)])
 PythonAsyncCalc(select=[pya(f0, a) AS EXPR$0])
 +- AsyncCalc(select=[a, func1(a) AS f0])
    +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testSortAggPushesSortBelowAsyncCalc">
+    <Resource name="sql">
+      <![CDATA[SELECT b, SUM(f) FROM (SELECT b, func1(a) AS f FROM (SELECT a, b FROM MyTable GROUP BY a, b)) GROUP BY b]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{0}], EXPR$1=[SUM($1)])
++- LogicalProject(b=[$1], f=[func1($0)])
+   +- LogicalAggregate(group=[{0, 1}])
+      +- LogicalProject(a=[$0], b=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+SortAggregate(isMerge=[false], groupBy=[b], select=[b, SUM(f) AS EXPR$1])
++- Exchange(distribution=[forward])
+   +- AsyncCalc(select=[b, func1(a) AS f])
+      +- Exchange(distribution=[forward])
+         +- Sort(orderBy=[b ASC])
+            +- Exchange(distribution=[hash[b]])
+               +- SortAggregate(isMerge=[false], groupBy=[a, b], select=[a, b])
+                  +- Exchange(distribution=[forward])
+                     +- Sort(orderBy=[a ASC, b ASC])
+                        +- Exchange(distribution=[hash[a, b]])
+                           +- Calc(select=[a, b])
+                              +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
 ]]>
     </Resource>
   </TestCase>

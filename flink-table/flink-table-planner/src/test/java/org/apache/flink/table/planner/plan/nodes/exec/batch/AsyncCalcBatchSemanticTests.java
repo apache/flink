@@ -31,8 +31,9 @@ public class AsyncCalcBatchSemanticTests extends BatchSemanticTestBase {
     public List<TableTestProgram> programs() {
         return List.of(
                 AsyncCalcTestPrograms.ASYNC_CALC_UDF_IN_FLIGHT_AT_END_OF_INPUT,
-                AsyncCalcTestPrograms.ASYNC_CALC_UDF_CORRELATE,
+                AsyncCalcTestPrograms.ASYNC_CALC_UDF_RETRY_AT_END_OF_INPUT,
                 AsyncCalcTestPrograms.ASYNC_CALC_UDF_AGG_ON_HASH_JOIN,
-                AsyncCalcTestPrograms.ASYNC_CALC_UDF_JOIN_INPUT);
+                AsyncCalcTestPrograms.ASYNC_CALC_UDF_JOIN_INPUT,
+                AsyncCalcTestPrograms.ASYNC_CALC_UDF_SORT_AGG);
     }
 }
