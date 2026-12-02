@@ -208,8 +208,8 @@ class ResourceManagerJobMasterRegistrationTest {
                                             jobGraph.getJobID(),
                                             jobMaster.getAddress(),
                                             Collections.emptyList()),
-                                    RpcUtils.INF_TIMEOUT))
-                    .eventuallySucceeds();
+                                    TIMEOUT))
+                    .succeedsWithin(TIMEOUT);
             assertThat(completionActions.getJobMasterFailedFuture()).isNotDone();
         }
     }
