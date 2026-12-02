@@ -181,13 +181,15 @@ public class ExponentialDelayRestartBackoffTimeStrategy implements RestartBackof
     }
 
     private long calculateActualBackoffTime() {
+        // The cast saturates at Long.MAX_VALUE once the exponential grows large enough.
         long currentBackoffTime =
                 (long) (initialBackoffMS * Math.pow(backoffMultiplier, currentRestartAttempt));
-        return Math.max(
-                initialBackoffMS,
-                Math.min(
-                        currentBackoffTime + calculateJitterBackoffMS(currentBackoffTime),
-                        maxBackoffMS));
+        long jitter = calculateJitterBackoffMS(currentBackoffTime);
+        long backoffWithJitter =
+                jitter > 0 && currentBackoffTime > Long.MAX_VALUE - jitter
+                        ? Long.MAX_VALUE
+                        : currentBackoffTime + jitter;
+        return Math.max(initialBackoffMS, Math.min(backoffWithJitter, maxBackoffMS));
     }
 
     /**
@@ -203,7 +205,10 @@ public class ExponentialDelayRestartBackoffTimeStrategy implements RestartBackof
             return 0;
         } else {
             long offset = (long) (currentBackoffMS * jitterFactor);
-            return ThreadLocalRandom.current().nextLong(-offset, offset + 1);
+            // The upper bound of nextLong is exclusive; offset + 1 would overflow at MAX_VALUE.
+            return offset == Long.MAX_VALUE
+                    ? ThreadLocalRandom.current().nextLong(-offset, offset)
+                    : ThreadLocalRandom.current().nextLong(-offset, offset + 1);
         }
     }
 
