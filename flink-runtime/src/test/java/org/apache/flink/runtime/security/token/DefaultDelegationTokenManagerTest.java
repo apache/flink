@@ -2444,13 +2444,13 @@ public class DefaultDelegationTokenManagerTest {
         return configuration;
     }
 
-    /** A manager with exactly these providers, each with a receiver of its own. */
     private static void waitUntil(SupplierWithException<Boolean, Exception> condition)
             throws Exception {
         CommonTestUtils.waitUntilCondition(
                 condition, WAIT_INTERVAL_MILLIS, (int) (TIMEOUT.toMillis() / WAIT_INTERVAL_MILLIS));
     }
 
+    /** A manager with exactly these providers, each with a receiver of its own. */
     private DefaultDelegationTokenManager manager(TestingDelegationTokenProvider... providers) {
         return manager(null, null, providers);
     }

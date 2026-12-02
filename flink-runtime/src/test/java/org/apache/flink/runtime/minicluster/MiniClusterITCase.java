@@ -183,7 +183,7 @@ class MiniClusterITCase {
                 };
         miniCluster.start();
 
-        miniCluster.closeAsync().get();
+        miniCluster.closeAsync().get(30, TimeUnit.SECONDS);
 
         // Stopping the manager closes the delegation token providers, which the cleanup of the
         // blob and the high availability services may still need. The mini cluster closes these
