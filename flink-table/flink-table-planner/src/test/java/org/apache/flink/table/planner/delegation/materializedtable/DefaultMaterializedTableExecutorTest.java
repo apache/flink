@@ -26,6 +26,7 @@ import org.apache.flink.configuration.DeploymentOptions;
 import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.core.execution.JobClient;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.MaterializedTable;
 import org.apache.flink.table.api.MaterializedTableDescriptor;
 import org.apache.flink.table.api.Schema;
@@ -66,6 +67,7 @@ import org.apache.flink.table.module.ModuleManager;
 import org.apache.flink.table.refresh.ContinuousRefreshHandler;
 import org.apache.flink.table.refresh.ContinuousRefreshHandlerSerializer;
 import org.apache.flink.table.resource.ResourceManager;
+import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.utils.CatalogManagerMocks;
 import org.apache.flink.util.concurrent.FutureUtils;
 
@@ -1050,6 +1052,123 @@ class DefaultMaterializedTableExecutorTest {
                     .extracting(Schema.UnresolvedColumn::getName)
                     .containsExactly("window_start", "cnt", "total");
         }
+
+        @Test
+        void appendedColumnsAreStoredAsNullable() {
+            final TableEnvironment tableEnv = createSuspendedKeyedMaterializedTable();
+
+            tableEnv.fromMaterializedTable("my_mt")
+                    .alter()
+                    .query(keyedQueryAppending("COUNT(*) AS cnt"))
+                    .addSchema(
+                            Schema.newBuilder().columnByExpression("k_plus_two", "k + 2").build())
+                    .execute();
+
+            assertThat(storedLogicalType(tableEnv, "cnt"))
+                    .isEqualTo(DataTypes.BIGINT().getLogicalType());
+        }
+
+        @Test
+        void appendedColumnsDeclaredWithAddSchemaKeepTheirType() {
+            final TableEnvironment tableEnv = createSuspendedKeyedMaterializedTable();
+
+            tableEnv.fromMaterializedTable("my_mt")
+                    .alter()
+                    .query(keyedQueryAppending("COUNT(*) AS cnt"))
+                    .addSchema(
+                            Schema.newBuilder().column("cnt", DataTypes.BIGINT().notNull()).build())
+                    .execute();
+
+            assertThat(storedLogicalType(tableEnv, "cnt"))
+                    .isEqualTo(DataTypes.BIGINT().notNull().getLogicalType());
+        }
+
+        @Test
+        void rejectsAPrimaryKeyOnAnAppendedColumnThatAddSchemaDoesNotDeclare() {
+            final TableEnvironment tableEnv = createSuspendedKeyedMaterializedTable();
+
+            assertThatThrownBy(
+                            () ->
+                                    tableEnv.fromMaterializedTable("my_mt")
+                                            .alter()
+                                            .query(keyedQueryAppending("k AS k2"))
+                                            .dropPrimaryKey()
+                                            .addSchema(Schema.newBuilder().primaryKey("k2").build())
+                                            .execute())
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessage("Invalid primary key 'PK_k2'. Column 'k2' is nullable.");
+        }
+
+        @Test
+        void storedColumnsKeepTheirTypes() {
+            final TableEnvironment tableEnv = createSuspendedKeyedMaterializedTable();
+
+            tableEnv.fromMaterializedTable("my_mt")
+                    .alter()
+                    .query(
+                            "SELECT k, CAST(SUM(v) AS INT) AS v, MAX(ts) AS ts,"
+                                    + " CAST('M' AS STRING) AS m FROM ts_source GROUP BY k")
+                    .addSchema(
+                            Schema.newBuilder().columnByExpression("k_plus_two", "k + 2").build())
+                    .execute();
+
+            assertThat(storedLogicalType(tableEnv, "v"))
+                    .isEqualTo(DataTypes.BIGINT().getLogicalType());
+            assertThat(
+                            getResolvedMaterializedTable(tableEnv)
+                                    .getResolvedSchema()
+                                    .getColumn("k_plus_two"))
+                    .isPresent();
+        }
+
+        @Test
+        void dropColumnsTurnsAComputedColumnTheQueryProducesIntoAPhysicalOne() {
+            final TableEnvironment tableEnv = createSuspendedKeyedMaterializedTable();
+
+            tableEnv.fromMaterializedTable("my_mt")
+                    .alter()
+                    .query(keyedQueryAppending("k + 1 AS k_plus_one"))
+                    .dropColumns("k_plus_one")
+                    .execute();
+
+            final Column kPlusOne =
+                    getResolvedMaterializedTable(tableEnv)
+                            .getResolvedSchema()
+                            .getColumn("k_plus_one")
+                            .orElseThrow();
+            assertThat(kPlusOne.isPhysical()).isTrue();
+            assertThat(kPlusOne.getDataType().getLogicalType())
+                    .isEqualTo(DataTypes.INT().getLogicalType());
+        }
+
+        @Test
+        void dropColumnsRejectsAColumnAddedAndProducedByTheQuery() {
+            final TableEnvironment tableEnv = createSuspendedKeyedMaterializedTable();
+
+            assertThatThrownBy(
+                            () ->
+                                    tableEnv.fromMaterializedTable("my_mt")
+                                            .alter()
+                                            .query(keyedQueryAppending("COUNT(*) AS cnt"))
+                                            .addSchema(
+                                                    Schema.newBuilder()
+                                                            .column("cnt", DataTypes.BIGINT())
+                                                            .build())
+                                            .dropColumns("cnt")
+                                            .execute())
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessage("Column `cnt` cannot be dropped: the defining query produces it.");
+        }
+
+        private TableEnvironment createSuspendedKeyedMaterializedTable() {
+            final TableEnvironment tableEnv =
+                    createTableEnvironment(
+                            new ScriptedJobSubmitter(
+                                    new JobClientMock(new JobID(), JobStatus.RUNNING)));
+            tableEnv.executeSql(CREATE_KEYED_MATERIALIZED_TABLE);
+            tableEnv.executeSql("ALTER MATERIALIZED TABLE my_mt SUSPEND");
+            return tableEnv;
+        }
     }
 
     @Nested
@@ -1129,6 +1248,21 @@ class DefaultMaterializedTableExecutorTest {
                     .hasMessageContaining("Failed to resume the continuous refresh job")
                     .hasMessageContaining(uncancelledJobHint(resumedJob));
         }
+    }
+
+    private static String keyedQueryAppending(String appendedColumns) {
+        return "SELECT k, SUM(v) AS v, MAX(ts) AS ts, CAST('M' AS STRING) AS m, "
+                + appendedColumns
+                + " FROM ts_source GROUP BY k";
+    }
+
+    private static LogicalType storedLogicalType(TableEnvironment tableEnv, String columnName) {
+        return getResolvedMaterializedTable(tableEnv)
+                .getResolvedSchema()
+                .getColumn(columnName)
+                .orElseThrow()
+                .getDataType()
+                .getLogicalType();
     }
 
     private TableEnvironment createTableEnvironment(ScriptedJobSubmitter jobSubmitter) {
