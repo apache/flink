@@ -430,6 +430,20 @@ public abstract class ResourceManager<WorkerType extends ResourceIDRetrievable>
                     jobMasterGatewayFuture.thenCombineAsync(
                             jobMasterIdFuture,
                             (JobMasterGateway jobMasterGateway, JobMasterId leadingJobMasterId) -> {
+                                if (!jobLeaderIdService.containsJob(jobId)) {
+                                    // The job is not monitored anymore: it was removed while
+                                    // the connection to its JobMaster was being established,
+                                    // e.g. it finished after another attempt had registered it.
+                                    // Nothing would remove what this attempt registers with the
+                                    // delegation token providers.
+                                    final String declineMessage =
+                                            String.format(
+                                                    "The job %s was removed while its JobMaster %s was registering.",
+                                                    jobId, jobMasterId);
+                                    log.debug(declineMessage);
+                                    return new RegistrationResponse.Failure(
+                                            new FlinkException(declineMessage));
+                                }
                                 if (Objects.equals(leadingJobMasterId, jobMasterId)) {
                                     // Reject a failed provider registration before installing the
                                     // JobMaster registration.

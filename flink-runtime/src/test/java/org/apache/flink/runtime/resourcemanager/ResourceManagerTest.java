@@ -57,6 +57,7 @@ import org.apache.flink.runtime.resourcemanager.slotmanager.FineGrainedSlotManag
 import org.apache.flink.runtime.resourcemanager.slotmanager.SlotManager;
 import org.apache.flink.runtime.resourcemanager.slotmanager.TestingSlotManagerBuilder;
 import org.apache.flink.runtime.rest.messages.taskmanager.TaskManagerInfo;
+import org.apache.flink.runtime.rpc.RpcGateway;
 import org.apache.flink.runtime.rpc.RpcUtils;
 import org.apache.flink.runtime.rpc.TestingRpcService;
 import org.apache.flink.runtime.rpc.exceptions.RecipientUnreachableException;
@@ -82,6 +83,7 @@ import org.apache.flink.util.concurrent.ManuallyTriggeredScheduledExecutor;
 import org.apache.flink.util.concurrent.ScheduledExecutor;
 import org.apache.flink.util.function.ThrowingConsumer;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -719,6 +721,76 @@ class ResourceManagerTest {
 
         assertThat(provider.registeredJobs()).isEmpty();
         assertThat(provider.unregisteredJobs()).containsExactly(jobId);
+    }
+
+    /**
+     * A registration attempt whose connection to the JobMaster completes after the job was removed
+     * must not register the job again: nothing would unregister it from the delegation token
+     * providers before the leader session ends.
+     */
+    @Test
+    void testRegistrationCompletingAfterJobRemovalIsDeclined() throws Exception {
+        final JobID jobId = JobID.generate();
+        final JobMasterGateway jobMasterGateway = createJobMasterGateway(new ArrayList<>());
+        highAvailabilityServices.setJobMasterLeaderRetrieverFunction(
+                requestedJobId ->
+                        new SettableLeaderRetrievalService(
+                                jobMasterGateway.getAddress(),
+                                jobMasterGateway.getFencingToken().toUUID()));
+        final TestingDelegationTokenProvider provider =
+                TestingDelegationTokenProvider.withoutExpiry("recording").notRequiringTokens();
+        // The service which the ResourceManager uses in production. The registration asks its
+        // containsJob() after the connection completed.
+        final JobLeaderIdService jobLeaderIdService =
+                new DefaultJobLeaderIdService(
+                        highAvailabilityServices,
+                        rpcService.getScheduledExecutor(),
+                        TestingUtils.infiniteTime());
+        createResourceManagerWithDelegationTokenProvider(provider, jobLeaderIdService);
+        final ResourceManagerGateway resourceManagerGateway =
+                resourceManager.getSelfGateway(ResourceManagerGateway.class);
+
+        // The first attempt reads the leader id, its connection to the JobMaster stays pending.
+        final CompletableFuture<RpcGateway> delayedConnection = new CompletableFuture<>();
+        final CompletableFuture<RegistrationResponse> delayedRegistration;
+        try {
+            rpcService.setRpcGatewayFutureFunction(ignored -> delayedConnection);
+            delayedRegistration =
+                    resourceManagerGateway.registerJobMaster(
+                            jobMasterGateway.getFencingToken(),
+                            ResourceID.generate(),
+                            jobMasterGateway.getAddress(),
+                            jobId,
+                            new Configuration(),
+                            TIMEOUT);
+            // Behind the attempt on the main thread, so it has asked for its connection.
+            resourceManager.runInMainThread(() -> null, TIMEOUT).get();
+        } finally {
+            rpcService.resetRpcGatewayFutureFunction();
+        }
+
+        // A second attempt registers the JobMaster. Then the job finishes and is removed.
+        registerJobMasterToResourceManager(resourceManagerGateway, jobMasterGateway, jobId);
+        resourceManagerGateway.disconnectJobManager(
+                jobId, JobStatus.FINISHED, new FlinkException("Job finished"));
+        // Also waits on the main thread for the removal, so the connection which was held back
+        // completes only after the job was removed.
+        assertDelegationTokenProviderState(provider, Collections.emptyList(), List.of(jobId));
+
+        delayedConnection.complete(jobMasterGateway);
+
+        assertThatFuture(delayedRegistration)
+                .eventuallySucceeds()
+                .asInstanceOf(InstanceOfAssertFactories.type(RegistrationResponse.Failure.class))
+                .extracting(
+                        RegistrationResponse.Failure::getReason,
+                        InstanceOfAssertFactories.THROWABLE)
+                .hasMessageContaining("was removed while its JobMaster");
+        assertDelegationTokenProviderState(provider, Collections.emptyList(), List.of(jobId));
+
+        // A later attempt adds the job again, so a JobMaster which is still there is not kept out.
+        registerJobMasterToResourceManager(resourceManagerGateway, jobMasterGateway, jobId);
+        assertDelegationTokenProviderState(provider, List.of(jobId), List.of(jobId));
     }
 
     @Test
