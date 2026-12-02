@@ -255,8 +255,9 @@ public class DeduplicateTestPrograms {
                             "deduplicate-updating-input",
                             "with one live row per key, every change is forwarded whatever "
                                     + "keep and sequence_by say, a key-only -D is emitted with the "
-                                    + "full row, a -D without state emits nothing, and +U without "
-                                    + "state is a first record")
+                                    + "full row, a -D without state emits nothing, +U without "
+                                    + "state is a first record, and a consumer without a key "
+                                    + "gets -U")
                     .setupTableSource(
                             SourceTestStep.newBuilder("customers_cdc")
                                     .addSchema(
@@ -287,13 +288,12 @@ public class DeduplicateTestPrograms {
                                     .build())
                     .setupTableSink(
                             SinkTestStep.newBuilder("sink_first")
-                                    .addSchema(
-                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
-                                            "city STRING",
-                                            "lsn BIGINT")
+                                    .addSchema("customer_id STRING", "city STRING", "lsn BIGINT")
                                     .consumedValues(
                                             "+I[c1, Berlin, 100]",
+                                            "-U[c1, Berlin, 100]",
                                             "+U[c1, Munich, 120]",
+                                            "-U[c1, Munich, 120]",
                                             "+U[c1, Hamburg, 110]",
                                             "-D[c1, Hamburg, 110]",
                                             "+I[c1, Bremen, 115]")
