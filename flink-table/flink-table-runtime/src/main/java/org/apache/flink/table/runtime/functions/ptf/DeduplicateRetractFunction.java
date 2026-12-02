@@ -53,7 +53,7 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * key's last record. When the kept row is retracted, the next one is found among the live rows.
  */
 @Internal
-public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
+public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
@@ -77,7 +77,7 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
 
     private final int inputArity;
 
-    DeduplicateLiveRowsFunction(final SpecializedContext context) {
+    DeduplicateRetractFunction(final SpecializedContext context) {
         super(context, liveRowsState(context));
         this.keepMode = DeduplicateDefinition.keep(context.getCallContext());
         this.sequenceComparator = DeduplicateUtils.sequenceComparator(context);

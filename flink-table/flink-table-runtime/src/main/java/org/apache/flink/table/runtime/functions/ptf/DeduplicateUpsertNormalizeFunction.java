@@ -37,13 +37,13 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * which is held in the {@code currentRow} state to produce them. The input carries no -U.
  */
 @Internal
-public class DeduplicateKeyedRowFunction extends DeduplicateFunctionBase {
+public class DeduplicateUpsertNormalizeFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
     private static final String CURRENT_ROW_STATE = "currentRow";
 
-    DeduplicateKeyedRowFunction(final SpecializedContext context) {
+    DeduplicateUpsertNormalizeFunction(final SpecializedContext context) {
         super(
                 context,
                 valueState(context, CURRENT_ROW_STATE, inputRowType(context), ARG_STATE_TTL));

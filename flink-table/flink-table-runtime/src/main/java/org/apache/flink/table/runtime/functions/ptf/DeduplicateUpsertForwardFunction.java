@@ -19,8 +19,6 @@
 package org.apache.flink.table.runtime.functions.ptf;
 
 import org.apache.flink.annotation.Internal;
-import org.apache.flink.table.api.DataTypes;
-import org.apache.flink.table.api.dataview.ValueView;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
@@ -29,38 +27,34 @@ import org.apache.flink.types.RowKind;
 
 import javax.annotation.Nullable;
 
-import static org.apache.flink.table.functions.definitions.DeduplicateDefinition.ARG_STATE_TTL;
+import java.util.LinkedHashMap;
 
 /**
- * {@link Deduplicate} with {@code keep => 'first'} and no {@code sequence_by}: no later record can
- * replace the first one, so only whether the key has emitted is kept in the {@code emitted} state.
+ * {@link Deduplicate} on updating input whose PARTITION BY columns contain an upsert key: a key has
+ * at most one live row, so {@code keep} and {@code sequence_by} have no effect and every change is
+ * forwarded without state. A -U becomes a -D if the output has no -U, since the row may have moved
+ * to another key.
  */
 @Internal
-public class DeduplicateEmitOnceFunction extends DeduplicateFunctionBase {
+public class DeduplicateUpsertForwardFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String EMITTED_STATE = "emitted";
-
-    DeduplicateEmitOnceFunction(final SpecializedContext context) {
-        super(
-                context,
-                valueState(context, EMITTED_STATE, DataTypes.BOOLEAN().notNull(), ARG_STATE_TTL));
+    DeduplicateUpsertForwardFunction(final SpecializedContext context) {
+        super(context, new LinkedHashMap<>());
     }
 
     public void eval(
             final Context ctx,
-            final ValueView<Boolean> emitted,
             final RowData input,
             @Nullable final StringData keep,
             @Nullable final ColumnList sequenceBy,
-            @Nullable final Long stateTtl)
-            throws Exception {
-        if (emitted.getValue() == null) {
-            emit(RowKind.INSERT, input);
-            emitted.setValue(true);
-        } else if (isTtlEnabled) {
-            emitted.setValue(true);
+            @Nullable final Long stateTtl) {
+        final RowKind kind = input.getRowKind();
+        if (kind == RowKind.UPDATE_BEFORE && !isUpdateBeforeEmitted) {
+            emit(RowKind.DELETE, input);
+        } else {
+            emit(kind, input);
         }
     }
 }

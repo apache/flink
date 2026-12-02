@@ -41,7 +41,7 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * {@code currentRow} state.
  */
 @Internal
-public class DeduplicateCurrentRowFunction extends DeduplicateFunctionBase {
+public class DeduplicateAppendReplaceFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
@@ -51,7 +51,7 @@ public class DeduplicateCurrentRowFunction extends DeduplicateFunctionBase {
 
     private final @Nullable SequenceComparator sequenceComparator;
 
-    DeduplicateCurrentRowFunction(final SpecializedContext context) {
+    DeduplicateAppendReplaceFunction(final SpecializedContext context) {
         super(
                 context,
                 valueState(context, CURRENT_ROW_STATE, inputRowType(context), ARG_STATE_TTL));
