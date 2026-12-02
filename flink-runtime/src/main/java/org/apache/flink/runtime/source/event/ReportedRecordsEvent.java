@@ -17,6 +17,7 @@
 
 package org.apache.flink.runtime.source.event;
 
+import org.apache.flink.runtime.metrics.groups.InternalSourceReaderMetricGroup;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 
 import java.util.Objects;
@@ -34,17 +35,26 @@ public class ReportedRecordsEvent implements OperatorEvent {
     private final long checkpointId;
     private final long numRecords;
     private final long elapsedMillis;
+    private final long emitTimeLagMillis;
 
     /**
      * @param checkpointId the checkpoint whose trigger ends the reported period.
      * @param numRecords the records produced since the last snapshot.
      * @param elapsedMillis the time from the trigger of the checkpoint of the last snapshot (or
      *     from the start of the subtask if there is none) to the trigger of this checkpoint.
+     * @param emitTimeLagMillis the emit time lag of the subtask when the snapshot was taken, or
+     *     {@link InternalSourceReaderMetricGroup#UNDEFINED} if it is unknown.
      */
-    public ReportedRecordsEvent(long checkpointId, long numRecords, long elapsedMillis) {
+    public ReportedRecordsEvent(
+            long checkpointId, long numRecords, long elapsedMillis, long emitTimeLagMillis) {
         this.checkpointId = checkpointId;
         this.numRecords = numRecords;
         this.elapsedMillis = elapsedMillis;
+        this.emitTimeLagMillis = emitTimeLagMillis;
+    }
+
+    public ReportedRecordsEvent(long checkpointId, long numRecords, long elapsedMillis) {
+        this(checkpointId, numRecords, elapsedMillis, InternalSourceReaderMetricGroup.UNDEFINED);
     }
 
     public long getCheckpointId() {
@@ -57,6 +67,10 @@ public class ReportedRecordsEvent implements OperatorEvent {
 
     public long getElapsedMillis() {
         return elapsedMillis;
+    }
+
+    public long getEmitTimeLagMillis() {
+        return emitTimeLagMillis;
     }
 
     /**
@@ -79,12 +93,13 @@ public class ReportedRecordsEvent implements OperatorEvent {
         ReportedRecordsEvent that = (ReportedRecordsEvent) o;
         return checkpointId == that.checkpointId
                 && numRecords == that.numRecords
-                && elapsedMillis == that.elapsedMillis;
+                && elapsedMillis == that.elapsedMillis
+                && emitTimeLagMillis == that.emitTimeLagMillis;
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(checkpointId, numRecords, elapsedMillis);
+        return Objects.hash(checkpointId, numRecords, elapsedMillis, emitTimeLagMillis);
     }
 
     @Override
@@ -96,6 +111,8 @@ public class ReportedRecordsEvent implements OperatorEvent {
                 + numRecords
                 + ", elapsedMillis="
                 + elapsedMillis
+                + ", emitTimeLagMillis="
+                + emitTimeLagMillis
                 + '}';
     }
 }

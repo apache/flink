@@ -33,12 +33,34 @@ public final class SubtaskRateInfo implements Serializable {
     private final int subtaskId;
     private final double allocatedRecordsPerSecond;
     private final double observedRecordsPerSecond;
+    private final double emitTimeLagMillis;
 
     public SubtaskRateInfo(
             int subtaskId, double allocatedRecordsPerSecond, double observedRecordsPerSecond) {
+        this(subtaskId, allocatedRecordsPerSecond, observedRecordsPerSecond, Double.NaN);
+    }
+
+    public SubtaskRateInfo(
+            int subtaskId,
+            double allocatedRecordsPerSecond,
+            double observedRecordsPerSecond,
+            double emitTimeLagMillis) {
         this.subtaskId = subtaskId;
         this.allocatedRecordsPerSecond = allocatedRecordsPerSecond;
         this.observedRecordsPerSecond = observedRecordsPerSecond;
+        this.emitTimeLagMillis = emitTimeLagMillis;
+    }
+
+    /**
+     * The emit time lag in milliseconds this subtask last reported, or {@code NaN} if it has not
+     * reported yet or its records carry no timestamps.
+     */
+    public double getEmitTimeLagMillis() {
+        return emitTimeLagMillis;
+    }
+
+    public boolean hasEmitTimeLag() {
+        return !Double.isNaN(emitTimeLagMillis);
     }
 
     public int getSubtaskId() {
@@ -71,6 +93,8 @@ public final class SubtaskRateInfo implements Serializable {
                 + allocatedRecordsPerSecond
                 + ", observedRecordsPerSecond="
                 + observedRecordsPerSecond
+                + ", emitTimeLagMillis="
+                + emitTimeLagMillis
                 + '}';
     }
 }

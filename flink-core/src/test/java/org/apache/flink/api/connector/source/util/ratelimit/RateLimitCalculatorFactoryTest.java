@@ -57,7 +57,9 @@ class RateLimitCalculatorFactoryTest {
                 RateLimitCalculatorFactory.fromConfiguration(config, CLASS_LOADER);
 
         assertThat(calculator).isInstanceOf(FixedRateCalculator.class);
-        assertThat(calculator.computeNewRate(List.of(), 1, 1, DynamicRateLimitParams.DISABLED))
+        assertThat(
+                        calculator.computeNewRate(
+                                List.of(), 1, 1, Double.NaN, DynamicRateLimitParams.DISABLED))
                 .isEqualTo(FixedRateCalculator.RATE);
     }
 
@@ -101,6 +103,7 @@ class RateLimitCalculatorFactoryTest {
                 List<Long> recentDurationsMillis,
                 double currentThroughput,
                 long checkpointIntervalMillis,
+                double maxEmitTimeLagMillis,
                 DynamicRateLimitParams params) {
             return RATE;
         }

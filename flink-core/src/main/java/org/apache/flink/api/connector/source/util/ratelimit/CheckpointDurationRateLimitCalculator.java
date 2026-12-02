@@ -34,6 +34,12 @@ import java.util.List;
  * duration of the more recent half of the window is compared against the older half instead: a
  * rising trend throttles the rate down, while a flat or improving trend ramps the rate back up.
  *
+ * <p>If the largest reported emit time lag exceeds {@value #LAGGING_THRESHOLD_MILLIS} ms, the
+ * source is behind. Whenever the rate is not throttled down, including when the checkpoint duration
+ * is below {@code min}, it is then ramped up {@value #LAGGING_RAMP_UP_MULTIPLIER} times as
+ * strongly, so that the source catches up faster once checkpoints are healthy. Throttling is never
+ * relaxed because of lag.
+ *
  * <p>The rate is scaled off the actually observed throughput rather than the previously broadcast
  * target rate, so that the adjustment reacts to reality directly instead of compounding off a value
  * that may already be stale, converging faster.
@@ -47,6 +53,12 @@ public class CheckpointDurationRateLimitCalculator implements RateLimitCalculato
 
     private static final double MIN_RATE = 1.0;
 
+    /** An emit time lag above this means the source is behind and should catch up. */
+    static final double LAGGING_THRESHOLD_MILLIS = 60_000;
+
+    /** How many times stronger than the configured ramp-up a lagging source ramps up. */
+    static final double LAGGING_RAMP_UP_MULTIPLIER = 3.0;
+
     /**
      * @param recentDurationsMillis rolling window of checkpoint durations, oldest first.
      * @param currentThroughput the current observed throughput (records/sec, summed across
@@ -54,6 +66,8 @@ public class CheckpointDurationRateLimitCalculator implements RateLimitCalculato
      *     rate when no throughput has been observed yet.
      * @param checkpointIntervalMillis the checkpoint interval the duration band is a fraction of;
      *     non-positive or unbounded values fall back to the trend comparison.
+     * @param maxEmitTimeLagMillis the largest reported emit time lag, or {@code NaN} if unknown, in
+     *     which case lag has no effect.
      * @param params the configured thresholds and factors.
      * @return the new target rate (records/sec), clamped to {@code [MIN_RATE,
      *     params.getMaxRecordsPerSecond()]}.
@@ -63,7 +77,9 @@ public class CheckpointDurationRateLimitCalculator implements RateLimitCalculato
             List<Long> recentDurationsMillis,
             double currentThroughput,
             long checkpointIntervalMillis,
+            double maxEmitTimeLagMillis,
             DynamicRateLimitParams params) {
+        final boolean lagging = maxEmitTimeLagMillis > LAGGING_THRESHOLD_MILLIS;
         if (recentDurationsMillis.isEmpty()) {
             return clamp(currentThroughput, params);
         }
@@ -73,7 +89,8 @@ public class CheckpointDurationRateLimitCalculator implements RateLimitCalculato
             final long latestDurationMillis =
                     recentDurationsMillis.get(recentDurationsMillis.size() - 1);
             if (latestDurationMillis < params.getMinDurationFraction() * checkpointIntervalMillis) {
-                return clamp(currentThroughput, params);
+                return clamp(
+                        lagging ? rampUp(currentThroughput, params) : currentThroughput, params);
             }
             shouldThrottle =
                     latestDurationMillis
@@ -89,11 +106,16 @@ public class CheckpointDurationRateLimitCalculator implements RateLimitCalculato
         }
 
         return clamp(
-                currentThroughput
-                        * (shouldThrottle
-                                ? params.getThrottleDownFactor()
-                                : params.getRampUpFactor()),
+                shouldThrottle
+                        ? currentThroughput * params.getThrottleDownFactor()
+                        : lagging
+                                ? rampUp(currentThroughput, params)
+                                : currentThroughput * params.getRampUpFactor(),
                 params);
+    }
+
+    private static double rampUp(double throughput, DynamicRateLimitParams params) {
+        return throughput * (1 + (params.getRampUpFactor() - 1) * LAGGING_RAMP_UP_MULTIPLIER);
     }
 
     private static double clamp(double rate, DynamicRateLimitParams params) {
