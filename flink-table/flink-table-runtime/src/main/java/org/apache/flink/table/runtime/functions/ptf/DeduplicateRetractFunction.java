@@ -119,12 +119,12 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             throws Exception {
         final long arrivalPosition =
                 currentEntry == null ? 0L : currentEntry.getLong(LAST_ARRIVAL_POSITION) + 1;
-        final RowData liveRow = liveRows.get(row);
-        final long count = liveRow == null ? 1L : liveRow.getLong(COUNT) + 1;
+        final RowData liveRowEntry = liveRows.get(row);
+        final long count = liveRowEntry == null ? 1L : liveRowEntry.getLong(COUNT) + 1;
         final long rowArrivalPosition =
-                liveRow == null || keepMode == Keep.LAST
+                liveRowEntry == null || keepMode == Keep.LAST
                         ? arrivalPosition
-                        : liveRow.getLong(ARRIVAL_POSITION);
+                        : liveRowEntry.getLong(ARRIVAL_POSITION);
         final BinaryRowData stateRow = copyForState(row);
         liveRows.put(stateRow, GenericRowData.of(count, rowArrivalPosition));
 
@@ -160,12 +160,12 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             throws Exception {
         final boolean isCurrent =
                 currentEntry != null && row.equals(currentEntry.getRow(ROW, inputArity));
-        final RowData liveRow = liveRows.get(row);
-        final long count = liveRow == null ? 0L : liveRow.getLong(COUNT);
+        final RowData liveRowEntry = liveRows.get(row);
+        final long count = liveRowEntry == null ? 0L : liveRowEntry.getLong(COUNT);
         if (count > 1) {
             liveRows.put(
                     copyForState(row),
-                    GenericRowData.of(count - 1, liveRow.getLong(ARRIVAL_POSITION)));
+                    GenericRowData.of(count - 1, liveRowEntry.getLong(ARRIVAL_POSITION)));
         } else if (count == 1) {
             liveRows.remove(row);
         }
