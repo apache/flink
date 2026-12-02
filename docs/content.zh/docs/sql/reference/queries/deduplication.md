@@ -119,6 +119,8 @@ On updating input, such as a CDC table, `DEDUPLICATE` keeps the first or the las
 - **One row per key.** If each key has at most one row, for example when a CDC table is partitioned by its primary key, the result is that row. An update always replaces it, so `keep` and `sequence_by` don't change the result.
 - **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place, while the kept row is retained as long as its key gets records.
 
+To discard versions of a row that arrive out of order, deduplicate the change events as an append-only table, as in [Order by a column](#order-by-a-column).
+
 ### Examples
 
 #### Keep the first or the last record
@@ -240,35 +242,6 @@ GROUP BY window_start, window_end;
 | `(10:10, 1)`    |
 
 The repeated `e1` is not counted. The first copy of a row is kept even if it arrives late, so a later window can drop it.
-
-#### Updating input with one row per key
-
-A CDC table with primary key `customer_id`, partitioned by its primary key:
-
-| `customers_cdc`          |
-|:-------------------------|
-| `+I(c1, Berlin, 100)`    |
-| `+U(c1, Munich, 120)`    |
-| `+U(c1, Hamburg, 110)`   |
-| `-D(c1)`                 |
-| `+U(c1, Bremen, 115)`    |
-
-```sql
-SELECT * FROM DEDUPLICATE(
-  input => TABLE customers_cdc PARTITION BY customer_id,
-  keep => 'last',
-  sequence_by => DESCRIPTOR(lsn))
-```
-
-| Changes of the result    |                            |
-|:-------------------------|:---------------------------|
-| `+I(c1, Berlin, 100)`    |                            |
-| `+U(c1, Munich, 120)`    |                            |
-| `+U(c1, Hamburg, 110)`   | `sequence_by` → no effect  |
-| `-D(c1, Hamburg, 110)`   | full row, not only the key |
-| `+I(c1, Bremen, 115)`    | no state → first record    |
-
-To discard versions of a row that arrive out of order, deduplicate the change events as an append-only table, as in [Order by a column](#order-by-a-column).
 
 #### Updating input with several rows per key
 
