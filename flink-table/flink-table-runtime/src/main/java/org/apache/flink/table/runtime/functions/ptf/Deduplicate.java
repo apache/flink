@@ -40,14 +40,17 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * Runtime implementation of {@link BuiltInFunctionDefinitions#DEDUPLICATE}.
  *
  * <pre>
- * input                                  keep    sequence_by  implementation
- * insert-only                            first   absent       {@link DeduplicateEmitOnceFunction}
- * insert-only                            first   present      {@link DeduplicateCurrentRowFunction}
- * insert-only                            last    any          {@link DeduplicateCurrentRowFunction}
- * updating, PARTITION BY has upsert key  any     any          {@link DeduplicatePassThroughFunction},
- *                                                             or {@link DeduplicateKeyedRowFunction}
- *                                                             if the output needs -U or full -D
- * updating, other                        any     any          {@link DeduplicateLiveRowsFunction}
+ * input    keep    sequence_by  implementation
+ * append   first   absent       {@link DeduplicateAppendEmitOnceFunction}
+ * append   first   present      {@link DeduplicateAppendReplaceFunction}
+ * append   last    any          {@link DeduplicateAppendReplaceFunction}
+ * upsert   any     any          {@link DeduplicateUpsertForwardFunction},
+ *                               or {@link DeduplicateUpsertNormalizeFunction}
+ *                               if the output needs -U or full -D
+ * retract  any     any          {@link DeduplicateRetractFunction}
+ *
+ * upsert: the PARTITION BY columns are an upsert key of the input, so a key has at most one row
+ * retract: any other updating input, so a key can have several rows
  * </pre>
  */
 @Internal
@@ -79,15 +82,15 @@ public class Deduplicate extends BuiltInSpecializedFunction {
 
         if (isInsertOnly) {
             return isKeepFirst && !hasSequenceBy
-                    ? new DeduplicateEmitOnceFunction(context)
-                    : new DeduplicateCurrentRowFunction(context);
+                    ? new DeduplicateAppendEmitOnceFunction(context)
+                    : new DeduplicateAppendReplaceFunction(context);
         }
         if (hasOneRowPerKey) {
             return needsUpdateBefore || needsFullDeletes
-                    ? new DeduplicateKeyedRowFunction(context)
-                    : new DeduplicatePassThroughFunction(context);
+                    ? new DeduplicateUpsertNormalizeFunction(context)
+                    : new DeduplicateUpsertForwardFunction(context);
         }
-        return new DeduplicateLiveRowsFunction(context);
+        return new DeduplicateRetractFunction(context);
     }
 
     /** Returns whether the PARTITION BY columns contain an upsert key of the input. */
