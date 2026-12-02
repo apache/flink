@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.resourcemanager;
 
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.configuration.Configuration;
 import org.apache.flink.runtime.clusterframework.types.ResourceID;
 import org.apache.flink.runtime.highavailability.HighAvailabilityServices;
 import org.apache.flink.runtime.jobmaster.JobMaster;
@@ -34,15 +35,21 @@ import org.apache.flink.runtime.resourcemanager.exceptions.ResourceManagerExcept
 import org.apache.flink.runtime.rpc.RpcUtils;
 import org.apache.flink.runtime.rpc.TestingRpcService;
 import org.apache.flink.runtime.rpc.exceptions.FencingTokenException;
+import org.apache.flink.runtime.security.token.DelegationTokenManager;
+import org.apache.flink.runtime.security.token.FailingOnceDelegationTokenManager;
+import org.apache.flink.runtime.security.token.NoOpDelegationTokenManager;
+import org.apache.flink.runtime.slots.ResourceRequirements;
 import org.apache.flink.runtime.taskexecutor.TaskExecutorGateway;
 import org.apache.flink.runtime.taskexecutor.TestingTaskExecutorGatewayBuilder;
 import org.apache.flink.util.FlinkRuntimeException;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -93,10 +100,16 @@ class ResourceManagerJobMasterTest {
     }
 
     private void createAndStartResourceManagerService() throws Exception {
+        createAndStartResourceManagerService(new NoOpDelegationTokenManager());
+    }
+
+    private void createAndStartResourceManagerService(DelegationTokenManager delegationTokenManager)
+            throws Exception {
         final TestingLeaderElection leaderElection = new TestingLeaderElection();
         resourceManagerService =
                 TestingResourceManagerService.newBuilder()
                         .setRpcService(rpcService)
+                        .setDelegationTokenManager(delegationTokenManager)
                         .setJmLeaderRetrieverFunction(
                                 requestedJobId -> {
                                     if (requestedJobId.equals(jobId)) {
@@ -121,12 +134,16 @@ class ResourceManagerJobMasterTest {
                                                 "RM not available after confirming leadership."));
     }
 
-    @AfterEach
-    void teardown() throws Exception {
+    private void stopResourceManagerService() throws Exception {
         if (resourceManagerService != null) {
             resourceManagerService.rethrowFatalErrorIfAny();
-            resourceManagerService.cleanUp();
+            resourceManagerService.closeAsync().get();
         }
+    }
+
+    @AfterEach
+    void teardown() throws Exception {
+        stopResourceManagerService();
 
         if (rpcService != null) {
             RpcUtils.terminateRpcService(rpcService);
@@ -146,10 +163,110 @@ class ResourceManagerJobMasterTest {
                         jobMasterResourceId,
                         jobMasterGateway.getAddress(),
                         jobId,
+                        new Configuration(),
                         TIMEOUT);
         assertThatFuture(successfulFuture)
                 .succeedsWithin(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
                 .isInstanceOf(JobMasterRegistrationSuccess.class);
+    }
+
+    /**
+     * Verifies that failed delegation token registration leaves no JobMaster registration behind
+     * and that a subsequent registration attempt succeeds.
+     */
+    @Test
+    void testRegisterJobMasterSucceedsAfterDelegationTokenRegistrationFailure() throws Exception {
+        // Rebuild the RM service with a delegation token manager that rejects the first attempt.
+        stopResourceManagerService();
+        final FlinkRuntimeException failure =
+                new FlinkRuntimeException("registerJob rejected by provider");
+        final FailingOnceDelegationTokenManager delegationTokenManager =
+                new FailingOnceDelegationTokenManager(failure);
+        createAndStartResourceManagerService(delegationTokenManager);
+        final Configuration jobConfiguration = new Configuration();
+
+        final CompletableFuture<RegistrationResponse> registrationFuture =
+                resourceManagerGateway.registerJobMaster(
+                        jobMasterGateway.getFencingToken(),
+                        jobMasterResourceId,
+                        jobMasterGateway.getAddress(),
+                        jobId,
+                        jobConfiguration,
+                        RpcUtils.INF_TIMEOUT);
+
+        assertThat(registrationFuture.get())
+                .asInstanceOf(InstanceOfAssertFactories.type(RegistrationResponse.Failure.class))
+                .extracting(
+                        RegistrationResponse.Failure::getReason,
+                        InstanceOfAssertFactories.THROWABLE)
+                .hasMessageContaining(jobId.toString())
+                .hasMessageContaining("delegation token manager")
+                .cause()
+                .hasMessageContaining("registerJob rejected by provider");
+        assertThat(delegationTokenManager.registrations()).hasSize(1);
+
+        final ResourceRequirements resourceRequirements =
+                ResourceRequirements.create(
+                        jobId, jobMasterGateway.getAddress(), Collections.emptyList());
+        assertThatFuture(
+                        resourceManagerGateway.declareRequiredResources(
+                                jobMasterGateway.getFencingToken(),
+                                resourceRequirements,
+                                RpcUtils.INF_TIMEOUT))
+                .eventuallyFails()
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(ResourceManagerException.class)
+                .withMessageContaining("Could not find registered job manager");
+
+        final CompletableFuture<RegistrationResponse> retryFuture =
+                resourceManagerGateway.registerJobMaster(
+                        jobMasterGateway.getFencingToken(),
+                        jobMasterResourceId,
+                        jobMasterGateway.getAddress(),
+                        jobId,
+                        jobConfiguration,
+                        RpcUtils.INF_TIMEOUT);
+        assertThatFuture(retryFuture)
+                .eventuallySucceeds()
+                .isInstanceOf(JobMasterRegistrationSuccess.class);
+        assertThat(delegationTokenManager.registrations()).hasSize(2);
+        assertThatFuture(
+                        resourceManagerGateway.declareRequiredResources(
+                                jobMasterGateway.getFencingToken(),
+                                resourceRequirements,
+                                RpcUtils.INF_TIMEOUT))
+                .eventuallySucceeds();
+    }
+
+    /**
+     * Verifies that a JobMaster which is not the leader of its job does not reach the delegation
+     * token manager.
+     */
+    @Test
+    void testStaleJobMasterIsNotRegisteredWithDelegationTokenManager() throws Exception {
+        stopResourceManagerService();
+        final FailingOnceDelegationTokenManager delegationTokenManager =
+                new FailingOnceDelegationTokenManager(
+                        new FlinkRuntimeException("registerJob must not be called"));
+        createAndStartResourceManagerService(delegationTokenManager);
+
+        final CompletableFuture<RegistrationResponse> registrationFuture =
+                resourceManagerGateway.registerJobMaster(
+                        JobMasterId.generate(),
+                        jobMasterResourceId,
+                        jobMasterGateway.getAddress(),
+                        jobId,
+                        new Configuration(),
+                        TIMEOUT);
+
+        assertThatFuture(registrationFuture)
+                .eventuallySucceeds()
+                .asInstanceOf(InstanceOfAssertFactories.type(RegistrationResponse.Failure.class))
+                .extracting(
+                        RegistrationResponse.Failure::getReason,
+                        InstanceOfAssertFactories.THROWABLE)
+                .hasMessageContaining("did not match the received JobMaster id");
+        assertThat(delegationTokenManager.registrations()).isEmpty();
     }
 
     @Test
@@ -184,6 +301,7 @@ class ResourceManagerJobMasterTest {
                         jobMasterResourceId,
                         jobMasterGateway.getAddress(),
                         jobId,
+                        new Configuration(),
                         TIMEOUT);
         assertThatFuture(successfulFuture)
                 .succeedsWithin(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
@@ -225,6 +343,7 @@ class ResourceManagerJobMasterTest {
                         jobMasterResourceId,
                         jobMasterGateway.getAddress(),
                         jobId,
+                        new Configuration(),
                         TIMEOUT);
         assertThatFuture(unMatchedLeaderFuture)
                 .withFailMessage("Should fail because we are using the wrong fencing token.")
@@ -245,6 +364,7 @@ class ResourceManagerJobMasterTest {
                         jobMasterResourceId,
                         jobMasterGateway.getAddress(),
                         jobId,
+                        new Configuration(),
                         TIMEOUT);
         assertThatFuture(unMatchedLeaderFuture)
                 .eventuallySucceeds()
@@ -263,6 +383,7 @@ class ResourceManagerJobMasterTest {
                         jobMasterResourceId,
                         invalidAddress,
                         jobId,
+                        new Configuration(),
                         TIMEOUT);
         assertThatFuture(invalidAddressFuture)
                 .succeedsWithin(5, TimeUnit.SECONDS)
@@ -284,6 +405,7 @@ class ResourceManagerJobMasterTest {
                         jobMasterResourceId,
                         jobMasterGateway.getAddress(),
                         unknownJobIDToHAServices,
+                        new Configuration(),
                         TIMEOUT);
 
         assertThatFuture(registrationFuture)

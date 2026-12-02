@@ -18,14 +18,24 @@
 
 package org.apache.flink.runtime.security.token;
 
+import org.apache.flink.api.common.JobID;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.core.security.token.DelegationTokenManagerCallback;
 import org.apache.flink.core.security.token.DelegationTokenProvider;
 
 import javax.annotation.Nullable;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+
+import static org.apache.flink.util.Preconditions.checkArgument;
 
 /**
  * A {@link DelegationTokenProvider} for tests which need several providers with their own behavior.
@@ -40,9 +50,17 @@ public final class TestingDelegationTokenProvider implements DelegationTokenProv
     private final String serviceName;
     private final Optional<Long> validUntil;
     private final AtomicInteger obtainCalls = new AtomicInteger();
+    private final Map<JobID, Configuration> registeredJobs = new ConcurrentHashMap<>();
+    private final List<JobID> unregisteredJobs = new CopyOnWriteArrayList<>();
+    private final List<String> lifecycleCalls = new CopyOnWriteArrayList<>();
     private boolean tokensRequired = true;
     private boolean returnNoTokens;
     @Nullable private Throwable initFailure;
+    @Nullable private volatile Throwable registerFailure;
+    @Nullable private volatile Throwable unregisterFailure;
+    @Nullable private volatile Throwable closeFailure;
+    @Nullable private volatile DelegationTokenManagerCallback callback;
+    private volatile BiConsumer<JobID, Configuration> onRegisterJob = (jobId, configuration) -> {};
 
     private TestingDelegationTokenProvider(String serviceName, Optional<Long> validUntil) {
         this.serviceName = serviceName;
@@ -77,6 +95,66 @@ public final class TestingDelegationTokenProvider implements DelegationTokenProv
         return this;
     }
 
+    /**
+     * Registering a job fails with the given unchecked exception or error, after the provider
+     * stored the job. {@code null} lets it succeed again.
+     */
+    public TestingDelegationTokenProvider failingRegisterWith(@Nullable Throwable failure) {
+        registerFailure = unchecked(failure);
+        return this;
+    }
+
+    /**
+     * Unregistering a job fails with the given unchecked exception or error, and the provider keeps
+     * the job. {@code null} lets it succeed again.
+     */
+    public TestingDelegationTokenProvider failingUnregisterWith(@Nullable Throwable failure) {
+        unregisterFailure = unchecked(failure);
+        return this;
+    }
+
+    /** Closing the provider fails with the given unchecked exception or error. */
+    public TestingDelegationTokenProvider failingCloseWith(@Nullable Throwable failure) {
+        closeFailure = unchecked(failure);
+        return this;
+    }
+
+    /** The action runs in every {@code registerJob}, with the configuration the provider got. */
+    public TestingDelegationTokenProvider onRegisterJob(BiConsumer<JobID, Configuration> action) {
+        onRegisterJob = action;
+        return this;
+    }
+
+    /** The callback this provider got when it was initialized. */
+    @Nullable
+    public DelegationTokenManagerCallback callback() {
+        return callback;
+    }
+
+    /** The jobs this provider holds: registered and not unregistered successfully. */
+    public Set<JobID> registeredJobs() {
+        return registeredJobs.keySet();
+    }
+
+    /** The configuration this provider got for a job it holds, {@code null} for any other job. */
+    @Nullable
+    public Configuration registeredJobConfiguration(JobID jobId) {
+        return registeredJobs.get(jobId);
+    }
+
+    /** The jobs this provider was asked to unregister, also if it failed to. */
+    public List<JobID> unregisteredJobs() {
+        return unregisteredJobs;
+    }
+
+    /**
+     * The {@code registerJob}, {@code unregisterJob} and {@code close} calls this provider got, by
+     * the name of the method and in their order.
+     */
+    public List<String> lifecycleCalls() {
+        return lifecycleCalls;
+    }
+
     /** The tokens this provider hands out. */
     public byte[] tokens() {
         return ("tokens of " + serviceName).getBytes(StandardCharsets.UTF_8);
@@ -102,6 +180,13 @@ public final class TestingDelegationTokenProvider implements DelegationTokenProv
     }
 
     @Override
+    public void init(Configuration configuration, DelegationTokenManagerCallback callback)
+            throws Exception {
+        this.callback = callback;
+        init(configuration);
+    }
+
+    @Override
     public boolean delegationTokensRequired() {
         return tokensRequired;
     }
@@ -110,5 +195,43 @@ public final class TestingDelegationTokenProvider implements DelegationTokenProv
     public ObtainedDelegationTokens obtainDelegationTokens() {
         obtainCalls.incrementAndGet();
         return returnNoTokens ? null : new ObtainedDelegationTokens(tokens(), validUntil);
+    }
+
+    @Override
+    public void registerJob(JobID jobId, Configuration jobConfiguration) {
+        lifecycleCalls.add("registerJob");
+        registeredJobs.put(jobId, jobConfiguration);
+        onRegisterJob.accept(jobId, jobConfiguration);
+        throwIfSet(registerFailure);
+    }
+
+    @Override
+    public void unregisterJob(JobID jobId) {
+        lifecycleCalls.add("unregisterJob");
+        unregisteredJobs.add(jobId);
+        throwIfSet(unregisterFailure);
+        registeredJobs.remove(jobId);
+    }
+
+    @Override
+    public void close() {
+        lifecycleCalls.add("close");
+        throwIfSet(closeFailure);
+    }
+
+    @Nullable
+    private static Throwable unchecked(@Nullable Throwable failure) {
+        checkArgument(
+                failure == null || failure instanceof RuntimeException || failure instanceof Error,
+                "The method can only throw an unchecked exception or an error");
+        return failure;
+    }
+
+    private static void throwIfSet(@Nullable Throwable failure) {
+        if (failure instanceof Error) {
+            throw (Error) failure;
+        } else if (failure instanceof RuntimeException) {
+            throw (RuntimeException) failure;
+        }
     }
 }
