@@ -32,12 +32,12 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Checks the results of joins with nested field accesses that are planned with {@code
- * ProjectNestedFieldJoinTransposeRule}. The plans and the typing are covered by plan and unit
- * tests; this test is about the results at runtime, in particular with NULL structs and outer
- * joins.
+ * Checks the results of queries whose nested field accesses are pushed through operators, such as
+ * joins with {@code ProjectNestedFieldJoinTransposeRule}. The plans and the typing are covered by
+ * plan and unit tests; this test is about the results at runtime, in particular with NULL structs
+ * and outer joins.
  */
-class NestedFieldJoinProjectionITCase extends StreamingTestBase {
+class NestedFieldProjectionITCase extends StreamingTestBase {
 
     @BeforeEach
     void setupTables() {
