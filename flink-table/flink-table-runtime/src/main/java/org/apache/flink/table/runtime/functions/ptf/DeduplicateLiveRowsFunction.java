@@ -115,7 +115,7 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
             final BinaryRowData row,
             @Nullable final RowData current)
             throws Exception {
-        final long arrival = nextArrival(rows, arrivalState);
+        final long arrival = nextArrival(rows, arrivalState, current);
         arrivalState.setValue(arrival);
 
         final RowData entry = rows.get(row);
@@ -206,15 +206,21 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
     }
 
     /**
-     * Returns the arrival of the next record of the key. Without a counter, for a new key or after
-     * the counter expired, numbering continues after the remembered rows.
+     * Returns the arrival of the next record of the key. Without a counter, numbering starts at 0
+     * for a key without a kept row, since no remembered row outlives it, and otherwise continues
+     * after the remembered rows.
      */
     private static long nextArrival(
-            final MapView<RowData, RowData> rows, final ValueView<Long> arrivalState)
+            final MapView<RowData, RowData> rows,
+            final ValueView<Long> arrivalState,
+            @Nullable final RowData current)
             throws Exception {
         final Long lastArrival = arrivalState.getValue();
         if (lastArrival != null) {
             return lastArrival + 1;
+        }
+        if (current == null) {
+            return 0L;
         }
         long maxArrival = -1L;
         for (final RowData entry : rows.values()) {
