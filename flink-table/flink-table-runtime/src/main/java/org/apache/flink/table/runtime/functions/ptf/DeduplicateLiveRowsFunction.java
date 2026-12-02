@@ -95,9 +95,10 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
             @Nullable final ColumnList sequenceBy,
             @Nullable final Long stateTtl)
             throws Exception {
-        final BinaryRowData row = toStateRow(input);
-        final RowData current = currentState.getValue();
         final RowKind kind = input.getRowKind();
+        final BinaryRowData row = toBinaryRow(input);
+        row.setRowKind(RowKind.INSERT);
+        final RowData current = currentState.getValue();
         if (isTtlEnabled && current != null) {
             currentState.setValue(current);
         }
@@ -122,7 +123,8 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         final long count = entry == null ? 1L : entry.getLong(COUNT) + 1;
         final long rowArrival =
                 entry == null || keepMode == Keep.LAST ? arrival : entry.getLong(ARRIVAL);
-        rows.put(row, GenericRowData.of(count, rowArrival));
+        final BinaryRowData stateRow = copyAsStateRow(row);
+        rows.put(stateRow, GenericRowData.of(count, rowArrival));
 
         final RowData currentEntry = current == null ? null : rows.get(current);
         if (currentEntry == null) {
@@ -131,11 +133,11 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
             return;
         }
         if (!row.equals(current) && wins(row, rowArrival, current, currentEntry.getLong(ARRIVAL))) {
-            currentState.setValue(row);
+            currentState.setValue(stateRow);
             if (isUpdateBeforeEmitted) {
                 emitStateRow(RowKind.UPDATE_BEFORE, current);
             }
-            emitStateRow(RowKind.UPDATE_AFTER, row);
+            emitStateRow(RowKind.UPDATE_AFTER, stateRow);
         }
     }
 
@@ -157,7 +159,7 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         }
         final long count = entry.getLong(COUNT);
         if (count > 1) {
-            rows.put(row, GenericRowData.of(count - 1, entry.getLong(ARRIVAL)));
+            rows.put(copyAsStateRow(row), GenericRowData.of(count - 1, entry.getLong(ARRIVAL)));
             return;
         }
         rows.remove(row);
