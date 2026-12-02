@@ -40,6 +40,9 @@ public class OverAggregateBatchRestoreTest extends BatchRestoreTestBase {
                 OverAggregateTestPrograms.OVER_AGGREGATE_UNBOUNDED_PARTITIONED_ROWS,
                 OverAggregateTestPrograms.OVER_AGGREGATE_ROW_BOUNDED_PARTITIONED_PRECEDING_ROWS,
                 OverAggregateTestPrograms.OVER_AGGREGATE_RANGE_TIMESTAMP,
-                OverAggregateTestPrograms.OVER_AGGREGATE_RANGE_TIMESTAMP_LTZ);
+                OverAggregateTestPrograms.OVER_AGGREGATE_RANGE_TIMESTAMP_LTZ,
+                OverAggregateTestPrograms.OVER_AGGREGATE_RANK_ORDER_KEY_TYPES,
+                OverAggregateTestPrograms.OVER_AGGREGATE_RANK_NULLABLE_ARRAY_AND_ROW,
+                OverAggregateTestPrograms.OVER_AGGREGATE_RANK_PROCTIME);
     }
 }
