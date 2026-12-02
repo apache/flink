@@ -112,6 +112,9 @@ abstract class DeduplicateFunctionBase extends BuiltInProcessTableFunction<RowDa
     }
 
     protected static BinaryRowData copyAsStateRow(final BinaryRowData row) {
+        // The heap state backend keeps a reference to the row, RocksDB does not need this copy.
+        // A potential future optimization would be to skip this if we pass down the used state
+        // backend
         final BinaryRowData copy = row.copy();
         copy.setRowKind(RowKind.INSERT);
         return copy;
