@@ -142,7 +142,7 @@ class OverAggregateITCase(mode: StateBackendMode, unboundedOverVersion: Int)
     val sink = new TestingAppendSink
 
     assertThatThrownBy(() => tEnv.sqlQuery(sqlQuery).toDataStream.addSink(sink))
-      .hasMessageContaining("LEAD Function is not supported in stream mode")
+      .hasMessageContaining("LEAD is not supported in streaming OVER windows")
 
     env.execute()
   }
