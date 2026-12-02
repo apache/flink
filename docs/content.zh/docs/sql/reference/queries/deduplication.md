@@ -92,7 +92,7 @@ SELECT * FROM DEDUPLICATE(
 
 | Parameter | Required | Description |
 |:----------|:---------|:------------|
-| `input` | Yes | The input table, append-only or updating. `PARTITION BY` is required and its columns are the key of the output. See [Updating input](#updating-input).|
+| `input` | Yes | The input table. `PARTITION BY` is required and its columns are the key of the output. See [Updating input](#updating-input).|
 | `keep` | No | `'first'` (default) keeps the earliest arrival or the lowest `sequence_by` value, `'last'` keeps the latest arrival or the highest. Must be a literal. Arrival order is not deterministic across reruns, use `sequence_by` for a repeatable result. |
 | `sequence_by` | No | One or more columns that order the records of a key instead of their arrival, ascending, with strings and binaries compared lexicographically. The first column decides, later columns break ties, and `NULL` orders below every other value. On a tie, the later arrival wins for `'last'` and the earlier one for `'first'`. Columns must be of a type that `ORDER BY` supports, and not part of `PARTITION BY`. |
 | `state_ttl` | No | How long the state of an idle key is retained, as an `INTERVAL` literal. On append-only input, every record of a key, including a dropped duplicate, restarts the TTL. With several live rows per key, each row expires once it has not changed for the TTL and is then no longer a candidate, while the kept row is retained as long as any row of its key. Defaults to `table.exec.state.ttl`, and `INTERVAL '0' SECOND` disables expiry. After the state of a key expires, its next record is emitted as `+I` again. |
