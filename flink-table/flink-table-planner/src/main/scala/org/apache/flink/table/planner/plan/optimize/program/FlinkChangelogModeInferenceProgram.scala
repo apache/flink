@@ -1584,9 +1584,11 @@ class FlinkChangelogModeInferenceProgram extends FlinkOptimizeProgram[StreamOpti
           // 1. we don't need to produce UPDATE_BEFORE,
           // 2. children can satisfy the required delete trait,
           // 3. the normalize doesn't have filter condition which we'd lose,
-          // 4. we don't use metadata columns
+          // 4. we don't use metadata columns, or the parent doesn't require full deletes
           // we can skip ChangelogNormalize
-          if (!ChangelogNormalizeRequirementResolver.isRequired(normalize)) {
+          if (
+            !ChangelogNormalizeRequirementResolver.isRequired(normalize, requiredTrait.deleteKind)
+          ) {
             visitChildren(normalize, requiredTrait) match {
               case Some(children) =>
                 val input = children.head match {
