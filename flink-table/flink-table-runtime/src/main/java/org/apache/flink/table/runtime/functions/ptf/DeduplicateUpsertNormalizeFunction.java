@@ -51,32 +51,32 @@ public class DeduplicateUpsertNormalizeFunction extends DeduplicateFunctionBase 
 
     public void eval(
             final Context ctx,
-            final ValueView<RowData> currentState,
+            final ValueView<RowData> currentRow,
             final RowData input,
             @Nullable final StringData keep,
             @Nullable final ColumnList sequenceBy,
             @Nullable final Long stateTtl)
             throws Exception {
-        final RowData current = currentState.getValue();
+        final RowData current = currentRow.getValue();
         if (input.getRowKind() == RowKind.DELETE) {
             if (current != null) {
-                currentState.clear();
+                currentRow.clear();
                 emitStateRow(RowKind.DELETE, current);
             }
             return;
         }
         final BinaryRowData row = toBinaryRow(input);
         if (current == null) {
-            currentState.setValue(copyAsStateRow(row));
+            currentRow.setValue(copyAsStateRow(row));
             emit(RowKind.INSERT, row);
         } else if (!isSameAsStateRow(row, current)) {
-            currentState.setValue(copyAsStateRow(row));
+            currentRow.setValue(copyAsStateRow(row));
             if (isUpdateBeforeEmitted) {
                 emitStateRow(RowKind.UPDATE_BEFORE, current);
             }
             emit(RowKind.UPDATE_AFTER, row);
         } else if (isTtlEnabled) {
-            currentState.setValue(current);
+            currentRow.setValue(current);
         }
     }
 }

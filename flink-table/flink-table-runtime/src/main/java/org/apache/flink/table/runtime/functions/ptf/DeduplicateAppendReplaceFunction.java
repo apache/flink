@@ -69,33 +69,33 @@ public class DeduplicateAppendReplaceFunction extends DeduplicateFunctionBase {
 
     public void eval(
             final Context ctx,
-            final ValueView<RowData> currentState,
+            final ValueView<RowData> currentRow,
             final RowData input,
             @Nullable final StringData keep,
             @Nullable final ColumnList sequenceBy,
             @Nullable final Long stateTtl)
             throws Exception {
 
-        final RowData current = currentState.getValue();
+        final RowData current = currentRow.getValue();
         if (current == null) {
             final BinaryRowData row = toBinaryRow(input);
-            currentState.setValue(copyAsStateRow(row));
+            currentRow.setValue(copyAsStateRow(row));
             emit(RowKind.INSERT, row);
             return;
         }
         if (replacesCurrent(input, current)) {
             final BinaryRowData row = toBinaryRow(input);
             if (!isSameAsStateRow(row, current)) {
-                currentState.setValue(copyAsStateRow(row));
+                currentRow.setValue(copyAsStateRow(row));
                 if (isUpdateBeforeEmitted) {
                     emitStateRow(RowKind.UPDATE_BEFORE, current);
                 }
                 emit(RowKind.UPDATE_AFTER, row);
             } else if (isTtlEnabled) {
-                currentState.setValue(current);
+                currentRow.setValue(current);
             }
         } else if (isTtlEnabled) {
-            currentState.setValue(current);
+            currentRow.setValue(current);
         }
     }
 
