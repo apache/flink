@@ -49,8 +49,8 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
 /**
  * {@link Deduplicate} on updating input whose PARTITION BY columns contain no upsert key: a key can
  * have several live rows. The {@code rows} state counts each live row and stamps it with its
- * arrival, the {@code currentRow} state holds the kept row, and the {@code arrival} state numbers
- * the rows of a key. When the kept row is retracted, the next one is found among the live rows.
+ * arrival. The {@code currentRow} state holds the kept row, its arrival, and the arrival of the
+ * key's last record. When the kept row is retracted, the next one is found among the live rows.
  */
 @Internal
 public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
@@ -61,20 +61,27 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
 
     private static final String CURRENT_ROW_STATE = "currentRow";
 
-    private static final String ARRIVAL_STATE = "arrival";
-
     private static final int COUNT = 0;
 
     private static final int ARRIVAL = 1;
+
+    private static final int KEPT_ROW = 0;
+
+    private static final int KEPT_ARRIVAL = 1;
+
+    private static final int LAST_ARRIVAL = 2;
 
     private final Keep keepMode;
 
     private final @Nullable SequenceComparator sequenceComparator;
 
+    private final int inputArity;
+
     DeduplicateLiveRowsFunction(final SpecializedContext context) {
         super(context, liveRowsState(context));
         this.keepMode = DeduplicateDefinition.keep(context.getCallContext());
         this.sequenceComparator = DeduplicateUtils.sequenceComparator(context);
+        this.inputArity = DataType.getFieldCount(inputRowType(context));
     }
 
     @Override
@@ -89,7 +96,6 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
             final Context ctx,
             final MapView<RowData, RowData> rows,
             final ValueView<RowData> currentState,
-            final ValueView<Long> arrivalState,
             final RowData input,
             @Nullable final StringData keep,
             @Nullable final ColumnList sequenceBy,
@@ -99,26 +105,20 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         final BinaryRowData row = toBinaryRow(input);
         row.setRowKind(RowKind.INSERT);
         final RowData current = currentState.getValue();
-        if (isTtlEnabled && current != null) {
-            currentState.setValue(current);
-        }
         if (kind == RowKind.INSERT || kind == RowKind.UPDATE_AFTER) {
-            add(rows, currentState, arrivalState, row, current);
+            add(rows, currentState, row, current);
         } else {
-            retract(rows, currentState, arrivalState, row, current);
+            retract(rows, currentState, row, current);
         }
     }
 
     private void add(
             final MapView<RowData, RowData> rows,
             final ValueView<RowData> currentState,
-            final ValueView<Long> arrivalState,
             final BinaryRowData row,
             @Nullable final RowData current)
             throws Exception {
-        final long arrival = nextArrival(rows, arrivalState, current);
-        arrivalState.setValue(arrival);
-
+        final long arrival = current == null ? 0L : current.getLong(LAST_ARRIVAL) + 1;
         final RowData entry = rows.get(row);
         final long count = entry == null ? 1L : entry.getLong(COUNT) + 1;
         final long rowArrival =
@@ -126,57 +126,54 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         final BinaryRowData stateRow = copyAsStateRow(row);
         rows.put(stateRow, GenericRowData.of(count, rowArrival));
 
-        final RowData currentEntry = current == null ? null : rows.get(current);
-        if (currentEntry == null) {
-            // No kept row, or its entry expired: choose among the remembered rows.
-            selectCurrent(rows, currentState, arrivalState, current);
+        if (current == null) {
+            // No remembered row outlives the kept row, so this is the only live row.
+            currentState.setValue(GenericRowData.of(stateRow, rowArrival, arrival));
+            emitStateRow(RowKind.INSERT, stateRow);
             return;
         }
-        if (!row.equals(current) && wins(row, rowArrival, current, currentEntry.getLong(ARRIVAL))) {
-            currentState.setValue(stateRow);
+        final RowData kept = current.getRow(KEPT_ROW, inputArity);
+        final long keptArrival = current.getLong(KEPT_ARRIVAL);
+        final boolean isKept = row.equals(kept);
+        if (!isKept && wins(row, rowArrival, kept, keptArrival)) {
+            currentState.setValue(GenericRowData.of(stateRow, rowArrival, arrival));
             if (isUpdateBeforeEmitted) {
-                emitStateRow(RowKind.UPDATE_BEFORE, current);
+                emitStateRow(RowKind.UPDATE_BEFORE, kept);
             }
             emitStateRow(RowKind.UPDATE_AFTER, stateRow);
+        } else {
+            currentState.setValue(
+                    GenericRowData.of(kept, isKept ? rowArrival : keptArrival, arrival));
         }
     }
 
     private void retract(
             final MapView<RowData, RowData> rows,
             final ValueView<RowData> currentState,
-            final ValueView<Long> arrivalState,
             final BinaryRowData row,
             @Nullable final RowData current)
             throws Exception {
-        final boolean isCurrent = current != null && row.equals(current);
+        final boolean isKept = current != null && row.equals(current.getRow(KEPT_ROW, inputArity));
         final RowData entry = rows.get(row);
-        if (entry == null) {
-            // The entry of the kept row can expire before the kept row itself.
-            if (isCurrent) {
-                selectCurrent(rows, currentState, arrivalState, current);
-            }
-            return;
-        }
-        final long count = entry.getLong(COUNT);
+        final long count = entry == null ? 0L : entry.getLong(COUNT);
         if (count > 1) {
             rows.put(copyAsStateRow(row), GenericRowData.of(count - 1, entry.getLong(ARRIVAL)));
-            return;
+        } else if (count == 1) {
+            rows.remove(row);
         }
-        rows.remove(row);
-        if (isCurrent) {
-            selectCurrent(rows, currentState, arrivalState, current);
+        // The entry of the kept row can expire before the kept row itself.
+        if (isKept && count <= 1) {
+            selectCurrent(rows, currentState, current);
+        } else if (isTtlEnabled && current != null) {
+            currentState.setValue(current);
         }
     }
 
-    /**
-     * Makes the best remembered row the kept row, in place of {@code previous}, which is no longer
-     * among the remembered rows.
-     */
+    /** Makes the best remembered row the kept row, in place of the retracted one. */
     private void selectCurrent(
             final MapView<RowData, RowData> rows,
             final ValueView<RowData> currentState,
-            final ValueView<Long> arrivalState,
-            @Nullable final RowData previous)
+            final RowData current)
             throws Exception {
         RowData next = null;
         long nextArrival = 0L;
@@ -187,48 +184,19 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
                 nextArrival = candidateArrival;
             }
         }
+        final RowData previous = current.getRow(KEPT_ROW, inputArity);
         if (next == null) {
             currentState.clear();
-            arrivalState.clear();
-            if (previous != null) {
-                emitStateRow(RowKind.DELETE, previous);
-            }
+            emitStateRow(RowKind.DELETE, previous);
             return;
         }
         final BinaryRowData nextRow = ((BinaryRowData) next).copy();
-        currentState.setValue(nextRow);
-        if (previous == null) {
-            emitStateRow(RowKind.INSERT, nextRow);
-            return;
-        }
+        currentState.setValue(
+                GenericRowData.of(nextRow, nextArrival, current.getLong(LAST_ARRIVAL)));
         if (isUpdateBeforeEmitted) {
             emitStateRow(RowKind.UPDATE_BEFORE, previous);
         }
         emitStateRow(RowKind.UPDATE_AFTER, nextRow);
-    }
-
-    /**
-     * Returns the arrival of the next record of the key. Without a counter, numbering starts at 0
-     * for a key without a kept row, since no remembered row outlives it, and otherwise continues
-     * after the remembered rows.
-     */
-    private static long nextArrival(
-            final MapView<RowData, RowData> rows,
-            final ValueView<Long> arrivalState,
-            @Nullable final RowData current)
-            throws Exception {
-        final Long lastArrival = arrivalState.getValue();
-        if (lastArrival != null) {
-            return lastArrival + 1;
-        }
-        if (current == null) {
-            return 0L;
-        }
-        long maxArrival = -1L;
-        for (final RowData entry : rows.values()) {
-            maxArrival = Math.max(maxArrival, entry.getLong(ARRIVAL));
-        }
-        return maxArrival + 1;
     }
 
     /** Returns whether row {@code a} is kept over row {@code b}, with arrival breaking ties. */
@@ -250,10 +218,14 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
                 DataTypes.ROW(
                         DataTypes.FIELD("count", DataTypes.BIGINT().notNull()),
                         DataTypes.FIELD("arrival", DataTypes.BIGINT().notNull()));
+        final DataType currentType =
+                DataTypes.ROW(
+                        DataTypes.FIELD("kept_row", rowType.notNull()),
+                        DataTypes.FIELD("kept_arrival", DataTypes.BIGINT().notNull()),
+                        DataTypes.FIELD("last_arrival", DataTypes.BIGINT().notNull()));
         return internalState(
                 stateEntry(ROWS_STATE, MapView.newMapViewDataType(rowType, entryType), ttl),
-                stateEntry(CURRENT_ROW_STATE, ValueView.newValueViewDataType(rowType), ttl),
-                stateEntry(ARRIVAL_STATE, ValueView.newValueViewDataType(DataTypes.BIGINT()), ttl));
+                stateEntry(CURRENT_ROW_STATE, ValueView.newValueViewDataType(currentType), ttl));
     }
 
     private static Map.Entry<String, StateTypeStrategy> stateEntry(
