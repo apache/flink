@@ -55,7 +55,7 @@ class CheckpointDurationRateLimitCalculatorTest {
     }
 
     private double compute(List<Long> durations, double throughput, long intervalMs) {
-        return calculator.computeNewRate(durations, throughput, intervalMs, params());
+        return calculator.computeNewRate(durations, throughput, intervalMs, Double.NaN, params());
     }
 
     @Test
@@ -176,5 +176,108 @@ class CheckpointDurationRateLimitCalculatorTest {
     void testUnknownIntervalAllZeroDurationsIsTreatedAsFlatTrend() {
         assertThat(compute(Arrays.asList(0L, 0L, 0L, 0L), 200.0, UNKNOWN_INTERVAL_MS))
                 .isEqualTo(200.0 * RAMP_UP_FACTOR);
+    }
+
+    private double computeWithLag(
+            List<Long> durations, double throughput, long intervalMs, double lagMillis) {
+        return calculator.computeNewRate(durations, throughput, intervalMs, lagMillis, params());
+    }
+
+    private static final double LAGGING = 120_000;
+    private static final double LAGGING_RAMP_UP =
+            1
+                    + (RAMP_UP_FACTOR - 1)
+                            * CheckpointDurationRateLimitCalculator.LAGGING_RAMP_UP_MULTIPLIER;
+
+    @Test
+    void testLagCatchesUpFasterWhenCheckpointDurationIsHealthy() {
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(200L, 200L), 100.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isCloseTo(100.0 * LAGGING_RAMP_UP, within(1e-9));
+    }
+
+    @Test
+    void testLagRampsUpWhenCheckpointDurationIsBelowMin() {
+        assertThat(computeWithLag(Arrays.asList(10L, 10L), 100.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isCloseTo(100.0 * LAGGING_RAMP_UP, within(1e-9));
+    }
+
+    @Test
+    void testLagDoesNotPreventThrottlingDown() {
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(900L, 900L), 100.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isEqualTo(100.0 * THROTTLE_DOWN_FACTOR);
+    }
+
+    @Test
+    void testLagCatchesUpFasterWithUnknownInterval() {
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(100L, 100L, 90L, 90L),
+                                100.0,
+                                UNKNOWN_INTERVAL_MS,
+                                LAGGING))
+                .isCloseTo(100.0 * LAGGING_RAMP_UP, within(1e-9));
+    }
+
+    @Test
+    void testLagBelowThresholdOrUnknownBehavesLikeNoLag() {
+        assertThat(computeWithLag(Arrays.asList(10L, 10L), 100.0, CHECKPOINT_INTERVAL_MS, 1_000))
+                .isEqualTo(100.0);
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(10L, 10L), 100.0, CHECKPOINT_INTERVAL_MS, Double.NaN))
+                .isEqualTo(100.0);
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(200L, 200L),
+                                100.0,
+                                CHECKPOINT_INTERVAL_MS,
+                                Double.NaN))
+                .isEqualTo(100.0 * RAMP_UP_FACTOR);
+    }
+
+    @Test
+    void testLaggingRampUpIsCappedAtConfiguredMax() {
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(200L, 200L), 900.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isEqualTo(MAX_RECORDS_PER_SECOND);
+    }
+
+    @Test
+    void testLagDoesNotChangeRateWithoutDurations() {
+        assertThat(computeWithLag(Collections.emptyList(), 100.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isEqualTo(100.0);
+    }
+
+    @Test
+    void testLagDoesNotChangeRateWithoutTrendData() {
+        assertThat(computeWithLag(Arrays.asList(100L), 100.0, UNKNOWN_INTERVAL_MS, LAGGING))
+                .isEqualTo(100.0);
+    }
+
+    @Test
+    void testLagDoesNotPreventThrottlingDownOnRisingTrend() {
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(90L, 90L, 100L, 100L),
+                                100.0,
+                                UNKNOWN_INTERVAL_MS,
+                                LAGGING))
+                .isEqualTo(100.0 * THROTTLE_DOWN_FACTOR);
+    }
+
+    @Test
+    void testLagExactlyAtThresholdIsNotLagging() {
+        assertThat(
+                        computeWithLag(
+                                Arrays.asList(200L, 200L),
+                                100.0,
+                                CHECKPOINT_INTERVAL_MS,
+                                CheckpointDurationRateLimitCalculator.LAGGING_THRESHOLD_MILLIS))
+                .isEqualTo(100.0 * RAMP_UP_FACTOR);
     }
 }

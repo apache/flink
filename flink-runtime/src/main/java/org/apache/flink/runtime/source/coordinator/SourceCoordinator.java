@@ -38,6 +38,7 @@ import org.apache.flink.api.connector.source.util.ratelimit.SubtaskRateInfo;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
 import org.apache.flink.core.memory.DataInputViewStreamWrapper;
 import org.apache.flink.core.memory.DataOutputViewStreamWrapper;
+import org.apache.flink.runtime.metrics.groups.InternalSourceReaderMetricGroup;
 import org.apache.flink.runtime.operators.coordination.CoordinatorStore;
 import org.apache.flink.runtime.operators.coordination.OperatorCoordinator;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
@@ -119,10 +120,21 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
     private final DynamicRateLimitParams dynamicRateLimitParams;
     private final CheckpointDurationTracker checkpointDurationTracker;
     private final Clock clock;
-    private final Map<Integer, Double> reportedThroughputs = new HashMap<>();
+    private final Map<Integer, SubtaskReport> reportedThroughputs = new HashMap<>();
 
-    /** Throughput reported per checkpoint id and subtask, until that checkpoint completes. */
-    private final Map<Long, Map<Integer, Double>> reportedRecordRates = new HashMap<>();
+    /** Report per checkpoint id and subtask, until that checkpoint completes. */
+    private final Map<Long, Map<Integer, SubtaskReport>> reportedRecordRates = new HashMap<>();
+
+    /** What a subtask reported for one checkpoint period. */
+    private static final class SubtaskReport {
+        private final double recordsPerSecond;
+        private final double emitTimeLagMillis;
+
+        private SubtaskReport(double recordsPerSecond, double emitTimeLagMillis) {
+            this.recordsPerSecond = recordsPerSecond;
+            this.emitTimeLagMillis = emitTimeLagMillis;
+        }
+    }
 
     private final Map<Integer, Double> currentAllocations = new HashMap<>();
     private double currentTargetRecordsPerSecond;
@@ -358,11 +370,13 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
 
         final List<SubtaskRateInfo> subtasks = new ArrayList<>(parallelism);
         for (int subtask = 0; subtask < parallelism; subtask++) {
+            final SubtaskReport report = reportedThroughputs.get(subtask);
             subtasks.add(
                     new SubtaskRateInfo(
                             subtask,
                             currentAllocations.getOrDefault(subtask, Double.NaN),
-                            reportedThroughputs.getOrDefault(subtask, Double.NaN)));
+                            report == null ? Double.NaN : report.recordsPerSecond,
+                            report == null ? Double.NaN : report.emitTimeLagMillis));
         }
 
         final Map<Integer, Double> allocated =
@@ -978,6 +992,7 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
                                 checkpointDurationTracker.getRecentDurations(),
                                 baseline,
                                 context.getCheckpointIntervalMillis(),
+                                getMaxEmitTimeLag(),
                                 dynamicRateLimitParams);
         announceDynamicRateLimit();
     }
@@ -998,7 +1013,14 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
         }
         reportedRecordRates
                 .computeIfAbsent(event.getCheckpointId(), id -> new HashMap<>())
-                .put(subtask, event.getNumRecords() * 1000.0 / event.getElapsedMillis());
+                .put(
+                        subtask,
+                        new SubtaskReport(
+                                event.getNumRecords() * 1000.0 / event.getElapsedMillis(),
+                                event.getEmitTimeLagMillis()
+                                                == InternalSourceReaderMetricGroup.UNDEFINED
+                                        ? Double.NaN
+                                        : event.getEmitTimeLagMillis()));
     }
 
     /**
@@ -1006,7 +1028,7 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
      * did not report keep their previous throughput.
      */
     private void updateReportedThroughputs(long completedCheckpointId) {
-        final Map<Integer, Double> rates = reportedRecordRates.remove(completedCheckpointId);
+        final Map<Integer, SubtaskReport> rates = reportedRecordRates.remove(completedCheckpointId);
         reportedRecordRates.keySet().removeIf(id -> id <= completedCheckpointId);
         if (rates != null) {
             reportedThroughputs.putAll(rates);
@@ -1039,8 +1061,20 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
             }
         }
         final double total =
-                reportedThroughputs.values().stream().mapToDouble(Double::doubleValue).sum();
+                reportedThroughputs.values().stream().mapToDouble(r -> r.recordsPerSecond).sum();
         return total > 0 ? total : Double.NaN;
+    }
+
+    /**
+     * Returns the largest emit time lag reported by any subtask, or {@code Double.NaN} if none was
+     * reported.
+     */
+    private double getMaxEmitTimeLag() {
+        return reportedThroughputs.values().stream()
+                .mapToDouble(report -> report.emitTimeLagMillis)
+                .filter(lag -> !Double.isNaN(lag))
+                .max()
+                .orElse(Double.NaN);
     }
 
     private void ensureStarted() {
