@@ -111,7 +111,7 @@ abstract class DeduplicateFunctionBase extends BuiltInProcessTableFunction<RowDa
         return inputSerializer.toBinaryRow(input);
     }
 
-    protected static BinaryRowData copyAsStateRow(final BinaryRowData row) {
+    protected static BinaryRowData copyForState(final BinaryRowData row) {
         // The heap state backend keeps a reference to the row, RocksDB does not need this copy.
         // A potential future optimization would be to skip this if we pass down the used state
         // backend
@@ -121,7 +121,7 @@ abstract class DeduplicateFunctionBase extends BuiltInProcessTableFunction<RowDa
     }
 
     /** Returns whether the row equals the state row, ignoring its row kind. */
-    protected static boolean isSameAsStateRow(final BinaryRowData row, final RowData stateRow) {
+    protected static boolean equalsStateRow(final BinaryRowData row, final RowData stateRow) {
         final RowKind kind = row.getRowKind();
         row.setRowKind(RowKind.INSERT);
         final boolean isSame = row.equals(stateRow);

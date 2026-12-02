@@ -67,10 +67,10 @@ public class DeduplicateUpsertNormalizeFunction extends DeduplicateFunctionBase 
         }
         final BinaryRowData row = toBinaryRow(input);
         if (current == null) {
-            currentRow.setValue(copyAsStateRow(row));
+            currentRow.setValue(copyForState(row));
             emit(RowKind.INSERT, row);
-        } else if (!isSameAsStateRow(row, current)) {
-            currentRow.setValue(copyAsStateRow(row));
+        } else if (!equalsStateRow(row, current)) {
+            currentRow.setValue(copyForState(row));
             if (isUpdateBeforeEmitted) {
                 emitStateRow(RowKind.UPDATE_BEFORE, current);
             }
