@@ -34,6 +34,8 @@ import org.assertj.core.api.Assertions.{assertThat, assertThatThrownBy}
 import org.assertj.core.util.Arrays.array
 import org.junit.jupiter.api.{BeforeEach, Test}
 import org.junit.jupiter.api.extension.RegisterExtension
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -537,27 +539,19 @@ class TableSourceITCase extends StreamingTestBase {
     sink.getAppendResults.sorted
   }
 
-  @Test
-  def testNestedProjectionOfNotNullFieldOfNullableRow(): Unit = {
+  @ParameterizedTest
+  @CsvSource(
+    delimiter = '|',
+    value = Array(
+      "SELECT id, ns.v, ns.w FROM NullableNestedTable | 1,null,null;2,5,x;3,6,y",
+      "SELECT id, ns.v + 1, ns.w FROM NullableNestedTable | 1,null,null;2,6,x;3,7,y",
+      "SELECT id, ns.v IS NULL, COALESCE(ns.v, -1), ns.w FROM NullableNestedTable | 1,true,-1,null;2,false,5,x;3,false,6,y"
+    )
+  )
+  def testNestedProjectionOfNotNullFieldOfNullableRow(query: String, expected: String): Unit = {
     registerNullableNestedTable()
-    val result = collectNullableNested("SELECT id, ns.v, ns.w FROM NullableNestedTable")
-    assertThat(result).isEqualTo(Seq("1,null,null", "2,5,x", "3,6,y").sorted)
-  }
-
-  @Test
-  def testNestedProjectionOfNotNullFieldOfNullableRowInExpression(): Unit = {
-    registerNullableNestedTable()
-    val result = collectNullableNested("SELECT id, ns.v + 1, ns.w FROM NullableNestedTable")
-    assertThat(result).isEqualTo(Seq("1,null,null", "2,6,x", "3,7,y").sorted)
-  }
-
-  @Test
-  def testNestedProjectionOfNotNullFieldOfNullableRowIsNull(): Unit = {
-    registerNullableNestedTable()
-    val result = collectNullableNested(
-      "SELECT id, ns.v IS NULL, COALESCE(ns.v, -1), ns.w FROM NullableNestedTable")
-    assertThat(result)
-      .isEqualTo(Seq("1,true,-1,null", "2,false,5,x", "3,false,6,y").sorted)
+    val result = collectNullableNested(query)
+    assertThat(result).isEqualTo(expected.split(";").toSeq.sorted)
   }
 
   @Test

@@ -285,8 +285,8 @@ public abstract class Projection {
                 }
                 // a field read through a nullable ROW is nullable, even if declared NOT NULL
                 if (nullable) {
-                    fieldLogicalType = fieldLogicalType.copy(true);
                     fieldType = fieldType.nullable();
+                    fieldLogicalType = fieldType.getLogicalType();
                 }
                 String path = builder.toString();
                 while (nameDomain.contains(path)) {
