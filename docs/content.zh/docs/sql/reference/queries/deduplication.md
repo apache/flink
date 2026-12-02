@@ -95,7 +95,7 @@ SELECT * FROM DEDUPLICATE(
 | `input` | Yes | The input table. `PARTITION BY` is required and its columns are the key of the output. See [Updating input](#updating-input).|
 | `keep` | No | `'first'` (default) keeps the earliest arrival or the lowest `sequence_by` value, `'last'` keeps the latest arrival or the highest. Must be a literal. Arrival order is not deterministic across reruns, use `sequence_by` for a repeatable result. |
 | `sequence_by` | No | One or more columns that order the records of a key instead of their arrival, ascending, with strings and binaries compared lexicographically. The first column decides, later columns break ties, and `NULL` orders below every other value. On a tie, the later arrival wins for `'last'` and the earlier one for `'first'`. Columns must be of a type that `ORDER BY` supports, and not part of `PARTITION BY`. |
-| `state_ttl` | No | How long the state of an idle key is retained, as an `INTERVAL` literal. On append-only input, every record of a key, including a dropped duplicate, restarts the TTL. With several live rows per key, each row expires once it has not changed for the TTL and is then no longer a candidate, while the kept row is retained as long as any row of its key. Defaults to `table.exec.state.ttl`, and `INTERVAL '0' SECOND` disables expiry. After the state of a key expires, its next record is emitted as `+I` again. |
+| `state_ttl` | No | How long the state of an idle key is retained, as an `INTERVAL` literal. Defaults to `table.exec.state.ttl`, and `INTERVAL '0' SECOND` disables expiry. A key that expired is emitted again with its next record. |
 | `on_time` | No | A time attribute to forward as a `rowtime` column. Only with `keep => 'first'` and no `sequence_by`. See [Keep time attributes](#keep-time-attributes). |
 | `uid` | No | A unique identifier for the PTF invocation. Defaults to `DEDUPLICATE`. Can be omitted if the PTF is invoked only once per job. See [Query Evolution with UIDs]({{< ref "docs/dev/table/functions/ptfs" >}}#query-evolution-with-uids). |
 
@@ -117,7 +117,7 @@ The first record of a key is emitted as `+I`. A record that replaces the kept on
 On updating input, such as a CDC table, `DEDUPLICATE` keeps the first or the last of the rows each key has right now, as a batch query on the table would.
 
 - **One row per key.** If each key has at most one row, for example when a CDC table is partitioned by its primary key, the result is that row. An update always replaces it, so `keep` and `sequence_by` don't change the result.
-- **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place.
+- **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place, while the kept row is retained as long as its key gets records.
 
 ### Examples
 
@@ -210,7 +210,7 @@ This query:
 
 - **Only emits inserts.** The first row of a key is emitted as soon as it arrives and never updated, so `unique_payments` can be an append-only table, and operations that require an insert-only input can consume the result.
 - **Does not depend on watermarks.** No row waits for a watermark or is dropped as late.
-- **Keeps one entry per key in state.** Set `state_ttl` to how long copies can keep arriving, for example the time a source needs to recover from a failure. A copy that arrives after its key expired is emitted again.
+- **Keeps one entry per key in state.** Set `state_ttl` to how long copies can keep arriving, for example the time a source needs to recover from a failure. Every copy, including a dropped one, restarts the TTL of its key, and a copy that arrives after its key expired is emitted again.
 
 #### Keep time attributes
 
