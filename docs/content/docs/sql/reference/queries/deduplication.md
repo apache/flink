@@ -73,7 +73,7 @@ WHERE row_num = 1
 
 {{< label Streaming >}}
 
-The `DEDUPLICATE` process table function (PTF) keeps the first or the last row per key of an append-only or updating table, as long as the state of the key is retained. Rows are ordered by arrival or by `sequence_by` columns.
+The `DEDUPLICATE` process table function (PTF) keeps the first or the last row per key of a table. Rows are ordered by arrival or by `sequence_by` columns.
 
 ### Syntax
 
