@@ -131,9 +131,18 @@ abstract class DeduplicateFunctionBase extends BuiltInProcessTableFunction<RowDa
         return isSame;
     }
 
-    /** Emits the output columns of an input row with the given row kind, leaving the row as is. */
-    protected void emit(final RowKind kind, final RowData inputRow) {
-        projectedRow.replaceRow(inputRow);
+    /** Emits the output columns of a row that is not held in state, setting its row kind. */
+    protected void emit(final RowKind kind, final RowData row) {
+        projectedRow.replaceRow(row);
+        projectedRow.setRowKind(kind);
+        collect(projectedRow);
+    }
+
+    /**
+     * Emits the output columns of a row held in state with the given row kind, leaving it as is.
+     */
+    protected void emitStateRow(final RowKind kind, final RowData stateRow) {
+        projectedRow.replaceRow(stateRow);
         outputRow.replace(projectedRow, emptyRow);
         outputRow.setRowKind(kind);
         collect(outputRow);

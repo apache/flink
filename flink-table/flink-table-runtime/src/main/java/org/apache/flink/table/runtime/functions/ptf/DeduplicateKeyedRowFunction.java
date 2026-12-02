@@ -61,22 +61,20 @@ public class DeduplicateKeyedRowFunction extends DeduplicateFunctionBase {
         if (input.getRowKind() == RowKind.DELETE) {
             if (current != null) {
                 currentState.clear();
-                emit(RowKind.DELETE, current);
+                emitStateRow(RowKind.DELETE, current);
             }
             return;
         }
         final BinaryRowData row = toBinaryRow(input);
         if (current == null) {
-            final BinaryRowData candidate = copyAsStateRow(row);
-            currentState.setValue(candidate);
-            emit(RowKind.INSERT, candidate);
+            currentState.setValue(copyAsStateRow(row));
+            emit(RowKind.INSERT, row);
         } else if (!isSameAsStateRow(row, current)) {
-            final BinaryRowData candidate = copyAsStateRow(row);
-            currentState.setValue(candidate);
+            currentState.setValue(copyAsStateRow(row));
             if (isUpdateBeforeEmitted) {
-                emit(RowKind.UPDATE_BEFORE, current);
+                emitStateRow(RowKind.UPDATE_BEFORE, current);
             }
-            emit(RowKind.UPDATE_AFTER, candidate);
+            emit(RowKind.UPDATE_AFTER, row);
         } else if (isTtlEnabled) {
             currentState.setValue(current);
         }
