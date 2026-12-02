@@ -182,7 +182,11 @@ public final class MaterializedTableOperationFactory {
                         .get(TableConfigOptions.MATERIALIZED_TABLE_CONVERSION_FROM_TABLE_ENABLED);
         if (!conversionEnabled) {
             throw new ValidationException(
-                    "Regular table does not support create or alter operation.");
+                    String.format(
+                            "The table '%s' is a regular table. To convert it into a materialized table, set '%s' to true in config.yaml or in the configuration the session is created with. Setting it in a running session has no effect.",
+                            identifier.asSummaryString(),
+                            TableConfigOptions.MATERIALIZED_TABLE_CONVERSION_FROM_TABLE_ENABLED
+                                    .key()));
         }
 
         if (!oldBaseTable.getPartitionKeys().isEmpty()

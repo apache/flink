@@ -50,8 +50,9 @@ current catalog and database. The freshness is optional and defaults to
 The refresh mode is derived from the freshness, unless a [`MaterializedTableDescriptor`](#declaring-a-materialized-table) declares it (see [Refresh Mode]({{< ref "docs/sql/materialized-table/overview" >}}#refresh-mode)).
 Full refresh mode needs a workflow scheduler and cannot be used from a plain `TableEnvironment`.
 
-`execute()` uses the default `CreateMode.createOrAlter()`. It creates the materialized table, or
-redeploys it if it already exists (see [Redeploying](#redeploying)).
+`execute()` uses the default `CreateMode.createOrAlter()`. It creates the materialized table,
+redeploys it if it already exists (see [Redeploying](#redeploying)), or, if conversion is
+enabled, converts a regular table at the path (see [Converting a Regular Table](#converting-a-regular-table)).
 `execute(CreateMode.failIfExists())` instead fails if a table or view already exists at the path.
 `execute()` returns once the catalog entry is written and, if a continuous refresh job is started,
 once that job has been submitted.
@@ -123,6 +124,18 @@ savepoint.
 If the new refresh job starts but the catalog cannot record it, the job is cancelled and the old
 job restarts from its savepoint. If that cancel fails, the materialized table is rolled back and
 left suspended instead of restarting the old job.
+
+# Converting a Regular Table
+
+If conversion is enabled, `execute()` converts a regular table at the path into a materialized
+table, as
+[`CREATE OR ALTER MATERIALIZED TABLE`]({{< ref "docs/sql/materialized-table/statements" >}}#converting-a-table-to-a-materialized-table)
+does. Enable
+[table.materialized-table.conversion-from-table.enabled]({{< ref "docs/dev/table/config" >}}#table-materialized-table-conversion-from-table-enabled)
+in `config.yaml` or in the `EnvironmentSettings` passed to `TableEnvironment.create`. With
+`StreamTableEnvironment.create`, pass it in the `Configuration` given to
+`StreamExecutionEnvironment.getExecutionEnvironment` instead. Setting it through `TableConfig` has
+no effect.
 
 # Looking up a Materialized Table
 

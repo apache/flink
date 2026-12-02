@@ -38,7 +38,8 @@ public interface MaterializedPipeline {
 
     /**
      * Submits this declaration with the semantics of {@code CREATE OR ALTER MATERIALIZED TABLE}. It
-     * creates the materialized table, or alters it if it exists. The methods of {@link
+     * creates the materialized table, alters it if it exists, or converts a regular table at the
+     * path in place if conversion is enabled. The methods of {@link
      * MaterializedTableDescriptor.Builder} describe what an existing materialized table keeps.
      *
      * <p>If the continuous refresh job of an existing materialized table is running, the job is
@@ -47,8 +48,8 @@ public interface MaterializedPipeline {
      * suspended materialized table stays suspended, and a later resume starts its refresh job
      * without state.
      *
-     * <p>Returns once the materialized table is created or altered and, if a refresh job is
-     * started, once that job has been submitted.
+     * <p>Returns once the materialized table is created, altered or converted and, if a refresh job
+     * is started, once that job has been submitted.
      *
      * <p>Equivalent to {@code execute(CreateMode.createOrAlter())}.
      *
@@ -57,6 +58,8 @@ public interface MaterializedPipeline {
      *     mode of the existing materialized table.
      * @throws ValidationException if the start mode is {@code FROM_TIMESTAMP} or {@code
      *     RESUME_OR_FROM_TIMESTAMP} without a timestamp, or has an offset that is not positive.
+     * @throws ValidationException if a regular table exists at the path and conversion is not
+     *     enabled.
      */
     MaterializedTable execute();
 
@@ -70,6 +73,8 @@ public interface MaterializedPipeline {
      *     mode of the existing materialized table.
      * @throws ValidationException if the start mode is {@code FROM_TIMESTAMP} or {@code
      *     RESUME_OR_FROM_TIMESTAMP} without a timestamp, or has an offset that is not positive.
+     * @throws ValidationException if a regular table exists at the path and conversion is not
+     *     enabled.
      */
     MaterializedTable execute(StartMode startMode);
 
@@ -84,6 +89,8 @@ public interface MaterializedPipeline {
      *     mode of the existing materialized table.
      * @throws ValidationException if the start mode is {@code FROM_TIMESTAMP} or {@code
      *     RESUME_OR_FROM_TIMESTAMP} without a timestamp, or has an offset that is not positive.
+     * @throws ValidationException if the mode is {@link CreateMode#createOrAlter()}, a regular
+     *     table exists at the path, and conversion is not enabled.
      */
     MaterializedTable execute(CreateMode mode);
 
@@ -97,6 +104,8 @@ public interface MaterializedPipeline {
      *     mode of the existing materialized table.
      * @throws ValidationException if the start mode is {@code FROM_TIMESTAMP} or {@code
      *     RESUME_OR_FROM_TIMESTAMP} without a timestamp, or has an offset that is not positive.
+     * @throws ValidationException if the mode is {@link CreateMode#createOrAlter()}, a regular
+     *     table exists at the path, and conversion is not enabled.
      */
     MaterializedTable execute(CreateMode mode, StartMode startMode);
 }

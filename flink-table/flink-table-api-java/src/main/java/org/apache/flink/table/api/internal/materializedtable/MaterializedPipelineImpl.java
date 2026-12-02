@@ -26,10 +26,8 @@ import org.apache.flink.table.api.MaterializedTableDescriptor;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.internal.TableEnvironmentInternal;
-import org.apache.flink.table.catalog.CatalogBaseTable.TableKind;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.ObjectIdentifier;
-import org.apache.flink.table.catalog.ResolvedCatalogBaseTable;
 import org.apache.flink.table.catalog.StartMode;
 import org.apache.flink.table.operations.Operation;
 import org.apache.flink.table.operations.QueryOperation;
@@ -38,8 +36,6 @@ import org.apache.flink.table.operations.materializedtable.MaterializedTableOper
 import org.apache.flink.util.Preconditions;
 
 import javax.annotation.Nullable;
-
-import java.util.Optional;
 
 import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.parseQuery;
 import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.serializeQuery;
@@ -116,17 +112,6 @@ public final class MaterializedPipelineImpl implements MaterializedPipeline {
                             identifier.asSummaryString()));
         }
 
-        // Under CREATE the catalog rejects any permanent object at the path.
-        if (factoryMode == Mode.CREATE_OR_ALTER) {
-            final Optional<ResolvedCatalogBaseTable<?>> existing =
-                    catalogManager.getCatalogBaseTable(identifier);
-            if (existing.isPresent() && existing.get().getTableKind() == TableKind.TABLE) {
-                throw new ValidationException(
-                        String.format(
-                                "Cannot create or alter materialized table %s, because a regular table with the same identifier exists. Table#materializeInto does not support regular table conversion.",
-                                identifier.asSummaryString()));
-            }
-        }
         final QueryOperation storedQueryOperation =
                 parseQuery(serializedQuery, tableEnvironment.getParser());
         return new MaterializedTableOperationFactory(catalogManager, tableEnvironment.getConfig())
