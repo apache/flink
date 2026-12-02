@@ -245,29 +245,29 @@ The repeated `e1` is not counted. The first copy of a row is kept even if it arr
 
 #### Updating input with several rows per key
 
-Accounts with primary key `account_id`, partitioned by `customer_id`, so a customer can have several live accounts:
+A CDC table `customers_cdc` with primary key `customer_id`, partitioned by `city`, so a city can have several customers. The query returns the customer of each city that changed last:
 
-| `accounts` (`customer_id`, `account_id`, `balance`) |
-|:----------------------------------------------------|
-| `+I(c1, a1, 10)`                                    |
-| `+I(c1, a2, 20)`                                    |
-| `-D(c1, a2, 20)`                                    |
-| `-U(c1, a1, 10)`                                    |
-| `+U(c1, a1, 15)`                                    |
+| `customers_cdc` (`customer_id`, `city`) |
+|:----------------------------------------|
+| `+I(c1, Berlin)`                        |
+| `+I(c2, Berlin)`                        |
+| `+U(c2, Munich)`                        |
+| `-D(c1)`                                |
 
 ```sql
 SELECT * FROM DEDUPLICATE(
-  input => TABLE accounts PARTITION BY customer_id,
+  input => TABLE customers_cdc PARTITION BY city,
   keep => 'last')
 ```
 
-| Changes of the result |                                      |
-|:----------------------|:-------------------------------------|
-| `+I(c1, a1, 10)`      |                                      |
-| `+U(c1, a2, 20)`      |                                      |
-| `+U(c1, a1, 10)`      | `a2` deleted → falls back to `a1`    |
-| `-D(c1, a1, 10)`      | update of the only row → `-D`, `+I`  |
-| `+I(c1, a1, 15)`      |                                      |
+| After            | Result                         |
+|:-----------------|:-------------------------------|
+| `+I(c1, Berlin)` | `(Berlin, c1)`                 |
+| `+I(c2, Berlin)` | `(Berlin, c2)`                 |
+| `+U(c2, Munich)` | `(Berlin, c1)`, `(Munich, c2)` |
+| `-D(c1)`         | `(Munich, c2)`                 |
+
+When `c2` moves to Munich, Berlin falls back to `c1`, its remaining customer. When `c1` is deleted, Berlin has no customer left and leaves the result.
 
 #### Composite key
 
