@@ -453,6 +453,33 @@ public class DeduplicateTestPrograms {
                                     "+I[c1, a1, 10:00]",
                                     "+U[c1, a2, 11:00]",
                                     "+U[c1, a1, 10:00]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("customers_cdc")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "city STRING")
+                                    .addMode(ChangelogMode.upsert())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "c1", "Berlin"),
+                                            Row.ofKind(RowKind.INSERT, "c2", "Berlin"),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c2", "Munich"),
+                                            Row.ofKind(RowKind.DELETE, "c1", null))
+                                    .build())
+                    .setupTableSink(
+                            upsertSink(
+                                    "last_customer_per_city",
+                                    new String[] {
+                                        "city STRING PRIMARY KEY NOT ENFORCED", "customer_id STRING"
+                                    },
+                                    "+I[Berlin, c1]",
+                                    "+U[Berlin, c2]",
+                                    "+U[Berlin, c1]",
+                                    "+I[Munich, c2]",
+                                    "-D[Berlin, c1]"))
+                    .runSql(
+                            "INSERT INTO last_customer_per_city SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE customers_cdc PARTITION BY city, "
+                                    + "keep => 'last')")
                     .runSql(
                             "INSERT INTO latest_opened_accounts SELECT * FROM DEDUPLICATE("
                                     + "input => TABLE opened_accounts PARTITION BY customer_id, "
