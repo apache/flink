@@ -44,6 +44,8 @@ public interface RateLimitCalculator extends Serializable {
      *     yet.
      * @param checkpointIntervalMillis the checkpoint interval; non-positive or unbounded values
      *     mean there is no periodic checkpointing.
+     * @param maxEmitTimeLagMillis the largest emit time lag in milliseconds reported by the
+     *     subtasks, or {@code NaN} if none is known (e.g. the records carry no timestamps).
      * @param params the configured thresholds and factors.
      * @return the new global target rate in records per second.
      */
@@ -51,5 +53,6 @@ public interface RateLimitCalculator extends Serializable {
             List<Long> recentDurationsMillis,
             double currentThroughput,
             long checkpointIntervalMillis,
+            double maxEmitTimeLagMillis,
             DynamicRateLimitParams params);
 }

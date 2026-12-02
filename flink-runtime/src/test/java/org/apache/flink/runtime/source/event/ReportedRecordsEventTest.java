@@ -36,6 +36,9 @@ class ReportedRecordsEventTest {
         assertThat(event.getCheckpointId()).isEqualTo(7L);
         assertThat(event.getNumRecords()).isEqualTo(125L);
         assertThat(event.getElapsedMillis()).isEqualTo(2500L);
+        assertThat(event.getEmitTimeLagMillis()).isEqualTo(-1L);
+        assertThat(new ReportedRecordsEvent(7L, 125L, 2500L, 900L).getEmitTimeLagMillis())
+                .isEqualTo(900L);
     }
 
     @Test
@@ -53,6 +56,7 @@ class ReportedRecordsEventTest {
         assertThat(event1).isNotEqualTo(event3);
         assertThat(event1).isNotEqualTo(new ReportedRecordsEvent(2L, 50L, 10L));
         assertThat(event1).isNotEqualTo(new ReportedRecordsEvent(1L, 50L, 20L));
+        assertThat(event1).isNotEqualTo(new ReportedRecordsEvent(1L, 50L, 10L, 5L));
         assertThat(event1).isNotEqualTo(null);
         assertThat(event1).isNotEqualTo("not an event");
     }

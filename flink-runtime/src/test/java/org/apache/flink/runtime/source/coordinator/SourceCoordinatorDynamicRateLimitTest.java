@@ -348,6 +348,52 @@ class SourceCoordinatorDynamicRateLimitTest extends SourceCoordinatorTestBase {
         }
     }
 
+    @Test
+    void testLaggingSubtaskRampsUpStrongerThanHealthyOnes() throws Exception {
+        // flat checkpoint durations mean no throttling, so the rate ramps up
+        assertThat(rateAfterFlatCheckpointsWithLags(120_000L, -1L))
+                .isCloseTo(40.0 * (1 + 0.1 * 3) / NUM_SUBTASKS, within(1e-9));
+    }
+
+    @Test
+    void testLargestLagAcrossSubtasksDecides() throws Exception {
+        assertThat(rateAfterFlatCheckpointsWithLags(1_000L, 120_000L))
+                .isCloseTo(rateAfterFlatCheckpointsWithLags(120_000L, 1_000L), within(1e-9))
+                .isCloseTo(40.0 * (1 + 0.1 * 3) / NUM_SUBTASKS, within(1e-9));
+    }
+
+    @Test
+    void testLagBelowThresholdAndUndefinedLagRampUpNormally() throws Exception {
+        assertThat(rateAfterFlatCheckpointsWithLags(1_000L, 2_000L))
+                .isEqualTo(40.0 * 1.1 / NUM_SUBTASKS);
+        assertThat(rateAfterFlatCheckpointsWithLags(-1L, -1L)).isEqualTo(40.0 * 1.1 / NUM_SUBTASKS);
+    }
+
+    /** Runs two equally slow checkpoints, the second one reporting the given lags. */
+    private double rateAfterFlatCheckpointsWithLags(long lagOfSubtask0, long lagOfSubtask1)
+            throws Exception {
+        try (AutoCloseableRegistry closeableRegistry = new AutoCloseableRegistry()) {
+            final DynamicRateLimitParams params =
+                    new DynamicRateLimitParams(true, 4, 1000.0, 0.5, 1.1, 0.1, 0.5, 0.8);
+            final SourceCoordinator<?, ?> coordinator =
+                    getAndStartNewSourceCoordinator(params, closeableRegistry);
+            registerReader(coordinator, 0);
+            registerReader(coordinator, 1);
+            completeCheckpointCycle(coordinator, 1L, 5);
+
+            coordinator.checkpointCoordinator(2L, new CompletableFuture<>());
+            CoordinatorTestUtils.waitForCoordinatorToProcessActions(coordinator.getContext());
+            reportRecords(coordinator, 0, 2L, 20, 1000, lagOfSubtask0);
+            reportRecords(coordinator, 1, 2L, 20, 1000, lagOfSubtask1);
+            reportRecords(coordinator, 2, 2L, 0, 1000);
+            clock.advanceTime(Duration.ofMillis(5));
+            coordinator.notifyCheckpointComplete(2L);
+            CoordinatorTestUtils.waitForCoordinatorToProcessActions(coordinator.getContext());
+
+            return getLatestDynamicRateLimitEvent(0).getRecordsPerSecond();
+        }
+    }
+
     // ------------------------------------------------------------------------
 
     private SourceCoordinator<?, ?> getAndStartNewSourceCoordinator(
@@ -394,8 +440,21 @@ class SourceCoordinatorDynamicRateLimitTest extends SourceCoordinatorTestBase {
             long checkpointId,
             long numRecords,
             long elapsedMillis) {
+        reportRecords(coordinator, subtask, checkpointId, numRecords, elapsedMillis, -1L);
+    }
+
+    private void reportRecords(
+            SourceCoordinator<?, ?> coordinator,
+            int subtask,
+            long checkpointId,
+            long numRecords,
+            long elapsedMillis,
+            long emitTimeLagMillis) {
         coordinator.handleEventFromOperator(
-                subtask, 0, new ReportedRecordsEvent(checkpointId, numRecords, elapsedMillis));
+                subtask,
+                0,
+                new ReportedRecordsEvent(
+                        checkpointId, numRecords, elapsedMillis, emitTimeLagMillis));
         CoordinatorTestUtils.waitForCoordinatorToProcessActions(coordinator.getContext());
     }
 
