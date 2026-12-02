@@ -125,7 +125,7 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
                 liveRow == null || keepMode == Keep.LAST
                         ? arrivalPosition
                         : liveRow.getLong(ARRIVAL_POSITION);
-        final BinaryRowData stateRow = copyAsStateRow(row);
+        final BinaryRowData stateRow = copyForState(row);
         liveRows.put(stateRow, GenericRowData.of(count, rowArrivalPosition));
 
         if (currentEntry == null) {
@@ -164,7 +164,7 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         final long count = liveRow == null ? 0L : liveRow.getLong(COUNT);
         if (count > 1) {
             liveRows.put(
-                    copyAsStateRow(row),
+                    copyForState(row),
                     GenericRowData.of(count - 1, liveRow.getLong(ARRIVAL_POSITION)));
         } else if (count == 1) {
             liveRows.remove(row);

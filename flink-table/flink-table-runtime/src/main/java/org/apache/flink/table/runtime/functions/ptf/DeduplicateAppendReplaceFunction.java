@@ -79,14 +79,14 @@ public class DeduplicateAppendReplaceFunction extends DeduplicateFunctionBase {
         final RowData current = currentRow.getValue();
         if (current == null) {
             final BinaryRowData row = toBinaryRow(input);
-            currentRow.setValue(copyAsStateRow(row));
+            currentRow.setValue(copyForState(row));
             emit(RowKind.INSERT, row);
             return;
         }
         if (replacesCurrent(input, current)) {
             final BinaryRowData row = toBinaryRow(input);
-            if (!isSameAsStateRow(row, current)) {
-                currentRow.setValue(copyAsStateRow(row));
+            if (!equalsStateRow(row, current)) {
+                currentRow.setValue(copyForState(row));
                 if (isUpdateBeforeEmitted) {
                     emitStateRow(RowKind.UPDATE_BEFORE, current);
                 }
