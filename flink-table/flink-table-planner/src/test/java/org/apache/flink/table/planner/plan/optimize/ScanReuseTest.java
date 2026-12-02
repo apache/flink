@@ -122,6 +122,28 @@ class ScanReuseTest extends TableTestBase {
     }
 
     @TestTemplate
+    void testProjectNotNullFieldOfNullableRow() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE NullableNestedTable (\n"
+                                + "  a int,\n"
+                                + "  ns ROW<v int NOT NULL, w string>\n"
+                                + ") WITH (\n"
+                                + " 'connector' = 'values',\n"
+                                + " 'bounded' = '"
+                                + !isStreaming
+                                + "',\n"
+                                + " 'nested-projection-supported' = 'true',\n"
+                                + " 'disable-lookup' = 'true'\n"
+                                + ")");
+        String sqlQuery =
+                "SELECT T1.a, T1.v, T2.w FROM"
+                        + " (SELECT a, ns.v as v FROM NullableNestedTable) T1,"
+                        + " (SELECT a, ns.w as w FROM NullableNestedTable) T2 WHERE T1.a = T2.a";
+        util.verifyExecPlan(sqlQuery);
+    }
+
+    @TestTemplate
     void testProjectNested2() {
         String sqlQuery =
                 "SELECT T1.a, T1.i, T2.i FROM"
