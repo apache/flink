@@ -20,6 +20,7 @@ package org.apache.flink.table.api.internal.materializedtable;
 
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.table.api.Schema;
+import org.apache.flink.table.api.Schema.UnresolvedColumn;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.LogicalRefreshMode;
 import org.apache.flink.table.catalog.Column;
@@ -37,6 +38,7 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.mergeDeclaredSchema;
@@ -45,7 +47,8 @@ import static org.apache.flink.table.operations.materializedtable.MaterializedTa
 /**
  * The {@link MaterializedTableMergeContext} of {@code MaterializedTable#alter()}: the stored
  * definition with the edits of the alter, with the semantics of the equivalent {@code CREATE OR
- * ALTER MATERIALIZED TABLE} statement.
+ * ALTER MATERIALIZED TABLE} statement, except that appended columns the declared schema doesn't
+ * declare are stored as nullable.
  */
 @Internal
 final class EvolutionMaterializedTableMergeContext implements MaterializedTableMergeContext {
@@ -101,7 +104,27 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
 
     @Override
     public Schema getMergedSchema() {
-        return mergeDeclaredSchema(declaredSchema, querySchema, dataTypeFactory, OPERATION_NAME);
+        return mergeDeclaredSchema(
+                declaredSchema, querySchemaToMerge(), dataTypeFactory, OPERATION_NAME);
+    }
+
+    private ResolvedSchema querySchemaToMerge() {
+        if (newQuery == null || declaredSchema == null) {
+            return querySchema;
+        }
+        final Set<String> declaredColumnNames =
+                declaredSchema.getColumns().stream()
+                        .map(UnresolvedColumn::getName)
+                        .collect(Collectors.toUnmodifiableSet());
+        final List<Column> columns =
+                querySchema.getColumns().stream()
+                        .map(
+                                column ->
+                                        declaredColumnNames.contains(column.getName())
+                                                ? column
+                                                : column.copy(column.getDataType().nullable()))
+                        .collect(Collectors.toUnmodifiableList());
+        return ResolvedSchema.of(columns);
     }
 
     @Override

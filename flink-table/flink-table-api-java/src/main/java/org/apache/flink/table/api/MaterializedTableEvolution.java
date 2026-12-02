@@ -37,6 +37,9 @@ public interface MaterializedTableEvolution extends Explainable<MaterializedTabl
      * <p>As for {@link Table#materializeInto(String)}, the query is stored as SQL text, so it must
      * be expressible in SQL.
      *
+     * <p>Combined with schema changes, the alter fails if the query produces a column of the edited
+     * schema with a type that does not implicitly cast to that column's type.
+     *
      * @param query The new defining query.
      * @return This evolution.
      * @throws ValidationException if the query cannot be stored as SQL
@@ -84,6 +87,60 @@ public interface MaterializedTableEvolution extends Explainable<MaterializedTabl
     MaterializedTableEvolution resetOption(String key);
 
     /**
+     * Adds the columns, watermark and primary key declared in {@code schema}. New columns are
+     * appended.
+     *
+     * @param schema The columns, watermark and primary key to add.
+     * @return This evolution.
+     * @throws ValidationException if {@code schema} declares nothing, declares a column more than
+     *     once, or declares indexes or immutable columns
+     */
+    MaterializedTableEvolution addSchema(Schema schema);
+
+    /**
+     * Modifies the columns, watermark and primary key declared in {@code schema}. A modified column
+     * keeps its position, and its comment unless a new one is declared.
+     *
+     * @param schema The columns, watermark and primary key to modify.
+     * @return This evolution.
+     * @throws ValidationException if {@code schema} declares nothing, declares a column more than
+     *     once, or declares indexes or immutable columns
+     */
+    MaterializedTableEvolution modifySchema(Schema schema);
+
+    /**
+     * Drops the columns. Dropping a persisted column that the new query no longer produces may be
+     * rejected when the alter is executed.
+     *
+     * @param columnNames The names of the columns to drop.
+     * @return This evolution.
+     * @throws ValidationException if no name is given or a name repeats
+     */
+    MaterializedTableEvolution dropColumns(String... columnNames);
+
+    /**
+     * Drops the watermark.
+     *
+     * @return This evolution.
+     */
+    MaterializedTableEvolution dropWatermark();
+
+    /**
+     * Drops the primary key.
+     *
+     * @return This evolution.
+     */
+    MaterializedTableEvolution dropPrimaryKey();
+
+    /**
+     * Drops the constraint.
+     *
+     * @param constraintName The name of the constraint to drop.
+     * @return This evolution.
+     */
+    MaterializedTableEvolution dropConstraint(String constraintName);
+
+    /**
      * Applies all changes as one alter, with the semantics of {@code CREATE OR ALTER MATERIALIZED
      * TABLE}. Changes that leave the definition as it is alter nothing.
      *
@@ -94,6 +151,18 @@ public interface MaterializedTableEvolution extends Explainable<MaterializedTabl
      *
      * @return A new handle on the altered table.
      * @throws ValidationException if the table does not exist or is not a materialized table
+     * @throws ValidationException if a schema change names a column, watermark, primary key or
+     *     constraint that the schema left by the earlier changes does not define, or adds one that
+     *     it already defines
+     * @throws ValidationException if a schema change changes the kind of a column
+     * @throws ValidationException if the edited schema declares a primary key on a nullable column
+     * @throws ValidationException if a dropped column is produced by the query, unless it is a
+     *     stored computed or virtual metadata column
+     * @throws ValidationException if the edited schema declares a physical or persisted metadata
+     *     column that the query does not produce, or with a type that the query's column does not
+     *     implicitly cast to
+     * @throws ValidationException if the edited schema declares a computed or virtual metadata
+     *     column that the query also produces
      */
     MaterializedTable execute();
 }
