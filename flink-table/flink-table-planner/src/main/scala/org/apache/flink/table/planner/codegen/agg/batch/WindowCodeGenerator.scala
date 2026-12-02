@@ -52,6 +52,8 @@ import org.apache.calcite.rel.core.AggregateCall
 import org.apache.calcite.tools.RelBuilder
 import org.apache.commons.math3.util.ArithmeticUtils
 
+import java.time.Duration
+
 import scala.collection.JavaConversions._
 
 abstract class WindowCodeGenerator(
@@ -764,7 +766,7 @@ object WindowCodeGenerator {
     new JTuple2[JLong, JLong](windowSize, slideSize)
   }
 
-  def asLong(expr: Expression): Long = extractValue(expr, classOf[JLong]).get()
+  def asLong(expr: Expression): Long = extractValue(expr, classOf[Duration]).get().toMillis
 
   def isTimeIntervalLiteral(expr: Expression): Boolean = expr match {
     case literal: ValueLiteralExpression
