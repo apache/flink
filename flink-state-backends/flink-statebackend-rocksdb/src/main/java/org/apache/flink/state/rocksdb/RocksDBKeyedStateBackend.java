@@ -1071,7 +1071,7 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         if (!allowFutureMetadataUpdates) {
             // Config compact filter only when no future metadata updates
             ttlCompactFiltersManager.configCompactFilter(
-                    stateDesc, registerResult.f1.getStateSerializer());
+                    stateDesc, registerResult.f1.getStateSerializer(), db, registerResult.f0);
         }
 
         return createState(stateDesc, registerResult);
