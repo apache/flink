@@ -29,6 +29,7 @@ import javax.annotation.Nullable;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 
 /** {@link TableTestProgram} definitions for testing the built-in DEDUPLICATE PTF. */
@@ -346,7 +347,8 @@ public class DeduplicateTestPrograms {
                             "with several live rows per key, a retraction of the kept row falls "
                                     + "back to the next live row, and of the last row emits -D; "
                                     + "with 'first', a row keeps the arrival of its earliest copy; "
-                                    + "a -U of an aggregate input is retracted as -D")
+                                    + "a -U of an aggregate input is retracted as -D; with "
+                                    + "sequence_by, the fallback goes to the best remaining row")
                     .setupTableSource(
                             SourceTestStep.newBuilder("accounts")
                                     .addSchema(
@@ -414,6 +416,48 @@ public class DeduplicateTestPrograms {
                                     "+I[u1, A, 1]",
                                     "-D[u1, A, 1]",
                                     "+I[u1, A, 2]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("opened_accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "opened_at TIME")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(
+                                                    RowKind.INSERT,
+                                                    "c1",
+                                                    "a1",
+                                                    LocalTime.of(10, 0)),
+                                            Row.ofKind(
+                                                    RowKind.INSERT,
+                                                    "c1",
+                                                    "a2",
+                                                    LocalTime.of(11, 0)),
+                                            Row.ofKind(
+                                                    RowKind.INSERT, "c1", "a3", LocalTime.of(9, 0)),
+                                            Row.ofKind(
+                                                    RowKind.DELETE,
+                                                    "c1",
+                                                    "a2",
+                                                    LocalTime.of(11, 0)))
+                                    .build())
+                    .setupTableSink(
+                            upsertSink(
+                                    "latest_opened_accounts",
+                                    new String[] {
+                                        "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                        "account_id STRING",
+                                        "opened_at TIME"
+                                    },
+                                    "+I[c1, a1, 10:00]",
+                                    "+U[c1, a2, 11:00]",
+                                    "+U[c1, a1, 10:00]"))
+                    .runSql(
+                            "INSERT INTO latest_opened_accounts SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE opened_accounts PARTITION BY customer_id, "
+                                    + "keep => 'last', "
+                                    + "sequence_by => DESCRIPTOR(opened_at))")
                     .runSql(
                             "INSERT INTO sink SELECT * FROM DEDUPLICATE("
                                     + "input => TABLE accounts PARTITION BY customer_id, "
