@@ -73,7 +73,7 @@ class DeduplicateHarnessTest {
     }
 
     @Test
-    void testLiveRowsForgetKeptRowWithItsEntry() throws Exception {
+    void testLiveRowsKeepKeptRowWhileKeyIsActive() throws Exception {
         try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
                 createHarness(
                         "SELECT * FROM DEDUPLICATE("
@@ -83,25 +83,26 @@ class DeduplicateHarnessTest {
             final List<String> output = new ArrayList<>();
             output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "a1")));
             output.addAll(process(harness, "10:40", VISIT, visit(RowKind.INSERT, "a2")));
-            // a1 expired at 11:00: the kept row is chosen among the remembered rows
+            // the entry of a1 expired at 11:00, but a1 stays the kept row
             output.addAll(process(harness, "11:10", VISIT, visit(RowKind.INSERT, "a3")));
-            // a2 expired at 11:40, but a delete of the kept row still retracts it
-            output.addAll(process(harness, "11:50", VISIT, visit(RowKind.DELETE, "a2")));
+            output.addAll(process(harness, "11:20", VISIT, visit(RowKind.DELETE, "a1")));
+            // the entry of a2 expired at 11:40, but a delete of the kept row still retracts it
+            output.addAll(process(harness, "12:00", VISIT, visit(RowKind.DELETE, "a2")));
             // every record of the key keeps the kept row alive, also the ones that do not change it
-            output.addAll(process(harness, "12:00", VISIT, visit(RowKind.INSERT, "a4")));
-            output.addAll(process(harness, "12:30", VISIT, visit(RowKind.DELETE, "a4")));
-            // a3 expired at 12:10 and its entry with it, but the key is still alive
-            output.addAll(process(harness, "13:20", VISIT, visit(RowKind.INSERT, "a5")));
+            output.addAll(process(harness, "12:05", VISIT, visit(RowKind.INSERT, "a4")));
+            output.addAll(process(harness, "12:40", VISIT, visit(RowKind.DELETE, "a4")));
+            output.addAll(process(harness, "13:30", VISIT, visit(RowKind.INSERT, "a5")));
+            output.addAll(process(harness, "13:35", VISIT, visit(RowKind.DELETE, "a3")));
 
             assertThat(output)
                     .containsExactly(
                             "+I[u1, a1]@10:00",
-                            "-U[u1, a1]@11:10",
-                            "+U[u1, a2]@11:10",
-                            "-U[u1, a2]@11:50",
-                            "+U[u1, a3]@11:50",
-                            "-U[u1, a3]@13:20",
-                            "+U[u1, a5]@13:20");
+                            "-U[u1, a1]@11:20",
+                            "+U[u1, a2]@11:20",
+                            "-U[u1, a2]@12:00",
+                            "+U[u1, a3]@12:00",
+                            "-U[u1, a3]@13:35",
+                            "+U[u1, a5]@13:35");
         }
     }
 
