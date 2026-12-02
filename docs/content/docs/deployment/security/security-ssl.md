@@ -136,8 +136,11 @@ For REST endpoints, by default the keystore is used by the server endpoint, and 
 to accept the server's certificate. In the case where the REST keystore has a self-signed certificate, the truststore must trust that certificate directly.
 If the REST endpoint uses a certificate that is signed through a proper certification hierarchy, the roots of that hierarchy should
 be in the trust store.
+If no truststore is configured, the REST clients verify the server's certificate against the default truststore of the JDK.
+Enable `security.ssl.rest.verify-hostname` in this case.
 
 If mutual authentication is enabled, the keystore and the truststore are used by both, the server endpoint and the REST clients as with internal connectivity.
+The server endpoint uses the truststore to verify the certificates of the clients, so it requires a truststore in this case and fails to start without one.
 
 ```yaml
 security.ssl.rest.keystore: /path/to/file.keystore
