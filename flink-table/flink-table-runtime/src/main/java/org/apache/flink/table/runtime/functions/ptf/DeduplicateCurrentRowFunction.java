@@ -78,20 +78,19 @@ public class DeduplicateCurrentRowFunction extends DeduplicateFunctionBase {
 
         final RowData current = currentState.getValue();
         if (current == null) {
-            final BinaryRowData candidate = toStateRow(input);
-            currentState.setValue(candidate);
-            emit(RowKind.INSERT, candidate);
+            final BinaryRowData row = toBinaryRow(input);
+            currentState.setValue(copyAsStateRow(row));
+            emit(RowKind.INSERT, row);
             return;
         }
         if (replacesCurrent(input, current)) {
             final BinaryRowData row = toBinaryRow(input);
             if (!isSameAsStateRow(row, current)) {
-                final BinaryRowData candidate = copyAsStateRow(row);
-                currentState.setValue(candidate);
+                currentState.setValue(copyAsStateRow(row));
                 if (isUpdateBeforeEmitted) {
-                    emit(RowKind.UPDATE_BEFORE, current);
+                    emitStateRow(RowKind.UPDATE_BEFORE, current);
                 }
-                emit(RowKind.UPDATE_AFTER, candidate);
+                emit(RowKind.UPDATE_AFTER, row);
             } else if (isTtlEnabled) {
                 currentState.setValue(current);
             }

@@ -133,9 +133,9 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
         if (!row.equals(current) && wins(row, rowArrival, current, currentEntry.getLong(ARRIVAL))) {
             currentState.setValue(row);
             if (isUpdateBeforeEmitted) {
-                emit(RowKind.UPDATE_BEFORE, current);
+                emitStateRow(RowKind.UPDATE_BEFORE, current);
             }
-            emit(RowKind.UPDATE_AFTER, row);
+            emitStateRow(RowKind.UPDATE_AFTER, row);
         }
     }
 
@@ -189,20 +189,20 @@ public class DeduplicateLiveRowsFunction extends DeduplicateFunctionBase {
             currentState.clear();
             arrivalState.clear();
             if (previous != null) {
-                emit(RowKind.DELETE, previous);
+                emitStateRow(RowKind.DELETE, previous);
             }
             return;
         }
         final BinaryRowData nextRow = ((BinaryRowData) next).copy();
         currentState.setValue(nextRow);
         if (previous == null) {
-            emit(RowKind.INSERT, nextRow);
+            emitStateRow(RowKind.INSERT, nextRow);
             return;
         }
         if (isUpdateBeforeEmitted) {
-            emit(RowKind.UPDATE_BEFORE, previous);
+            emitStateRow(RowKind.UPDATE_BEFORE, previous);
         }
-        emit(RowKind.UPDATE_AFTER, nextRow);
+        emitStateRow(RowKind.UPDATE_AFTER, nextRow);
     }
 
     /**
