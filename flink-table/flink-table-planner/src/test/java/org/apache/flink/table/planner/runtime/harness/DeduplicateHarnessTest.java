@@ -73,7 +73,7 @@ class DeduplicateHarnessTest {
     }
 
     @Test
-    void testLiveRowsKeepKeptRowWhileKeyIsActive() throws Exception {
+    void testRetractKeepsCurrentRowWhileKeyIsActive() throws Exception {
         try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
                 createHarness(
                         "SELECT * FROM DEDUPLICATE("
@@ -83,12 +83,14 @@ class DeduplicateHarnessTest {
             final List<String> output = new ArrayList<>();
             output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "a1")));
             output.addAll(process(harness, "10:40", VISIT, visit(RowKind.INSERT, "a2")));
-            // the entry of a1 expired at 11:00, but a1 stays the kept row
+            // the live row of a1 expired at 11:00, but a1 stays the current row
             output.addAll(process(harness, "11:10", VISIT, visit(RowKind.INSERT, "a3")));
             output.addAll(process(harness, "11:20", VISIT, visit(RowKind.DELETE, "a1")));
-            // the entry of a2 expired at 11:40, but a delete of the kept row still retracts it
+            // the live row of a2 expired at 11:40, but a delete of the current row still retracts
+            // it
             output.addAll(process(harness, "12:00", VISIT, visit(RowKind.DELETE, "a2")));
-            // every record of the key keeps the kept row alive, also the ones that do not change it
+            // every record of the key keeps the current row alive, also the ones that do not change
+            // it
             output.addAll(process(harness, "12:05", VISIT, visit(RowKind.INSERT, "a4")));
             output.addAll(process(harness, "12:40", VISIT, visit(RowKind.DELETE, "a4")));
             output.addAll(process(harness, "13:30", VISIT, visit(RowKind.INSERT, "a5")));
