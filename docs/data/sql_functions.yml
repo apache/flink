@@ -949,6 +949,9 @@ variant:
   - sql: PARSE_XML(xml_string[, force_array])
     table: STRING.parseXml([forceArray])
     page: parse-xml
+  - sql: SCHEMA_OF_VARIANT(variant_expr)
+    table: VARIANT.schemaOfVariant()
+    page: schema-of-variant
   - sql: TRY_PARSE_JSON(json_string[, allow_duplicate_keys])
     table: STRING.tryParseJson([allowDuplicateKeys])
     page: try-parse-json

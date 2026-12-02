@@ -208,6 +208,7 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.ROUND;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.ROWTIME;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.RPAD;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.RTRIM;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.SCHEMA_OF_VARIANT;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.SHA1;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.SHA2;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.SHA224;
@@ -1558,6 +1559,15 @@ public abstract class BaseExpressions<InType, OutType> {
      */
     public OutType isValidVariant() {
         return toApiSpecificExpression(unresolvedCall(IS_VALID_VARIANT, toExpr()));
+    }
+
+    /**
+     * Returns the schema of a value of type {@link DataTypes#VARIANT()} as a Flink type string,
+     * such as {@code ROW<`a` BIGINT>} for {@code {"a": 1}}. Null if null. See the SQL function
+     * {@code SCHEMA_OF_VARIANT} for the type of each value and how types merge.
+     */
+    public OutType schemaOfVariant() {
+        return toApiSpecificExpression(unresolvedCall(SCHEMA_OF_VARIANT, toExpr()));
     }
 
     /** Returns the base string decoded with base64. */

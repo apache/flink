@@ -1,0 +1,104 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: SCHEMA_OF_VARIANT
+summary: Returns the type of a `VARIANT` as a Flink type, which a cast of the value can use as its target.
+
+syntax:
+  sql: SCHEMA_OF_VARIANT(variant_expr)
+  java: $("variantExpr").schemaOfVariant()
+  python: col("variant_expr").schema_of_variant()
+
+arguments:
+  - name: variant_expr
+    type: VARIANT
+    required: true
+
+returns:
+  description: |
+    The type of the value in `variant_expr`, read from the value at every depth:
+
+    | Value                                    | Type                                                                                    |
+    |------------------------------------------|-----------------------------------------------------------------------------------------|
+    | An object                                | ``ROW<`a` ...>``, with the fields ordered by name                                       |
+    | An object with a blank key, such as `""` | `MAP<STRING, ...>` of its values                                                        |
+    | An empty object                          | `ROW<>`                                                                                 |
+    | An array                                 | `ARRAY<...>` of its merged elements                                                     |
+    | An empty array                           | `ARRAY<VARIANT>`                                                                        |
+    | An integer of any size                   | `BIGINT`                                                                                |
+    | A decimal                                | `DECIMAL(p, s)` of its digits without trailing zeros, so `1.50` gives `DECIMAL(2, 1)`   |
+    | A `TIME`                                 | `TIME(6)`                                                                               |
+    | A `TIMESTAMP` or `TIMESTAMP_LTZ`         | The same type with precision 6, or 9 when it holds nanoseconds                          |
+    | A JSON `null`                            | `VARIANT`                                                                               |
+    | Any other value                          | Its own type, such as `BOOLEAN`, `FLOAT`, `DOUBLE`, `STRING`, `DATE`, `BYTES` or `UUID` |
+
+    A `ROW` field needs a name, so an object with a blank key gives a `MAP`.
+
+    Where the elements of an array differ, their types merge:
+
+    | Types                                                                            | Merge to                                                                                                            |
+    |----------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|
+    | An integer and a `DOUBLE`                                                        | `DOUBLE`                                                                                                            |
+    | An integer and a `FLOAT`                                                         | `FLOAT`                                                                                                             |
+    | A `DECIMAL` and a `FLOAT` or `DOUBLE`                                            | `DOUBLE`                                                                                                            |
+    | An integer and a `DECIMAL`, or two `DECIMAL` types                               | A `DECIMAL` with room for both, where an integer counts as `DECIMAL(19, 0)`, so `1` and `2.5` give `DECIMAL(20, 1)` |
+    | The same, with more than 38 digits in all                                        | `DOUBLE`                                                                                                            |
+    | Two timestamps                                                                   | The larger precision, and `TIMESTAMP_LTZ` if either is one                                                          |
+    | Two arrays                                                                       | `ARRAY<...>` of their merged elements                                                                               |
+    | Two objects                                                                      | `ROW<...>` of the fields of both, merged by name, or a `MAP` if either has a blank key                              |
+    | A JSON `null` and any type                                                       | That type                                                                                                           |
+    | Any other pair, such as a `STRING` and a `BIGINT`, or a `DATE` and a `TIMESTAMP` | `VARIANT`                                                                                                           |
+
+    Numbers merge as SQL widens them, so a merge to `FLOAT` or `DOUBLE` can round.
+  nulls: Returns NULL if `variant_expr` is NULL.
+  type: "`STRING`, NOT NULL if `variant_expr` is NOT NULL."
+
+notes:
+  - Every type in the result is nullable.
+  - A cast to the result fails for an array of objects with different fields, such as `[{"a":1},{"b":"x"}]`, since a cast of an object to a `ROW` fails on a field that the object lacks.
+  - Fails for a `VARIANT` that can't be read, such as a value with a type that a later version of the Parquet Variant spec adds.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: TYPEOF, ref: utility/typeof}
+  - {name: VARIANT_GET, ref: variant/variant-get}
+
+examples:
+  - title: Show the type of JSON documents
+    description: Objects show their fields in name order, and the elements of an array merge to one type.
+    sql: |
+      SELECT doc, SCHEMA_OF_VARIANT(PARSE_JSON(doc)) AS `SCHEMA_OF_VARIANT(PARSE_JSON(doc))`
+      FROM (VALUES ('{"order_id": 17, "items": [{"sku": "A1", "qty": 2}]}'), ('[1, 2.5]'), ('[{"a": 1}, {"b": "x"}]'), ('{"data": [{"a": "a"}, 5]}'), ('{"": 1, "a": 2}'), ('null'), (CAST(NULL AS STRING))) AS t(doc);
+    result: |
+      | doc                                                  | SCHEMA_OF_VARIANT(PARSE_JSON(doc))                                     |
+      |------------------------------------------------------|------------------------------------------------------------------------|
+      | {"order_id": 17, "items": [{"sku": "A1", "qty": 2}]} | ROW<`items` ARRAY<ROW<`qty` BIGINT, `sku` STRING>>, `order_id` BIGINT> |
+      | [1, 2.5]                                             | ARRAY<DECIMAL(20, 1)>                                                  |
+      | [{"a": 1}, {"b": "x"}]                               | ARRAY<ROW<`a` BIGINT, `b` STRING>>                                     |
+      | {"data": [{"a": "a"}, 5]}                            | ROW<`data` ARRAY<VARIANT>>                                             |
+      | {"": 1, "a": 2}                                      | MAP<STRING, BIGINT>                                                    |
+      | null                                                 | VARIANT                                                                |
+      | NULL                                                 | NULL                                                                   |
+  - title: Cast to the shown type
+    description: The result works as the target of a cast.
+    sql: |
+      SELECT doc, CAST(PARSE_JSON(doc) AS ROW<`items` ARRAY<ROW<`qty` BIGINT, `sku` STRING>>, `order_id` BIGINT>) AS `CAST(PARSE_JSON(doc) AS ROW<...>)`
+      FROM (VALUES ('{"order_id": 17, "items": [{"sku": "A1", "qty": 2}]}')) AS t(doc);
+    result: |
+      | doc                                                  | CAST(PARSE_JSON(doc) AS ROW<...>) |
+      |------------------------------------------------------|-----------------------------------|
+      | {"order_id": 17, "items": [{"sku": "A1", "qty": 2}]} | ([(2, A1)], 17)                   |
