@@ -313,8 +313,8 @@ public class DeduplicateTestPrograms {
     public static final TableTestProgram RETRACT_INPUT =
             TableTestProgram.of(
                             "deduplicate-retract-input",
-                            "on retract input partitioned by its upsert key, an update "
-                                    + "replaces the kept row")
+                            "on retract input partitioned by its upsert key, the planner drops "
+                                    + "the -U before the PTF, so every change is forwarded as is")
                     .setupTableSource(
                             SourceTestStep.newBuilder("customers_cdc")
                                     .addSchema(
