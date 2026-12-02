@@ -132,6 +132,9 @@ jobs:
 
         echo "Installing required software for netty-tcnative"
         sudo apt-get install -y bc libapr1
+        # netty-tcnative-dynamic links against libssl.so.1.0.0
+        wget http://security.ubuntu.com/ubuntu/pool/main/o/openssl1.0/libssl1.0.0_1.0.2n-1ubuntu5.13_amd64.deb
+        sudo apt install ./libssl1.0.0_*.deb
       displayName: Prepare E2E run
       condition: not(eq(variables['SKIP'], '1'))
     - script: ${{parameters.environment}} PROFILE="$PROFILE -Dfast -Pskip-webui-build" ./tools/ci/compile_ci.sh
