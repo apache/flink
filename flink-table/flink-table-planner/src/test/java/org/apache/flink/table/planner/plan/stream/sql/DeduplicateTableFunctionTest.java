@@ -64,6 +64,18 @@ class DeduplicateTableFunctionTest extends TableTestBase {
     }
 
     @Test
+    void testUpsertInputPartitionedByPrimaryKey() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE customers_cdc (customer_id STRING PRIMARY KEY NOT ENFORCED, "
+                                + "city STRING) "
+                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D')");
+        verifyPlan(
+                "SELECT * FROM DEDUPLICATE("
+                        + "input => TABLE customers_cdc PARTITION BY customer_id, keep => 'last')");
+    }
+
+    @Test
     void testRetractingConsumer() {
         verifyPlan(
                 "SELECT event, COUNT(*) AS users FROM DEDUPLICATE("

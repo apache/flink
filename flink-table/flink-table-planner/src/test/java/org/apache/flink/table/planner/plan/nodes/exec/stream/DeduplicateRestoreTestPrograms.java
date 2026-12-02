@@ -18,10 +18,12 @@
 
 package org.apache.flink.table.planner.plan.nodes.exec.stream;
 
+import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.test.program.SinkTestStep;
 import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
+import org.apache.flink.types.RowKind;
 
 /** {@link TableTestProgram} definitions for restore tests of the DEDUPLICATE PTF. */
 public class DeduplicateRestoreTestPrograms {
@@ -99,5 +101,50 @@ public class DeduplicateRestoreTestPrograms {
                                     + "input => TABLE customer_changes PARTITION BY customer_id, "
                                     + "keep => 'first', "
                                     + "sequence_by => DESCRIPTOR(lsn))")
+                    .build();
+
+    public static final TableTestProgram RETRACT_INPUT_RESTORE =
+            TableTestProgram.of(
+                            "deduplicate-retract-input-restore",
+                            "the live rows and arrival positions of a key survive a restore, so "
+                                    + "a row arriving after it replaces the current row, and "
+                                    + "retractions fall back to the rows from before it")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "balance INT")
+                                    .addMode(ChangelogMode.all())
+                                    .producedBeforeRestore(
+                                            Row.ofKind(RowKind.INSERT, "c1", "a1", 10),
+                                            Row.ofKind(RowKind.INSERT, "c1", "a2", 20),
+                                            Row.ofKind(RowKind.INSERT, "c2", "b1", 5))
+                                    .producedAfterRestore(
+                                            Row.ofKind(RowKind.INSERT, "c1", "a3", 30),
+                                            Row.ofKind(RowKind.DELETE, "c1", "a3", 30),
+                                            Row.ofKind(RowKind.DELETE, "c1", "a2", 20),
+                                            Row.ofKind(RowKind.INSERT, "c2", "b2", 6),
+                                            Row.ofKind(RowKind.DELETE, "c2", "b1", 5))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "account_id STRING",
+                                            "balance INT")
+                                    .addOption("sink-changelog-mode-enforced", "I,UA,D")
+                                    .consumedBeforeRestore(
+                                            "+I[c1, a1, 10]", "+U[c1, a2, 20]", "+I[c2, b1, 5]")
+                                    .consumedAfterRestore(
+                                            "+U[c1, a3, 30]",
+                                            "+U[c1, a2, 20]",
+                                            "+U[c1, a1, 10]",
+                                            "+U[c2, b2, 6]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE accounts PARTITION BY customer_id, "
+                                    + "keep => 'last')")
                     .build();
 }
