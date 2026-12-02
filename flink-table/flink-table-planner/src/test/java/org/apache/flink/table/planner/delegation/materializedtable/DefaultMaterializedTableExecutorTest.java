@@ -41,6 +41,7 @@ import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogBaseTable;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.CatalogMaterializedTable;
+import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshMode;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshStatus;
 import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.FunctionCatalog;
@@ -646,6 +647,56 @@ class DefaultMaterializedTableExecutorTest {
             assertThat(job.isCancelRequested()).isTrue();
             assertThat(getMaterializedTable().getRefreshStatus())
                     .isEqualTo(RefreshStatus.SUSPENDED);
+        }
+
+        @Test
+        void materializeIntoConvertsARegularTable() throws Exception {
+            final ScriptedJobSubmitter jobSubmitter =
+                    new ScriptedJobSubmitter(new JobClientMock(new JobID(), JobStatus.RUNNING));
+            final TableEnvironment tableEnv = createTableEnvironment(jobSubmitter);
+            tableEnv.executeSql(
+                    "CREATE TABLE my_mt (k INT, v BIGINT) WITH ('connector' = 'values')");
+
+            tableEnv.from("datagen_source")
+                    .materializeInto(
+                            "my_mt",
+                            MaterializedTableDescriptor.newBuilder()
+                                    .option("connector", "values")
+                                    .freshness(Duration.ofSeconds(30))
+                                    .continuousRefresh()
+                                    .build())
+                    .execute();
+
+            final CatalogMaterializedTable converted = getMaterializedTable();
+            assertThat(converted.getRefreshMode()).isEqualTo(RefreshMode.CONTINUOUS);
+            assertThat(converted.getRefreshStatus()).isEqualTo(RefreshStatus.ACTIVATED);
+            assertThat(jobSubmitter.submissions).isEqualTo(1);
+        }
+
+        @Test
+        void materializeIntoKeepsARegularTableWhenFullRefreshHasNoScheduler() throws Exception {
+            final ScriptedJobSubmitter jobSubmitter = new ScriptedJobSubmitter();
+            final TableEnvironment tableEnv = createTableEnvironment(jobSubmitter);
+            tableEnv.executeSql(
+                    "CREATE TABLE my_mt (k INT, v BIGINT) WITH ('connector' = 'values')");
+
+            assertThatThrownBy(
+                            () ->
+                                    tableEnv.from("datagen_source")
+                                            .materializeInto(
+                                                    "my_mt",
+                                                    MaterializedTableDescriptor.newBuilder()
+                                                            .option("connector", "values")
+                                                            .freshness(Duration.ofSeconds(30))
+                                                            .fullRefresh()
+                                                            .build())
+                                            .execute())
+                    .isInstanceOf(TableException.class)
+                    .hasMessage(
+                            "The workflow scheduler must be configured when converting a table to a materialized table in full refresh mode.");
+            assertThat(catalog.getTable(new ObjectPath(DATABASE, "my_mt")).getTableKind())
+                    .isEqualTo(CatalogBaseTable.TableKind.TABLE);
+            assertThat(jobSubmitter.submissions).isZero();
         }
     }
 

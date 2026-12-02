@@ -51,8 +51,8 @@ public final class CreateMode {
      * This is the default, used by {@link MaterializedPipeline#execute()}. See there for what an
      * existing materialized table keeps.
      *
-     * <p>Fails with a {@link ValidationException} if a regular table, a view, or a temporary table
-     * or view exists at the path.
+     * <p>Fails with a {@link ValidationException} if a regular table exists at the path and
+     * conversion is not enabled, or if a view, or a temporary table or view exists at the path.
      *
      * <p>Equivalent to {@code CREATE OR ALTER MATERIALIZED TABLE}.
      */

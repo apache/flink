@@ -469,8 +469,20 @@ class MaterializedTableTableApiITCase {
                 .containsExactly(
                         "Could not execute CreateTable in path `test_catalog`.`test_db`.`existing_view`",
                         "Table (or view) test_db.existing_view already exists in Catalog test_catalog.");
-        // A view under createOrAlter() is rejected by the factory. The regular-table case is
-        // rejected before planning and covered in MaterializedPipelineImplTest.
+        assertThatThrownBy(
+                        () ->
+                                usersShopsQuery()
+                                        .materializeInto("existing_table")
+                                        .execute(CreateMode.createOrAlter()))
+                .isInstanceOf(ValidationException.class)
+                .extracting(FlinkAssertions::chainOfCauses, FlinkAssertions.STREAM_THROWABLE)
+                .extracting(Throwable::getMessage)
+                .containsExactly(
+                        "The table 'test_catalog.test_db.existing_table' is a regular table. To"
+                                + " convert it into a materialized table, set"
+                                + " 'table.materialized-table.conversion-from-table.enabled' to"
+                                + " true in config.yaml or in the configuration the session is"
+                                + " created with. Setting it in a running session has no effect.");
         assertThatThrownBy(
                         () ->
                                 usersShopsQuery()
