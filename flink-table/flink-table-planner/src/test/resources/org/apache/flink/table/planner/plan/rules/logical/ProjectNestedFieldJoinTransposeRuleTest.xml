@@ -60,6 +60,31 @@ LogicalProject(l3=[$1], y=[$2], z=[$3], city=[$5])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testExistsNestedConditionOnBothSides">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE EXISTS (SELECT 1 FROM R WHERE R.info.zip = L.nested.`value`)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$1.name])
++- LogicalFilter(condition=[EXISTS({
+LogicalFilter(condition=[=($1.zip, $cor0.nested.value)])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+})], variablesSet=[[$cor0]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(name=[$0])
++- LogicalJoin(condition=[=($2, $1)], joinType=[semi])
+   :- LogicalProject($f1=[$1.name], $f2=[$1.value])
+   :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalProject($f1=[$1.zip])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testFullOuterJoinNotNullNestedLeafInCondition">
     <Resource name="sql">
       <![CDATA[SELECT L.nested.name FROM L FULL JOIN RNN ON L.nested.name = RNN.info.city]]>
@@ -155,6 +180,56 @@ LogicalProject(name=[$1])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testNotExistsNestedConditionOnBothSides">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE NOT EXISTS (SELECT 1 FROM R WHERE R.info.zip = L.nested.`value`)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$1.name])
++- LogicalFilter(condition=[NOT(EXISTS({
+LogicalFilter(condition=[=($1.zip, $cor0.nested.value)])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+}))], variablesSet=[[$cor0]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(name=[$0])
++- LogicalJoin(condition=[=($2, $1)], joinType=[anti])
+   :- LogicalProject($f1=[$1.name], $f2=[$1.value])
+   :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalProject($f1=[$1.zip])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testNotInNestedCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE L.nested.`value` NOT IN (SELECT R.info.zip FROM R)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$1.name])
++- LogicalFilter(condition=[NOT(IN($1.value, {
+LogicalProject(zip=[$1.zip])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+}))])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(name=[$0])
++- LogicalJoin(condition=[OR(IS NULL($1), IS NULL($2), =($1, $2))], joinType=[anti])
+   :- LogicalProject($f1=[$1.name], $f2=[$1.value])
+   :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalProject(zip=[$1.zip])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testNotNullLeafOfNullableStructInCondition">
     <Resource name="sql">
       <![CDATA[SELECT LNN.id, R.id FROM LNN LEFT JOIN R ON LNN.id = R.id AND LNN.nested.v IS NULL]]>
@@ -203,7 +278,57 @@ LogicalProject(name=[$1], name0=[$4])
 ]]>
     </Resource>
   </TestCase>
-  <TestCase name="testSemiJoinNotTransposed">
+  <TestCase name="testSemiJoinLeafOnlyInCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.id FROM L WHERE L.nested.`value` IN (SELECT R.info.zip FROM R)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0])
++- LogicalFilter(condition=[IN($1.value, {
+LogicalProject(zip=[$1.zip])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+})])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(id=[$0])
++- LogicalJoin(condition=[=($1, $2)], joinType=[semi])
+   :- LogicalProject(id=[$0], $f2=[$1.value])
+   :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalProject(zip=[$1.zip])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testSemiJoinNestedCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE L.nested.`value` IN (SELECT R.info.zip FROM R)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$1.name])
++- LogicalFilter(condition=[IN($1.value, {
+LogicalProject(zip=[$1.zip])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+})])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(name=[$0])
++- LogicalJoin(condition=[=($1, $2)], joinType=[semi])
+   :- LogicalProject($f1=[$1.name], $f2=[$1.value])
+   :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalProject(zip=[$1.zip])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testSemiJoinNestedProjection">
     <Resource name="sql">
       <![CDATA[SELECT L.nested.name FROM L WHERE L.id IN (SELECT R.id FROM R)]]>
     </Resource>
@@ -219,9 +344,10 @@ LogicalProject(id=[$0])
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-LogicalProject(name=[$1.name])
+LogicalProject(name=[$1])
 +- LogicalJoin(condition=[=($0, $2)], joinType=[semi])
-   :- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   :- LogicalProject(id=[$0], $f1=[$1.name])
+   :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
    +- LogicalProject(id=[$0])
       +- LogicalTableScan(table=[[default_catalog, default_database, R]])
 ]]>

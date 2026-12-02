@@ -35,8 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Checks the results of queries whose nested field accesses are pushed through operators: joins
  * with {@code ProjectNestedFieldJoinTransposeRule} and filters with {@code
  * ProjectNestedFieldFilterTransposeRule}. The plans and the typing are covered by plan and unit
- * tests; this test is about the results at runtime, in particular with NULL structs and outer
- * joins.
+ * tests; this test is about the results at runtime, in particular with NULL structs, outer joins,
+ * and semi and anti joins.
  */
 class NestedFieldProjectionITCase extends StreamingTestBase {
 
@@ -206,6 +206,59 @@ class NestedFieldProjectionITCase extends StreamingTestBase {
                 "SELECT L.id, RNN.info.city AS city FROM L LEFT JOIN RNN ON L.id = RNN.id "
                         + "WHERE RNN.info.zip IS NULL";
         assertThat(collect(query)).containsExactlyInAnyOrder("+I[2, null]");
+    }
+
+    @Test
+    void testInWithNullStructs() throws Exception {
+        createNullStructTables();
+        final String query =
+                "SELECT LNull.id, LNull.nested.name AS name FROM LNull "
+                        + "WHERE LNull.nested.`value` IN (SELECT RNull.info.zip FROM RNull)";
+
+        assertStructsNotInJoin(query, "nested", "info");
+        assertThat(collect(query)).containsExactlyInAnyOrder("+I[1, alice]");
+    }
+
+    @Test
+    void testNotInWithNullStructs() throws Exception {
+        // the leaves of 3 and 4 are NULL, so NOT IN is unknown for them and drops them
+        createNullStructTables();
+        final String query =
+                "SELECT LNull.id, LNull.nested.name AS name FROM LNull "
+                        + "WHERE LNull.nested.`value` NOT IN "
+                        + "(SELECT RNull.info.zip FROM RNull WHERE RNull.id <> 2)";
+
+        assertStructsNotInJoin(query, "nested", "info");
+        assertThat(collect(query)).containsExactlyInAnyOrder("+I[2, bob]");
+    }
+
+    @Test
+    void testNotExistsWithNullStructs() throws Exception {
+        createNullStructTables();
+        final String query =
+                "SELECT LNull.id, LNull.nested.name AS name FROM LNull WHERE NOT EXISTS "
+                        + "(SELECT 1 FROM RNull WHERE RNull.info.zip = LNull.nested.`value`)";
+
+        assertStructsNotInJoin(query, "nested", "info");
+        assertThat(collect(query))
+                .containsExactlyInAnyOrder("+I[2, bob]", "+I[3, null]", "+I[4, dave]");
+    }
+
+    /** Tables for semi and anti joins, with a NULL struct and a NULL leaf. */
+    private void createNullStructTables() {
+        createTable(
+                "LNull",
+                "id int, nested row<name string, `value` int>",
+                Row.of(1, Row.of("alice", 10)),
+                Row.of(2, Row.of("bob", 20)),
+                Row.of(3, null),
+                Row.of(4, Row.of("dave", null)));
+        createTable(
+                "RNull",
+                "id int, info row<city string, zip int>",
+                Row.of(1, Row.of("paris", 10)),
+                Row.of(2, null),
+                Row.of(3, Row.of("rome", 30)));
     }
 
     private void createTable(String name, String columns, Row... rows) {

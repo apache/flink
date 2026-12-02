@@ -56,6 +56,8 @@ class ProjectNestedFieldJoinTransposeRuleTest extends TableTestBase {
                                 .add(
                                         RuleSets.ofList(
                                                 ProjectNestedFieldJoinTransposeRule.INSTANCE,
+                                                // prunes the columns of semi/anti join inputs
+                                                ProjectSemiAntiJoinTransposeRule.INSTANCE,
                                                 FlinkProjectMergeRule.INSTANCE,
                                                 CoreRules.PROJECT_REMOVE,
                                                 // folds IS NULL on a NOT NULL reference, which
@@ -154,7 +156,44 @@ class ProjectNestedFieldJoinTransposeRuleTest extends TableTestBase {
     }
 
     @Test
-    void testSemiJoinNotTransposed() {
+    void testSemiJoinNestedProjection() {
+        // Both inputs have a column `id`. The rule must not confuse them, although the semi join
+        // output has no right columns that would give the right one a unique name.
         util.verifyRelPlan("SELECT L.nested.name FROM L WHERE L.id IN (SELECT R.id FROM R)");
+    }
+
+    @Test
+    void testSemiJoinNestedCondition() {
+        util.verifyRelPlan(
+                "SELECT L.nested.name FROM L WHERE L.nested.`value` IN (SELECT R.info.zip FROM R)");
+    }
+
+    @Test
+    void testSemiJoinLeafOnlyInCondition() {
+        util.verifyRelPlan(
+                "SELECT L.id FROM L WHERE L.nested.`value` IN (SELECT R.info.zip FROM R)");
+    }
+
+    @Test
+    void testExistsNestedConditionOnBothSides() {
+        // decorrelation projects the leaves of the correlation condition below the semi join
+        util.verifyRelPlan(
+                "SELECT L.nested.name FROM L WHERE EXISTS "
+                        + "(SELECT 1 FROM R WHERE R.info.zip = L.nested.`value`)");
+    }
+
+    @Test
+    void testNotExistsNestedConditionOnBothSides() {
+        util.verifyRelPlan(
+                "SELECT L.nested.name FROM L WHERE NOT EXISTS "
+                        + "(SELECT 1 FROM R WHERE R.info.zip = L.nested.`value`)");
+    }
+
+    @Test
+    void testNotInNestedCondition() {
+        // a null-aware anti join, whose condition also matches if a side is NULL
+        util.verifyRelPlan(
+                "SELECT L.nested.name FROM L "
+                        + "WHERE L.nested.`value` NOT IN (SELECT R.info.zip FROM R)");
     }
 }

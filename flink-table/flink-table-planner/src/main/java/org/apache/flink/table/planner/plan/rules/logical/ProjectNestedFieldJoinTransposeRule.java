@@ -69,7 +69,8 @@ import org.immutables.value.Value;
  * has fired, the join inputs contain flat columns instead of such ROW columns, so it does not match
  * again, and the HEP planner reaches a fixpoint.
  *
- * <p>SEMI and ANTI joins are not supported.
+ * <p>The rule also supports SEMI and ANTI joins. Their output has only the left columns, so the
+ * project reads only left columns, while the condition reads both inputs.
  */
 @Value.Enclosing
 public class ProjectNestedFieldJoinTransposeRule
@@ -86,14 +87,14 @@ public class ProjectNestedFieldJoinTransposeRule
 
     @Override
     public boolean matches(RelOptRuleCall call) {
-        final Join join = call.rel(1);
-        // TODO: FLINK-41648 - support SEMI and ANTI joins
-        if (!join.getJoinType().projectsRight()) {
-            return false;
-        }
         final Project project = call.rel(0);
+        final Join join = call.rel(1);
         return NestedProjectionUtil.hasPrunableNestedLeaf(
-                project.getProjects(), join.getCondition(), join.getRowType());
+                project.getProjects(),
+                join.getCondition(),
+                join.getLeft().getRowType(),
+                join.getRight().getRowType(),
+                join.getCluster().getTypeFactory());
     }
 
     @Override
@@ -106,7 +107,6 @@ public class ProjectNestedFieldJoinTransposeRule
                 NestedProjectionUtil.rewriteForJoin(
                         project.getProjects(),
                         join.getCondition(),
-                        join.getRowType(),
                         join.getLeft().getRowType(),
                         join.getRight().getRowType(),
                         join.getJoinType().generatesNullsOnLeft(),
