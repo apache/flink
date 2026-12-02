@@ -57,6 +57,50 @@ ProcessTableFunction(invocation=[TO_CHANGELOG(TABLE(#0), DEFAULT(), MAP(_UTF-16L
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testMetadataWithFullDeletes">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM TO_CHANGELOG(input => TABLE orders PARTITION BY id, op => DESCRIPTOR(op), op_mapping => MAP['INSERT, UPDATE_AFTER', 'u', 'DELETE', 'd'], produces_full_deletes => false)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], op=[$1], name=[$2], headers=[$3])
++- LogicalTableFunctionScan(invocation=[TO_CHANGELOG(TABLE(#0) PARTITION BY($0), DESCRIPTOR(_UTF-16LE'op'), MAP(_UTF-16LE'INSERT, UPDATE_AFTER':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'u', _UTF-16LE'DELETE':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'd'), false, DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) id, VARCHAR(2147483647) op, VARCHAR(2147483647) name, (VARBINARY(2147483647), VARBINARY(2147483647)) MAP headers)])
+   +- LogicalProject(id=[$0], name=[$1], headers=[$2])
+      +- LogicalProject(id=[$0], name=[$1], headers=[$2])
+         +- LogicalTableScan(table=[[default_catalog, default_database, orders, metadata=[headers]]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[TO_CHANGELOG(TABLE(#0) PARTITION BY($0), DESCRIPTOR(_UTF-16LE'op'), MAP(_UTF-16LE'INSERT, UPDATE_AFTER':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'u', _UTF-16LE'DELETE':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'd'), false, DEFAULT(), DEFAULT())], uid=[TO_CHANGELOG], select=[id,op,name,headers], rowType=[RecordType(VARCHAR(2147483647) id, VARCHAR(2147483647) op, VARCHAR(2147483647) name, (VARBINARY(2147483647), VARBINARY(2147483647)) MAP headers)], changelogMode=[I])
++- Exchange(distribution=[hash[id]], changelogMode=[I,UA,D])
+   +- ChangelogNormalize(key=[id], changelogMode=[I,UA,D])
+      +- Exchange(distribution=[hash[id]], changelogMode=[I,UA,D])
+         +- TableSourceScan(table=[[default_catalog, default_database, orders, metadata=[headers]]], fields=[id, name, headers], changelogMode=[I,UA,D])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testMetadataWithKeyOnlyDeletes">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM TO_CHANGELOG(input => TABLE orders PARTITION BY id, op => DESCRIPTOR(op), op_mapping => MAP['INSERT, UPDATE_AFTER', 'u', 'DELETE', 'd'], produces_full_deletes => false)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], op=[$1], name=[$2], headers=[$3])
++- LogicalTableFunctionScan(invocation=[TO_CHANGELOG(TABLE(#0) PARTITION BY($0), DESCRIPTOR(_UTF-16LE'op'), MAP(_UTF-16LE'INSERT, UPDATE_AFTER':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'u', _UTF-16LE'DELETE':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'd'), false, DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) id, VARCHAR(2147483647) op, VARCHAR(2147483647) name, (VARBINARY(2147483647), VARBINARY(2147483647)) MAP headers)])
+   +- LogicalProject(id=[$0], name=[$1], headers=[$2])
+      +- LogicalProject(id=[$0], name=[$1], headers=[$2])
+         +- LogicalTableScan(table=[[default_catalog, default_database, orders, metadata=[headers]]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[TO_CHANGELOG(TABLE(#0) PARTITION BY($0), DESCRIPTOR(_UTF-16LE'op'), MAP(_UTF-16LE'INSERT, UPDATE_AFTER':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'u', _UTF-16LE'DELETE':VARCHAR(20) CHARACTER SET "UTF-16LE", _UTF-16LE'd'), false, DEFAULT(), DEFAULT())], uid=[TO_CHANGELOG], select=[id,op,name,headers], rowType=[RecordType(VARCHAR(2147483647) id, VARCHAR(2147483647) op, VARCHAR(2147483647) name, (VARBINARY(2147483647), VARBINARY(2147483647)) MAP headers)], changelogMode=[I])
++- Exchange(distribution=[hash[id]], changelogMode=[I,UA,PD])
+   +- TableSourceScan(table=[[default_catalog, default_database, orders, metadata=[headers]]], fields=[id, name, headers], changelogMode=[I,UA,PD])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testNonKeyFilterWithDeletes">
     <Resource name="sql">
       <![CDATA[SELECT * FROM TO_CHANGELOG(input => TABLE a_names, op => DESCRIPTOR(op), op_mapping => MAP['INSERT,UPDATE_AFTER', 'C', 'DELETE', 'D'], produces_full_deletes => false)]]>

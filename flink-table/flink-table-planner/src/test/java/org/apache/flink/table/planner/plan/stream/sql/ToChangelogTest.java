@@ -227,6 +227,48 @@ public class ToChangelogTest extends TableTestBase {
     }
 
     @Test
+    void testMetadataWithKeyOnlyDeletes() {
+        createOrdersWithHeaders(true);
+        util.verifyRelPlan(
+                "SELECT * FROM TO_CHANGELOG("
+                        + "input => TABLE orders PARTITION BY id, "
+                        + "op => DESCRIPTOR(op), "
+                        + "op_mapping => MAP['INSERT, UPDATE_AFTER', 'u', 'DELETE', 'd'], "
+                        + "produces_full_deletes => false)",
+                CHANGELOG_MODE);
+    }
+
+    @Test
+    void testMetadataWithFullDeletes() {
+        createOrdersWithHeaders(false);
+        util.verifyRelPlan(
+                "SELECT * FROM TO_CHANGELOG("
+                        + "input => TABLE orders PARTITION BY id, "
+                        + "op => DESCRIPTOR(op), "
+                        + "op_mapping => MAP['INSERT, UPDATE_AFTER', 'u', 'DELETE', 'd'], "
+                        + "produces_full_deletes => false)",
+                CHANGELOG_MODE);
+    }
+
+    private void createOrdersWithHeaders(final boolean keyOnlyDeletes) {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE orders ("
+                                + "  id STRING,"
+                                + "  name STRING,"
+                                + "  headers MAP<BYTES, BYTES> METADATA,"
+                                + "  PRIMARY KEY (id) NOT ENFORCED"
+                                + ") WITH ("
+                                + "  'connector' = 'values',"
+                                + "  'changelog-mode' = 'I,UA,D',"
+                                + "  'source.produces-delete-by-key' = '"
+                                + keyOnlyDeletes
+                                + "',"
+                                + "  'readable-metadata' = '\"headers:MAP<BYTES, BYTES>\"'"
+                                + ")");
+    }
+
+    @Test
     void testTimeAttributesNotForwarded() {
         util.tableEnv()
                 .executeSql(
