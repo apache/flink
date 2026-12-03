@@ -262,18 +262,18 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
     }
 
     /**
-     * Returns whether row {@code a} is kept over row {@code b}, with the arrival position breaking
-     * ties.
+     * Returns whether row {@code a} is kept over row {@code b}, by their {@code sequence_by} values
+     * or else by their arrival positions.
      */
     private boolean wins(
             final RowData a,
             final long arrivalPositionA,
             final RowData b,
             final long arrivalPositionB) {
-        int order = sequenceComparator == null ? 0 : sequenceComparator.compare(a, b);
-        if (order == 0) {
-            order = Long.compare(arrivalPositionA, arrivalPositionB);
-        }
+        final int order =
+                hasSequenceBy
+                        ? sequenceComparator.compare(a, b)
+                        : Long.compare(arrivalPositionA, arrivalPositionB);
         return keepMode == Keep.LAST ? order > 0 : order < 0;
     }
 
