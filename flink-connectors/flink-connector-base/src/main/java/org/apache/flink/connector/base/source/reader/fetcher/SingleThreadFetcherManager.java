@@ -106,7 +106,7 @@ public class SingleThreadFetcherManager<E, SplitT extends SourceSplit>
         // Keep the single fetcher (and its SplitReader) available for later split assignments.
         // Once the source confirms that there will be no more splits, normal idle cleanup allows
         // the reader to terminate and release the underlying resources.
-        return noMoreSplitsAssignment && super.maybeShutdownFinishedFetchers();
+        return noMoreSplitsAssignment && maybeShutdownFinishedFetchers();
     }
 
     @Override
