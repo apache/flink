@@ -66,6 +66,9 @@ class JsonPathSpecTest {
                 "$.arr[1][0]",
                 "$.s[0]",
                 "$.a.b[5]",
+                // an index equal to the length, strict and lax
+                "$.a.b[2]",
+                "lax $[2]",
                 // a key on an array
                 "$.a.b.c",
                 // quoted names, with escapes
