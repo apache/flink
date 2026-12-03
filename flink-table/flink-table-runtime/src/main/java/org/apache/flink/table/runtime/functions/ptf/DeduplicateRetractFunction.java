@@ -51,7 +51,8 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * have several live rows. The {@code liveRows} state counts each live row and stamps it with its
  * arrival position. The {@code current} state holds the current row, its arrival position, and the
  * arrival position of the key's last record. When the current row is retracted, the next one is
- * found among the live rows.
+ * found among the live rows. With {@code sequence_by}, its values order the rows, so neither state
+ * holds arrival positions.
  */
 @Internal
 public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
@@ -74,12 +75,15 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
 
     private final @Nullable SequenceComparator sequenceComparator;
 
+    private final boolean hasSequenceBy;
+
     private final int inputArity;
 
     DeduplicateRetractFunction(final SpecializedContext context) {
         super(context, retractState(context));
         this.keepMode = DeduplicateDefinition.keep(context.getCallContext());
         this.sequenceComparator = DeduplicateUtils.sequenceComparator(context);
+        this.hasSequenceBy = sequenceComparator != null;
         this.inputArity = DataType.getFieldCount(inputRowType(context));
     }
 
@@ -104,14 +108,48 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         final BinaryRowData row = toBinaryRow(input);
         row.setRowKind(RowKind.INSERT);
         final RowData currentEntry = current.getValue();
-        if (kind == RowKind.INSERT || kind == RowKind.UPDATE_AFTER) {
-            add(liveRows, current, row, currentEntry);
-        } else {
+        if (kind != RowKind.INSERT && kind != RowKind.UPDATE_AFTER) {
             retract(liveRows, current, row, currentEntry);
+        } else if (hasSequenceBy) {
+            addBySequence(liveRows, current, row, currentEntry);
+        } else {
+            addByArrival(liveRows, current, row, currentEntry);
         }
     }
 
-    private void add(
+    /** The incoming row is the newest, so a tie of the sequence values is decided by keep. */
+    private void addBySequence(
+            final MapView<RowData, RowData> liveRows,
+            final ValueView<RowData> current,
+            final BinaryRowData row,
+            @Nullable final RowData currentEntry)
+            throws Exception {
+        final RowData liveRowEntry = liveRows.get(row);
+        final long count = liveRowEntry == null ? 1L : liveRowEntry.getLong(COUNT) + 1;
+        final BinaryRowData stateRow = copyForState(row);
+        liveRows.put(stateRow, GenericRowData.of(count));
+
+        if (currentEntry == null) {
+            // No live row outlives the current row, so this is the only live row.
+            current.setValue(GenericRowData.of(stateRow));
+            emitStateRow(RowKind.INSERT, stateRow);
+            return;
+        }
+        final RowData currentRow = currentEntry.getRow(ROW, inputArity);
+        if (!row.equals(currentRow)
+                && DeduplicateUtils.replaces(
+                        keepMode, sequenceComparator.compare(row, currentRow))) {
+            current.setValue(GenericRowData.of(stateRow));
+            if (isUpdateBeforeEmitted) {
+                emitStateRow(RowKind.UPDATE_BEFORE, currentRow);
+            }
+            emitStateRow(RowKind.UPDATE_AFTER, stateRow);
+        } else if (isTtlEnabled) {
+            current.setValue(currentEntry);
+        }
+    }
+
+    private void addByArrival(
             final MapView<RowData, RowData> liveRows,
             final ValueView<RowData> current,
             final BinaryRowData row,
@@ -165,7 +203,9 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         if (count > 1) {
             liveRows.put(
                     copyForState(row),
-                    GenericRowData.of(count - 1, liveRowEntry.getLong(ARRIVAL_POSITION)));
+                    hasSequenceBy
+                            ? GenericRowData.of(count - 1)
+                            : GenericRowData.of(count - 1, liveRowEntry.getLong(ARRIVAL_POSITION)));
         } else if (count == 1) {
             liveRows.remove(row);
         }
@@ -177,7 +217,10 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         }
     }
 
-    /** Makes the best live row the current row, in place of the retracted one. */
+    /**
+     * Makes the best live row the current row, in place of the retracted one. With {@code
+     * sequence_by}, any of the tied best rows is taken.
+     */
     private void selectCurrent(
             final MapView<RowData, RowData> liveRows,
             final ValueView<RowData> current,
@@ -186,7 +229,8 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         RowData next = null;
         long nextArrivalPosition = 0L;
         for (final Map.Entry<RowData, RowData> candidate : liveRows.entries()) {
-            final long candidateArrivalPosition = candidate.getValue().getLong(ARRIVAL_POSITION);
+            final long candidateArrivalPosition =
+                    hasSequenceBy ? 0L : candidate.getValue().getLong(ARRIVAL_POSITION);
             if (next == null
                     || wins(
                             candidate.getKey(),
@@ -205,8 +249,12 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         }
         final BinaryRowData nextRow = ((BinaryRowData) next).copy();
         current.setValue(
-                GenericRowData.of(
-                        nextRow, nextArrivalPosition, currentEntry.getLong(LAST_ARRIVAL_POSITION)));
+                hasSequenceBy
+                        ? GenericRowData.of(nextRow)
+                        : GenericRowData.of(
+                                nextRow,
+                                nextArrivalPosition,
+                                currentEntry.getLong(LAST_ARRIVAL_POSITION)));
         if (isUpdateBeforeEmitted) {
             emitStateRow(RowKind.UPDATE_BEFORE, previous);
         }
@@ -234,15 +282,22 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         final DataType rowType = inputRowType(context);
         final Duration ttl =
                 CallContextUtils.getStateTtl(context.getCallContext(), ARG_STATE_TTL).orElse(null);
+        final boolean hasSequenceBy =
+                DeduplicateDefinition.sequenceByOutputIndices(context.getCallContext()).length > 0;
         final DataType liveRowType =
-                DataTypes.ROW(
-                        DataTypes.FIELD("count", DataTypes.BIGINT().notNull()),
-                        DataTypes.FIELD("arrival_position", DataTypes.BIGINT().notNull()));
+                hasSequenceBy
+                        ? DataTypes.ROW(DataTypes.FIELD("count", DataTypes.BIGINT().notNull()))
+                        : DataTypes.ROW(
+                                DataTypes.FIELD("count", DataTypes.BIGINT().notNull()),
+                                DataTypes.FIELD("arrival_position", DataTypes.BIGINT().notNull()));
         final DataType currentType =
-                DataTypes.ROW(
-                        DataTypes.FIELD("row", rowType.notNull()),
-                        DataTypes.FIELD("arrival_position", DataTypes.BIGINT().notNull()),
-                        DataTypes.FIELD("last_arrival_position", DataTypes.BIGINT().notNull()));
+                hasSequenceBy
+                        ? DataTypes.ROW(DataTypes.FIELD("row", rowType.notNull()))
+                        : DataTypes.ROW(
+                                DataTypes.FIELD("row", rowType.notNull()),
+                                DataTypes.FIELD("arrival_position", DataTypes.BIGINT().notNull()),
+                                DataTypes.FIELD(
+                                        "last_arrival_position", DataTypes.BIGINT().notNull()));
         return internalState(
                 stateEntry(LIVE_ROWS_STATE, MapView.newMapViewDataType(rowType, liveRowType), ttl),
                 stateEntry(CURRENT_STATE, ValueView.newValueViewDataType(currentType), ttl));

@@ -117,7 +117,7 @@ The first record of a key is emitted as `+I`. A record that replaces the kept on
 On updating input, such as a CDC table, `DEDUPLICATE` keeps the first or the last of the rows each key has right now, as a batch query on the table would.
 
 - **One row per key.** If each key has at most one row, for example when a CDC table is partitioned by its primary key, the result is that row. An update always replaces it, so `keep` and `sequence_by` don't change the result.
-- **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place, while the kept row is retained as long as its key gets records.
+- **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `sequence_by`, if several rows tie for the next best, any of them can take its place. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place, while the kept row is retained as long as its key gets records.
 
 To discard versions of a row that arrive out of order, deduplicate the change events as an append-only table, as in [Order by a column](#order-by-a-column).
 
