@@ -96,7 +96,7 @@ SELECT * FROM DEDUPLICATE(
 | `keep` | No | `'first'` (default) keeps the earliest arrival or the lowest `sequence_by` value, `'last'` keeps the latest arrival or the highest. Must be a literal. Arrival order is not deterministic across reruns, use `sequence_by` for a repeatable result. |
 | `sequence_by` | No | One or more columns that order the records of a key instead of their arrival, ascending, with strings and binaries compared lexicographically. The first column decides, later columns break ties, and `NULL` orders below every other value. On a tie, the later arrival wins for `'last'` and the earlier one for `'first'`. Columns must be of a type that `ORDER BY` supports, and not part of `PARTITION BY`. |
 | `state_ttl` | No | How long the state of an idle key is retained, as an `INTERVAL` literal. Defaults to `table.exec.state.ttl`, and `INTERVAL '0' SECOND` disables expiry. A key that expired is emitted again with its next record. |
-| `on_time` | No | A time attribute to forward as a `rowtime` column. Only with `keep => 'first'` and no `sequence_by`. See [Keep time attributes](#keep-time-attributes). |
+| `on_time` | No | A time attribute to forward as a `rowtime` column. Only on append-only input with `keep => 'first'` and no `sequence_by`. See [Keep time attributes](#keep-time-attributes). |
 | `uid` | No | A unique identifier for the PTF invocation. Defaults to `DEDUPLICATE`. Can be omitted if the PTF is invoked only once per job. See [Query Evolution with UIDs]({{< ref "docs/dev/table/functions/ptfs" >}}#query-evolution-with-uids). |
 
 
@@ -216,7 +216,7 @@ This query:
 
 #### Keep time attributes
 
-PTFs take an optional [`on_time`]({{< ref "docs/dev/table/functions/ptfs" >}}#time) argument to forward a time attribute: the output gets a `rowtime` column with the time of each row, which event-time operations such as window aggregations can use. For `DEDUPLICATE`, this works when the result only contains inserts, that is with `keep => 'first'` and no `sequence_by`:
+PTFs take an optional [`on_time`]({{< ref "docs/dev/table/functions/ptfs" >}}#time) argument to forward a time attribute: the output gets a `rowtime` column with the time of each row, which event-time operations such as window aggregations can use. For `DEDUPLICATE`, this works when the result only contains inserts, that is on append-only input with `keep => 'first'` and no `sequence_by`:
 
 | `clicks` (`event_id`, `ts`) |
 |:----------------------------|
