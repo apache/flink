@@ -988,6 +988,8 @@ env.sqlQuery("SELECT HashFunction(myField) FROM MyTable")
 
 为了解决这种低效问题，引入了 `AsyncScalarFunction`。与数据库的异步交互意味着单个函数实例可以并发处理多个请求并并发接收响应。这样，等待时间可以与发送其他请求和接收响应重叠。至少，等待时间会分摊到多个请求上。这在大多数情况下会带来更高的流处理吞吐量。
 
+`AsyncScalarFunction` 在流模式和批模式下都可以使用。
+
 {{< img src="/fig/async_io.svg" width="50%" >}}
 
 #### 定义 AsyncScalarFunction
@@ -1076,6 +1078,8 @@ env.sqlQuery("SELECT GetBeverageName(beverageId) FROM Beverages");
 
 #### 错误处理
 用户指示错误的主要方式是调用 `CompletableFuture.completeExceptionally(Throwable)`。同样，如果系统在调用 `eval` 时遇到异常，也会导致错误。当发生错误时，系统会考虑重试策略，该策略由 [`table.exec.async-scalar.retry-strategy`]({{< ref "docs/dev/table/config#table-exec-async-scalar-retry-strategy" >}}) 配置。如果设置为 `NO_RETRY`，作业将失败。如果设置为 `FIXED_DELAY`，将等待 [`table.exec.async-scalar.retry-delay`]({{< ref "docs/dev/table/config#table-exec-async-scalar-retry-delay" >}}) 时间段后重试函数调用。如果已经有 [`table.exec.async-scalar.max-attempts`]({{< ref "docs/dev/table/config#table-exec-async-scalar-max-attempts" >}}) 次失败尝试，或者超时 [`table.exec.async-scalar.timeout`]({{< ref "docs/dev/table/config#table-exec-async-scalar-timeout" >}})（包括所有重试尝试）到期，作业将失败。
+
+当有界输入结束时，所有正在等待延迟重试的调用都会立即重试一次，之后不再重试。输入结束后的任何一次失败都会导致作业失败，即使尝试次数还没有达到 `table.exec.async-scalar.max-attempts`。
 
 #### AsyncScalarFunction vs. ScalarFunction
 需要考虑的一点是 UDF 是否包含 CPU 密集型逻辑且没有阻塞调用。如果是这样，它可能不需要异步功能，可以使用 `ScalarFunction`。如果逻辑涉及等待网络或后台操作（例如数据库查询、RPC 或 REST 调用），这可能是加速的有效方法。还有一些查询不支持 `AsyncScalarFunction`，因此在不确定时，应该使用 `ScalarFunction`。

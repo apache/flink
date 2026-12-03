@@ -25,6 +25,8 @@ import org.apache.flink.table.functions.AsyncScalarFunction;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecAsyncCalc;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecAsyncCalc;
+import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedScalarFunctions.AsyncDelayedFuncAdd10;
+import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedScalarFunctions.AsyncOutOfOrderFunc;
 import org.apache.flink.table.test.program.SinkTestStep;
 import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
@@ -35,9 +37,6 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.TimeZone;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
@@ -329,54 +328,6 @@ public class AsyncCalcTestPrograms {
                                     + "(SELECT a, udf1(b) AS f FROM "
                                     + "(SELECT a, b FROM source_t GROUP BY a, b)) GROUP BY a")
                     .build();
-
-    /** Increment input after a delay, so that calls are still in flight when the input ends. */
-    public static class AsyncDelayedFuncAdd10 extends AsyncScalarFunction {
-
-        private transient ScheduledExecutorService executor;
-
-        @Override
-        public void open(FunctionContext context) {
-            executor = Executors.newSingleThreadScheduledExecutor();
-        }
-
-        public void eval(CompletableFuture<Integer> future, Integer param) {
-            executor.schedule(() -> future.complete(param + 10), 10, TimeUnit.MILLISECONDS);
-        }
-
-        @Override
-        public void close() {
-            if (executor != null) {
-                executor.shutdownNow();
-            }
-        }
-    }
-
-    /**
-     * Returns the input, completing odd values later than even ones, so that calls complete out of
-     * input order.
-     */
-    public static class AsyncOutOfOrderFunc extends AsyncScalarFunction {
-
-        private transient ScheduledExecutorService executor;
-
-        @Override
-        public void open(FunctionContext context) {
-            executor = Executors.newScheduledThreadPool(4);
-        }
-
-        public void eval(CompletableFuture<Integer> future, Integer param) {
-            long delayMs = param % 2 == 0 ? 5 : 50;
-            executor.schedule(() -> future.complete(param), delayMs, TimeUnit.MILLISECONDS);
-        }
-
-        @Override
-        public void close() {
-            if (executor != null) {
-                executor.shutdownNow();
-            }
-        }
-    }
 
     /** Increment input. */
     public static class AsyncJavaFunc0 extends AsyncScalarFunction {

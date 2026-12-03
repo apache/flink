@@ -22,42 +22,26 @@ import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.api.config.AggregatePhaseStrategy;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.api.config.OptimizerConfigOptions;
+import org.apache.flink.table.planner.plan.common.AsyncCalcSplitTestBase;
 import org.apache.flink.table.planner.plan.nodes.physical.batch.BatchPhysicalAsyncCalc;
-import org.apache.flink.table.planner.plan.rules.logical.AsyncCalcSplitRuleTest;
+import org.apache.flink.table.planner.plan.rules.logical.AsyncCalcSplitRule;
 import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedScalarFunctions.AsyncPythonScalarFunction;
-import org.apache.flink.table.planner.utils.BatchTableTestUtil;
-import org.apache.flink.table.planner.utils.TableTestBase;
+import org.apache.flink.table.planner.utils.TableTestUtil;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Tests for {@link BatchPhysicalAsyncCalc}. */
-class AsyncCalcTest extends TableTestBase {
+/** Tests for {@link AsyncCalcSplitRule} and {@link BatchPhysicalAsyncCalc} in batch mode. */
+class AsyncCalcTest extends AsyncCalcSplitTestBase {
 
-    private BatchTableTestUtil util;
-
-    @BeforeEach
-    void setup() {
-        util = batchTestUtil(TableConfig.getDefault());
-        util.getTableEnv()
-                .executeSql(
-                        "CREATE TABLE MyTable (\n"
-                                + "  a INT,\n"
-                                + "  b BIGINT,\n"
-                                + "  c STRING\n"
-                                + ") WITH (\n"
-                                + "  'connector' = 'test-simple-table-source'\n"
-                                + ")");
-        util.addTemporarySystemFunction("func1", new AsyncCalcSplitRuleTest.Func1());
-        util.addTemporarySystemFunction("func2", new AsyncCalcSplitRuleTest.Func2());
-        util.addTemporarySystemFunction(
-                "tableFunc", new AsyncCalcSplitRuleTest.RandomTableFunction());
-        util.addTemporarySystemFunction("pya", new AsyncPythonScalarFunction("pya"));
+    @Override
+    protected TableTestUtil getTableTestUtil() {
+        return batchTestUtil(TableConfig.getDefault());
     }
 
-    @Test
-    void testAsyncCalc() {
-        util.verifyExecPlan("SELECT func1(a) FROM MyTable");
+    @BeforeEach
+    void setupPythonFunction() {
+        util.addTemporarySystemFunction("pya", new AsyncPythonScalarFunction("pya"));
     }
 
     @Test
