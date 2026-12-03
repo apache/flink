@@ -273,13 +273,20 @@ public abstract class Projection {
                                 ((RowType) dataType.getLogicalType())
                                         .getFieldNames()
                                         .get(indexPath[0]));
+                boolean nullable = false;
                 for (int index = 1; index < indexPath.length; index++) {
                     Preconditions.checkArgument(
                             fieldLogicalType.is(ROW), "Row data type expected.");
+                    nullable |= fieldLogicalType.isNullable();
                     RowType rowtype = ((RowType) fieldLogicalType);
                     builder.append("_").append(rowtype.getFieldNames().get(indexPath[index]));
                     fieldLogicalType = rowtype.getFields().get(indexPath[index]).getType();
                     fieldType = fieldType.getChildren().get(indexPath[index]);
+                }
+                // a field read through a nullable ROW is nullable, even if declared NOT NULL
+                if (nullable) {
+                    fieldType = fieldType.nullable();
+                    fieldLogicalType = fieldType.getLogicalType();
                 }
                 String path = builder.toString();
                 while (nameDomain.contains(path)) {
