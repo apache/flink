@@ -236,35 +236,153 @@ arithmetic:
     page: truncate
 
 string:
-  - sql: string1 || string2
-    table: STRING1 + STRING2
-    description: 返回 STRING1 和 STRING2 的连接。
+  - sql: ASCII(string)
+    table: STRING.ascii()
+    page: ascii
+  - sql: BIN(INT)
+    table: INT.bin()
+    page: bin
+  - sql: BTRIM(str[, trimStr])
+    table: str.btrim([trimStr])
+    page: btrim
   - sql: |
       CHAR_LENGTH(string)
       CHARACTER_LENGTH(string)
     table: STRING.charLength()
-    description: 返回字符串中的字符数。
-  - sql: UPPER(string)
-    table: STRING.upperCase()
-    description: 以大写形式返回字符串。
+    page: char-length
+  - sql: CHR(integer)
+    table: INT.chr()
+    page: chr
+  - sql: CONCAT(string1, string2, ...)
+    table: concat(STRING1, STRING2, ...)
+    page: concat
+  - sql: CONCAT_WS(string1, string2, string3, ...)
+    table: concat_ws(STRING1, STRING2, STRING3, ...)
+    page: concat-ws
+  - sql: string1 || string2
+    table: STRING1 + STRING2
+    page: concatenation-operator
+  - sql: DECODE(binary, string)
+    table: BINARY.decode(STRING)
+    page: decode
+  - sql: ELT(index, expr[, exprs]*)
+    table: index.elt(expr, exprs...)
+    page: elt
+
+  - sql: ENCODE(string1, string2)
+    table: STRING1.encode(STRING2)
+    page: encode
+  - sql: ENDSWITH(expr, endExpr)
+    table: expr.endsWith(endExpr)
+    page: endswith
+  - sql: FROM_BASE64(string)
+    table: STRING.fromBase64()
+    page: from-base64
+  - sql: |
+      HEX(numeric)
+      HEX(string)
+    table: |
+      NUMERIC.hex()
+      STRING.hex()
+    page: hex
+  - sql: INET_ATON(string)
+    table: STRING.inetAton()
+    page: inet-aton
+  - sql: INET_NTOA(integer)
+    table: INTEGER.inetNtoa()
+    page: inet-ntoa
+  - sql: INITCAP(string)
+    table: STRING.initCap()
+    page: initcap
+  - sql: INSTR(string1, string2)
+    table: STRING1.instr(STRING2)
+    page: instr
+  - sql: IS_ALPHA(string)
+    page: is-alpha
+  - sql: IS_DECIMAL(string)
+    page: is-decimal
+  - sql: IS_DIGIT(string)
+    page: is-digit
+  - sql: IS_VALID_UTF8(bytes)
+    table: BYTES.isValidUtf8()
+    page: is-valid-utf8
+  - sql: LEFT(string, integer)
+    table: STRING.LEFT(INT)
+    page: left
+  - sql: LOCATE(string1, string2[, integer])
+    table: STRING1.locate(STRING2[, INTEGER])
+    page: locate
   - sql: LOWER(string)
     table: STRING.lowerCase()
-    description: 以小写形式返回字符串。
+    page: lower
+  - sql: LPAD(string1, integer, string2)
+    table: STRING1.lpad(INT, STRING2)
+    page: lpad
+  - sql: LTRIM(str[, trimStr])
+    table: str.ltrim([trimStr])
+    page: ltrim
+  - sql: MAKE_VALID_UTF8(bytes)
+    table: BYTES.makeValidUtf8()
+    page: make-valid-utf8
+  - sql: OVERLAY(string1 PLACING string2 FROM integer1 [ FOR integer2 ])
+    table: |
+      STRING1.overlay(STRING2, INT1)
+      STRING1.overlay(STRING2, INT1, INT2)
+    page: overlay
+  - sql: PARSE_URL(string1, string2[, string3])
+    table: STRING1.parseUrl(STRING2[, STRING3])
+    page: parse-url
   - sql: POSITION(string1 IN string2)
     table: STRING1.position(STRING2)
-    description: 返回 STRING2 中第一次出现 STRING1 的位置（从 1 开始）；如果在 STRING2 中找不到 STRING1 返回 0。
+    page: position
   - sql: PRINTF(format[, obj]*)
     table: format.printf(obj...)
-    description: |
-      格式化 print-style 样式的字符串。
-      
-      函数使用 java.util.Formatter (Locale.US) 解析字符串。
-      
-      null obj 被格式化为字符串 "null"。
-      
-      strfmt <CHAR | VARCHAR>, obj <ANY>
-      
-      返回一个 STRING 格式的格式化后的字符串。如果 format 为 `NULL` 或不合法，则返回 `NULL`。
+    page: printf
+  - sql: REPEAT(string, int)
+    table: STRING.repeat(INT)
+    page: repeat
+  - sql: REPLACE(string1, string2, string3)
+    table: STRING1.replace(STRING2, STRING3)
+    page: replace
+  - sql: REVERSE(string)
+    table: STRING.reverse()
+    page: reverse
+  - sql: RIGHT(string, integer)
+    table: STRING.RIGHT(INT)
+    page: right
+  - sql: RPAD(string1, integer, string2)
+    table: STRING1.rpad(INT, STRING2)
+    page: rpad
+  - sql: RTRIM(str[, trimStr])
+    table: str.rtrim([trimStr])
+    page: rtrim
+  - sql: SPLIT(string, delimiter)
+    table: string.split(delimiter)
+    page: split
+
+  - sql: SPLIT_INDEX(string1, string2, integer1)
+    table: STRING1.splitIndex(STRING2, INTEGER1)
+    page: split-index
+  - sql: STARTSWITH(expr, startExpr)
+    table: expr.startsWith(startExpr)
+    page: startswith
+  - sql: STR_TO_MAP(string1[, string2, string3])
+    table: STRING1.strToMap([STRING2, STRING3])
+    page: str-to-map
+  - sql: SUBSTR(string, integer1[, integer2])
+    table: STRING.substr(INTEGER1[, INTEGER2])
+    page: substr
+  - sql: SUBSTRING(string FROM integer1 [ FOR integer2 ])
+    table: |
+      STRING.substring(INT1)
+      STRING.substring(INT1, INT2)
+    page: substring
+  - sql: TO_BASE64(string)
+    table: STRING.toBase64()
+    page: to-base64
+  - sql: TRANSLATE(expr, fromStr, toStr)
+    table: expr.translate(fromStr, toStr)
+    page: translate
   - sql: TRIM([ BOTH | LEADING | TRAILING ] string1 FROM string2)
     table: |
       STRING1.trim(LEADING, STRING2)
@@ -272,283 +390,19 @@ string:
       STRING1.trim(BOTH, STRING2)
       STRING1.trim(BOTH)
       STRING1.trim()
-    description: 删除字符串 STRING1 开头和结尾可能存在的字符串 STRING2 并返回。默认情况下，会删除 STRING1 开头和结尾的空格。
-  - sql: LTRIM(str[, trimStr])
-    table: str.ltrim([trimStr])
-    description: |
-      从 str 的开头删除 trimStr 中的字符。trimStr 默认设置为空格。
-      
-      例如 `' This is a test String.'.ltrim()` 返回 `'This is a test String.'`。
-      
-      str <CHAR | VARCHAR>, trimStr <CHAR | VARCHAR>
-      
-      返回一个 STRING 格式的裁剪后的 str。如果任何参数为 `NULL`，则返回 `NULL`。
-  - sql: RTRIM(str[, trimStr])
-    table: str.rtrim([trimStr])
-    description: |
-      从 str 的结尾删除 trimStr 中的字符。trimStr 默认设置为空格。
-      
-      例如 `'This is a test String. '.rtrim()` 返回 `'This is a test String.'`。
-      
-      str <CHAR | VARCHAR>, trimStr <CHAR | VARCHAR>
-      
-      返回一个 STRING 格式的裁剪后的 str。如果任何参数为 `NULL`，则返回 `NULL`。
-  - sql: BTRIM(str[, trimStr])
-    table: str.btrim([trimStr])
-    description: |
-      从 str 的开头和结尾删除 trimStr 中的字符。trimStr 默认设置为空格。      
-      
-      E.g., BTRIM('  www.apache.org  ') or '  www.apache.org  '.btrim() returns "www.apache.org", BTRIM('/www.apache.org/', '/') or '  www.apache.org  '.btrim() returns "www.apache.org".
-      
-      str <CHAR | VARCHAR>, trimStr <CHAR | VARCHAR>
-      
-      返回一个 STRING 格式的裁剪后的 str。如果任何参数为 `NULL`，则返回 `NULL`。
-  - sql: REPEAT(string, int)
-    table: STRING.repeat(INT)
-    description: |
-      返回 INT 个 `string` 连接的字符串。
-      例如 `REPEAT('This is a test String.', 2)` 返回 `"This is a test String.This is a test String."`。
-  - sql: OVERLAY(string1 PLACING string2 FROM integer1 [ FOR integer2 ])
-    table: |
-      STRING1.overlay(STRING2, INT1)
-      STRING1.overlay(STRING2, INT1, INT2)
-    description: |
-      将字符串 STRING1 从位置 INT1 开始替换 INT2（默认为 STRING2 的长度）个来自字符串 STRING2 的字符并返回。
-      例如 `'xxxxxtest'.overlay('xxxx', 6)` 返回 `"xxxxxxxxx"`；
-      `'xxxxxtest'.overlay('xxxx', 6, 2)` 返回 `"xxxxxxxxxst"`。
-  - sql: STARTSWITH(expr, startExpr)
-    table: expr.startsWith(startExpr)
-    description: |
-      判断 expr 是否以 startExpr 开头。如果 startExpr 为空，则结果为 true。
-      
-      expr 和 startExpr 应具有相同的类型。
-      
-      `expr <CHAR | VARCHAR>, startExpr <CHAR | VARCHAR>`
-      
-      `expr <BINARY | VARBINARY>, startExpr <BINARY | VARBINARY>`
-      
-      返回一个 `BOOLEAN`。如果任意参数为 `NULL`，则返回 `NULL`。
-  - sql: ENDSWITH(expr, endExpr)
-    table: expr.endsWith(endExpr)
-    description: |
-      判断 expr 是否以 endExpr 结尾。如果 endExpr 为空，则结果为 true。
-      
-      expr 和 endExpr 应具有相同的类型。
-      
-      `expr <CHAR | VARCHAR>, endExpr <CHAR | VARCHAR>`
-      
-      `expr <BINARY | VARBINARY>, endExpr <BINARY | VARBINARY>`
-      
-      返回一个 `BOOLEAN`。如果任意参数为 `NULL`，则返回 `NULL`。
-  - sql: SUBSTRING(string FROM integer1 [ FOR integer2 ])
-    table: |
-      STRING.substring(INT1)
-      STRING.substring(INT1, INT2)
-    description: 返回 STRING 从位置 INT1 开始，长度为 INT2（默认到结尾）的子字符串。
-  - sql: REPLACE(string1, string2, string3)
-    table: STRING1.replace(STRING2, STRING3)
-    description: |
-      返回一个新字符串，它用 STRING3（非重叠）替换 STRING1 中所有出现的 STRING2。
-      例如 `'hello world'.replace('world', 'flink')` 返回 `'hello flink'`；
-      `'ababab'.replace('abab', 'z')` 返回 `'zab'`。
-  - sql: TRANSLATE(expr, fromStr, toStr)
-    table: expr.translate(fromStr, toStr)
-    description: |
-      将 expr 中所有出现在 fromStr 之中的字符替换为 toStr 中的相应字符。如果 toStr 的长度短于 fromStr，则未匹配的字符将被移除。
-
-      E.g., SELECT TRANSLATE('www.apache.org', 'wapcheorg', ' APCHEcom') or 'www.apache.org'.translate('wapcheorg', ' APCHEcom') returns "   .APACHE.com".
-      
-      `expr <CHAR | VARCHAR>, fromStr <CHAR | VARCHAR>, toStr <CHAR | VARCHAR>`
-
-      返回 `STRING` 格式的转换结果。
-  - sql: INITCAP(string)
-    table: STRING.initCap()
-    description: |
-      返回新形式的 STRING，其中每个单词的第一个字符转换为大写，其余字符转换为小写。这里的单词表示字母数字的字符序列。
-  - sql: CONCAT(string1, string2, ...)
-    table: concat(STRING1, STRING2, ...)
-    description: |
-      返回连接 string1，string2， ... 的字符串。如果有任一参数为 `NULL`，则返回 `NULL`。
-      例如 `CONCAT('AA', 'BB', 'CC')` 返回 `"AABBCC"`。
-  - sql: CONCAT_WS(string1, string2, string3, ...)
-    table: concat_ws(STRING1, STRING2, STRING3, ...)
-    description: |
-      返回将 STRING2， STRING3， ... 与分隔符 STRING1 连接起来的字符串。在要连接的字符串之间添加分隔符。
-      如果 STRING1 为 `NULL`，则返回 `NULL`。与 concat() 相比，concat_ws() 会自动跳过 `NULL` 参数。
-      例如 `concat_ws('~', 'AA', Null(STRING), 'BB', '', 'CC')` 返回 `"AA~BB~~CC"`.
-  - sql: LPAD(string1, integer, string2)
-    table: STRING1.lpad(INT, STRING2)
-    description: |
-      返回从 string1 靠左填充 string2 到 integer 长度的新字符串。如果 string1 的长度小于 INT 值，则返回 string1 缩
-      短到 integer 长度的字符串。例如 `LPAD('hi', 4, '??')` 返回 `"??hi"`；`LPAD('hi', 1, '??')` 返回 `"h"。
-  - sql: RPAD(string1, integer, string2)
-    table: STRING1.rpad(INT, STRING2)
-    description: |
-      返回从 string1 靠右边填充 string2 到 integer 长度的新字符串。如果 string1 的长度小于 integer 值，则返回 string1 缩
-      短到 integer 长度的新字符串。例如 `RPAD('hi', 4, '??')` 返回 `"hi??"`, `RPAD('hi', 1, '??')` 返回 `"h"`。
-  - sql: FROM_BASE64(string)
-    table: STRING.fromBase64()
-    description: |
-      返回字符串 string 的 base64 解码的结果；如果字符串 string 为 `NULL`，则返回 `NULL`。
-      例如 `FROM_BASE64('aGVsbG8gd29ybGQ=')` 返回 `"hello world"`。
-  - sql: TO_BASE64(string)
-    table: STRING.toBase64()
-    description: |
-      返回字符串 string 的 base64 编码的结果；如果字符串 string 为 `NULL`，则返回 `NULL`。
-      例如 `TO_BASE64('hello world')` 返回 `"aGVsbG8gd29ybGQ="`。
-  - sql: BIN(INT)
-    table: INT.bin()
-    description: |
-      以二进制格式返回 INTEGER 的字符串表示形式。如果 INTEGER 为 `NULL`，则返回 `NULL`。
-      例如 4.bin() 返回“100”，12.bin() 返回“1100”。
-  - sql: |
-      HEX(numeric)
-      HEX(string)
-    table: |
-      NUMERIC.hex()
-      STRING.hex()
-    description: |
-      以十六进制格式返回整数 numeric 或字符串 string 的字符串表示。如果参数为 `NULL`，则返回 `NULL`。
-      例如数字 20 返回“14”，数字 100 返回“64”，字符串“hello,world” 返回“68656C6C6F2C776F726C64”。
+    page: trim
   - sql: UNHEX(expr)
     table: expr.unhex()
-    description: |
-      将十六进制字符串 expr 转换为 BINARY。如果 expr 的长度为奇数，则会舍弃第一个字符，并在结果开头补充一个空字节。
-      
-      E.g., SELECT DECODE(UNHEX('466C696E6B') , 'UTF-8' ) or '466C696E6B'.unhex().decode('UTF-8') returns "Flink".
-      
-      expr <CHAR | VARCHAR>
-      
-      返回一个 BINARY。如果 expr 为 `NULL` 或包含非十六进制字符，则返回 `NULL`。
-  - sql: ASCII(string)
-    table: STRING.ascii()
-    description: |
-      返回字符串 string 第一个字符的数值。如果字符串为 `NULL` 则返回 `NULL`。
-      例如 `ascii('abc')` 返回 `97`，`ascii(CAST(NULL AS VARCHAR))` 返回 `NULL`。
-  - sql: CHR(integer)
-    table: INT.chr()
-    description: |
-      返回二进制等于 integer 的 ASCII 字符。如果整数 integer 大于 255，我们先将整数 integer 对 256 取模数，
-      并返回模数的 CHR。如果整数为 `NULL`，则返回 `NULL`。例如 `chr(97)` 返回 `a`，`chr(353)` 返回 `a`，
-      `chr(CAST(NULL AS INT))` 返回 `NULL`。
-  - sql: DECODE(binary, string)
-    table: BINARY.decode(STRING)
-    description: |
-      使用提供的字符集 string（'US-ASCII'，'ISO-8859-1'，'UTF-8'，'UTF-16BE'，'UTF-16LE'，'UTF-16'）解码第一个参数 binary 为字符串。
-      如果任一参数为空，则结果也将为空。
-  - sql: ENCODE(string1, string2)
-    table: STRING1.encode(STRING2)
-    description: |
-      使用提供的字符集 string2（'US-ASCII'，'ISO-8859-1'，'UTF-8'，'UTF-16BE'，'UTF-16LE'，'UTF-16'）将字符串 string1 编码。
-      如果任一参数为空，则结果也将为空。
-  - sql: INSTR(string1, string2)
-    table: STRING1.instr(STRING2)
-    description:  返回 string2 在 string1 中第一次出现的位置。如果有任一参数为 `NULL`，则返回 `NULL`。
-  - sql: LEFT(string, integer)
-    table: STRING.LEFT(INT)
-    description: |
-      返回字符串中最左边的长度为 integer 值的字符串。如果 integer 为负，则返回 `EMPTY` 字符串。如果有任一参数
-      为 `NULL` 则返回 `NULL`。
-  - sql: RIGHT(string, integer)
-    table: STRING.RIGHT(INT)
-    description: |
-      返回字符串中最右边的长度为 integer 值的字符串。如果 integer 为负，则返回 `EMPTY` 字符串。如果有任一参数
-      为 `NULL` 则返回 `NULL`。
-  - sql: LOCATE(string1, string2[, integer])
-    table: STRING1.locate(STRING2[, INTEGER])
-    description: |
-      返回 string2 中 string1 在位置 integer 之后第一次出现的位置。未找到返回 0。如果有任一参数为 `NULL` 则返回 `NULL`。
+    page: unhex
+  - sql: UPPER(string)
+    table: STRING.upperCase()
+    page: upper
   - sql: URL_DECODE(string)
     table: STRING.urlDecode()
-    description:
-      使用 UTF-8 编码方案对“application/x-www-form-urlencoded”格式的给定字符串进行解码。
-      如果输入为 NULL，或者解码过程出现问题（例如遇到非法转义模式或者不支持该编码方案），该函数将返回 NULL。
+    page: url-decode
   - sql: URL_ENCODE(string)
     table: STRING.urlEncode()
-    description:
-      使用 UTF-8 编码方案将字符串转换为"application/x-www-form-urlencoded"格式。
-      如果输入为 NULL，或者编码过程出现问题，或者不支持编码方案，则会返回 NULL。
-  - sql: INET_ATON(string)
-    table: STRING.inetAton()
-    description: |
-      将 IPv4 地址字符串转换为数值表示（BIGINT）。部分兼容 MySQL INET_ATON。
-
-      支持 MySQL 兼容的短格式地址：a.b 被解释为 a.0.0.b，a.b.c 被解释为 a.b.0.c。
-      八位字节中的前导零按十进制解析（而非八进制），与 MySQL 保持一致。
-      如果输入为 NULL 或无效，则返回 NULL。
-
-      例如，INET_ATON('127.0.0.1') 返回 2130706433；INET_ATON('127.1') 返回 2130706433（短格式）。
-  - sql: INET_NTOA(integer)
-    table: INTEGER.inetNtoa()
-    description: |
-      将数值 IPv4 地址表示转换回字符串格式。
-
-      输入必须在有效的 IPv4 范围内 [0, 4294967295]。如果输入为 NULL 或超出范围，则返回 NULL。
-
-      例如，INET_NTOA(2130706433) 返回 '127.0.0.1'；INET_NTOA(0) 返回 '0.0.0.0'。
-  - sql: PARSE_URL(string1, string2[, string3])
-    table: STRING1.parseUrl(STRING2[, STRING3])
-    description: |
-      从 URL 返回指定的部分。string2 的有效值包括“HOST”，“PATH”，“QUERY”，“REF”，“PROTOCOL”，“AUTHORITY”，“FILE”和“USERINFO”。
-      如果有任一参数为 `NULL`，则返回 `NULL`。例如
-      `parse_url('http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1', 'HOST')` 返回 `'facebook.com'`。
-      还可以通过提供关键词 string3 作为第三个参数来提取 QUERY 中特定键的值。例如
-      `parse_url('http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1', 'QUERY', 'k1')` 返回 `'v1'`。
-  - sql: REVERSE(string)
-    table: STRING.reverse()
-    description: 返回反转的字符串。如果字符串为 `NULL`，则返回 `NULL`。
-  - sql: SPLIT_INDEX(string1, string2, integer1)
-    table: STRING1.splitIndex(STRING2, INTEGER1)
-    description: |
-      通过分隔符 string2 拆分 string1，返回分隔后这组字符串的第 integer（从0开始）个字符串。如果 integer 为负，则返回 `NULL`。
-      如果有任一参数为 `NULL`，则返回 `NULL`。
-  - sql: SPLIT(string, delimiter)
-    table: string.split(delimiter)
-    description: Returns an array of substrings by splitting the input string based on the given delimiter. If the delimiter is not found in the string, the original string is returned as the only element in the array. If the delimiter is empty, every character in the string is split. If the string or delimiter is null, a null value is returned. If the delimiter is found at the beginning or end of the string, or there are contiguous delimiters, then an empty string is added to the array.
-
-  - sql: STR_TO_MAP(string1[, string2, string3])
-    table: STRING1.strToMap([STRING2, STRING3])
-    description: |
-      使用分隔符将 string1 拆分为键值对后返回一个 map。string2 是 pair 分隔符，默认为 ','。string3 是键值分隔符，默认为 '='。
-      pair 分隔符与键值分隔符均为正则表达式，当使用特殊字符作为分隔符时请提前进行转义，例如 `<([{\^-=$!|]})?*+.>`。
-  - sql: SUBSTR(string, integer1[, integer2])
-    table: STRING.substr(INTEGER1[, INTEGER2])
-    description: 返回字符串的子字符串，从位置 integer1 开始，长度为 integer2（默认到末尾）。
-  - sql: ELT(index, expr[, exprs]*)
-    table: index.elt(expr, exprs...)
-    description: |
-      返回第 index 个表达式。index 必须是介于 1 和 表达式数量之间的整数。
-      
-      E.g., SELECT ELT(2, 'scala-1', 'java-2', 'go-3') or 2.elt('scala-1', 'java-2', 'go-3') returns "java-2".
-      
-      index <TINYINT | SMALLINT | INTEGER | BIGINT>, expr <CHAR | VARCHAR>, exprs <CHAR | VARCHAR>
-      
-      index <TINYINT | SMALLINT | INTEGER | BIGINT>, expr <BINARY | VARBINARY>, exprs <BINARY | VARBINARY>
-      
-      结果类型为所有 expr 的公共类型。如果 index 为 `NULL` 或超出范围，则返回 `NULL`。
-
-  - sql: IS_ALPHA(string)
-    description: 如果字符串中的所有字符都是字母，则返回 `true`，否则返回 `false`。
-  - sql: IS_DECIMAL(string)
-    description: 如果 string 可以解析为有效数字，则返回 `true`，否则返回 `false`。
-  - sql: IS_DIGIT(string)
-    description: 如果字符串中的所有字符都是数字，则返回 `true`，否则返回 `false`。
-  - sql: IS_VALID_UTF8(bytes)
-    table: BYTES.isValidUtf8()
-    description: |
-      Returns `TRUE` if the input is well-formed UTF-8, `FALSE` otherwise. Specifically rejects: truncated multi-byte sequences (missing continuation bytes), "overlong" encodings (using more bytes than necessary for the code point), code points above the Unicode maximum U+10FFFF, and UTF-16 surrogate values U+D800-U+DFFF (which have no UTF-8 representation). Returns `NULL` if the input is `NULL`.
-
-      Useful for filtering records with invalid UTF-8: `WHERE IS_VALID_UTF8(payload)` keeps clean rows; `WHERE NOT IS_VALID_UTF8(payload)` selects the rejects.
-
-      E.g., `IS_VALID_UTF8(x'48656C6C6F')` returns `TRUE`; `IS_VALID_UTF8(x'80')` returns `FALSE`.
-  - sql: MAKE_VALID_UTF8(bytes)
-    table: BYTES.makeValidUtf8()
-    description: |
-      Decodes the input as UTF-8, replacing each invalid sequence with the Unicode replacement character `U+FFFD` (rendered as `�`). The substitution is lossy and irreversible. Returns `NULL` if the input is `NULL`.
-
-      `MAKE_VALID_UTF8()` can fully replace a `CAST(bytes AS STRING)` which would error in case of invalid UTF-8.
-
-      E.g., `MAKE_VALID_UTF8(x'48656C6C6F')` returns `'Hello'`; `MAKE_VALID_UTF8(x'80')` returns `'�'` (the `U+FFFD` replacement character).
+    page: url-encode
 
 regex:
   - sql: REGEXP(str, regex)

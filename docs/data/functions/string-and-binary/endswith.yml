@@ -1,0 +1,70 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ENDSWITH
+summary: Returns whether a string or a binary string ends with another one.
+
+syntax:
+  sql: ENDSWITH(expr, end_expr)
+  java: $("expr").endsWith(endExpr)
+  python: col("expr").ends_with(end_expr)
+
+arguments:
+  - name: expr
+    type: A character string or a binary string
+    required: true
+    description: The value to test.
+  - name: end_expr
+    type: A character string if `expr` is one, a binary string if `expr` is one
+    required: true
+    description: The end to look for.
+
+returns:
+  description: TRUE if `expr` ends with `end_expr`, FALSE otherwise. TRUE for an empty `end_expr`.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`BOOLEAN`, NOT NULL if both arguments are NOT NULL."
+
+see_also:
+  - {name: STARTSWITH, ref: string-and-binary/startswith}
+  - {name: LIKE, ref: comparison/like}
+
+examples:
+  - title: Test strings
+    description: The test is case-sensitive, and an empty `end_expr` returns TRUE. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        ENDSWITH(s, 'ab') AS `ENDSWITH(s, 'ab')`,
+        ENDSWITH(s, '') AS `ENDSWITH(s, '')`
+      FROM (VALUES ('cab'), ('abc'), ('CAB'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s    | ENDSWITH(s, 'ab') | ENDSWITH(s, '') |
+      |------|-------------------|-----------------|
+      | cab  | TRUE              | TRUE            |
+      | abc  | FALSE             | TRUE            |
+      | CAB  | FALSE             | TRUE            |
+      | NULL | NULL              | NULL            |
+
+  - title: Test binary strings
+    description: Both arguments are binary strings.
+    sql: |
+      SELECT b, ENDSWITH(b, x'03') AS `ENDSWITH(b, x'03')`
+      FROM (VALUES (x'010203'), (x'0402')) AS t(b);
+    result: |
+      | b         | ENDSWITH(b, x'03') |
+      |-----------|--------------------|
+      | x'010203' | TRUE               |
+      | x'0402'   | FALSE              |

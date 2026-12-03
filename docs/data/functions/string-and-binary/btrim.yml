@@ -1,0 +1,90 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: BTRIM
+summary: Removes the characters of a set, spaces by default, from both ends of a string.
+
+syntax:
+  sql: BTRIM(str [, trim_str])
+  java: |
+    $("str").btrim()
+    $("str").btrim(trimStr)
+  python: |
+    col("str").btrim()
+    col("str").btrim(trim_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to trim.
+  - name: trim_str
+    type: A character string
+    required: false
+    default: "`' '`, a single space"
+    description: The characters to remove. Each character of `trim_str` is removed on its own, so `'ab'` removes every `a` and `b` at both ends, in any order.
+
+returns:
+  description: "`str` without the characters of `trim_str` at its start and its end. Removing every character gives an empty string."
+  nulls: Returns NULL if `str` or `trim_str` is NULL.
+  type: "`STRING`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - Without `trim_str`, only the space character is removed. Tabs, line breaks and the no-break space U+00A0 stay.
+  - "`BTRIM(str, trim_str)` returns the same string as `TRIM(BOTH trim_str FROM str)`. Only the type differs: TRIM keeps the length of `str`."
+
+see_also:
+  - {name: TRIM, ref: string-and-binary/trim}
+  - {name: LTRIM, ref: string-and-binary/ltrim}
+  - {name: RTRIM, ref: string-and-binary/rtrim}
+
+examples:
+  - title: Remove spaces from both ends
+    description: Without `trim_str`, the spaces at both ends are removed. The brackets show where each string starts and ends.
+    sql: |
+      SELECT CONCAT('[', str, ']') AS `CONCAT('[', str, ']')`,
+        CONCAT('[', BTRIM(str), ']') AS `CONCAT('[', BTRIM(str), ']')`
+      FROM (VALUES ('  www.apache.org  '), ('flink ')) AS t(str);
+    result: |
+      | CONCAT('[', str, ']') | CONCAT('[', BTRIM(str), ']') |
+      |-----------------------|------------------------------|
+      | [  www.apache.org  ]  | [www.apache.org]             |
+      | [flink ]              | [flink]                      |
+
+  - title: Remove other characters
+    description: "`'/w'` is a set, so it also removes the `w` characters of `www`."
+    sql: |
+      SELECT str, BTRIM(str, '/') AS `BTRIM(str, '/')`, BTRIM(str, '/w') AS `BTRIM(str, '/w')`
+      FROM (VALUES ('/www.apache.org/'), ('//flink//')) AS t(str);
+    result: |
+      | str              | BTRIM(str, '/') | BTRIM(str, '/w') |
+      |------------------|-----------------|------------------|
+      | /www.apache.org/ | www.apache.org  | .apache.org      |
+      | //flink//        | flink           | flink            |
+
+  - title: NULL arguments
+    description: A NULL string or a NULL `trim_str` returns NULL.
+    sql: |
+      SELECT str, trim_str, BTRIM(str, trim_str) AS `BTRIM(str, trim_str)`
+      FROM (VALUES ('/ab/', '/'), (CAST(NULL AS STRING), '/'), ('/ab/', CAST(NULL AS STRING))) AS t(str, trim_str);
+    result: |
+      | str  | trim_str | BTRIM(str, trim_str) |
+      |------|----------|----------------------|
+      | /ab/ | /        | ab                   |
+      | NULL | /        | NULL                 |
+      | /ab/ | NULL     | NULL                 |
