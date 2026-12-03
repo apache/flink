@@ -20,12 +20,14 @@ package org.apache.flink.table.runtime.operators.join.stream.multijoin;
 
 import org.apache.flink.runtime.checkpoint.OperatorSubtaskState;
 import org.apache.flink.runtime.operators.testutils.MockEnvironment;
+import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.runtime.generated.GeneratedJoinCondition;
 import org.apache.flink.table.runtime.generated.JoinCondition;
 import org.apache.flink.table.runtime.operators.join.FlinkJoinType;
 import org.apache.flink.table.runtime.operators.join.stream.keyselector.AttributeBasedJoinKeyExtractor.ConditionAttributeRef;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
+import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
 import org.apache.flink.table.types.logical.CharType;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.RowType;
@@ -49,7 +51,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * o.details LEFT JOIN Payments p ON o.user_id = p.user_id
  *
  * <p>Schema: Users(user_id PRIMARY KEY, name, details), Orders(user_id, order_id PRIMARY KEY,
- * details), Payments(user_id, payment_id PRIMARY KEY, details)
+ * details), Payments(user_id, payment_id, details) without a unique key
+ *
+ * <p>Unless a test sets them, the changelog modes are unknown, as in plans compiled before
+ * FLINK-41066.
  */
 @ExtendWith(ParameterizedTestExtension.class)
 class StreamingMultiJoinNullKeyOperatorTest extends StreamingMultiJoinOperatorTestBase {
@@ -59,6 +64,8 @@ class StreamingMultiJoinNullKeyOperatorTest extends StreamingMultiJoinOperatorTe
     private static final int[][] NULL_FILTER_FIELDS = {{0, 2}, {0, 2}, {0}};
 
     private boolean filterNulls = true;
+
+    private List<RuntimeChangelogMode> changelogModes = super.inputChangelogModes();
 
     public StreamingMultiJoinNullKeyOperatorTest(StateBackendMode stateBackendMode) {
         super(
@@ -119,7 +126,8 @@ class StreamingMultiJoinNullKeyOperatorTest extends StreamingMultiJoinOperatorTe
 
     @TestTemplate
     void testUpdateAfterReplacesStoredRecord() throws Exception {
-        // Without UPDATE_BEFORE, as for an input whose unique key contains the common join key
+        // Without UPDATE_BEFORE, which plans without changelog modes don't tell apart from inputs
+        // that send UPDATE_BEFORE
         insertUser("1", "Gus", "EU");
         assertThat(testHarness.numKeyedStateEntries()).isOne();
         updateAfterUser("1", "Gus", null);
@@ -143,15 +151,39 @@ class StreamingMultiJoinNullKeyOperatorTest extends StreamingMultiJoinOperatorTe
     }
 
     @TestTemplate
+    void testUpsertInputStoresRecordsThatCanNeverMatch() throws Exception {
+        // The next version of a record of an upsert input is completed from state, so it's
+        // stored. Orders is insert-only, so its records that can never match still aren't.
+        changelogModes =
+                List.of(
+                        RuntimeChangelogMode.serialize(ChangelogMode.upsert(false)),
+                        RuntimeChangelogMode.serialize(ChangelogMode.insertOnly()),
+                        RuntimeChangelogMode.serialize(ChangelogMode.all()));
+        recreateHarness(null, true);
+        insertUser("1", "Gus", "EU");
+        updateAfterUser("1", "Gus", null);
+        insertOrder(null, "order_1", "EU");
+        insertOrder("1", "order_2", "EU");
+        emitsNothing();
+        assertThat(testHarness.numKeyedStateEntries()).isEqualTo(2);
+
+        updateAfterUser("1", "Gus", "EU");
+        emits(UPDATE_AFTER, "1", "Gus", "EU", "1", "order_2", "EU", null, null, null);
+    }
+
+    @TestTemplate
     void testRetractsRecordStoredByEarlierVersion() throws Exception {
         recreateHarness(null, false);
         insertOrder(null, "order_1", "EU");
+        insertPayment(null, "payment_1", "EU");
         emitsNothing();
-        assertThat(testHarness.numKeyedStateEntries()).isOne();
+        assertThat(testHarness.numKeyedStateEntries()).isEqualTo(2);
         final OperatorSubtaskState snapshot = testHarness.snapshot(1L, 1L);
 
         recreateHarness(snapshot, true);
         deleteOrder(null, "order_1", "EU");
+        // Payments has no unique key, so only the retraction itself can remove its record.
+        deletePayment(null, "payment_1", "EU");
         emitsNothing();
         assertThat(testHarness.numKeyedStateEntries()).isZero();
     }
@@ -159,6 +191,11 @@ class StreamingMultiJoinNullKeyOperatorTest extends StreamingMultiJoinOperatorTe
     @Override
     protected int[][] nullFilterFields() {
         return filterNulls ? NULL_FILTER_FIELDS : super.nullFilterFields();
+    }
+
+    @Override
+    protected List<RuntimeChangelogMode> inputChangelogModes() {
+        return changelogModes;
     }
 
     /** Makes user_id nullable, so that records can have a NULL join key. */
@@ -177,6 +214,9 @@ class StreamingMultiJoinNullKeyOperatorTest extends StreamingMultiJoinOperatorTe
 
     @Override
     protected InternalTypeInfo<RowData> createUniqueKeyType(int inputIndex) {
+        if (inputIndex == 2) {
+            return null;
+        }
         return InternalTypeInfo.of(
                 RowType.of(
                         new LogicalType[] {new CharType(inputIndex == 0, 20)},

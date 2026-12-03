@@ -917,6 +917,8 @@ public class StreamingMultiJoinOperator extends AbstractStreamOperatorV2<RowData
                 && cannotMatch(input, inputId)) {
             // Storing an upsert replaces the previous version of the record with the same unique
             // key, which may arrive without UPDATE_BEFORE, so that version is removed instead.
+            // With known changelog modes, inputs that send updates without UPDATE_BEFORE are
+            // upsert inputs and never get here, so this only matters for plans without them.
             if (inputSpecs.get(inputId).hasUniqueKey()) {
                 stateHandlers.get(inputId).retractRecord(joinKey, input);
             }
