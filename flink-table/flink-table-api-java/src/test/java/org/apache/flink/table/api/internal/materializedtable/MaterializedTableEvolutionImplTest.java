@@ -63,14 +63,14 @@ class MaterializedTableEvolutionImplTest {
     private TableEnvironmentMock tEnv;
     private Catalog catalog;
     private ObjectPath path;
+    private CatalogMaterializedTable.Builder storedTable;
 
     @BeforeEach
     void setUp() throws Exception {
         tEnv = TableEnvironmentMock.getStreamingInstance();
         catalog = tEnv.getCatalog(tEnv.getCurrentCatalog()).orElseThrow(AssertionError::new);
         path = new ObjectPath(tEnv.getCurrentDatabase(), "mt");
-        catalog.createTable(
-                path,
+        storedTable =
                 CatalogMaterializedTable.newBuilder()
                         .schema(
                                 Schema.newBuilder()
@@ -92,9 +92,8 @@ class MaterializedTableEvolutionImplTest {
                         .logicalRefreshMode(LogicalRefreshMode.CONTINUOUS)
                         .refreshMode(RefreshMode.CONTINUOUS)
                         .refreshStatus(RefreshStatus.ACTIVATED)
-                        .startMode(StartMode.resumeOrFromNow())
-                        .build(),
-                false);
+                        .startMode(StartMode.resumeOrFromNow());
+        catalog.createTable(path, storedTable.build(), false);
     }
 
     @Nested
@@ -403,6 +402,166 @@ class MaterializedTableEvolutionImplTest {
                                             .getTableChanges())
                     .isInstanceOf(ValidationException.class)
                     .hasMessage("Invalid primary key 'PK_v'. Column 'v' is nullable.");
+        }
+    }
+
+    @Nested
+    class Distribution {
+
+        @Test
+        void aDistributionSetOnATableWithoutOneIsAddedInTheSameAlter() throws Exception {
+            catalog.alterTable(path, storedTable.distribution(null).build(), false);
+            final MaterializedTableEvolution evolution =
+                    tEnv.fromMaterializedTable("mt")
+                            .alter()
+                            .option("a", "2")
+                            .distributedByHash(4, "k");
+
+            assertThat(
+                            ((MaterializedTableEvolutionImpl) evolution)
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactlyInAnyOrder(
+                            TableChange.set("a", "2"),
+                            TableChange.add(TableDistribution.ofHash(List.of("k"), 4)));
+        }
+
+        @Test
+        void aDistributionSetOnATableWithOneReplacesItWithTheLastSetDistribution() {
+            final MaterializedTableEvolution evolution =
+                    tEnv.fromMaterializedTable("mt")
+                            .alter()
+                            .distributedByHash(2, "k")
+                            .distributedInto(8);
+
+            assertThat(
+                            ((MaterializedTableEvolutionImpl) evolution)
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(TableChange.modify(TableDistribution.ofUnknown(8)));
+        }
+
+        @Test
+        void dropDistributionDropsTheStoredDistribution() {
+            final MaterializedTableEvolution evolution =
+                    tEnv.fromMaterializedTable("mt").alter().dropDistribution();
+
+            assertThat(
+                            ((MaterializedTableEvolutionImpl) evolution)
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(TableChange.dropDistribution());
+        }
+
+        @Test
+        void dropDistributionFailsIfNoDistributionIsLeft() throws Exception {
+            catalog.alterTable(path, storedTable.distribution(null).build(), false);
+            final MaterializedTableEvolution evolution =
+                    tEnv.fromMaterializedTable("mt").alter().dropDistribution().distributedBy("k");
+
+            assertThatThrownBy(() -> ((MaterializedTableEvolutionImpl) evolution).buildOperation())
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessage(
+                            "Materialized table `default_catalog`.`default_database`.`mt` does not have a distribution to drop.");
+        }
+
+        @Test
+        void dropDistributionDropsTheDistributionAnEarlierChangeSet() throws Exception {
+            catalog.alterTable(path, storedTable.distribution(null).build(), false);
+            final MaterializedTableEvolution evolution =
+                    tEnv.fromMaterializedTable("mt").alter().distributedBy("k").dropDistribution();
+
+            assertThat(
+                            ((MaterializedTableEvolutionImpl) evolution)
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .isEmpty();
+        }
+
+        @Test
+        void redeclaringTheStoredDistributionDerivesNoChange() {
+            final MaterializedTableEvolution evolution =
+                    tEnv.fromMaterializedTable("mt").alter().distributedByHash(4, "k");
+
+            assertThat(
+                            ((MaterializedTableEvolutionImpl) evolution)
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .isEmpty();
+        }
+
+        @Test
+        void eachSetterSetsTheDistributionItNames() {
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedBy("k"))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(
+                            TableChange.modify(TableDistribution.ofUnknown(List.of("k"), null)));
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedBy(3, "k"))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(
+                            TableChange.modify(TableDistribution.ofUnknown(List.of("k"), 3)));
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedByHash("k"))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(
+                            TableChange.modify(TableDistribution.ofHash(List.of("k"), null)));
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedByHash(3, "k"))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(TableChange.modify(TableDistribution.ofHash(List.of("k"), 3)));
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedByRange("k"))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(
+                            TableChange.modify(TableDistribution.ofRange(List.of("k"), null)));
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedByRange(3, "k"))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(
+                            TableChange.modify(TableDistribution.ofRange(List.of("k"), 3)));
+            assertThat(
+                            ((MaterializedTableEvolutionImpl)
+                                            tEnv.fromMaterializedTable("mt")
+                                                    .alter()
+                                                    .distributedInto(3))
+                                    .buildOperation()
+                                    .getTableChanges())
+                    .containsExactly(TableChange.modify(TableDistribution.ofUnknown(3)));
+        }
+
+        // The descriptor builder owns the bucket-key check. This only checks that a setter
+        // surfaces it, when the setter is called.
+        @Test
+        void aSetterWithoutBucketKeysIsRejected() {
+            assertThatThrownBy(() -> tEnv.fromMaterializedTable("mt").alter().distributedByHash(2))
+                    .isInstanceOf(ValidationException.class)
+                    .hasMessage("At least one bucket key must be defined for a distribution.");
         }
     }
 

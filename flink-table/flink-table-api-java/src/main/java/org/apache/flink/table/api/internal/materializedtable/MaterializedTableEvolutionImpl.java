@@ -25,6 +25,7 @@ import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.ExplainFormat;
 import org.apache.flink.table.api.MaterializedTable;
+import org.apache.flink.table.api.MaterializedTableDescriptor;
 import org.apache.flink.table.api.MaterializedTableEvolution;
 import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.Schema.UnresolvedColumn;
@@ -38,6 +39,7 @@ import org.apache.flink.table.api.internal.TableImpl;
 import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.ResolvedCatalogMaterializedTable;
 import org.apache.flink.table.catalog.ResolvedSchema;
+import org.apache.flink.table.catalog.TableDistribution;
 import org.apache.flink.table.factories.FactoryUtil;
 import org.apache.flink.table.operations.QueryOperation;
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableChangeOperation;
@@ -88,6 +90,9 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
 
     /** The columns of all dropColumns(...) calls, checked against the final query. */
     private final Set<String> droppedColumns = new LinkedHashSet<>();
+
+    /** The distribution edits in call order; empty for a drop. */
+    private final List<Optional<TableDistribution>> distributionEdits = new ArrayList<>();
 
     MaterializedTableEvolutionImpl(
             TableEnvironmentInternal tableEnvironment, MaterializedTableImpl materializedTable) {
@@ -194,6 +199,57 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
     }
 
     @Override
+    public MaterializedTableEvolution distributedBy(String... bucketKeys) {
+        return setDistribution(MaterializedTableDescriptor.newBuilder().distributedBy(bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedBy(int numberOfBuckets, String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder()
+                        .distributedBy(numberOfBuckets, bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByHash(String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder().distributedByHash(bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByHash(int numberOfBuckets, String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder()
+                        .distributedByHash(numberOfBuckets, bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByRange(String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder().distributedByRange(bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByRange(
+            int numberOfBuckets, String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder()
+                        .distributedByRange(numberOfBuckets, bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedInto(int numberOfBuckets) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder().distributedInto(numberOfBuckets));
+    }
+
+    @Override
+    public MaterializedTableEvolution dropDistribution() {
+        distributionEdits.add(Optional.empty());
+        return this;
+    }
+
+    @Override
     public MaterializedTable execute() {
         final AlterMaterializedTableChangeOperation operation = buildOperation();
         if (operation.getTableChanges().isEmpty()) {
@@ -232,6 +288,12 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
         MaterializedTableDefinitionUtils.rejectUnsupportedSchemaParts(schema);
     }
 
+    private MaterializedTableEvolution setDistribution(
+            MaterializedTableDescriptor.Builder declaration) {
+        distributionEdits.add(Optional.of(declaration.build().getDistribution().orElseThrow()));
+        return this;
+    }
+
     private AlterMaterializedTableChangeOperation withRefreshQuery(
             AlterMaterializedTableChangeOperation operation) {
         if (operation.getAsQueryOperation() != null) {
@@ -262,6 +324,7 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
                         newSerializedQuery,
                         Collections.unmodifiableMap(options),
                         declaredSchema(storedTable),
+                        resultingDistribution(storedTable),
                         tableEnvironment.getCatalogManager());
         checkDroppedColumnsNotProducedByQuery(
                 storedTable.getResolvedSchema(), definition.getQuerySchema());
@@ -461,6 +524,21 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
         if (schema.getPrimaryKey().isEmpty()) {
             throw new ValidationException("The materialized table does not define a primary key.");
         }
+    }
+
+    private @Nullable TableDistribution resultingDistribution(
+            ResolvedCatalogMaterializedTable storedTable) {
+        TableDistribution distribution = storedTable.getDistribution().orElse(null);
+        for (final Optional<TableDistribution> edit : distributionEdits) {
+            if (edit.isEmpty() && distribution == null) {
+                throw new ValidationException(
+                        String.format(
+                                "Materialized table %s does not have a distribution to drop.",
+                                materializedTable.getIdentifier()));
+            }
+            distribution = edit.orElse(null);
+        }
+        return distribution;
     }
 
     @Override
