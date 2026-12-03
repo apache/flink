@@ -22,6 +22,7 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.DataTypeFactory;
+import org.apache.flink.table.data.DecimalData;
 import org.apache.flink.table.functions.FunctionDefinition;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.functions.ModelSemantics;
@@ -30,10 +31,12 @@ import org.apache.flink.table.functions.UserDefinedFunctionHelper;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.inference.utils.CastCallContext;
 import org.apache.flink.table.types.inference.utils.UnknownCallContext;
+import org.apache.flink.table.types.logical.DecimalType;
 import org.apache.flink.table.types.logical.LogicalTypeRoot;
 
 import javax.annotation.Nullable;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -97,7 +100,20 @@ public final class TypeInferenceUtil {
     /** Casts the call's argument if necessary. */
     public static CallContext castArguments(
             TypeInference typeInference, CallContext callContext, @Nullable DataType outputType) {
-        return castArgumentsInternal(typeInference, callContext, outputType, true, false);
+        return castArgumentsInternal(typeInference, callContext, outputType, true, false, false);
+    }
+
+    /**
+     * Casts the call's argument if necessary and additionally validates that constant {@code
+     * DECIMAL} arguments fit their expected type on the value level.
+     *
+     * <p>This must only be used while validating a call. Code generation must use {@link
+     * #castArguments(TypeInference, CallContext, DataType)} instead, otherwise plans that have been
+     * compiled before this validation existed can no longer be restored.
+     */
+    public static CallContext castArgumentsAndValidateLiterals(
+            TypeInference typeInference, CallContext callContext, @Nullable DataType outputType) {
+        return castArgumentsInternal(typeInference, callContext, outputType, true, false, true);
     }
 
     /**
@@ -109,7 +125,8 @@ public final class TypeInferenceUtil {
             CallContext callContext,
             @Nullable DataType outputType,
             boolean castTableArgs) {
-        return castArgumentsInternal(typeInference, callContext, outputType, true, castTableArgs);
+        return castArgumentsInternal(
+                typeInference, callContext, outputType, true, castTableArgs, false);
     }
 
     private static CallContext castArgumentsInternal(
@@ -117,7 +134,8 @@ public final class TypeInferenceUtil {
             CallContext callContext,
             @Nullable DataType outputType,
             boolean throwOnInferInputFailure,
-            boolean castTableArgs) {
+            boolean castTableArgs,
+            boolean validateLiterals) {
         final List<DataType> actualTypes = callContext.getArgumentDataTypes();
 
         typeInference
@@ -155,9 +173,48 @@ public final class TypeInferenceUtil {
                                 "Invalid argument type at position %d. Data type %s expected but %s passed.",
                                 pos, expectedType, actualType));
             }
+
+            if (validateLiterals) {
+                validateDecimalLiteralFitsExpectedType(callContext, pos, expectedType);
+            }
         }
 
         return castCallContext;
+    }
+
+    /**
+     * Validates that a constant {@code DECIMAL} argument fits the expected type on the value level,
+     * e.g. {@code 123.456} for {@code DECIMAL(2, 2)} would otherwise be reduced to {@code NULL}.
+     * Other types and {@code DECIMAL} nested in container types are not covered.
+     */
+    private static void validateDecimalLiteralFitsExpectedType(
+            CallContext callContext, int pos, DataType expectedType) {
+        if (!expectedType.getLogicalType().is(LogicalTypeRoot.DECIMAL)) {
+            return;
+        }
+        final BigDecimal value;
+        try {
+            if (!callContext.isArgumentLiteral(pos)) {
+                return;
+            }
+            value = callContext.getArgumentValue(pos, BigDecimal.class).orElse(null);
+        } catch (UnsupportedOperationException e) {
+            // call contexts without access to values, e.g. procedure calls
+            return;
+        }
+        if (value == null) {
+            return;
+        }
+        final DecimalType decimalType = (DecimalType) expectedType.getLogicalType();
+        final DecimalData converted =
+                DecimalData.fromBigDecimal(
+                        value, decimalType.getPrecision(), decimalType.getScale());
+        if (converted == null) {
+            throw new ValidationException(
+                    String.format(
+                            "Invalid argument value at position %d. The value '%s' does not fit the expected data type %s.",
+                            pos, value, expectedType));
+        }
     }
 
     /**
@@ -328,7 +385,8 @@ public final class TypeInferenceUtil {
                 // We might not be able to infer the input types at this moment, if the surrounding
                 // function does not provide an explicit input type strategy.
                 final CallContext adaptedContext =
-                        castArgumentsInternal(typeInference, callContext, null, false, false);
+                        castArgumentsInternal(
+                                typeInference, callContext, null, false, false, false);
                 return typeInference
                         .getInputTypeStrategy()
                         .inferInputTypes(adaptedContext, false)
@@ -437,7 +495,8 @@ public final class TypeInferenceUtil {
                 outputType = null;
             }
 
-            adaptedCallContext = castArguments(typeInference, callContext, outputType);
+            adaptedCallContext =
+                    castArgumentsAndValidateLiterals(typeInference, callContext, outputType);
         } catch (ValidationException e) {
             throw createInvalidInputException(typeInference, callContext, e);
         }
