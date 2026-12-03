@@ -338,6 +338,8 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
 
         waitForVertexParallelismReachedAndJobRunning(jobGraph, JOB_VERTEX_ID, PARALLELISM);
 
+        waitForCooldownToPass(jobGraph);
+
         updateJobResourceRequirements(miniCluster, jobGraph, 1, PARALLELISM * 2);
 
         miniCluster.terminateTaskManager(0);
@@ -370,6 +372,8 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
         miniCluster.submitJob(jobGraph).join();
 
         waitForVertexParallelismReachedAndJobRunning(jobGraph, JOB_VERTEX_ID, PARALLELISM);
+
+        waitForCooldownToPass(jobGraph);
 
         updateJobResourceRequirements(miniCluster, jobGraph, 1, PARALLELISM * 2);
 

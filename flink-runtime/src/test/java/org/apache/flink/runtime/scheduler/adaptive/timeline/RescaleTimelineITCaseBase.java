@@ -54,6 +54,8 @@ abstract class RescaleTimelineITCaseBase {
     protected static final int PARALLELISM = NUMBER_SLOTS_PER_TASK_MANAGER * NUMBER_TASK_MANAGERS;
     protected static final JobVertexID JOB_VERTEX_ID = new JobVertexID();
 
+    protected static final Duration EXECUTING_COOLDOWN = Duration.ofMillis(100);
+
     protected MiniClusterResource miniClusterResource;
 
     protected static Configuration createConfiguration() {
@@ -66,7 +68,7 @@ abstract class RescaleTimelineITCaseBase {
                 JobManagerOptions.SCHEDULER_EXECUTING_COOLDOWN_AFTER_RESCALING,
                 // Use the 0.1 seconds to trigger the long-time non-terminal rescale event after a
                 // rescaling.
-                Duration.ofMillis(100));
+                EXECUTING_COOLDOWN);
         configuration.set(
                 JobManagerOptions.SCHEDULER_EXECUTING_RESOURCE_STABILIZATION_TIMEOUT,
                 Duration.ofMillis(50));
@@ -134,6 +136,26 @@ abstract class RescaleTimelineITCaseBase {
                 () ->
                         miniClusterResource.getMiniCluster().getJobStatus(jobGraph.getJobID()).get()
                                 == JobStatus.RUNNING);
+    }
+
+    /**
+     * Waits until the executing cooldown that started when the job last reached RUNNING has passed,
+     * plus the same time again as margin for the JobMaster's cooldown timer.
+     *
+     * <p>A requirements update that cannot change the parallelism opens a rescale that the
+     * scheduler closes as {@link TerminatedReason#NO_RESOURCES_OR_PARALLELISMS_CHANGE} when the
+     * cooldown ends. Sent during the cooldown, the update therefore races with the test's next
+     * action; sent after it, the rescale stays open until the job's next transition.
+     */
+    protected void waitForCooldownToPass(JobGraph jobGraph) throws Exception {
+        final long runningSince =
+                miniClusterResource
+                        .getMiniCluster()
+                        .getArchivedExecutionGraph(jobGraph.getJobID())
+                        .get()
+                        .getStatusTimestamp(JobStatus.RUNNING);
+        final long cooldownPassed = runningSince + 2 * EXECUTING_COOLDOWN.toMillis();
+        CommonTestUtils.waitUntilCondition(() -> System.currentTimeMillis() >= cooldownPassed, 10L);
     }
 
     protected void updateJobResourceRequirements(
