@@ -147,4 +147,46 @@ public class DeduplicateRestoreTestPrograms {
                                     + "input => TABLE accounts PARTITION BY customer_id, "
                                     + "keep => 'last')")
                     .build();
+
+    public static final TableTestProgram RETRACT_INPUT_SEQUENCE_BY_RESTORE =
+            TableTestProgram.of(
+                            "deduplicate-retract-input-sequence-by-restore",
+                            "with sequence_by, the live rows of a key survive a restore, so a "
+                                    + "lower value arriving after it is not kept, and retractions "
+                                    + "fall back to the best remaining row")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "opened_at BIGINT")
+                                    .addMode(ChangelogMode.all())
+                                    .producedBeforeRestore(
+                                            Row.ofKind(RowKind.INSERT, "c1", "a1", 10L),
+                                            Row.ofKind(RowKind.INSERT, "c1", "a2", 30L),
+                                            Row.ofKind(RowKind.INSERT, "c2", "b1", 5L))
+                                    .producedAfterRestore(
+                                            Row.ofKind(RowKind.INSERT, "c1", "a3", 20L),
+                                            Row.ofKind(RowKind.DELETE, "c1", "a2", 30L),
+                                            Row.ofKind(RowKind.DELETE, "c1", "a3", 20L),
+                                            Row.ofKind(RowKind.INSERT, "c2", "b2", 6L))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "account_id STRING",
+                                            "opened_at BIGINT")
+                                    .addOption("sink-changelog-mode-enforced", "I,UA,D")
+                                    .consumedBeforeRestore(
+                                            "+I[c1, a1, 10]", "+U[c1, a2, 30]", "+I[c2, b1, 5]")
+                                    .consumedAfterRestore(
+                                            "+U[c1, a3, 20]", "+U[c1, a1, 10]", "+U[c2, b2, 6]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE accounts PARTITION BY customer_id, "
+                                    + "keep => 'last', "
+                                    + "sequence_by => DESCRIPTOR(opened_at))")
+                    .build();
 }

@@ -35,6 +35,7 @@ public class DeduplicateRestoreTest extends RestoreTestBase {
         return List.of(
                 DeduplicateRestoreTestPrograms.FIRST_ARRIVAL_RESTORE,
                 DeduplicateRestoreTestPrograms.SEQUENCE_BY_RESTORE,
-                DeduplicateRestoreTestPrograms.RETRACT_INPUT_RESTORE);
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_RESTORE,
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_SEQUENCE_BY_RESTORE);
     }
 }
