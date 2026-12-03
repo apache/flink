@@ -6,7 +6,8 @@
     "build": "ng build --configuration production --base-href ./",
     "lint": "eslint --cache src --ext .ts,.html && stylelint \"**/*.less\"",
     "lint:fix": "eslint --fix --cache src --ext .ts,.html && stylelint \"**/*.less\" --fix",
-    "ci-check": "npm run lint && npm run build",
+    "test:checkpoint-subtask": "ts-node --compiler-options '{\"module\":\"commonjs\",\"moduleResolution\":\"node\"}' src/app/pages/job/checkpoints/subtask/checkpoint-subtask-utils.test.ts",
+    "ci-check": "npm run lint && npm run test:checkpoint-subtask && npm run build",
     "proxy": "ng serve --proxy-config proxy.conf.json",
     "lint-staged": "lint-staged"
   },
