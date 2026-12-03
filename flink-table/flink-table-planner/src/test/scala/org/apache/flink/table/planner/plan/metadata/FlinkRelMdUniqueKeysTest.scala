@@ -309,8 +309,10 @@ class FlinkRelMdUniqueKeysTest extends FlinkRelMdHandlerTestBase {
   }
 
   @Test
-  def testGetUniqueKeysOnStreamExecDropUpdateBefore(): Unit = {
-    assertEquals(uniqueKeys(Array(0)), mq.getUniqueKeys(streamDropUpdateBefore))
+  def testGetUniqueKeysOnStreamExecDropUpdateBeforeAndChangelogFilter(): Unit = {
+    Array(streamDropUpdateBefore, streamChangelogFilter).foreach {
+      rel => assertEquals(uniqueKeys(Array(0)), mq.getUniqueKeys(rel))
+    }
   }
 
   @Test

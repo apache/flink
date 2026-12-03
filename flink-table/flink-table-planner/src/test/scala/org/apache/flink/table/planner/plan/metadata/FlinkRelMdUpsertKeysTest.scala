@@ -374,8 +374,10 @@ class FlinkRelMdUpsertKeysTest extends FlinkRelMdHandlerTestBase {
   }
 
   @Test
-  def testGetUpsertKeysOnStreamExecDropUpdateBefore(): Unit = {
-    assertEquals(toBitSet(Array(0)), mq.getUpsertKeys(streamDropUpdateBefore))
+  def testGetUpsertKeysOnStreamExecDropUpdateBeforeAndChangelogFilter(): Unit = {
+    Array(streamDropUpdateBefore, streamChangelogFilter).foreach {
+      rel => assertEquals(toBitSet(Array(0)), mq.getUpsertKeys(rel))
+    }
   }
 
   @Test

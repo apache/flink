@@ -72,11 +72,39 @@ class ToAppendTest extends TableTestBase {
                                 + "  'connector' = 'values',"
                                 + "  'changelog-mode' = 'I,UB,UA,D'"
                                 + ")");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE upsert_source_with_metadata ("
+                                + "  id INT PRIMARY KEY NOT ENFORCED,"
+                                + "  name STRING,"
+                                + "  `offset` BIGINT METADATA"
+                                + ") WITH ("
+                                + "  'connector' = 'values',"
+                                + "  'changelog-mode' = 'I,UA,D',"
+                                + "  'source.produces-delete-by-key' = 'true',"
+                                + "  'readable-metadata' = 'offset:BIGINT'"
+                                + ")");
     }
 
     @Test
     void testUpsertSourceWithPartialDeletes() {
         util.verifyRelPlan("SELECT * FROM TO_APPEND(input => TABLE upsert_source)", CHANGELOG_MODE);
+    }
+
+    @Test
+    void testUpsertSourceWithoutInserts() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE updates_and_deletes ("
+                                + "  id INT PRIMARY KEY NOT ENFORCED,"
+                                + "  name STRING"
+                                + ") WITH ("
+                                + "  'connector' = 'values',"
+                                + "  'changelog-mode' = 'UA,D',"
+                                + "  'source.produces-delete-by-key' = 'true'"
+                                + ")");
+        util.verifyRelPlan(
+                "SELECT * FROM TO_APPEND(input => TABLE updates_and_deletes)", CHANGELOG_MODE);
     }
 
     @Test
@@ -130,6 +158,50 @@ class ToAppendTest extends TableTestBase {
     }
 
     @Test
+    void testJoinFollowedByAggregation() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE payments (order_id INT, amount INT) WITH ('connector' = 'values')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE VIEW payment_status AS "
+                                + "SELECT p.amount, o.name AS status "
+                                + "FROM payments p JOIN upsert_source o ON p.order_id = o.id "
+                                + "WHERE p.amount > 0");
+        util.verifyRelPlan(
+                "SELECT status, COUNT(*) AS payments, SUM(amount) AS total "
+                        + "FROM TO_APPEND(input => TABLE payment_status) "
+                        + "GROUP BY status",
+                CHANGELOG_MODE);
+    }
+
+    @Test
+    void testJoinOverNonKeyFilter() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE append_source (id INT, amount INT) WITH ('connector' = 'values')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE VIEW enriched AS SELECT a.amount, u.name "
+                                + "FROM append_source a "
+                                + "JOIN (SELECT * FROM upsert_source WHERE name = 'a') u "
+                                + "ON a.id = u.id");
+        util.verifyRelPlan("SELECT * FROM TO_APPEND(input => TABLE enriched)", CHANGELOG_MODE);
+    }
+
+    @Test
+    void testNonKeyFilterOverAggregate() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE append_source (id INT, amount INT) WITH ('connector' = 'values')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE VIEW small_counts AS SELECT id, COUNT(*) AS cnt "
+                                + "FROM append_source GROUP BY id HAVING COUNT(*) < 10");
+        util.verifyRelPlan("SELECT * FROM TO_APPEND(input => TABLE small_counts)", CHANGELOG_MODE);
+    }
+
+    @Test
     void testNonKeyFilterWithFullDeletes() {
         util.tableEnv()
                 .executeSql(
@@ -149,18 +221,6 @@ class ToAppendTest extends TableTestBase {
 
     @Test
     void testMetadata() {
-        util.tableEnv()
-                .executeSql(
-                        "CREATE TABLE upsert_source_with_metadata ("
-                                + "  id INT PRIMARY KEY NOT ENFORCED,"
-                                + "  name STRING,"
-                                + "  `offset` BIGINT METADATA"
-                                + ") WITH ("
-                                + "  'connector' = 'values',"
-                                + "  'changelog-mode' = 'I,UA,D',"
-                                + "  'source.produces-delete-by-key' = 'true',"
-                                + "  'readable-metadata' = 'offset:BIGINT'"
-                                + ")");
         util.verifyRelPlan(
                 "SELECT * FROM TO_APPEND(input => TABLE upsert_source_with_metadata)",
                 CHANGELOG_MODE);
