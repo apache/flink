@@ -160,7 +160,7 @@ SELECT * FROM DEDUPLICATE(
 
 #### Order by a column
 
-`sequence_by` orders the rows of a key by a column instead of by arrival, so a row that arrives late with a smaller value does not replace the kept one:
+`sequence_by` orders the rows of a key by a column instead of by arrival, so a row that arrives late with a smaller value does not replace the kept one (a time attribute is ordered by its value only, without waiting for the watermark or dropping late rows):
 
 | `customer_changes`          |
 |:----------------------------|
