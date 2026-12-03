@@ -129,7 +129,7 @@ public final class JsonPathReader implements Serializable {
     }
 
     /** Parses {@code json} for the paths. */
-    public JsonValueContext parse(String json) {
+    private JsonValueContext parse(String json) {
         try (JsonParser parser = SqlJsonUtils.JSON_FACTORY.createParser(json)) {
             final JsonValueContext parsed = read(parser);
             if (parsed != null) {
@@ -151,7 +151,7 @@ public final class JsonPathReader implements Serializable {
 
     @Nullable
     private static Object read(JsonParser parser, JsonToken token, JsonPathNode node)
-            throws Exception {
+            throws IOException {
         if (token != JsonToken.START_OBJECT && token != JsonToken.START_ARRAY) {
             return scalar(parser, token);
         }
