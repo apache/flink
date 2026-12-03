@@ -41,8 +41,8 @@ import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexNodeAndFieldIndex;
 import org.apache.calcite.sql.SqlAggFunction;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlOperator;
-import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.util.ImmutableBitSet;
 
 import java.util.ArrayList;
@@ -149,17 +149,13 @@ public abstract class CommonPhysicalMatchRule extends ConverterRule {
         // the name of the previous variable if it is greedy, otherwise null
         String previousGreedy = null;
         for (RexNode variable : variables) {
-            if (!(variable instanceof RexCall)
-                    || ((RexCall) variable).getOperator()
-                            != SqlStdOperatorTable.PATTERN_QUANTIFIER) {
+            if (!variable.isA(SqlKind.PATTERN_QUANTIFIER)
+                    || !(((RexCall) variable).getOperands().get(0) instanceof RexLiteral)) {
                 previousGreedy = null;
                 continue;
             }
             final List<RexNode> operands = ((RexCall) variable).getOperands();
-            final String name =
-                    operands.get(0) instanceof RexLiteral
-                            ? ((RexLiteral) operands.get(0)).getValueAs(String.class)
-                            : operands.get(0).toString();
+            final String name = ((RexLiteral) operands.get(0)).getValueAs(String.class);
             final long start = ((RexLiteral) operands.get(1)).getValueAs(Long.class);
             final long end = ((RexLiteral) operands.get(2)).getValueAs(Long.class);
             final boolean greedy = !((RexLiteral) operands.get(3)).getValueAs(Boolean.class);
@@ -172,8 +168,7 @@ public abstract class CommonPhysicalMatchRule extends ConverterRule {
     }
 
     private static void flattenConcat(RexNode node, List<RexNode> variables) {
-        if (node instanceof RexCall
-                && ((RexCall) node).getOperator() == SqlStdOperatorTable.PATTERN_CONCAT) {
+        if (node.isA(SqlKind.PATTERN_CONCAT)) {
             ((RexCall) node).getOperands().forEach(o -> flattenConcat(o, variables));
         } else {
             variables.add(node);

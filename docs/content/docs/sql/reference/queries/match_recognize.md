@@ -1119,7 +1119,7 @@ Unsupported features include:
   * Reluctant optional quantifier - `PATTERN A??` only the greedy optional quantifier is supported.
   * Optional variable after a greedy variable - a variable with the `?`, `??`, `*` or `*?`
     quantifier can not directly follow a variable with a greedy quantifier (e.g. `+`, `*`, `{2,}`).
-    Thus, `PATTERN (A+ B? C)` is not a valid pattern, while `PATTERN (A+ B{0,1} C)` is.
+    Thus, `PATTERN (A+ B? C)` is not a valid pattern, while `PATTERN (A+ B{0,3} C)` is.
 * `ALL ROWS PER MATCH` output mode - which produces an output row for every row that participated
    in the creation of a found match. This also means:
   * that the only supported semantic for the `MEASURES` clause is `FINAL`

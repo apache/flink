@@ -207,6 +207,18 @@ class PatternTranslatorTest extends PatternTranslatorTestBase {
         |   ORDER BY proctime
         |   MEASURES
         |     A.f0 as aF0
+        |   PATTERN (A+? B? C)
+        |   DEFINE
+        |     A as A.f0 = 1
+        |)""".stripMargin,
+      Pattern.begin("A", skipToNext()).oneOrMore().consecutive().next("B").optional().next("C")
+    )
+
+    verifyPattern(
+      """MATCH_RECOGNIZE (
+        |   ORDER BY proctime
+        |   MEASURES
+        |     A.f0 as aF0
         |   PATTERN (A{2,6}? B)
         |   DEFINE
         |     A as A.f0 = 1
@@ -463,5 +475,24 @@ class PatternTranslatorTest extends PatternTranslatorTestBase {
             "The pattern variable 'B' with the quantifier ?, ??, * or *? directly after " +
               "the greedy pattern variable 'A' is not supported yet.")
     }
+  }
+
+  @Test
+  def testOptionalGroupAfterGreedyIsRejected(): Unit = {
+    assertThatExceptionOfType(classOf[TableException])
+      .isThrownBy(
+        () =>
+          verifyPattern(
+            """MATCH_RECOGNIZE (
+              |   ORDER BY proctime
+              |   MEASURES
+              |     A.f0 AS aF0
+              |   PATTERN (A+ (B C)?)
+              |   DEFINE
+              |     A AS A.f0 = 1
+              |)""".stripMargin,
+            null /* don't care */
+          ))
+      .withMessageContaining("Group patterns are not supported yet.")
   }
 }

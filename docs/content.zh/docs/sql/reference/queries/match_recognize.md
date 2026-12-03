@@ -999,7 +999,7 @@ Flink 对 `MATCH_RECOGNIZE` 子句实现是一项长期持续的工作，目前�
   * Reluctant optional quantifier - `PATTERN A??` 只支持贪婪的可选量词。
   * Optional variable after a greedy variable - a variable with the `?`, `??`, `*` or `*?`
     quantifier can not directly follow a variable with a greedy quantifier (e.g. `+`, `*`, `{2,}`).
-    Thus, `PATTERN (A+ B? C)` is not a valid pattern, while `PATTERN (A+ B{0,1} C)` is.
+    Thus, `PATTERN (A+ B? C)` is not a valid pattern, while `PATTERN (A+ B{0,3} C)` is.
 * `ALL ROWS PER MATCH` 输出方式 - 为参与创建匹配项的每一行产生一个输出行。这也意味着：
   * `MEASURES` 子句唯一支持的语义是 `FINAL`
   * `CLASSIFIER` 函数，尚不支持返回行映射到的模式变量。
