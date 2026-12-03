@@ -136,7 +136,17 @@ class JsonPathReaderTest {
                                 withBytes(
                                         "",
                                         new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
-                                        BOOK))));
+                                        BOOK))),
+                // Jackson accepts it, the full parse reads U+FFFD
+                arguments(
+                        Named.of(
+                                "a code point above U+10FFFF in a read value",
+                                withBytes(
+                                        "{\"book\":{\"title\":\"",
+                                        new byte[] {
+                                            (byte) 0xF4, (byte) 0xBF, (byte) 0xBF, (byte) 0xBF
+                                        },
+                                        "\"}}"))));
     }
 
     @ParameterizedTest(name = "[{index}] {0}")

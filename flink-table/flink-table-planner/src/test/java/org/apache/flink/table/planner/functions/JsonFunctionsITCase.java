@@ -408,7 +408,7 @@ class JsonFunctionsITCase extends BuiltInFunctionTestBase {
                         true,
                         BOOLEAN())
                 .testSqlResult(
-                        "JSON_EXISTS(f0, IF(f0 IS NULL, 'lax $.missing', 'lax $.type'))",
+                        "JSON_EXISTS(f0, IF(f0 IS NULL, 'lax $.miss', 'lax $.type'))",
                         true,
                         BOOLEAN())
                 .testResult(

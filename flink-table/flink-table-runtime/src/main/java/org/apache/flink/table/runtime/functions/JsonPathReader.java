@@ -116,7 +116,7 @@ public final class JsonPathReader implements Serializable {
         // bytes the decoder of the full parse replaces by U+FFFD may be read differently here
         if (StringUtf8Utils.firstInvalidUtf8ByteIndex(bytes, offset, size) < 0) {
             try (JsonParser parser = BYTES_FACTORY.createParser(bytes, offset, size)) {
-                final JsonValueContext parsed = read(parser);
+                final JsonValueContext parsed = read(parser, size);
                 if (parsed != null) {
                     return parsed;
                 }
@@ -130,7 +130,7 @@ public final class JsonPathReader implements Serializable {
     /** Parses {@code json} for the paths. */
     private JsonValueContext parse(String json) {
         try (JsonParser parser = SqlJsonUtils.JSON_FACTORY.createParser(json)) {
-            final JsonValueContext parsed = read(parser);
+            final JsonValueContext parsed = read(parser, json.length());
             if (parsed != null) {
                 return parsed;
             }
@@ -140,16 +140,21 @@ public final class JsonPathReader implements Serializable {
         return SqlJsonUtils.jsonParse(json);
     }
 
-    // null for a document without content
+    // null for a document without content; no string is longer than size
     @Nullable
-    private JsonValueContext read(JsonParser parser) throws Exception {
+    private JsonValueContext read(JsonParser parser, int size) throws Exception {
+        final boolean checkStringLength =
+                size > parser.streamReadConstraints().getMaxStringLength();
         final JsonToken token = parser.nextToken();
         // like the full parse, what follows the root value isn't read
-        return token == null ? null : JsonValueContext.withJavaObj(read(parser, token, root));
+        return token == null
+                ? null
+                : JsonValueContext.withJavaObj(read(parser, token, root, checkStringLength));
     }
 
     @Nullable
-    private static Object read(JsonParser parser, JsonToken token, JsonPathNode node)
+    private static Object read(
+            JsonParser parser, JsonToken token, JsonPathNode node, boolean checkStringLength)
             throws IOException {
         if (token != JsonToken.START_OBJECT && token != JsonToken.START_ARRAY) {
             return scalar(parser, token);
@@ -166,10 +171,10 @@ public final class JsonPathReader implements Serializable {
                 final JsonToken value = parser.nextToken();
                 final JsonPathNode child = node.field(name);
                 if (child == null) {
-                    skip(parser, value);
+                    skip(parser, value, checkStringLength);
                 } else {
                     // the last of duplicate names wins, as in the full parse
-                    object.put(name, read(parser, value, child));
+                    object.put(name, read(parser, value, child, checkStringLength));
                 }
             }
             return object;
@@ -179,18 +184,19 @@ public final class JsonPathReader implements Serializable {
         while ((element = parser.nextToken()) != JsonToken.END_ARRAY) {
             final JsonPathNode child = node.element(array.size());
             if (child == null) {
-                skip(parser, element);
+                skip(parser, element, checkStringLength);
                 array.add(null);
             } else {
-                array.add(read(parser, element, child));
+                array.add(read(parser, element, child, checkStringLength));
             }
         }
         return array;
     }
 
-    // Skips the value like skipChildren, but checks the scalars as the full parse does
-    private static void skip(JsonParser parser, JsonToken token) throws IOException {
-        checkScalar(parser, token);
+    // like skipChildren, but checks the scalars as the full parse does
+    private static void skip(JsonParser parser, JsonToken token, boolean checkStringLength)
+            throws IOException {
+        checkScalar(parser, token, checkStringLength);
         if (!token.isStructStart()) {
             return;
         }
@@ -205,17 +211,17 @@ public final class JsonPathReader implements Serializable {
             } else if (next.isStructEnd()) {
                 depth--;
             } else {
-                checkScalar(parser, next);
+                checkScalar(parser, next, checkStringLength);
             }
         }
     }
 
-    // The full parse fails on a float with an exponent out of range, and on a string longer than
-    // Jackson's limit.
-    private static void checkScalar(JsonParser parser, JsonToken token) throws IOException {
+    // the full parse fails on a float exponent out of range and on a string over the limit
+    private static void checkScalar(JsonParser parser, JsonToken token, boolean checkStringLength)
+            throws IOException {
         if (token == JsonToken.VALUE_NUMBER_FLOAT) {
             parser.getDecimalValue();
-        } else if (token == JsonToken.VALUE_STRING) {
+        } else if (checkStringLength && token == JsonToken.VALUE_STRING) {
             parser.streamReadConstraints().validateStringLength(parser.getTextLength());
         }
     }
