@@ -48,8 +48,7 @@ import java.util.function.UnaryOperator;
  * so that JsonPath evaluates the paths on the result as on the whole document.
  *
  * <p>A document this reader fails on is parsed by {@link SqlJsonUtils#jsonParse}, which reports the
- * failure as before. Jackson's limit on the length of a string applies only to the strings this
- * reader builds.
+ * failure as before.
  */
 @Internal
 public final class JsonPathReader implements Serializable {
@@ -189,13 +188,9 @@ public final class JsonPathReader implements Serializable {
         return array;
     }
 
-    // Skips the value like skipChildren, but converts the floats as the full parse does, which
-    // fails on an exponent out of range.
+    // Skips the value like skipChildren, but checks the scalars as the full parse does
     private static void skip(JsonParser parser, JsonToken token) throws IOException {
-        if (token == JsonToken.VALUE_NUMBER_FLOAT) {
-            parser.getDecimalValue();
-            return;
-        }
+        checkScalar(parser, token);
         if (!token.isStructStart()) {
             return;
         }
@@ -209,9 +204,19 @@ public final class JsonPathReader implements Serializable {
                 depth++;
             } else if (next.isStructEnd()) {
                 depth--;
-            } else if (next == JsonToken.VALUE_NUMBER_FLOAT) {
-                parser.getDecimalValue();
+            } else {
+                checkScalar(parser, next);
             }
+        }
+    }
+
+    // The full parse fails on a float with an exponent out of range, and on a string longer than
+    // Jackson's limit.
+    private static void checkScalar(JsonParser parser, JsonToken token) throws IOException {
+        if (token == JsonToken.VALUE_NUMBER_FLOAT) {
+            parser.getDecimalValue();
+        } else if (token == JsonToken.VALUE_STRING) {
+            parser.streamReadConstraints().validateStringLength(parser.getTextLength());
         }
     }
 
