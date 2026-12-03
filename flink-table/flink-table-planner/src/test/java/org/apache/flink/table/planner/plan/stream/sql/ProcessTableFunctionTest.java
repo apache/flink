@@ -58,7 +58,9 @@ import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctio
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.TypedSetSemanticTableFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingRetractRowSemanticFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingUpsertFunction;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingUpsertKeyOnlyDeletesFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.User;
+import org.apache.flink.table.planner.utils.JavaScalaConversionUtil;
 import org.apache.flink.table.planner.utils.TableTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
 import org.apache.flink.table.types.inference.StaticArgument;
@@ -529,6 +531,20 @@ class ProcessTableFunctionTest extends TableTestBase {
         util.verifyRelPlan(
                 "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY score)",
                 singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testKeyOnlyDeletesOfInputReachChangelogFunction() {
+        util.addTemporarySystemFunction("f", UpdatingUpsertKeyOnlyDeletesFunction.class);
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE t_key_only_delete_sink (`name` STRING PRIMARY KEY NOT ENFORCED, `name0` STRING, `count` BIGINT, `mode` STRING) "
+                                + "WITH ('connector' = 'values', 'sink-insert-only' = 'false', "
+                                + "'sink.supports-delete-by-key' = 'true')");
+        util.verifyRelPlanInsert(
+                "INSERT INTO t_key_only_delete_sink "
+                        + "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)",
+                JavaScalaConversionUtil.toScala(singletonList(ExplainDetail.CHANGELOG_MODE)));
     }
 
     @Test

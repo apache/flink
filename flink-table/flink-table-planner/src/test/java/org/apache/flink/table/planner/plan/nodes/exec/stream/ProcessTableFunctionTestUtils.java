@@ -1216,6 +1216,23 @@ public class ProcessTableFunctionTestUtils {
         }
     }
 
+    /** Testing function that forwards key-only deletes of its input if its output accepts them. */
+    public static class UpdatingUpsertKeyOnlyDeletesFunction
+            extends ChangelogProcessTableFunctionBase {
+        public void eval(Context ctx, @ArgumentHint({SET_SEMANTIC_TABLE, SUPPORT_UPDATES}) Row r) {
+            collectUpdate(ctx, r);
+        }
+
+        @Override
+        public ChangelogMode getChangelogMode(ChangelogContext changelogContext) {
+            final ChangelogMode inputMode = changelogContext.getTableChangelogMode(0);
+            return ChangelogMode.upsert(
+                    inputMode != null
+                            && inputMode.keyOnlyDeletes()
+                            && changelogContext.getRequiredChangelogMode().keyOnlyDeletes());
+        }
+    }
+
     /**
      * Testing function that is itself non-deterministic (isDeterministic() = false). Used to verify
      * that Concern 1 (PTF own non-determinism) is caught by the NDU visitor when downstream

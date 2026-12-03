@@ -2003,13 +2003,11 @@ class FlinkChangelogModeInferenceProgram extends FlinkOptimizeProgram[StreamOpti
           modeBuilder.addContainedKind(RowKind.UPDATE_BEFORE)
         }
     }
-    deleteKindTrait match {
-      case None =>
-      case Some(deleteKindTrait: DeleteKindTrait) =>
-        if (deleteKindTrait == DELETE_BY_KEY) {
-          modeBuilder.keyOnlyDeletes(true)
-        }
+    val keyOnlyDeletes = deleteKindTrait match {
+      case Some(requiredDeleteKind) => requiredDeleteKind == DELETE_BY_KEY
+      case None => givenMode.keyOnlyDeletes()
     }
+    modeBuilder.keyOnlyDeletes(keyOnlyDeletes)
     modeBuilder.build()
   }
 
