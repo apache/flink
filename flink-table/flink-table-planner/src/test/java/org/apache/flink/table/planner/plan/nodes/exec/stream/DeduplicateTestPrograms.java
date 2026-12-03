@@ -347,6 +347,7 @@ public class DeduplicateTestPrograms {
                             "with several live rows per key, a retraction of the kept row falls "
                                     + "back to the next live row, and of the last row emits -D; "
                                     + "with 'first', a row keeps the arrival of its earliest copy; "
+                                    + "a retraction of one copy or of an unknown row emits nothing; "
                                     + "a -U of an aggregate input is retracted as -D; with "
                                     + "sequence_by, the fallback goes to the best remaining row")
                     .setupTableSource(
@@ -357,6 +358,7 @@ public class DeduplicateTestPrograms {
                                             "balance INT")
                                     .addMode(ChangelogMode.all())
                                     .producedValues(
+                                            Row.ofKind(RowKind.DELETE, "c3", "a9", 90),
                                             Row.ofKind(RowKind.INSERT, "c1", "a1", 10),
                                             Row.ofKind(RowKind.INSERT, "c1", "a2", 20),
                                             Row.ofKind(RowKind.INSERT, "c2", "a3", 30),
@@ -374,7 +376,8 @@ public class DeduplicateTestPrograms {
                                             Row.ofKind(RowKind.INSERT, "u1", "A"),
                                             Row.ofKind(RowKind.INSERT, "u1", "C"),
                                             Row.ofKind(RowKind.INSERT, "u1", "A"),
-                                            Row.ofKind(RowKind.DELETE, "u1", "B"))
+                                            Row.ofKind(RowKind.DELETE, "u1", "B"),
+                                            Row.ofKind(RowKind.DELETE, "u1", "A"))
                                     .build())
                     .setupTableSink(
                             SinkTestStep.newBuilder("sink")
