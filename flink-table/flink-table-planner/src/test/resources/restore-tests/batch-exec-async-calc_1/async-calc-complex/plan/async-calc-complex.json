@@ -30,17 +30,10 @@
     },
     "outputType" : "ROW<`a` BIGINT, `b` INT NOT NULL, `c` VARCHAR(2147483647), `d` TIMESTAMP(3)>",
     "description" : "TableSourceScan(table=[[default_catalog, default_database, source_t, filter=[]]], fields=[a, b, c, d])",
-    "dynamicFilteringDataListenerID" : "b6393746-f205-4cf8-b209-1bb873090c46"
+    "dynamicFilteringDataListenerID" : "6e7470ed-380d-430a-86f7-9f3b2bc68aee"
   }, {
     "id" : 6,
     "type" : "batch-exec-async-calc_1",
-    "configuration" : {
-      "table.exec.async-scalar.max-attempts" : "3",
-      "table.exec.async-scalar.max-concurrent-operations" : "10",
-      "table.exec.async-scalar.retry-delay" : "100 ms",
-      "table.exec.async-scalar.retry-strategy" : "FIXED_DELAY",
-      "table.exec.async-scalar.timeout" : "3 min"
-    },
     "projection" : [ {
       "kind" : "INPUT_REF",
       "inputIndex" : 0,
@@ -190,13 +183,6 @@
   }, {
     "id" : 8,
     "type" : "batch-exec-async-calc_1",
-    "configuration" : {
-      "table.exec.async-scalar.max-attempts" : "3",
-      "table.exec.async-scalar.max-concurrent-operations" : "10",
-      "table.exec.async-scalar.retry-delay" : "100 ms",
-      "table.exec.async-scalar.retry-strategy" : "FIXED_DELAY",
-      "table.exec.async-scalar.timeout" : "3 min"
-    },
     "projection" : [ {
       "kind" : "INPUT_REF",
       "inputIndex" : 0,
@@ -247,13 +233,6 @@
   }, {
     "id" : 9,
     "type" : "batch-exec-async-calc_1",
-    "configuration" : {
-      "table.exec.async-scalar.max-attempts" : "3",
-      "table.exec.async-scalar.max-concurrent-operations" : "10",
-      "table.exec.async-scalar.retry-delay" : "100 ms",
-      "table.exec.async-scalar.retry-strategy" : "FIXED_DELAY",
-      "table.exec.async-scalar.timeout" : "3 min"
-    },
     "projection" : [ {
       "kind" : "INPUT_REF",
       "inputIndex" : 0,
@@ -300,13 +279,6 @@
   }, {
     "id" : 10,
     "type" : "batch-exec-async-calc_1",
-    "configuration" : {
-      "table.exec.async-scalar.max-attempts" : "3",
-      "table.exec.async-scalar.max-concurrent-operations" : "10",
-      "table.exec.async-scalar.retry-delay" : "100 ms",
-      "table.exec.async-scalar.retry-strategy" : "FIXED_DELAY",
-      "table.exec.async-scalar.timeout" : "3 min"
-    },
     "projection" : [ {
       "kind" : "INPUT_REF",
       "inputIndex" : 0,
@@ -349,13 +321,6 @@
   }, {
     "id" : 11,
     "type" : "batch-exec-async-calc_1",
-    "configuration" : {
-      "table.exec.async-scalar.max-attempts" : "3",
-      "table.exec.async-scalar.max-concurrent-operations" : "10",
-      "table.exec.async-scalar.retry-delay" : "100 ms",
-      "table.exec.async-scalar.retry-strategy" : "FIXED_DELAY",
-      "table.exec.async-scalar.timeout" : "3 min"
-    },
     "projection" : [ {
       "kind" : "INPUT_REF",
       "inputIndex" : 0,

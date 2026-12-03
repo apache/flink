@@ -43,14 +43,7 @@ import java.util.List;
         version = 1,
         producedTransformations = CommonExecAsyncCalc.ASYNC_CALC_TRANSFORMATION,
         minPlanVersion = FlinkVersion.v2_5,
-        minStateVersion = FlinkVersion.v2_5,
-        consumedOptions = {
-            "table.exec.async-scalar.max-concurrent-operations",
-            "table.exec.async-scalar.timeout",
-            "table.exec.async-scalar.retry-strategy",
-            "table.exec.async-scalar.retry-delay",
-            "table.exec.async-scalar.max-attempts",
-        })
+        minStateVersion = FlinkVersion.v2_5)
 public class BatchExecAsyncCalc extends CommonExecAsyncCalc implements BatchExecNode<RowData> {
 
     public BatchExecAsyncCalc(

@@ -21,7 +21,7 @@
     },
     "outputType" : "ROW<`a` INT>",
     "description" : "TableSourceScan(table=[[default_catalog, default_database, source_t, filter=[]]], fields=[a])",
-    "dynamicFilteringDataListenerID" : "d972f5e0-e467-46ea-8ac7-f08d21584adb"
+    "dynamicFilteringDataListenerID" : "5cd976a4-1507-4257-a1e7-066a2aaca237"
   }, {
     "id" : 21,
     "type" : "batch-exec-calc_1",
@@ -53,13 +53,6 @@
   }, {
     "id" : 22,
     "type" : "batch-exec-async-calc_1",
-    "configuration" : {
-      "table.exec.async-scalar.max-attempts" : "3",
-      "table.exec.async-scalar.max-concurrent-operations" : "10",
-      "table.exec.async-scalar.retry-delay" : "100 ms",
-      "table.exec.async-scalar.retry-strategy" : "FIXED_DELAY",
-      "table.exec.async-scalar.timeout" : "3 min"
-    },
     "projection" : [ {
       "kind" : "INPUT_REF",
       "inputIndex" : 0,
