@@ -460,7 +460,8 @@ class PatternTranslatorTest extends PatternTranslatorTestBase {
                 null /* don't care */
               ))
           .withMessageContaining(
-            "An optional pattern variable is not allowed directly after a greedy pattern variable")
+            "The pattern variable 'B' with the quantifier ?, ??, * or *? directly after " +
+              "the greedy pattern variable 'A' is not supported yet.")
     }
   }
 }
