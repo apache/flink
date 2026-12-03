@@ -51,8 +51,8 @@ notes:
   - A NULL condition counts as not met. In the first form, a NULL `expr` matches no WHEN, because `NULL = x` is never true. To test for NULL, use the second form with `WHEN expr IS NULL`.
 
 see_also:
-  - {name: IF, ref: conditional/if}
   - {name: COALESCE, ref: conditional/coalesce}
+  - {name: IF, ref: conditional/if}
   - {name: NULLIF, ref: conditional/nullif}
 
 examples:

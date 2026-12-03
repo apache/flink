@@ -53,8 +53,8 @@ notes:
   - A `_` doesn't match a newline, while `%` does. So `'a' || CHR(10) || 'b' LIKE 'a_b'` is FALSE.
 
 see_also:
-  - {name: SIMILAR TO, ref: comparison/similar-to}
   - {name: REGEXP, ref: regular-expressions/regexp}
+  - {name: SIMILAR TO, ref: comparison/similar-to}
 
 examples:
   - title: Wildcards

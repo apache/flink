@@ -52,9 +52,9 @@ notes:
   - A malformed `path` literal fails the statement. A malformed `path` from a column fails the job.
 
 see_also:
+  - {name: JSON_VALUE, ref: json/json-value}
   - {name: TRY_VARIANT_GET, ref: variant/try-variant-get}
   - {name: VARIANT subscript, ref: variant/variant-subscript}
-  - {name: JSON_VALUE, ref: json/json-value}
 
 examples:
   - title: Read values with a type

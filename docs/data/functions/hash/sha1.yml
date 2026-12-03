@@ -35,13 +35,13 @@ returns:
   type: "`CHAR(40)`, NOT NULL if `str` is NOT NULL."
 
 see_also:
-  - {name: SHA256, ref: hash/sha256}
-  - {name: SHA2, ref: hash/sha2}
   - {name: MD5, ref: hash/md5}
+  - {name: SHA2, ref: hash/sha2}
+  - {name: SHA256, ref: hash/sha256}
 
 examples:
   - title: Hash each string
-    description: A NULL string returns NULL.
+    description: "`SHA1` returns NULL for a NULL `str`."
     sql: |
       SELECT str, SHA1(str) AS `SHA1(str)`
       FROM (VALUES ('Flink'), ('Alice'), (CAST(NULL AS STRING))) AS t(str);

@@ -37,8 +37,8 @@ notes:
   - The function that takes the descriptor decides what the names mean, whether the columns must exist and how many names it accepts.
 
 see_also:
-  - {name: TUMBLE, ref: window}
   - {name: TO_CHANGELOG, ref: process-table-functions}
+  - {name: TUMBLE, ref: window}
 
 examples:
   - title: Name the time column of a window

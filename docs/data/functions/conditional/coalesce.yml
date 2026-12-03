@@ -38,9 +38,9 @@ notes:
   - The arguments are evaluated in order, and evaluation stops at the first one that isn't NULL.
 
 see_also:
+  - {name: CASE, ref: conditional/case}
   - {name: IFNULL, ref: conditional/ifnull}
   - {name: NULLIF, ref: conditional/nullif}
-  - {name: CASE, ref: conditional/case}
 
 examples:
   - title: Replace NULL with a default
