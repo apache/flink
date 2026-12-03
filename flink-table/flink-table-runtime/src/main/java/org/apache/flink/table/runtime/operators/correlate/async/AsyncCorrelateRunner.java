@@ -116,16 +116,18 @@ public class AsyncCorrelateRunner extends RichAsyncFunction<RowData, RowData> {
         @Override
         public void complete(Collection<Object> result) {
             try {
-                Collection<RowData> rightRows = wrapPrimitivesAndConvert(result);
-                completeResultFuture(rightRows);
+                completeResultFuture(result);
             } catch (Throwable t) {
                 realOutput.completeExceptionally(t);
             }
         }
 
-        private void completeResultFuture(Collection<RowData> rightRows) {
+        private void completeResultFuture(Collection<Object> result) {
+            // The converter is shared by all in-flight futures and is not thread-safe, so convert
+            // in the supplier, which the operator runs on the mailbox thread.
             realOutput.complete(
                     () -> {
+                        Collection<RowData> rightRows = wrapPrimitivesAndConvert(result);
                         if (rightRows == null || rightRows.isEmpty()) {
                             return Collections.emptyList();
                         } else {

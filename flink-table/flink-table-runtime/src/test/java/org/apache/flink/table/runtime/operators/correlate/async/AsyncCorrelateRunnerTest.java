@@ -111,6 +111,27 @@ class AsyncCorrelateRunnerTest {
     }
 
     @Test
+    void testConvertsOnThreadRunningSupplier() throws Exception {
+        ThreadRecordingConverter converter =
+                new ThreadRecordingConverter(createConverter(RowType.of(new IntType())));
+        AsyncCorrelateRunner runner =
+                new AsyncCorrelateRunner(
+                        new GeneratedFunctionWrapper<>(new OtherThreadCallbackFunction()),
+                        converter);
+        runner.setRuntimeContext(createRuntimeContext());
+        runner.open((OpenContext) null);
+
+        DeferringResultFuture resultFuture = new DeferringResultFuture();
+        runner.asyncInvoke(GenericRowData.of(1), resultFuture);
+
+        CollectionSupplier<RowData> supplier = resultFuture.getSupplier().get();
+        assertThat(converter.getThreads()).isEmpty();
+        assertThat(supplier.get())
+                .containsExactly(new JoinedRowData(GenericRowData.of(1), GenericRowData.of(1)));
+        assertThat(converter.getThreads()).containsExactly(Thread.currentThread());
+    }
+
+    @Test
     void testTimeoutForwardsToFetcher() throws Exception {
         TestResultFuture resultFuture = new TestResultFuture();
         AsyncCorrelateRunner runner =
@@ -218,6 +239,79 @@ class AsyncCorrelateRunnerTest {
             } else {
                 resultFuture.completeExceptionally(new RuntimeException("Other Error!"));
             }
+        }
+    }
+
+    /** Function that completes its future on a thread of its own, as async clients usually do. */
+    public static class OtherThreadCallbackFunction implements AsyncFunction<RowData, Object> {
+
+        @Override
+        public void asyncInvoke(RowData input, ResultFuture<Object> resultFuture) throws Exception {
+            int val = input.getInt(0);
+            Thread thread =
+                    new Thread(() -> resultFuture.complete(Collections.singletonList(Row.of(val))));
+            thread.start();
+            thread.join();
+        }
+    }
+
+    /** Delegating converter that records which threads it converted on. */
+    private static final class ThreadRecordingConverter
+            implements DataStructureConverter<RowData, Object> {
+        private static final long serialVersionUID = 1L;
+
+        private final DataStructureConverter<RowData, Object> delegate;
+        private final transient List<Thread> threads =
+                Collections.synchronizedList(new ArrayList<>());
+
+        private ThreadRecordingConverter(DataStructureConverter<RowData, Object> delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void open(ClassLoader classLoader) {
+            delegate.open(classLoader);
+        }
+
+        @Override
+        public RowData toInternal(Object external) {
+            threads.add(Thread.currentThread());
+            return delegate.toInternal(external);
+        }
+
+        @Override
+        public Object toExternal(RowData internal) {
+            return delegate.toExternal(internal);
+        }
+
+        List<Thread> getThreads() {
+            return threads;
+        }
+    }
+
+    /** Result future that keeps the supplier instead of running it, like the mailbox would. */
+    private static final class DeferringResultFuture implements ResultFuture<RowData> {
+
+        private final CompletableFuture<CollectionSupplier<RowData>> supplier =
+                new CompletableFuture<>();
+
+        @Override
+        public void complete(Collection<RowData> result) {
+            supplier.complete(() -> result);
+        }
+
+        @Override
+        public void completeExceptionally(Throwable error) {
+            supplier.completeExceptionally(error);
+        }
+
+        @Override
+        public void complete(CollectionSupplier<RowData> supplier) {
+            this.supplier.complete(supplier);
+        }
+
+        CompletableFuture<CollectionSupplier<RowData>> getSupplier() {
+            return supplier;
         }
     }
 
