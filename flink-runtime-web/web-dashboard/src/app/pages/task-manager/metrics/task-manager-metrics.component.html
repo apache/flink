@@ -16,7 +16,7 @@
   ~ limitations under the License.
   -->
 
-<nz-card *ngIf="taskManagerDetail" nzTitle="Memory" nzSize="small" class="flink-memory-model">
+<nz-card *ngIf="taskManagerDetail" nzTitle="Memory" nzSize="small" class="metrics-card">
   <nz-table
     nzBordered
     *ngIf="metrics"
@@ -164,12 +164,7 @@
     </tbody>
   </nz-table>
 </nz-card>
-<nz-card
-  *ngIf="taskManagerDetail"
-  nzTitle="Process Usage"
-  nzSize="small"
-  class="flink-memory-model"
->
+<nz-card *ngIf="taskManagerDetail" nzTitle="Process Usage" nzSize="small" class="metrics-card">
   <nz-table
     nzBordered
     [nzTemplateMode]="true"
@@ -187,9 +182,33 @@
             class="header-icon"
             nz-icon
             nz-tooltip
-            nzTooltipTitle="CPU usage is the TaskManager JVM's share of the CPUs available to it, i.e. the container's CPU limit if there is one. Memory (RSS) and Total I/O need metrics.system-resource: true and oshi-core on the classpath; otherwise they show as -. Total I/O counts the bytes since the TaskManager started and is always 0 on macOS 11 and later."
+            [nzTooltipTitle]="processUsageTip"
+            [nzTooltipOverlayStyle]="{ 'max-width': '420px' }"
             nzType="info-circle"
           ></i>
+          <ng-template #processUsageTip>
+            <div class="process-usage-tip">
+              <p>
+                <strong>CPU Usage</strong>
+                is the TaskManager JVM's share of the CPUs available to it, i.e. the container's CPU
+                limit if there is one.
+              </p>
+              <p>
+                <strong>Memory (RSS)</strong>
+                and
+                <strong>Total I/O</strong>
+                need
+                <code>metrics.system-resource: true</code>
+                and
+                <code>oshi-core</code>
+                on the classpath. Otherwise they show as -.
+              </p>
+              <p>
+                Total I/O counts the bytes since the TaskManager started and is always 0 on macOS 11
+                and later.
+              </p>
+            </div>
+          </ng-template>
         </th>
         <th>Value</th>
       </tr>
@@ -219,7 +238,7 @@
     </tbody>
   </nz-table>
 </nz-card>
-<nz-card *ngIf="taskManagerDetail" nzTitle="Advanced" nzSize="small" class="flink-memory-model">
+<nz-card *ngIf="taskManagerDetail" nzTitle="Advanced" nzSize="small" class="metrics-card">
   <div nz-row [nzGutter]="16">
     <div nz-col [nzSpan]="12">
       <nz-table
@@ -373,7 +392,7 @@
   </tr>
 </ng-template>
 
-<nz-card *ngIf="taskManagerDetail" nzTitle="Resources" nzSize="small" class="flink-memory-model">
+<nz-card *ngIf="taskManagerDetail" nzTitle="Resources" nzSize="small" class="metrics-card">
   <nz-table
     nzBordered
     nzTitle="Unassigned resources"
