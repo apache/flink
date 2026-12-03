@@ -28,6 +28,7 @@ import org.apache.flink.table.runtime.functions.SqlJsonUtils.JsonQueryReturnType
 import org.apache.flink.table.runtime.functions.SqlJsonUtils.JsonValueContext;
 
 import org.apache.commons.lang3.ArrayUtils;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -110,26 +111,41 @@ class JsonPathReaderTest {
             // content after the document, which the full parse ignores
             "{\"book\":{\"title\":\"t\"}} trailing"
         };
-        return Stream.of(jsons).map(json -> arguments(json.getBytes(StandardCharsets.UTF_8)));
+        return Stream.of(jsons)
+                .map(
+                        json ->
+                                arguments(
+                                        Named.of(
+                                                json.isEmpty() ? "empty" : json,
+                                                json.getBytes(StandardCharsets.UTF_8))));
     }
 
     // documents that only bytes can hold
     private static Stream<Arguments> byteDocuments() {
         return Stream.of(
-                        // a truncated character in a skipped string
-                        withBytes("{\"store\":\"", new byte[] {(byte) 0xC3}, "\",\"book\":1}"),
-                        // a byte order mark
-                        withBytes("", new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF}, BOOK))
-                .map(Arguments::arguments);
+                arguments(
+                        Named.of(
+                                "a truncated character in a skipped string",
+                                withBytes(
+                                        "{\"store\":\"",
+                                        new byte[] {(byte) 0xC3},
+                                        "\",\"book\":1}"))),
+                arguments(
+                        Named.of(
+                                "a byte order mark",
+                                withBytes(
+                                        "",
+                                        new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF},
+                                        BOOK))));
     }
 
-    @ParameterizedTest(name = "[{index}]")
+    @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource({"documents", "byteDocuments"})
     void testBytes(byte[] json) {
         assertReadsLikeFullParse(BinaryStringData.fromBytes(json));
     }
 
-    @ParameterizedTest(name = "[{index}]")
+    @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("documents")
     void testString(byte[] json) {
         assertReadsLikeFullParse(
@@ -149,7 +165,9 @@ class JsonPathReaderTest {
     }
 
     private static void assertReadsLikeFullParse(BinaryStringData json) {
-        final JsonValueContext full = SqlJsonUtils.jsonParse(json.toString());
+        // toString() would cache the string, and the reader would then skip its byte path
+        final JsonValueContext full =
+                SqlJsonUtils.jsonParse(new String(json.toBytes(), StandardCharsets.UTF_8));
         for (int i = 0; i < PATH_GROUPS.length; i++) {
             assertReadsLikeFullParse(READERS[i].parse(json), full, PATH_GROUPS[i]);
         }
