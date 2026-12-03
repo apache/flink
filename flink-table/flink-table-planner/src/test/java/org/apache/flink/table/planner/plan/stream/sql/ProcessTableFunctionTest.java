@@ -48,6 +48,7 @@ import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctio
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.NoSystemArgsTableFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RequiredTimeFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RowSemanticTableFunction;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RowSemanticTableIgnoreRetractionsArgFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RowSemanticTablePassThroughFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.ScalarArgsFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.SetSemanticTableFunction;
@@ -80,6 +81,7 @@ import java.util.stream.Stream;
 import static java.util.Collections.singletonList;
 import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
 import static org.apache.flink.table.annotation.ArgumentTrait.BROADCAST_SEMANTIC_TABLE;
+import static org.apache.flink.table.annotation.ArgumentTrait.IGNORE_RETRACTIONS;
 import static org.apache.flink.table.annotation.ArgumentTrait.NOTIFY_STATEFUL_SETS;
 import static org.apache.flink.table.annotation.ArgumentTrait.OPTIONAL_PARTITION_BY;
 import static org.apache.flink.table.annotation.ArgumentTrait.PASS_COLUMNS_THROUGH;
@@ -502,6 +504,31 @@ class ProcessTableFunctionTest extends TableTestBase {
         util.tableEnv().executeSql("CREATE VIEW v AS SELECT * FROM t_updating WHERE `EXPR$1` > 1");
         util.verifyRelPlan(
                 "SELECT * FROM f(r => TABLE v)", singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testUpsertInputIgnoringRetractions() {
+        util.addTemporarySystemFunction("f", RowSemanticTableIgnoreRetractionsArgFunction.class);
+        util.tableEnv()
+                .executeSql("CREATE VIEW v AS SELECT score FROM t_upsert_source WHERE score > 1");
+        util.verifyRelPlan(
+                "SELECT * FROM f(r => TABLE v)", singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testUpsertInputIgnoringRetractionsPartitionedByKey() {
+        util.addTemporarySystemFunction("f", SetSemanticIgnoreRetractionsFunction.class);
+        util.verifyRelPlan(
+                "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)",
+                singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testUpsertInputIgnoringRetractionsPartitionedByNonKey() {
+        util.addTemporarySystemFunction("f", SetSemanticIgnoreRetractionsFunction.class);
+        util.verifyRelPlan(
+                "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY score)",
+                singletonList(ExplainDetail.CHANGELOG_MODE));
     }
 
     @Test
@@ -999,6 +1026,13 @@ class ProcessTableFunctionTest extends TableTestBase {
     public static class RowSemanticUpdatingFunction extends ProcessTableFunction<String> {
         @SuppressWarnings("unused")
         public void eval(@ArgumentHint({ROW_SEMANTIC_TABLE, SUPPORT_UPDATES}) Row r) {}
+    }
+
+    /** Testing function. */
+    public static class SetSemanticIgnoreRetractionsFunction extends ProcessTableFunction<String> {
+        @SuppressWarnings("unused")
+        public void eval(
+                @ArgumentHint({SET_SEMANTIC_TABLE, SUPPORT_UPDATES, IGNORE_RETRACTIONS}) Row r) {}
     }
 
     /** Testing function. */
