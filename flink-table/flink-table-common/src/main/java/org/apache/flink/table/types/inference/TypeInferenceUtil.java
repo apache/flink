@@ -32,6 +32,7 @@ import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.inference.utils.CastCallContext;
 import org.apache.flink.table.types.inference.utils.UnknownCallContext;
 import org.apache.flink.table.types.logical.DecimalType;
+import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.LogicalTypeRoot;
 
 import javax.annotation.Nullable;
@@ -189,7 +190,9 @@ public final class TypeInferenceUtil {
      */
     private static void validateDecimalLiteralFitsExpectedType(
             CallContext callContext, int pos, DataType expectedType) {
-        if (!expectedType.getLogicalType().is(LogicalTypeRoot.DECIMAL)) {
+        final LogicalType expectedLogicalType = expectedType.getLogicalType();
+        // a legacy type (Types.BIG_DEC) has the DECIMAL root without being a DecimalType
+        if (!(expectedLogicalType instanceof DecimalType)) {
             return;
         }
         final BigDecimal value;
@@ -205,7 +208,7 @@ public final class TypeInferenceUtil {
         if (value == null) {
             return;
         }
-        final DecimalType decimalType = (DecimalType) expectedType.getLogicalType();
+        final DecimalType decimalType = (DecimalType) expectedLogicalType;
         final DecimalData converted =
                 DecimalData.fromBigDecimal(
                         value, decimalType.getPrecision(), decimalType.getScale());
