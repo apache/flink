@@ -68,6 +68,10 @@ class JsonPathSpecTest {
                 "$.a.b[5]",
                 // a key on an array
                 "$.a.b.c",
+                // quoted names, with escapes
+                "$[\"s\"]",
+                "$['a']['b'][1]['c']",
+                "$['s\\'x']",
                 "lax $.s",
                 // case and spaces around the mode
                 "LAX   $.missing",
