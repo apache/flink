@@ -9,6 +9,12 @@
     </thead>
     <tbody>
         <tr>
+            <td><h5>high-availability.kubernetes.config-map.owner-reference</h5></td>
+            <td style="word-wrap: break-word;">(none)</td>
+            <td>List&lt;Map&gt;</td>
+            <td>The user-specified owner references to be set to the cluster high-availability ConfigMap. When all the owner resources are deleted, the ConfigMap will be deleted automatically. The owner resources must exist before the cluster starts and must be cluster-scoped or in the same namespace as the ConfigMap. The value should be formatted as a semicolon-separated list of owner references, where each owner reference is a comma-separated list of `key:value` pairs. E.g., apiVersion:v1,blockOwnerDeletion:true,controller:true,kind:FlinkApplication,name:flink-app-name,uid:flink-app-uid;apiVersion:v1,kind:Deployment,name:deploy-name,uid:deploy-uid</td>
+        </tr>
+        <tr>
             <td><h5>high-availability.kubernetes.leader-election.lease-duration</h5></td>
             <td style="word-wrap: break-word;">15 s</td>
             <td>Duration</td>
