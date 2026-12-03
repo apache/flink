@@ -765,4 +765,23 @@ public class CalcTestPrograms {
                                     + REUSED
                                     + ") x JOIN t y ON x.s = y.s")
                     .build();
+
+    public static final TableTestProgram CALC_MAP_ITEM_ACCESS =
+            TableTestProgram.of(
+                            "calc-map-item-access",
+                            "validates map element access over a non-generic MapData")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t")
+                                    .addSchema("x INT")
+                                    .producedValues(Row.of(1))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("v STRING")
+                                    .consumedValues(Row.of("1"))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t SELECT "
+                                    + "MAP_FROM_ENTRIES(ARRAY[ROW('a', CAST(x AS STRING))])['a'] FROM t")
+                    .build();
 }
