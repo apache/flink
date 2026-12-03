@@ -34,6 +34,7 @@ import org.apache.flink.configuration.ReadableConfig;
 import org.apache.flink.streaming.api.operators.ChainingStrategy;
 import org.apache.flink.streaming.api.transformations.OneInputTransformation;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.planner.codegen.CodeGenUtils;
 import org.apache.flink.table.planner.codegen.CodeGeneratorContext;
@@ -432,6 +433,17 @@ public abstract class CommonExecMatch extends ExecNodeBase<RowData>
         private Pattern<RowData, RowData> applyQuantifier(
                 Pattern<RowData, RowData> pattern, int startNum, int endNum, boolean greedy) {
             boolean isOptional = startNum == 0 && endNum == 1;
+
+            // CEP's optional(), used for ? and *, rejects a greedy previous pattern
+            if (startNum == 0
+                    && (endNum == 1 || endNum == -1)
+                    && pattern.getPrevious() != null
+                    && pattern.getPrevious()
+                            .getQuantifier()
+                            .hasProperty(Quantifier.QuantifierProperty.GREEDY)) {
+                throw new ValidationException(
+                        "An optional pattern variable is not allowed directly after a greedy pattern variable.");
+            }
 
             final Pattern<RowData, RowData> newPattern;
             if (startNum == 0 && endNum == -1) { // zero or more
