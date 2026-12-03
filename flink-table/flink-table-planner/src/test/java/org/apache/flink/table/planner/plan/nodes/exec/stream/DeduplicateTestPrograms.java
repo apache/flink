@@ -446,16 +446,18 @@ public class DeduplicateTestPrograms {
                                                     LocalTime.of(11, 0)))
                                     .build())
                     .setupTableSink(
-                            upsertSink(
-                                    "latest_opened_accounts",
-                                    new String[] {
-                                        "customer_id STRING PRIMARY KEY NOT ENFORCED",
-                                        "account_id STRING",
-                                        "opened_at TIME"
-                                    },
-                                    "+I[c1, a1, 10:00]",
-                                    "+U[c1, a2, 11:00]",
-                                    "+U[c1, a1, 10:00]"))
+                            SinkTestStep.newBuilder("latest_opened_accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING",
+                                            "opened_at TIME")
+                                    .consumedValues(
+                                            "+I[c1, a1, 10:00]",
+                                            "-U[c1, a1, 10:00]",
+                                            "+U[c1, a2, 11:00]",
+                                            "-U[c1, a2, 11:00]",
+                                            "+U[c1, a1, 10:00]")
+                                    .build())
                     .setupTableSource(
                             SourceTestStep.newBuilder("customers_cdc")
                                     .addSchema(
