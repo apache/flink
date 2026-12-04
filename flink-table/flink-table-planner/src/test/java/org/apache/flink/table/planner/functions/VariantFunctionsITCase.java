@@ -26,6 +26,7 @@ import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 import java.time.Instant;
 import java.util.stream.Stream;
 
+import static org.apache.flink.table.api.DataTypes.BIGINT;
 import static org.apache.flink.table.api.DataTypes.BOOLEAN;
 import static org.apache.flink.table.api.DataTypes.DECIMAL;
 import static org.apache.flink.table.api.DataTypes.INT;
@@ -51,6 +52,10 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                     + "\"items\": [{\"sku\": \"A1\", \"qty\": 2}], \"coupon\": null, "
                     + "\"price\": \"12.50\"}";
 
+    private static final String UNREADABLE_TYPE =
+            "Cannot read the type of a VARIANT value whose binary encoding is malformed or uses "
+                    + "an unknown type.";
+
     @Override
     Configuration getConfiguration() {
         return super.getConfiguration().set(TableConfigOptions.LOCAL_TIME_ZONE, "Asia/Shanghai");
@@ -64,6 +69,7 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                 tryVariantGet(),
                 unreadableVariant(),
                 isValidVariant(),
+                variantType(),
                 literalPathAccess());
     }
 
@@ -242,5 +248,38 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                         "IS_VALID_VARIANT(UnknownTypeVariantFunction(f2))",
                         false,
                         BOOLEAN());
+    }
+
+    private static TestSetSpec variantType() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.VARIANT_TYPE)
+                .onFieldsWithData(ORDER, null, 0, 17L)
+                .andDataTypes(STRING().notNull(), STRING(), INT(), BIGINT().notNull())
+                .withFunction(CastFunctionITCase.UnknownTypeVariantFunction.class)
+                .testResult(
+                        $("f0").parseJson().variantType(),
+                        "VARIANT_TYPE(PARSE_JSON(f0))",
+                        "OBJECT",
+                        STRING().notNull())
+                // An integer keeps its stored size: PARSE_JSON stores 17 in 1 byte, a cast of a
+                // BIGINT in 8.
+                .testResult(
+                        $("f0").parseJson().at("order_id").variantType(),
+                        "VARIANT_TYPE(PARSE_JSON(f0)['order_id'])",
+                        "TINYINT",
+                        STRING())
+                .testResult(
+                        $("f3").cast(VARIANT()).variantType(),
+                        "VARIANT_TYPE(CAST(f3 AS VARIANT))",
+                        "BIGINT",
+                        STRING().notNull())
+                .testResult(
+                        $("f1").parseJson().variantType(),
+                        "VARIANT_TYPE(PARSE_JSON(f1))",
+                        null,
+                        STRING())
+                .testSqlRuntimeError(
+                        "VARIANT_TYPE(UnknownTypeVariantFunction(f2))",
+                        TableRuntimeException.class,
+                        UNREADABLE_TYPE);
     }
 }

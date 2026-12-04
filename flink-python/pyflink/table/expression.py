@@ -2500,6 +2500,19 @@ class Expression(Generic[T]):
         """
         return _unary_op("isValidVariant")(self)
 
+    def variant_type(self) -> 'Expression[str]':
+        """
+        Returns how the top-level value of a VARIANT is stored, such as OBJECT, ARRAY, NULL or
+        TINYINT. Returns NULL if the VARIANT is NULL. See the SQL function VARIANT_TYPE for all
+        names.
+
+        Example:
+        ::
+
+            >>> lit('[1, 2]').parse_json().variant_type() # 'ARRAY'
+        """
+        return _unary_op("variantType")(self)
+
     def json_length(self, path=None) -> 'Expression':
         """
         Returns the number of elements in a JSON document, or the length of the value at the

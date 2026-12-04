@@ -245,6 +245,7 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.UPPER;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_DECODE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_ENCODE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_GET;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_TYPE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VAR_POP;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VAR_SAMP;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.WINDOW_END;
@@ -1558,6 +1559,15 @@ public abstract class BaseExpressions<InType, OutType> {
      */
     public OutType isValidVariant() {
         return toApiSpecificExpression(unresolvedCall(IS_VALID_VARIANT, toExpr()));
+    }
+
+    /**
+     * Returns how the top-level value of a {@link DataTypes#VARIANT()} is stored, such as {@code
+     * OBJECT}, {@code ARRAY}, {@code NULL} or {@code TINYINT}. Null if null. See the SQL function
+     * {@code VARIANT_TYPE} for all names.
+     */
+    public OutType variantType() {
+        return toApiSpecificExpression(unresolvedCall(VARIANT_TYPE, toExpr()));
     }
 
     /** Returns the base string decoded with base64. */

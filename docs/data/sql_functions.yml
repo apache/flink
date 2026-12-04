@@ -862,6 +862,9 @@ variant:
   - sql: VARIANT_GET(variant, path[, returnType])
     table: VARIANT.variantGet(path[, returnType])
     page: variant-get
+  - sql: VARIANT_TYPE(variant_expr)
+    table: VARIANT.variantType()
+    page: variant-type
   - sql: XML_STRING(variant)
     table: VARIANT.xmlString()
     page: xml-string
