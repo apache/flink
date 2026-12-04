@@ -56,6 +56,9 @@ class RocksDBPrefixIteratorTest {
 
     private static Stream<Arguments> prefixEnds() {
         return Stream.of(
+                Arguments.of(bytes(0x12, 0x34), bytes(0x12, 0x35)),
+                Arguments.of(bytes(0x12, 0x7F), bytes(0x12, 0x80)),
+                Arguments.of(bytes(0x12, 0xFF, 0xFF), bytes(0x13)),
                 Arguments.of(bytes(0), bytes(1)),
                 Arguments.of(bytes(1), bytes(2)),
                 // The successor of 0x7F is 0x80 under unsigned ordering.
