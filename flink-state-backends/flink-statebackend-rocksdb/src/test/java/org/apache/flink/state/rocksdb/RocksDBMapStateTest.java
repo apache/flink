@@ -22,6 +22,7 @@ import org.apache.flink.api.common.state.MapState;
 import org.apache.flink.api.common.state.MapStateDescriptor;
 import org.apache.flink.api.common.typeutils.base.IntSerializer;
 import org.apache.flink.runtime.state.KeyGroupRange;
+import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.IOUtils;
 
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.rocksdb.ColumnFamilyHandle;
 import org.rocksdb.FlushOptions;
 import org.rocksdb.MutableColumnFamilyOptions;
+import org.rocksdb.ReadOptions;
+import org.rocksdb.RocksDBException;
 import org.rocksdb.TableProperties;
 
 import java.nio.file.Path;
@@ -47,6 +50,7 @@ import java.util.stream.IntStream;
 
 import static org.apache.flink.state.rocksdb.RocksDBMapState.ITERATOR_CACHE_SIZE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests iteration and prefix isolation of RocksDB map state operations. */
 class RocksDBMapStateTest {
@@ -84,6 +88,7 @@ class RocksDBMapStateTest {
                 columnFamily,
                 MutableColumnFamilyOptions.builder().setDisableAutoCompactions(true).build());
         // Allow the entire map to be deleted, but fail if a seek scans the neighbor's tombstones.
+        // This must happen before the first scan, because the iterator factory caches the options.
         backend.getReadOptions().setMaxSkippableInternalKeys(SKIPPABLE_INTERNAL_KEY_LIMIT);
     }
 
@@ -95,12 +100,46 @@ class RocksDBMapStateTest {
         }
     }
 
+    @Test
+    void testScanThroughNeighborTombstonesExceedsSkipLimit() throws Exception {
+        createNeighborTombstones();
+        // All keys belong to key group zero, so this range includes the deleted neighbor.
+        final byte[] keyGroupPrefix = new byte[] {0};
+        final PrefixBoundedIteratorFactory factory = backend.getPrefixBoundedIteratorFactory();
+
+        // The cached options of the factory carry the skip limit of setUp, and a scan through the
+        // neighbor's tombstones exceeds it. The other tests rely on both.
+        try (RocksIteratorWrapper iterator =
+                factory.newIterator(backend.db, columnFamily, keyGroupPrefix)) {
+            assertThat(factory.isReusedBoundInUse()).isTrue();
+            iterator.seekToFirst();
+            assertThatThrownBy(iterator::status)
+                    .isInstanceOf(FlinkRuntimeException.class)
+                    .hasRootCauseInstanceOf(RocksDBException.class)
+                    .hasRootCauseMessage("Too many internal keys skipped.");
+        }
+    }
+
+    @Test
+    void testDisposeClosesTheIteratorFactory() throws Exception {
+        assertThat(mapState(0, 0).isEmpty()).isTrue();
+        final ReadOptions reusedOptions =
+                backend.getPrefixBoundedIteratorFactory().getReusedReadOptions();
+        assertThat(reusedOptions).isNotNull();
+
+        backend.dispose();
+
+        assertThat(reusedOptions.isOwningHandle()).isFalse();
+    }
+
     @ParameterizedTest
     @EnumSource(EmptyMapOperation.class)
     void testEmptyMapDoesNotScanDeletedEntriesOfNextKey(EmptyMapOperation operation)
             throws Exception {
         createNeighborTombstones();
         final MapState<Integer, Integer> state = mapState(0, 0);
+        // No scan has run yet, so only the operation below can make the factory allocate its slice.
+        assertThat(backend.getPrefixBoundedIteratorFactory().getReusedBoundSlice()).isNull();
 
         switch (operation) {
             case ENTRIES:
@@ -116,6 +155,7 @@ class RocksDBMapStateTest {
                 throw new IllegalArgumentException("Unknown map operation: " + operation);
         }
 
+        assertThat(backend.getPrefixBoundedIteratorFactory().getReusedBoundSlice()).isNotNull();
         assertNeighborPreserved();
     }
 
