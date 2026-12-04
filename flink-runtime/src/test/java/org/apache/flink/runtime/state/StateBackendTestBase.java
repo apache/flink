@@ -123,6 +123,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static java.util.Arrays.asList;
@@ -501,6 +503,175 @@ public abstract class StateBackendTestBase<B extends AbstractStateBackend> {
                 }
 
                 assertThat(actualIterator).isExhausted();
+            }
+        } finally {
+            IOUtils.closeQuietly(backend);
+            backend.dispose();
+        }
+    }
+
+    /**
+     * Reading the keys of several states at once must return the union of the keys of each state,
+     * every key exactly once and together with its key-group.
+     *
+     * <p>RocksDB-like backends merge one sorted iterator per state, so the result depends on how
+     * the serialized keys of the different states order against each other. The scenarios vary what
+     * that depends on:
+     *
+     * <ul>
+     *   <li>the byte order of the keys: a byte of 0x80 or more is negative as a signed byte, so the
+     *       key profiles reach both sides of the sign boundary of every byte of a serialized int,
+     *   <li>which states hold a key: all of them, exactly one, or two of the three. A map state
+     *       also stores longer entries than a value or list state for the same key,
+     *   <li>the size of the key-group prefix: 10 key-groups give a one byte prefix, 1000 give two.
+     * </ul>
+     *
+     * <p>If reading several states turns out to be wrong in a way that is not covered here, add the
+     * missing dimension (a key profile or a state distribution) rather than a test for the single
+     * case.
+     */
+    @TestTemplate
+    void testGetKeysOverSeveralStatesReturnsTheUnionOfTheirKeys() throws Exception {
+        for (int numberOfKeyGroups : new int[] {10, 1000}) {
+            for (KeyProfile profile : KeyProfile.values()) {
+                for (StateDistribution distribution : StateDistribution.values()) {
+                    verifyKeysOfSeveralStates(numberOfKeyGroups, profile, distribution);
+                }
+            }
+        }
+    }
+
+    /**
+     * Sets of int keys that sit where the byte order of the serialized key is easy to get wrong.
+     */
+    private enum KeyProfile {
+        /** 0..999: consecutive keys, crossing the sign boundary of the lowest byte. */
+        DENSE_FROM_ZERO(range(0, 1000)),
+        /** -500..499: also crossing zero, where the upper bytes flip from 0xFF to 0x00. */
+        DENSE_AROUND_ZERO(range(-500, 500)),
+        /** Both sides of the sign boundary of each of the four bytes of an int. */
+        BYTE_BOUNDARIES(byteBoundaryKeys());
+
+        private final List<Integer> keys;
+
+        KeyProfile(List<Integer> keys) {
+            this.keys = keys;
+        }
+    }
+
+    /** Which of the three states, value (0), list (1) and map (2), hold the key at a position. */
+    private enum StateDistribution {
+        /** Every key is in all three states. */
+        ALL_STATES {
+            @Override
+            boolean holds(int state, int position) {
+                return true;
+            }
+        },
+        /** Every key is in exactly one state, and the states take turns. */
+        ONE_STATE_PER_KEY {
+            @Override
+            boolean holds(int state, int position) {
+                return position % 3 == state;
+            }
+        },
+        /** Every key is in two states, so each pair of states shares a third of the keys. */
+        TWO_STATES_PER_KEY {
+            @Override
+            boolean holds(int state, int position) {
+                return position % 3 != state;
+            }
+        };
+
+        abstract boolean holds(int state, int position);
+    }
+
+    private static List<Integer> range(int fromInclusive, int toExclusive) {
+        return IntStream.range(fromInclusive, toExclusive).boxed().collect(Collectors.toList());
+    }
+
+    private static List<Integer> byteBoundaryKeys() {
+        Set<Integer> keys = new HashSet<>();
+        for (int shift = 0; shift < Integer.SIZE; shift += Byte.SIZE) {
+            for (int byteValue : new int[] {0x7F, 0x80, 0xFF}) {
+                for (int offset = -1; offset <= 1; offset++) {
+                    keys.add((byteValue << shift) + offset);
+                }
+            }
+        }
+        List<Integer> sorted = new ArrayList<>(keys);
+        Collections.sort(sorted);
+        return sorted;
+    }
+
+    private void verifyKeysOfSeveralStates(
+            int numberOfKeyGroups, KeyProfile profile, StateDistribution distribution)
+            throws Exception {
+        final String scenario =
+                String.format("%s, %s, %d key-groups", profile, distribution, numberOfKeyGroups);
+        final List<String> states = Arrays.asList("value-state", "list-state", "map-state");
+        CheckpointableKeyedStateBackend<Integer> backend =
+                createKeyedBackend(
+                        IntSerializer.INSTANCE,
+                        numberOfKeyGroups,
+                        new KeyGroupRange(0, numberOfKeyGroups - 1),
+                        env);
+        try {
+            ValueState<Integer> valueState =
+                    backend.getPartitionedState(
+                            VoidNamespace.INSTANCE,
+                            VoidNamespaceSerializer.INSTANCE,
+                            new ValueStateDescriptor<>(states.get(0), IntSerializer.INSTANCE));
+            ListState<Integer> listState =
+                    backend.getPartitionedState(
+                            VoidNamespace.INSTANCE,
+                            VoidNamespaceSerializer.INSTANCE,
+                            new ListStateDescriptor<>(states.get(1), IntSerializer.INSTANCE));
+            MapState<String, Integer> mapState =
+                    backend.getPartitionedState(
+                            VoidNamespace.INSTANCE,
+                            VoidNamespaceSerializer.INSTANCE,
+                            new MapStateDescriptor<>(
+                                    states.get(2),
+                                    StringSerializer.INSTANCE,
+                                    IntSerializer.INSTANCE));
+
+            List<Integer> keys = profile.keys;
+            for (int position = 0; position < keys.size(); position++) {
+                int key = keys.get(position);
+                backend.setCurrentKey(key);
+                if (distribution.holds(0, position)) {
+                    valueState.update(key);
+                }
+                if (distribution.holds(1, position)) {
+                    listState.add(key);
+                }
+                if (distribution.holds(2, position)) {
+                    mapState.put("a", key);
+                    mapState.put("b", key);
+                }
+            }
+
+            try (Stream<Integer> found = backend.getKeys(states, VoidNamespace.INSTANCE)) {
+                assertThat(found.collect(Collectors.toList()))
+                        .as("getKeys, %s", scenario)
+                        .containsExactlyInAnyOrderElementsOf(keys);
+            }
+            try (Stream<Tuple2<Integer, Integer>> found =
+                    backend.getKeysAndKeyGroups(states, VoidNamespace.INSTANCE)) {
+                assertThat(found.collect(Collectors.toList()))
+                        .as("getKeysAndKeyGroups, %s", scenario)
+                        .containsExactlyInAnyOrderElementsOf(
+                                keys.stream()
+                                        .map(
+                                                key ->
+                                                        Tuple2.of(
+                                                                key,
+                                                                KeyGroupRangeAssignment
+                                                                        .assignToKeyGroup(
+                                                                                key,
+                                                                                numberOfKeyGroups)))
+                                        .collect(Collectors.toList()));
             }
         } finally {
             IOUtils.closeQuietly(backend);
