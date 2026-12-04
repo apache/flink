@@ -37,6 +37,7 @@ public class DeduplicateRestoreTest extends RestoreTestBase {
                 DeduplicateRestoreTestPrograms.SEQUENCE_BY_RESTORE,
                 DeduplicateRestoreTestPrograms.RETRACT_INPUT_RESTORE,
                 DeduplicateRestoreTestPrograms.RETRACT_INPUT_UPSERT_KEY_RESTORE,
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_UPSERT_KEY_SEQUENCE_BY_RESTORE,
                 DeduplicateRestoreTestPrograms.RETRACT_INPUT_SEQUENCE_BY_RESTORE);
     }
 }
