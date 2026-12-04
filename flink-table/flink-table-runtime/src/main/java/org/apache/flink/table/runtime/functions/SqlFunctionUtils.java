@@ -121,8 +121,16 @@ public class SqlFunctionUtils {
         return Math.atan(doubleValue(a));
     }
 
+    public static double atan2(double y, DecimalData x) {
+        return Math.atan2(y, doubleValue(x));
+    }
+
     public static double atan2(DecimalData y, DecimalData x) {
         return Math.atan2(doubleValue(y), doubleValue(x));
+    }
+
+    public static double atan2(DecimalData y, double x) {
+        return Math.atan2(doubleValue(y), x);
     }
 
     public static double sin(DecimalData a) {
