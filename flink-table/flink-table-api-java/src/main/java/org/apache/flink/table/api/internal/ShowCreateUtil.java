@@ -169,7 +169,7 @@ public class ShowCreateUtil {
 
     /** Show create materialized table statement only for materialized tables. */
     public static String buildShowCreateMaterializedTableRow(
-            ResolvedCatalogMaterializedTable table,
+            ResolvedCatalogBaseTable<?> table,
             ObjectIdentifier tableIdentifier,
             boolean isTemporary,
             boolean createOrAlter,
@@ -193,7 +193,7 @@ public class ShowCreateUtil {
      * accepting a {@link Clock}, for the same reason as above.
      */
     static String buildShowCreateMaterializedTableRow(
-            ResolvedCatalogMaterializedTable table,
+            ResolvedCatalogBaseTable<?> table,
             ObjectIdentifier tableIdentifier,
             boolean isTemporary,
             boolean createOrAlter,
@@ -216,7 +216,7 @@ public class ShowCreateUtil {
 
     /** Show create materialized table statement only for materialized tables. */
     public static String buildShowCreateMaterializedTableRow(
-            ResolvedCatalogMaterializedTable table,
+            ResolvedCatalogBaseTable<?> table,
             ObjectIdentifier tableIdentifier,
             boolean isTemporary,
             boolean createOrAlter,
@@ -245,7 +245,7 @@ public class ShowCreateUtil {
      * FROM_TIMESTAMP(...)" comment for FROM_NOW/RESUME_OR_FROM_NOW to a deterministic value.
      */
     static String buildShowCreateMaterializedTableRow(
-            ResolvedCatalogMaterializedTable table,
+            ResolvedCatalogBaseTable<?> baseTable,
             ObjectIdentifier tableIdentifier,
             boolean isTemporary,
             boolean createOrAlter,
@@ -255,7 +255,8 @@ public class ShowCreateUtil {
             boolean includeRefreshMode,
             List<String> additionalSensitiveKeys,
             Clock clock) {
-        validateTableKind(table, tableIdentifier, TableKind.MATERIALIZED_TABLE);
+        validateTableKind(baseTable, tableIdentifier, TableKind.MATERIALIZED_TABLE);
+        final ResolvedCatalogMaterializedTable table = (ResolvedCatalogMaterializedTable) baseTable;
         StringBuilder sb =
                 new StringBuilder()
                         .append(
