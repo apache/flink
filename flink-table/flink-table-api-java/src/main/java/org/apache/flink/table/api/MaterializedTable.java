@@ -45,7 +45,8 @@ public interface MaterializedTable extends Explainable<MaterializedTable> {
      *
      * <p>{@link RefreshStatus#ACTIVATED} means the refresh was started, not that it is running.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     RefreshStatus getRefreshStatus();
 
@@ -53,35 +54,40 @@ public interface MaterializedTable extends Explainable<MaterializedTable> {
      * The query as written in SQL. For a materialized table declared with the Table API, it is the
      * SQL generated from the Table API query.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     String getOriginalQuery();
 
     /**
      * Expanded text of the original materialized table definition with resolved identifiers.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     String getExpandedQuery();
 
     /**
      * The declared freshness, or the configured default if none was declared.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     IntervalFreshness getFreshness();
 
     /**
      * The refresh mode used to keep the materialized table within its freshness.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     RefreshMode getRefreshMode();
 
     /**
      * A description of the refresh handler. Empty if the catalog records none.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     Optional<String> getRefreshHandlerDescription();
 
