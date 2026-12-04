@@ -36,9 +36,16 @@ public class SqlAlterConnectionRenameConverter
                         .qualifyIdentifier(
                                 UnresolvedIdentifier.of(sqlAlterConnectionRename.getFullName()));
 
+        SqlIdentifier newName = sqlAlterConnectionRename.getNewConnectionName();
+        if (!newName.isSimple()) {
+            throw new ValidationException(
+                    String.format(
+                            "The new connection name must be a simple identifier, but was '%s'.",
+                            newName));
+        }
         return new AlterConnectionRenameOperation(
                 connectionIdentifier,
-                sqlAlterConnectionRename.getNewConnectionName().getSimple(),
+                newName.getSimple(),
                 sqlAlterConnectionRename.ifConnectionExists());
     }
 }
