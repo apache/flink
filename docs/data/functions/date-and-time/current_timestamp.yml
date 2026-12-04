@@ -1,0 +1,77 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CURRENT_TIMESTAMP
+summary: Returns the current date and time as a `TIMESTAMP_LTZ` instant.
+
+syntax:
+  sql: CURRENT_TIMESTAMP
+  java: currentTimestamp()
+  python: current_timestamp()
+
+returns:
+  description: The current instant. The instant doesn't depend on the session [time zone]({{< ref "docs/sql/timezone" >}}), but the zone sets how it is printed and what a cast to `TIMESTAMP`, `DATE`, `TIME` or `STRING` returns. `NOW()` returns the same value.
+  type: "`TIMESTAMP_LTZ(3) NOT NULL`."
+
+notes:
+  - In batch mode, it is evaluated once per query, so every row gets the same value. In streaming mode, it is evaluated for each row. See [determinism]({{< ref "docs/concepts/sql-table-concepts/determinism" >}}).
+  - "`CURRENT_TIMESTAMP()` with empty parentheses works too, but it takes no precision: `CURRENT_TIMESTAMP(3)` fails the statement."
+
+see_also:
+  - {name: CURRENT_ROW_TIMESTAMP, ref: date-and-time/current-row-timestamp}
+  - {name: LOCALTIMESTAMP, ref: date-and-time/localtimestamp}
+  - {name: NOW, ref: date-and-time/now}
+
+examples:
+  - title: The type
+    description: The result is a `TIMESTAMP_LTZ(3)` and is never NULL.
+    sql: |
+      SELECT TYPEOF(CURRENT_TIMESTAMP) AS `TYPEOF(CURRENT_TIMESTAMP)`;
+    result: |
+      | TYPEOF(CURRENT_TIMESTAMP) |
+      |---------------------------|
+      | TIMESTAMP_LTZ(3) NOT NULL |
+
+  - title: Find past and future instants
+    description: Compare instants with the current instant.
+    sql: |
+      SELECT ts, ts < CURRENT_TIMESTAMP AS `ts < CURRENT_TIMESTAMP`
+      FROM (VALUES (CAST('2000-01-01 00:00:00' AS TIMESTAMP_LTZ(3))), (CAST('9999-12-31 23:59:59' AS TIMESTAMP_LTZ(3)))) AS t(ts);
+    result: |
+      | ts                      | ts < CURRENT_TIMESTAMP |
+      |-------------------------|------------------------|
+      | 2000-01-01 00:00:00.000 | TRUE                   |
+      | 9999-12-31 23:59:59.000 | FALSE                  |
+
+  - title: Cast in the session time zone
+    description: In `Asia/Tokyo`, the cast to `TIMESTAMP(3)` gives the date and time on the Tokyo wall clock, which is LOCALTIMESTAMP.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) = LOCALTIMESTAMP AS `CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) = LOCALTIMESTAMP`;
+    result: |
+      | CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) = LOCALTIMESTAMP |
+      |----------------------------------------------------------|
+      | TRUE                                                     |
+
+  - title: The same value as NOW()
+    description: The two functions return the same value in a row.
+    sql: |
+      SELECT CURRENT_TIMESTAMP = NOW() AS `CURRENT_TIMESTAMP = NOW()`;
+    result: |
+      | CURRENT_TIMESTAMP = NOW() |
+      |---------------------------|
+      | TRUE                      |

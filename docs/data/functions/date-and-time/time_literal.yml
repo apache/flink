@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TIME literal
+summary: Returns the time of day that a string in the form `HH:mm:ss` writes, with an optional fraction of a second.
+
+syntax:
+  sql: TIME 'HH:mm:ss[.fff]'
+  java: $("str").toTime()
+  python: col("str").to_time
+
+arguments:
+  - name: str
+    type: A string literal in SQL, a character string in the Table API
+    required: true
+    description: The time of day as hours, minutes and seconds, such as `13:45:30`, with an optional fraction of a second, such as `13:45:30.25`. The seconds are required. Each field can have one digit.
+
+returns:
+  description: The time of day, from `00:00:00` to `23:59:59.999`. In SQL, digits of the fraction after the third are cut, not rounded.
+  nulls: In the Table API, returns NULL if `str` is NULL.
+  type: "`TIME(p) NOT NULL`, where `p` is the number of fraction digits, at most 3. In the Table API, `TIME(0)`, NOT NULL if `str` is NOT NULL."
+
+notes:
+  - In SQL, a string that isn't a time of day in this form fails the statement, such as `'24:00:00'`, `'10:30'` or `'10:00:00+02:00'`.
+  - TIME literals of different precision in one `VALUES` column fail the statement, such as `TIME '10:00:00'` and `TIME '10:00:00.123'`. Write the same number of digits in every row, such as `TIME '10:00:00.000'`.
+  - In the Table API, `toTime()` casts `str` to `TIME(0)`, so it takes any string expression, returns no fraction of a second and follows the rules of [CAST]({{< ref "docs/sql/built-in-functions/cast/cast" >}}), such as failing the job on a string it can't parse.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: DATE literal, ref: date-and-time/date-literal}
+  - {name: INTERVAL literal, ref: date-and-time/interval-literal}
+  - {name: LOCALTIME, ref: date-and-time/localtime}
+  - {name: TIMESTAMP literal, ref: date-and-time/timestamp-literal}
+
+examples:
+  - title: Compare with a time of day
+    description: Find the shifts that start before noon.
+    sql: |
+      SELECT starts_at, starts_at < TIME '12:00:00' AS `starts_at < TIME '12:00:00'`
+      FROM (VALUES (TIME '06:00:00'), (TIME '14:00:00'), (TIME '22:00:00')) AS t(starts_at);
+    result: |
+      | starts_at | starts_at < TIME '12:00:00' |
+      |-----------|-----------------------------|
+      | 06:00:00  | TRUE                        |
+      | 14:00:00  | FALSE                       |
+      | 22:00:00  | FALSE                       |
+
+  - title: The fraction sets the precision
+    description: Without a fraction the type is `TIME(0)`, with two fraction digits `TIME(2)`.
+    sql: |
+      SELECT
+        TIME '13:45:30' AS `TIME '13:45:30'`,
+        TYPEOF(TIME '13:45:30') AS `TYPEOF(TIME '13:45:30')`,
+        TIME '13:45:30.25' AS `TIME '13:45:30.25'`,
+        TYPEOF(TIME '13:45:30.25') AS `TYPEOF(TIME '13:45:30.25')`;
+    result: |
+      | TIME '13:45:30' | TYPEOF(TIME '13:45:30') | TIME '13:45:30.25' | TYPEOF(TIME '13:45:30.25') |
+      |-----------------|-------------------------|--------------------|----------------------------|
+      | 13:45:30        | TIME(0) NOT NULL        | 13:45:30.25        | TIME(2) NOT NULL           |
+
+  - title: At most milliseconds
+    description: Digits after the third are cut, not rounded, and the type is `TIME(3)`.
+    sql: |
+      SELECT
+        TIME '13:45:30.987654' AS `TIME '13:45:30.987654'`,
+        TYPEOF(TIME '13:45:30.987654') AS `TYPEOF(TIME '13:45:30.987654')`;
+    result: |
+      | TIME '13:45:30.987654' | TYPEOF(TIME '13:45:30.987654') |
+      |------------------------|--------------------------------|
+      | 13:45:30.987           | TIME(3) NOT NULL               |

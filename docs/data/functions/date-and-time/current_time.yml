@@ -1,0 +1,68 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CURRENT_TIME
+summary: Returns the current time of day in the session time zone, the same as LOCALTIME.
+
+syntax:
+  sql: CURRENT_TIME
+  java: currentTime()
+  python: current_time()
+
+returns:
+  description: The current time of day on the wall clock of the session [time zone]({{< ref "docs/sql/timezone" >}}), without a date and without a time zone. It is the same function as `LOCALTIME`.
+  type: "`TIME(0) NOT NULL`."
+
+notes:
+  - In batch mode, it is evaluated once per query, so every row gets the same value. In streaming mode, it is evaluated for each row. See [determinism]({{< ref "docs/concepts/sql-table-concepts/determinism" >}}).
+  - The value keeps the milliseconds of the current time, although its type is `TIME(0)`. Printed or cast to a string, it shows whole seconds, but a comparison sees the milliseconds. So `CURRENT_TIME = CAST(LOCALTIMESTAMP AS TIME)` is FALSE instead of TRUE, unless the milliseconds are 0.
+  - "`CURRENT_TIME()` with empty parentheses works too, but it takes no precision: `CURRENT_TIME(3)` fails the statement."
+
+see_also:
+  - {name: CURRENT_TIMESTAMP, ref: date-and-time/current-timestamp}
+  - {name: LOCALTIME, ref: date-and-time/localtime}
+  - {name: LOCALTIMESTAMP, ref: date-and-time/localtimestamp}
+
+examples:
+  - title: The type
+    description: The result is a `TIME(0)` and is never NULL.
+    sql: |
+      SELECT TYPEOF(CURRENT_TIME) AS `TYPEOF(CURRENT_TIME)`;
+    result: |
+      | TYPEOF(CURRENT_TIME) |
+      |----------------------|
+      | TIME(0) NOT NULL     |
+
+  - title: The same value as LOCALTIME
+    description: The two functions return the same value in a row.
+    sql: |
+      SELECT CURRENT_TIME = LOCALTIME AS `CURRENT_TIME = LOCALTIME`;
+    result: |
+      | CURRENT_TIME = LOCALTIME |
+      |--------------------------|
+      | TRUE                     |
+
+  - title: Milliseconds in a TIME(0) value
+    description: As a string, the value has 8 characters, `HH:mm:ss`. Still, it equals the time part of `LOCALTIMESTAMP` with its milliseconds.
+    sql: |
+      SELECT
+        CHAR_LENGTH(CAST(CURRENT_TIME AS STRING)) AS `CHAR_LENGTH(CAST(CURRENT_TIME AS STRING))`,
+        CURRENT_TIME = CAST(LOCALTIMESTAMP AS TIME(3)) AS `CURRENT_TIME = CAST(LOCALTIMESTAMP AS TIME(3))`;
+    result: |
+      | CHAR_LENGTH(CAST(CURRENT_TIME AS STRING)) | CURRENT_TIME = CAST(LOCALTIMESTAMP AS TIME(3)) |
+      |-------------------------------------------|------------------------------------------------|
+      | 8                                         | TRUE                                           |

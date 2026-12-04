@@ -1,0 +1,138 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: FLOOR
+summary: Returns a date, time or timestamp rounded down to the start of a unit, such as an hour or a month.
+
+syntax:
+  sql: FLOOR(temporal TO unit)
+  java: $("temporal").floor(unit)
+  python: col("temporal").floor(unit)
+
+arguments:
+  - name: temporal
+    type: A date, a time, a timestamp or a timestamp with local time zone
+    required: true
+  - name: unit
+    type: A unit keyword. In the Table API, a `TimeIntervalUnit`
+    required: true
+    description: The unit to round down to, `MILLENNIUM`, `CENTURY`, `DECADE`, `YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `HOUR`, `MINUTE`, `SECOND` or `MILLISECOND`. In Python, `TimeIntervalUnit` has no `MILLENNIUM`, `CENTURY`, `DECADE` or `MILLISECOND`.
+
+returns:
+  description: The start of the `unit` that contains `temporal`, such as midnight for `DAY` or the first of the month for `MONTH`. A value already at the start of `unit` stays as it is.
+  nulls: Returns NULL if `temporal` is NULL.
+  type: The type of `temporal`, with its precision. NOT NULL if `temporal` is NOT NULL.
+
+notes:
+  - "`WEEK` starts on Sunday, unlike the ISO weeks of `EXTRACT(WEEK FROM temporal)`, which start on Monday. `CENTURY` and `MILLENNIUM` start in a year ending in 01 and 001, so `FLOOR(DATE '2000-06-01' TO CENTURY)` returns `1901-01-01`."
+  - For a `TIMESTAMP_LTZ`, the units start in the session [time zone]({{< ref "docs/sql/timezone" >}}), so `DAY` rounds down to midnight there.
+  - "For a `TIMESTAMP_LTZ` in a session time zone with daylight saving time, the result can be an hour off when the input and the result have different UTC offsets: in `America/Los_Angeles`, `FLOOR` TO YEAR of a summer value returns `2023-12-31 23:00:00` instead of `2024-01-01 00:00:00`."
+  - Before 1970, a `TIMESTAMP` or `TIMESTAMP_LTZ` with a time of day other than midnight is rounded TO WEEK or a longer unit from the next day, so `FLOOR(TIMESTAMP '1969-12-31 12:00:00' TO MONTH)` returns `1970-01-01 00:00:00` instead of `1969-12-01 00:00:00`. A `DATE` and a timestamp at midnight aren't affected.
+  - Rounding a time or a timestamp to `MICROSECOND` or `NANOSECOND` fails the query.
+  - For a number, FLOOR rounds down to an integer, see [mathematical functions]({{< ref "docs/sql/built-in-functions/mathematical" >}}).
+
+see_also:
+  - {name: CEIL, ref: date-and-time/ceil}
+  - {name: EXTRACT, ref: date-and-time/extract}
+
+examples:
+  - title: Round a timestamp down
+    description: The fields below the unit are reset. A value already at the start of a unit stays as it is. `FLOOR` returns NULL for a NULL `temporal`.
+    sql: |
+      SELECT ts,
+        FLOOR(ts TO YEAR) AS `FLOOR(ts TO YEAR)`,
+        FLOOR(ts TO MONTH) AS `FLOOR(ts TO MONTH)`,
+        FLOOR(ts TO DAY) AS `FLOOR(ts TO DAY)`,
+        FLOOR(ts TO HOUR) AS `FLOOR(ts TO HOUR)`,
+        FLOOR(ts TO SECOND) AS `FLOOR(ts TO SECOND)`
+      FROM (VALUES (TIMESTAMP '2024-05-15 13:14:15.123'), (TIMESTAMP '2024-05-01 00:00:00'), (CAST(NULL AS TIMESTAMP(3)))) AS t(ts);
+    result: |
+      | ts                      | FLOOR(ts TO YEAR)       | FLOOR(ts TO MONTH)      | FLOOR(ts TO DAY)        | FLOOR(ts TO HOUR)       | FLOOR(ts TO SECOND)     |
+      |-------------------------|-------------------------|-------------------------|-------------------------|-------------------------|-------------------------|
+      | 2024-05-15 13:14:15.123 | 2024-01-01 00:00:00.000 | 2024-05-01 00:00:00.000 | 2024-05-15 00:00:00.000 | 2024-05-15 13:00:00.000 | 2024-05-15 13:14:15.000 |
+      | 2024-05-01 00:00:00.000 | 2024-01-01 00:00:00.000 | 2024-05-01 00:00:00.000 | 2024-05-01 00:00:00.000 | 2024-05-01 00:00:00.000 | 2024-05-01 00:00:00.000 |
+      | NULL                    | NULL                    | NULL                    | NULL                    | NULL                    | NULL                    |
+
+  - title: Weeks, quarters, decades and centuries
+    description: Weeks start on Sunday, and 2024-03-03 is a Sunday. A century starts in a year ending in 01, so 2000-06-01 rounds down to 1901-01-01.
+    sql: |
+      SELECT d,
+        FLOOR(d TO WEEK) AS `FLOOR(d TO WEEK)`,
+        FLOOR(d TO QUARTER) AS `FLOOR(d TO QUARTER)`,
+        FLOOR(d TO DECADE) AS `FLOOR(d TO DECADE)`,
+        FLOOR(d TO CENTURY) AS `FLOOR(d TO CENTURY)`
+      FROM (VALUES (DATE '2024-05-15'), (DATE '2024-03-03'), (DATE '2000-06-01')) AS t(d);
+    result: |
+      | d          | FLOOR(d TO WEEK) | FLOOR(d TO QUARTER) | FLOOR(d TO DECADE) | FLOOR(d TO CENTURY) |
+      |------------|------------------|---------------------|--------------------|---------------------|
+      | 2024-05-15 | 2024-05-12       | 2024-04-01          | 2020-01-01         | 2001-01-01          |
+      | 2024-03-03 | 2024-03-03       | 2024-01-01          | 2020-01-01         | 2001-01-01          |
+      | 2000-06-01 | 2000-05-28       | 2000-04-01          | 2000-01-01         | 1901-01-01          |
+
+  - title: Round a time down
+    description: A `TIME` rounds within the day.
+    sql: |
+      SELECT tm,
+        FLOOR(tm TO HOUR) AS `FLOOR(tm TO HOUR)`,
+        FLOOR(tm TO MINUTE) AS `FLOOR(tm TO MINUTE)`
+      FROM (VALUES (TIME '12:44:31'), (TIME '23:59:59')) AS t(tm);
+    result: |
+      | tm       | FLOOR(tm TO HOUR) | FLOOR(tm TO MINUTE) |
+      |----------|-------------------|---------------------|
+      | 12:44:31 | 12:00:00          | 12:44:00            |
+      | 23:59:59 | 23:00:00          | 23:59:00            |
+
+  - title: Count rows per hour
+    description: FLOOR as a grouping key puts each row in the bucket of its hour.
+    sql: |
+      SELECT FLOOR(ts TO HOUR) AS `FLOOR(ts TO HOUR)`, COUNT(*) AS `COUNT(*)`
+      FROM (VALUES (TIMESTAMP '2024-01-01 10:05:00'), (TIMESTAMP '2024-01-01 10:55:00'), (TIMESTAMP '2024-01-01 11:01:00')) AS t(ts)
+      GROUP BY FLOOR(ts TO HOUR);
+    result: |
+      | FLOOR(ts TO HOUR)   | COUNT(*) |
+      |---------------------|----------|
+      | 2024-01-01 10:00:00 | 2        |
+      | 2024-01-01 11:00:00 | 1        |
+
+  - title: A TIMESTAMP_LTZ in a time zone with daylight saving time
+    description: Days start at midnight in the session time zone. The July value rounds TO YEAR to 2023-12-31 23:00:00 instead of 2024-01-01 00:00:00, because Los Angeles is 7 hours behind UTC in July and 8 hours in January.
+    sql: |
+      SET 'table.local-time-zone' = 'America/Los_Angeles';
+      SELECT ltz,
+        FLOOR(ltz TO DAY) AS `FLOOR(ltz TO DAY)`,
+        FLOOR(ltz TO YEAR) AS `FLOOR(ltz TO YEAR)`
+      FROM (VALUES
+        (CAST(TIMESTAMP '2024-01-15 12:00:00' AS TIMESTAMP_LTZ(0))),
+        (CAST(TIMESTAMP '2024-07-15 12:00:00' AS TIMESTAMP_LTZ(0)))) AS t(ltz);
+    result: |
+      | ltz                 | FLOOR(ltz TO DAY)   | FLOOR(ltz TO YEAR)  |
+      |---------------------|---------------------|---------------------|
+      | 2024-01-15 12:00:00 | 2024-01-15 00:00:00 | 2024-01-01 00:00:00 |
+      | 2024-07-15 12:00:00 | 2024-07-15 00:00:00 | 2023-12-31 23:00:00 |
+
+  - title: A timestamp before 1970
+    description: The timestamp at noon is rounded TO MONTH from the next day, so it returns 1970-01-01 00:00:00 instead of 1969-12-01 00:00:00. Midnight and the unit `DAY` give the right result.
+    sql: |
+      SELECT ts,
+        FLOOR(ts TO MONTH) AS `FLOOR(ts TO MONTH)`,
+        FLOOR(ts TO DAY) AS `FLOOR(ts TO DAY)`
+      FROM (VALUES (TIMESTAMP '1969-12-31 00:00:00'), (TIMESTAMP '1969-12-31 12:00:00')) AS t(ts);
+    result: |
+      | ts                  | FLOOR(ts TO MONTH)  | FLOOR(ts TO DAY)    |
+      |---------------------|---------------------|---------------------|
+      | 1969-12-31 00:00:00 | 1969-12-01 00:00:00 | 1969-12-31 00:00:00 |
+      | 1969-12-31 12:00:00 | 1970-01-01 00:00:00 | 1969-12-31 00:00:00 |
