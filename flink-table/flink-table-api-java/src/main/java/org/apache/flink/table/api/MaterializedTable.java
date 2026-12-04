@@ -45,7 +45,8 @@ public interface MaterializedTable extends Explainable<MaterializedTable> {
      *
      * <p>{@link RefreshStatus#ACTIVATED} means the refresh was started, not that it is running.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     RefreshStatus getRefreshStatus();
 
@@ -53,37 +54,75 @@ public interface MaterializedTable extends Explainable<MaterializedTable> {
      * The query as written in SQL. For a materialized table declared with the Table API, it is the
      * SQL generated from the Table API query.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     String getOriginalQuery();
 
     /**
      * Expanded text of the original materialized table definition with resolved identifiers.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     String getExpandedQuery();
 
     /**
      * The declared freshness, or the configured default if none was declared.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     IntervalFreshness getFreshness();
 
     /**
      * The refresh mode used to keep the materialized table within its freshness.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     RefreshMode getRefreshMode();
 
     /**
      * A description of the refresh handler. Empty if the catalog records none.
      *
-     * @throws ValidationException if no materialized table exists at its path anymore.
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
      */
     Optional<String> getRefreshHandlerDescription();
+
+    /**
+     * This table's data, for querying it or building downstream tables on it, e.g. with {@link
+     * Table#materializeInto(String, MaterializedTableDescriptor)}.
+     *
+     * @return the materialized table as a {@link Table}
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
+     */
+    Table toTable();
+
+    /**
+     * The query that defines this table, for deriving a modified definition, e.g. with {@link
+     * Table#materializeInto(String, MaterializedTableDescriptor)}.
+     *
+     * @return the expanded query as a {@link Table}
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
+     */
+    Table toQuery();
+
+    /**
+     * This table's current definition, as a descriptor for re-declaring it, e.g. with {@link
+     * Table#materializeInto(String, MaterializedTableDescriptor)}.
+     *
+     * <p>The descriptor declares every column, so re-declaring with a query that drops a physical
+     * or persisted metadata column fails.
+     *
+     * @return a descriptor of the current definition
+     * @throws ValidationException if no materialized table exists at its path anymore, or a
+     *     temporary table or view shadows it.
+     */
+    MaterializedTableDescriptor toDescriptor();
 
     /**
      * Begins a change to this table's definition. The changes are applied together, as one {@code
