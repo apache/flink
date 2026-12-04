@@ -838,6 +838,9 @@ variant:
   - sql: IS_VALID_VARIANT(variant_expr)
     table: VARIANT.isValidVariant()
     page: is-valid-variant
+  - sql: IS_VARIANT_NULL(variant_expr)
+    table: VARIANT.isVariantNull()
+    page: is-variant-null
   - sql: PARSE_JSON(json_string[, allow_duplicate_keys])
     table: STRING.parseJson([allowDuplicateKeys])
     page: parse-json
@@ -859,9 +862,18 @@ variant:
   - sql: variant '[' STRING ']'
     table: VARIANT.at(STRING)
     page: variant-subscript
+  - sql: VARIANT_EXISTS(variant_expr, path)
+    table: VARIANT.variantExists(path)
+    page: variant-exists
   - sql: VARIANT_GET(variant, path[, returnType])
     table: VARIANT.variantGet(path[, returnType])
     page: variant-get
+  - sql: VARIANT_KEYS(variant_expr)
+    table: VARIANT.variantKeys()
+    page: variant-keys
+  - sql: VARIANT_TYPE(variant_expr)
+    table: VARIANT.variantType()
+    page: variant-type
   - sql: XML_STRING(variant)
     table: VARIANT.xmlString()
     page: xml-string

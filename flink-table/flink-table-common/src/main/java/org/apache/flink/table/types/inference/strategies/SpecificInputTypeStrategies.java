@@ -29,6 +29,8 @@ import org.apache.flink.table.types.logical.LogicalTypeFamily;
 import org.apache.flink.table.types.logical.LogicalTypeRoot;
 import org.apache.flink.table.types.logical.TimestampKind;
 
+import java.util.List;
+
 import static org.apache.flink.table.types.inference.InputTypeStrategies.LITERAL;
 import static org.apache.flink.table.types.inference.InputTypeStrategies.and;
 import static org.apache.flink.table.types.inference.InputTypeStrategies.comparable;
@@ -36,6 +38,7 @@ import static org.apache.flink.table.types.inference.InputTypeStrategies.composi
 import static org.apache.flink.table.types.inference.InputTypeStrategies.logical;
 import static org.apache.flink.table.types.inference.InputTypeStrategies.or;
 import static org.apache.flink.table.types.inference.InputTypeStrategies.repeatingSequence;
+import static org.apache.flink.table.types.inference.InputTypeStrategies.sequence;
 import static org.apache.flink.table.types.inference.InputTypeStrategies.symbol;
 import static org.apache.flink.table.types.logical.StructuredType.StructuredComparison;
 
@@ -68,6 +71,16 @@ public final class SpecificInputTypeStrategies {
 
     /** See {@link VariantGetInputTypeStrategy}. */
     public static final InputTypeStrategy VARIANT_GET = new VariantGetInputTypeStrategy();
+
+    /** See {@link VariantPathInputTypeStrategy}. */
+    public static final InputTypeStrategy VARIANT_EXISTS =
+            new VariantPathInputTypeStrategy(
+                    sequence(
+                            List.of("variant_expr", "path"),
+                            List.of(
+                                    logical(LogicalTypeRoot.VARIANT),
+                                    logical(LogicalTypeFamily.CHARACTER_STRING))),
+                    1);
 
     /** See {@link ObjectUpdateInputTypeStrategy}. */
     public static final InputTypeStrategy OBJECT_UPDATE = new ObjectUpdateInputTypeStrategy();
