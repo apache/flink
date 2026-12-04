@@ -58,6 +58,13 @@ public interface RecordDeserializer<T extends IOReadableWritable> {
     void clear();
 
     /**
+     * Returns whether this deserializer holds bytes that it has not returned as a full record yet:
+     * unread data of the current buffer, or part of a record or its length prefix spanning into the
+     * next buffer.
+     */
+    boolean hasPartialData();
+
+    /**
      * Gets the unconsumed buffer which needs to be persisted in unaligned checkpoint scenario.
      *
      * <p>Note that the unconsumed buffer might be null if the whole buffer was already consumed

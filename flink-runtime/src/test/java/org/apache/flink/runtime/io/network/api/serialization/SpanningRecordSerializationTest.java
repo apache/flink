@@ -46,9 +46,14 @@ import java.nio.channels.Channels;
 import java.nio.channels.WritableByteChannel;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
+import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.INTERMEDIATE_RECORD_FROM_BUFFER;
+import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.LAST_RECORD_FROM_BUFFER;
+import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.PARTIAL_RECORD;
+import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.buildBuffer;
 import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.buildSingleBuffer;
 import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.createFilledBufferBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -246,6 +251,61 @@ class SpanningRecordSerializationTest {
                 Util.randomRecord(SerializationTestTypeFactory.BYTE_ARRAY),
                 1,
                 new byte[] {42, 43, 44});
+    }
+
+    /**
+     * Splits a record into two buffers at points inside the length prefix, right after it, inside
+     * the payload and one byte before its end, for a record kept in memory and one spilled to disk.
+     */
+    @Test
+    void testHasPartialDataWhileRecordSpansBuffers() throws Exception {
+        // 200_000 bytes is above the minimum spilling threshold of 100 KiB
+        for (int length : new int[] {4, 200_000}) {
+            byte[] serialized = serialize(new LargeObjectType(length));
+            for (int split : new int[] {1, 3, 4, 5, serialized.length - 1}) {
+                RecordDeserializer<LargeObjectType> deserializer =
+                        new SpillingAdaptiveSpanningRecordDeserializer<>(
+                                new String[] {tempFolder.getAbsolutePath()}, 0, 0);
+                assertThat(deserializer.hasPartialData()).isFalse();
+
+                deserializer.setNextBuffer(buildBuffer(serialized, 0, split));
+                assertThat(deserializer.getNextRecord(new LargeObjectType()))
+                        .isEqualTo(PARTIAL_RECORD);
+                assertThat(deserializer.hasPartialData())
+                        .as("record of %s bytes split after %s bytes", length, split)
+                        .isTrue();
+
+                deserializer.setNextBuffer(buildBuffer(serialized, split, serialized.length));
+                assertThat(deserializer.getNextRecord(new LargeObjectType()))
+                        .isEqualTo(LAST_RECORD_FROM_BUFFER);
+                assertThat(deserializer.hasPartialData()).isFalse();
+                deserializer.clear();
+            }
+        }
+    }
+
+    @Test
+    void testHasPartialDataWithUnreadRecordsInBuffer() throws Exception {
+        byte[] serialized = serialize(new IntType(1));
+        byte[] twoRecords = Arrays.copyOf(serialized, 2 * serialized.length);
+        System.arraycopy(serialized, 0, twoRecords, serialized.length, serialized.length);
+        RecordDeserializer<IntType> deserializer =
+                new SpillingAdaptiveSpanningRecordDeserializer<>(
+                        new String[] {tempFolder.getAbsolutePath()});
+
+        deserializer.setNextBuffer(buildBuffer(twoRecords, 0, twoRecords.length));
+        assertThat(deserializer.getNextRecord(new IntType()))
+                .isEqualTo(INTERMEDIATE_RECORD_FROM_BUFFER);
+        assertThat(deserializer.hasPartialData()).isTrue();
+        assertThat(deserializer.getNextRecord(new IntType())).isEqualTo(LAST_RECORD_FROM_BUFFER);
+        assertThat(deserializer.hasPartialData()).isFalse();
+    }
+
+    private static byte[] serialize(SerializationTestType record) throws IOException {
+        ByteBuffer serialized = RecordWriter.serializeRecord(new DataOutputSerializer(128), record);
+        byte[] bytes = new byte[serialized.remaining()];
+        serialized.get(bytes);
+        return bytes;
     }
 
     private static void testUnconsumedBuffer(

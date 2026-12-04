@@ -89,6 +89,7 @@ class DemultiplexingRecordDeserializer<T>
         throw new IllegalStateException("Cannot checkpoint while recovering");
     }
 
+    @Override
     public boolean hasPartialData() {
         return channels.values().stream().anyMatch(VirtualChannel::hasPartialData);
     }
