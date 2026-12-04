@@ -148,6 +148,56 @@ class MatchRecognizeITCase(backend: StateBackendMode) extends StreamingWithState
   }
 
   @TestTemplate
+  def testTimesFromZeroAfterGreedy(): Unit = {
+    val env = StreamExecutionEnvironment.getExecutionEnvironment
+    val tEnv = StreamTableEnvironment.create(env, TableTestUtil.STREAM_SETTING)
+
+    val data = new mutable.ListBuffer[(Int, String)]
+    data.+=((1, "a"))
+    data.+=((2, "a"))
+    data.+=((3, "b"))
+    data.+=((4, "b"))
+    data.+=((5, "c"))
+    data.+=((6, "a"))
+    data.+=((7, "c"))
+
+    val t =
+      StreamingEnvUtil
+        .fromCollection(env, data)
+        .toTable(tEnv, 'id, 'name, 'proctime.proctime)
+    tEnv.createTemporaryView("MyTable", t)
+
+    val sqlQuery =
+      s"""
+         |SELECT T.aFirst, T.aLast, T.bFirst, T.bLast, T.cid
+         |FROM MyTable
+         |MATCH_RECOGNIZE (
+         |  ORDER BY proctime
+         |  MEASURES
+         |    FIRST(A.id) AS aFirst,
+         |    LAST(A.id) AS aLast,
+         |    FIRST(B.id) AS bFirst,
+         |    LAST(B.id) AS bLast,
+         |    C.id AS cid
+         |  AFTER MATCH SKIP PAST LAST ROW
+         |  PATTERN (A+ B{0,3} C)
+         |  DEFINE
+         |    A AS name = 'a',
+         |    B AS name = 'b',
+         |    C AS name = 'c'
+         |) AS T
+         |""".stripMargin
+
+    val sink = new TestingAppendSink()
+    val result = tEnv.sqlQuery(sqlQuery).toDataStream
+    result.addSink(sink)
+    env.execute()
+
+    val expected = mutable.ListBuffer("1,2,3,4,5", "6,6,null,null,7")
+    assertThat(sink.getAppendResults.sorted).isEqualTo(expected.sorted)
+  }
+
+  @TestTemplate
   def testCodeSplitsAreProperlyGenerated(): Unit = {
     val env = StreamExecutionEnvironment.getExecutionEnvironment
     val tEnv = StreamTableEnvironment.create(env, TableTestUtil.STREAM_SETTING)
