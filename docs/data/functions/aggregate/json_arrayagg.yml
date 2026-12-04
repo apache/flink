@@ -1,0 +1,95 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: JSON_ARRAYAGG
+summary: Returns a JSON array built from the values of a group.
+
+syntax:
+  sql: JSON_ARRAYAGG(expr [{NULL | ABSENT} ON NULL])
+  java: jsonArrayAgg(JsonOnNull.ABSENT, $("expr"))
+  python: json_array_agg(JsonOnNull.ABSENT, col("expr"))
+
+arguments:
+  - name: expr
+    type: Any type that `JSON_STRING` accepts
+    required: true
+    description: An element of the array, written as `JSON_STRING` writes it.
+  - name: ON NULL
+    type: "`NULL ON NULL` or `ABSENT ON NULL`. In the Table API, `JsonOnNull.NULL` or `JsonOnNull.ABSENT`"
+    required: false
+    default: "`ABSENT ON NULL`"
+    description: "`NULL ON NULL` writes a NULL value as `null`. `ABSENT ON NULL` leaves it out. The Table API requires it."
+
+returns:
+  description: A JSON array with an element for each non-NULL value of the group, or for each row with `NULL ON NULL`, in the order in which the rows reach the aggregate, as a string. Without rows, `[]`.
+  nulls: Never returns NULL. For a group of only NULL values, `JSON_ARRAYAGG` returns `[]`, or with `NULL ON NULL` an array of `null` values.
+  type: In SQL, `VARCHAR(2000) NOT NULL`, although a longer result isn't cut. In the Table API, `STRING NOT NULL`.
+
+notes:
+  - The default is `ABSENT ON NULL`, unlike `JSON_OBJECTAGG`.
+  - The order of the elements isn't defined, and can differ between batch and streaming mode. `ORDER BY` inside the call isn't supported.
+  - A `JSON_OBJECT` or `JSON_ARRAY` call as the value is inserted as JSON. Any other string value is inserted as a JSON string. A `JSON_OBJECT` or `JSON_ARRAY` from a subquery, a view or a `CASE` can come out either way, depending on the query. `JSON` isn't accepted as the value.
+  - The result is a string, so `JSON_OBJECT` and `JSON_ARRAY` insert it as a JSON string. Wrap it in `JSON` to insert it as JSON.
+  - In streaming mode, JSON_ARRAYAGG fails the statement in `HOP`, `CUMULATE` and `SESSION` window aggregations. `TUMBLE` windows work.
+  - "`DISTINCT`, a `FILTER` clause and OVER windows aren't supported."
+
+see_also:
+  - {name: ARRAY_AGG, ref: aggregate/array-agg}
+  - {name: JSON, ref: json/json}
+  - {name: JSON_ARRAY, ref: json/json-array}
+  - {name: JSON_OBJECTAGG, ref: aggregate/json-objectagg}
+
+examples:
+  - title: Build an array
+    description: By default, a NULL value is left out. With `NULL ON NULL`, it is written as `null`. The `s2` shop has only a NULL value.
+    sql: |
+      SELECT shop,
+        JSON_ARRAYAGG(product) AS `JSON_ARRAYAGG(product)`,
+        JSON_ARRAYAGG(product NULL ON NULL) AS `JSON_ARRAYAGG(product NULL ON NULL)`
+      FROM (VALUES ('s1', 'Apple'), ('s1', CAST(NULL AS STRING)), ('s1', 'Banana'), ('s2', CAST(NULL AS STRING))) AS t(shop, product)
+      GROUP BY shop;
+    result: |
+      | shop | JSON_ARRAYAGG(product) | JSON_ARRAYAGG(product NULL ON NULL) |
+      |------|------------------------|-------------------------------------|
+      | s1   | ["Apple","Banana"]     | ["Apple",null,"Banana"]             |
+      | s2   | []                     | [null]                              |
+
+  - title: An array of objects
+    description: A `JSON_OBJECT` call as the value is inserted as JSON.
+    sql: |
+      SELECT shop, JSON_ARRAYAGG(JSON_OBJECT('product' VALUE product, 'cnt' VALUE cnt)) AS `JSON_ARRAYAGG(JSON_OBJECT('product' VALUE product, 'cnt' VALUE cnt))`
+      FROM (VALUES ('s1', 'Apple', 2), ('s1', 'Pear', 5), ('s2', 'Kiwi', 1)) AS t(shop, product, cnt)
+      GROUP BY shop;
+    result: |
+      | shop | JSON_ARRAYAGG(JSON_OBJECT('product' VALUE product, 'cnt' VALUE cnt)) |
+      |------|----------------------------------------------------------------------|
+      | s1   | [{"cnt":2,"product":"Apple"},{"cnt":5,"product":"Pear"}]             |
+      | s2   | [{"cnt":1,"product":"Kiwi"}]                                         |
+
+  - title: Nest the array
+    description: Inside `JSON_OBJECT`, the result is inserted as a JSON string. Wrap it in `JSON` to insert it as JSON.
+    sql: |
+      SELECT shop,
+        JSON_OBJECT('items' VALUE JSON_ARRAYAGG(product)) AS `JSON_OBJECT('items' VALUE JSON_ARRAYAGG(product))`,
+        JSON_OBJECT('items' VALUE JSON(JSON_ARRAYAGG(product))) AS `JSON_OBJECT('items' VALUE JSON(JSON_ARRAYAGG(product)))`
+      FROM (VALUES ('s1', 'Apple'), ('s1', 'Pear'), ('s2', 'Kiwi')) AS t(shop, product)
+      GROUP BY shop;
+    result: |
+      | shop | JSON_OBJECT('items' VALUE JSON_ARRAYAGG(product)) | JSON_OBJECT('items' VALUE JSON(JSON_ARRAYAGG(product))) |
+      |------|---------------------------------------------------|---------------------------------------------------------|
+      | s1   | {"items":"[\"Apple\",\"Pear\"]"}                  | {"items":["Apple","Pear"]}                              |
+      | s2   | {"items":"[\"Kiwi\"]"}                            | {"items":["Kiwi"]}                                      |

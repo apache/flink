@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: BITMAP_AND_CARDINALITY_AGG
+summary: Returns the number of values in the intersection of the bitmaps in a group.
+
+syntax:
+  sql: BITMAP_AND_CARDINALITY_AGG(bitmap_expr)
+  java: $("bitmapExpr").bitmapAndCardinalityAgg()
+  python: col("bitmap_expr").bitmap_and_cardinality_agg()
+
+arguments:
+  - name: bitmap_expr
+    type: BITMAP
+    required: true
+
+returns:
+  description: The cardinality of `BITMAP_AND_AGG(bitmap)` as a `BIGINT`, which is the number of values that are in every non-NULL bitmap of the group. If they have no value in common, `0`.
+  nulls: NULL bitmaps are skipped. Returns NULL if the group has no non-NULL bitmap, such as when the input is empty or holds only NULL bitmaps.
+  type: "`BIGINT`, nullable."
+
+notes:
+  - In streaming mode, the function can be much slower for large bitmaps over an updating input, such as the result of another `GROUP BY`, or in a bounded OVER window. See the [performance tips]({{< ref "docs/sql/built-in-functions/bitmap" >}}#bitmap-aggregate-functions).
+  - In streaming mode with the default `hashmap` state backend, an [OVER window]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by) ordered by a non-time attribute returns wrong results once a row arrives out of order, and a `RANGE` window also once two rows have the same `ORDER BY` value. The [`rocksdb` state backend]({{< ref "docs/ops/state/state_backends" >}}) returns the right results.
+
+see_also:
+  - {name: BITMAP_AND_AGG, ref: bitmap/bitmap-and-agg}
+
+examples:
+  - title: Count the values in every bitmap of each group
+    description: The count is the number of values in the bitmap that `BITMAP_AND_AGG` returns. An empty intersection counts 0.
+    sql: |
+      SELECT site,
+        BITMAP_AND_AGG(BITMAP_BUILD(user_ids)) AS `BITMAP_AND_AGG(BITMAP_BUILD(user_ids))`,
+        BITMAP_AND_CARDINALITY_AGG(BITMAP_BUILD(user_ids)) AS `BITMAP_AND_CARDINALITY_AGG(BITMAP_BUILD(user_ids))`
+      FROM (VALUES ('a', ARRAY[1, 2, 3]), ('a', ARRAY[2, 3, 4]), ('b', ARRAY[7]), ('b', ARRAY[8])) AS t(site, user_ids)
+      GROUP BY site;
+    result: |
+      | site | BITMAP_AND_AGG(BITMAP_BUILD(user_ids)) | BITMAP_AND_CARDINALITY_AGG(BITMAP_BUILD(user_ids)) |
+      |------|----------------------------------------|----------------------------------------------------|
+      | a    | {2,3}                                  | 2                                                  |
+      | b    | {}                                     | 0                                                  |
+
+  - title: NULL bitmaps
+    description: NULL bitmaps are skipped. `BITMAP_AND_CARDINALITY_AGG` returns NULL for a group of only NULL bitmaps.
+    sql: |
+      SELECT site, BITMAP_AND_CARDINALITY_AGG(BITMAP_BUILD(user_ids)) AS `BITMAP_AND_CARDINALITY_AGG(BITMAP_BUILD(user_ids))`
+      FROM (VALUES ('a', ARRAY[1, 2]), ('a', CAST(NULL AS ARRAY<INT>)), ('b', CAST(NULL AS ARRAY<INT>)), ('b', CAST(NULL AS ARRAY<INT>))) AS t(site, user_ids)
+      GROUP BY site;
+    result: |
+      | site | BITMAP_AND_CARDINALITY_AGG(BITMAP_BUILD(user_ids)) |
+      |------|----------------------------------------------------|
+      | a    | 2                                                  |
+      | b    | NULL                                               |
+
+  - title: Count the users active on every day
+    description: "`BITMAP_BUILD_AGG` builds a bitmap of the users of each day, and `BITMAP_AND_CARDINALITY_AGG` counts the users that are in all of them."
+    sql: |
+      SELECT BITMAP_AND_CARDINALITY_AGG(daily_users) AS `BITMAP_AND_CARDINALITY_AGG(daily_users)`
+      FROM (
+        SELECT day_name, BITMAP_BUILD_AGG(user_id) AS daily_users
+        FROM (VALUES ('mon', 1), ('mon', 2), ('mon', 3), ('tue', 2), ('tue', 3), ('wed', 3), ('wed', 2), ('wed', 9)) AS t(day_name, user_id)
+        GROUP BY day_name
+      );
+    result: |
+      | BITMAP_AND_CARDINALITY_AGG(daily_users) |
+      |-----------------------------------------|
+      | 2                                       |

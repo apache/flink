@@ -1,0 +1,98 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: BITMAP_BUILD_AGG
+summary: Returns a bitmap of the distinct integers in a group.
+
+syntax:
+  sql: BITMAP_BUILD_AGG(int_expr)
+  java: $("intExpr").bitmapBuildAgg()
+  python: col("int_expr").bitmap_build_agg()
+
+arguments:
+  - name: int_expr
+    type: TINYINT, SMALLINT, INT
+    required: true
+
+returns:
+  description: A bitmap that holds each distinct value of `int_expr` in the group once.
+  nulls: NULL values are skipped. Returns NULL if the group has no non-NULL value, such as when the input is empty or holds only NULL values.
+  type: "`BITMAP`, nullable."
+
+notes:
+  - A `BITMAP` in a query result shows negative values as unsigned numbers, such as `-1` as `4294967295`, while `BITMAP_TO_ARRAY` returns them as negative `INT` values.
+  - To pass a `BIGINT`, cast it to `INT`, but only if its values fit an `INT`. See [CAST]({{< ref "docs/sql/built-in-functions/cast/cast" >}}) for what happens to a larger value.
+  - In batch mode, a query that has a `DISTINCT` aggregate next to this function, such as `COUNT(DISTINCT user_id)`, fails at planning. Streaming mode runs it. `BITMAP_BUILD_CARDINALITY_AGG` works next to a `DISTINCT` aggregate in both modes.
+  - In streaming mode with the default `hashmap` state backend, an [OVER window]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by) ordered by a non-time attribute returns wrong results once a row arrives out of order, and a `RANGE` window also once two rows have the same `ORDER BY` value. The [`rocksdb` state backend]({{< ref "docs/ops/state/state_backends" >}}) returns the right results.
+
+see_also:
+  - {name: BITMAP_BUILD, ref: bitmap/bitmap-build}
+  - {name: BITMAP_BUILD_CARDINALITY_AGG, ref: bitmap/bitmap-build-cardinality-agg}
+  - {name: BITMAP_CARDINALITY, ref: bitmap/bitmap-cardinality}
+  - {name: BITMAP_TO_ARRAY, ref: bitmap/bitmap-to-array}
+
+examples:
+  - title: Collect the distinct values of each group
+    description: Each user is in the bitmap of a page once, however often the user visits it.
+    sql: |
+      SELECT page, BITMAP_BUILD_AGG(user_id) AS `BITMAP_BUILD_AGG(user_id)`
+      FROM (VALUES ('home', 3), ('home', 1), ('home', 3), ('cart', 2)) AS t(page, user_id)
+      GROUP BY page;
+    result: |
+      | page | BITMAP_BUILD_AGG(user_id) |
+      |------|---------------------------|
+      | cart | {2}                       |
+      | home | {1,3}                     |
+
+  - title: NULL values
+    description: NULL values are skipped. `BITMAP_BUILD_AGG` returns NULL for a group of only NULL values, not an empty bitmap.
+    sql: |
+      SELECT page, BITMAP_BUILD_AGG(user_id) AS `BITMAP_BUILD_AGG(user_id)`
+      FROM (VALUES ('home', 1), ('home', CAST(NULL AS INT)), ('cart', CAST(NULL AS INT)), ('cart', CAST(NULL AS INT))) AS t(page, user_id)
+      GROUP BY page;
+    result: |
+      | page | BITMAP_BUILD_AGG(user_id) |
+      |------|---------------------------|
+      | cart | NULL                      |
+      | home | {1}                       |
+
+  - title: Negative values
+    description: Negative values come last and show as unsigned numbers. `BITMAP_TO_ARRAY` returns them as negative values.
+    sql: |
+      SELECT
+        BITMAP_BUILD_AGG(user_id) AS `BITMAP_BUILD_AGG(user_id)`,
+        BITMAP_TO_ARRAY(BITMAP_BUILD_AGG(user_id)) AS `BITMAP_TO_ARRAY(BITMAP_BUILD_AGG(user_id))`
+      FROM (VALUES (5), (-1), (0)) AS t(user_id);
+    result: |
+      | BITMAP_BUILD_AGG(user_id) | BITMAP_TO_ARRAY(BITMAP_BUILD_AGG(user_id)) |
+      |---------------------------|--------------------------------------------|
+      | {0,5,4294967295}          | [0, 5, -1]                                 |
+
+  - title: Combine the bitmaps of two groups
+    description: Build a bitmap for each page with `FILTER`, then intersect them to find the users who visited both pages.
+    sql: |
+      SELECT home, cart, BITMAP_AND(home, cart) AS `BITMAP_AND(home, cart)`
+      FROM (
+        SELECT
+          BITMAP_BUILD_AGG(user_id) FILTER (WHERE page = 'home') AS home,
+          BITMAP_BUILD_AGG(user_id) FILTER (WHERE page = 'cart') AS cart
+        FROM (VALUES ('home', 1), ('home', 2), ('cart', 2), ('cart', 3)) AS t(page, user_id)
+      );
+    result: |
+      | home  | cart  | BITMAP_AND(home, cart) |
+      |-------|-------|------------------------|
+      | {1,2} | {2,3} | {2}                    |
