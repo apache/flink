@@ -47,13 +47,14 @@ public class StringValueParser extends FieldParser<StringValue> {
     public int parseField(
             byte[] bytes, int startPos, int limit, byte[] delimiter, StringValue reusable) {
 
+        this.result = reusable;
+
         if (startPos == limit) {
             setErrorState(ParseErrorState.EMPTY_COLUMN);
             reusable.setValueAscii(bytes, startPos, 0);
             return limit;
         }
 
-        this.result = reusable;
         int i = startPos;
 
         final int delimLimit = limit - delimiter.length + 1;
