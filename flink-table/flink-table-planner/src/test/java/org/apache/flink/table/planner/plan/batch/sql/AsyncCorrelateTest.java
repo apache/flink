@@ -20,52 +20,28 @@ package org.apache.flink.table.planner.plan.batch.sql;
 
 import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.planner.plan.common.AsyncCorrelateTestBase;
 import org.apache.flink.table.planner.plan.nodes.physical.batch.BatchPhysicalAsyncCorrelate;
-import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedTableFunctions;
-import org.apache.flink.table.planner.utils.BatchTableTestUtil;
-import org.apache.flink.table.planner.utils.TableTestBase;
+import org.apache.flink.table.planner.plan.rules.logical.AsyncCorrelateSplitRule;
+import org.apache.flink.table.planner.utils.TableTestUtil;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Tests for {@link BatchPhysicalAsyncCorrelate}. */
-class AsyncCorrelateTest extends TableTestBase {
+/**
+ * Tests for {@link AsyncCorrelateSplitRule} and {@link BatchPhysicalAsyncCorrelate} in batch mode.
+ */
+class AsyncCorrelateTest extends AsyncCorrelateTestBase {
 
-    private BatchTableTestUtil util;
-
-    @BeforeEach
-    void setup() {
-        util = batchTestUtil(TableConfig.getDefault());
-        util.getTableEnv()
-                .executeSql(
-                        "CREATE TABLE MyTable (\n"
-                                + "  a INT NOT NULL,\n"
-                                + "  b BIGINT,\n"
-                                + "  c STRING\n"
-                                + ") WITH (\n"
-                                + "  'connector' = 'test-simple-table-source'\n"
-                                + ")");
-        util.addTemporarySystemFunction(
-                "asyncTableFunc", new JavaUserDefinedTableFunctions.AsyncTestTableFunction());
-        util.addTemporarySystemFunction(
-                "mySum", new JavaUserDefinedTableFunctions.SumScalarFunction());
+    @Override
+    protected TableTestUtil getTableTestUtil() {
+        return batchTestUtil(TableConfig.getDefault());
     }
 
     @Test
     void testAsyncCorrelate() {
         util.verifyExecPlan("SELECT * FROM MyTable, LATERAL asyncTableFunc(a)");
-    }
-
-    @Test
-    void testAsyncCorrelateLeftJoin() {
-        util.verifyExecPlan("SELECT * FROM MyTable LEFT JOIN LATERAL asyncTableFunc(a) ON TRUE");
-    }
-
-    @Test
-    void testAsyncCorrelateWithScalarArgument() {
-        util.verifyExecPlan("SELECT * FROM MyTable, LATERAL asyncTableFunc(mySum(a, 10))");
     }
 
     @Test
