@@ -303,8 +303,8 @@ class RocksDBMapState<K, N, UK, UV> extends AbstractRocksDBState<K, N, Map<UK, U
         final byte[] prefixBytes = serializeCurrentKeyWithGroupAndNamespace();
 
         try (RocksIteratorWrapper iterator =
-                RocksDBOperationUtils.getRocksIteratorBoundedByPrefix(
-                        backend.db, columnFamily, backend.getReadOptions(), prefixBytes)) {
+                backend.getPrefixBoundedIteratorFactory()
+                        .newIterator(backend.db, columnFamily, prefixBytes)) {
 
             iterator.seek(prefixBytes);
 
@@ -316,11 +316,8 @@ class RocksDBMapState<K, N, UK, UV> extends AbstractRocksDBState<K, N, Map<UK, U
     public void clear() {
         final byte[] keyPrefixBytes = serializeCurrentKeyWithGroupAndNamespace();
         try (RocksIteratorWrapper iterator =
-                        RocksDBOperationUtils.getRocksIteratorBoundedByPrefix(
-                                backend.db,
-                                columnFamily,
-                                backend.getReadOptions(),
-                                keyPrefixBytes);
+                        backend.getPrefixBoundedIteratorFactory()
+                                .newIterator(backend.db, columnFamily, keyPrefixBytes);
                 RocksDBWriteBatchWrapper rocksDBWriteBatchWrapper =
                         new RocksDBWriteBatchWrapper(
                                 backend.db,
@@ -402,6 +399,16 @@ class RocksDBMapState<K, N, UK, UV> extends AbstractRocksDBState<K, N, Map<UK, U
                     @Override
                     public Map.Entry<UK, UV> next() {
                         return nextEntry();
+                    }
+
+                    // Queryable State server threads run this scan concurrently with the thread
+                    // that accesses the state, so it must stay out of the backend's iterator
+                    // factory, which is not thread-safe. Every cache refill creates a bound and a
+                    // copy of the read options of its own instead.
+                    @Override
+                    RocksIteratorWrapper newPrefixBoundedIterator() {
+                        return RocksDBOperationUtils.getRocksIteratorBoundedByPrefix(
+                                backend.db, columnFamily, backend.getReadOptions(), keyPrefixBytes);
                     }
                 };
 
@@ -668,6 +675,17 @@ class RocksDBMapState<K, N, UK, UV> extends AbstractRocksDBState<K, N, Map<UK, U
             return currentEntry;
         }
 
+        /**
+         * Creates the RocksDB iterator of one cache refill. It comes from the backend's {@link
+         * PrefixBoundedIteratorFactory}, which only the thread that accesses the state may use. An
+         * iterator that runs on another thread must override this method, as the one of {@link
+         * RocksDBMapState#getSerializedValue} does.
+         */
+        RocksIteratorWrapper newPrefixBoundedIterator() {
+            return backend.getPrefixBoundedIteratorFactory()
+                    .newIterator(db, columnFamily, keyPrefixBytes);
+        }
+
         private void loadCache() {
             if (cacheIndex > cacheEntries.size()) {
                 throw new IllegalStateException();
@@ -681,9 +699,7 @@ class RocksDBMapState<K, N, UK, UV> extends AbstractRocksDBState<K, N, Map<UK, U
             // use try-with-resources to ensure RocksIterator can be release even some runtime
             // exception
             // occurred in the below code block.
-            try (RocksIteratorWrapper iterator =
-                    RocksDBOperationUtils.getRocksIteratorBoundedByPrefix(
-                            db, columnFamily, backend.getReadOptions(), keyPrefixBytes)) {
+            try (RocksIteratorWrapper iterator = newPrefixBoundedIterator()) {
 
                 /*
                  * The iteration starts from the prefix bytes at the first loading. After #nextEntry() is called,
