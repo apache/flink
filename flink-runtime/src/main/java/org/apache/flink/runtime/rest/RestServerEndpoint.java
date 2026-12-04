@@ -648,7 +648,8 @@ public abstract class RestServerEndpoint implements RestService {
         MultipartRoutes.Builder builder = new MultipartRoutes.Builder();
 
         for (Tuple2<RestHandlerSpecification, ChannelInboundHandler> handler : handlers) {
-            if (handler.f0.getHttpMethod() == HttpMethodWrapper.POST) {
+            if (handler.f0.getHttpMethod() == HttpMethodWrapper.POST
+                    && handler.f0.acceptsMultipartRequests()) {
                 for (String url : getHandlerRoutes(handler.f0)) {
                     builder.addPostRoute(url);
                 }

@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.rest.handler;
 
 import org.apache.flink.runtime.rest.HttpMethodWrapper;
+import org.apache.flink.runtime.rest.messages.UntypedResponseMessageHeaders;
 import org.apache.flink.runtime.rest.versioning.RestAPIVersion;
 
 import java.util.Collection;
@@ -47,4 +48,13 @@ public interface RestHandlerSpecification {
      * @return Collection of supported API versions
      */
     Collection<? extends RestAPIVersion<?>> getSupportedAPIVersions();
+
+    /**
+     * Returns whether POST requests to this endpoint accept multipart form data, including forms
+     * that contain only the JSON request. File parts additionally require {@link
+     * UntypedResponseMessageHeaders#acceptsFileUploads()}.
+     */
+    default boolean acceptsMultipartRequests() {
+        return true;
+    }
 }
