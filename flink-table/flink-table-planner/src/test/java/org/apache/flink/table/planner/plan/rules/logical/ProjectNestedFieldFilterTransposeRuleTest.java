@@ -79,6 +79,12 @@ class ProjectNestedFieldFilterTransposeRuleTest extends TableTestBase {
     }
 
     @Test
+    void testLeafInProjectionAndCondition() {
+        // the leaf is pushed once and read by both the condition and the projection
+        util.verifyRelPlan("SELECT s.a.b FROM T WHERE s.a.b > 'x'");
+    }
+
+    @Test
     void testConditionOnOtherStruct() {
         util.verifyRelPlan("SELECT id, s.a FROM U WHERE t.x > 0");
     }
