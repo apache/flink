@@ -57,6 +57,7 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
     private final @Nullable String newSerializedQuery;
     private final Map<String, String> options;
     private final @Nullable Schema declaredSchema;
+    private final @Nullable TableDistribution distribution;
     private final DataTypeFactory dataTypeFactory;
     private final ResolvedSchema querySchema;
 
@@ -66,12 +67,14 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
             @Nullable String newSerializedQuery,
             Map<String, String> options,
             @Nullable Schema declaredSchema,
+            @Nullable TableDistribution distribution,
             CatalogManager catalogManager) {
         this.storedTable = storedTable;
         this.newQuery = newQuery;
         this.newSerializedQuery = newSerializedQuery;
         this.options = options;
         this.declaredSchema = declaredSchema;
+        this.distribution = distribution;
         this.dataTypeFactory = catalogManager.getDataTypeFactory();
         this.querySchema =
                 toPhysicalSchema(
@@ -121,7 +124,7 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
 
     @Override
     public Optional<TableDistribution> getDistribution() {
-        return storedTable.getDistribution();
+        return Optional.ofNullable(distribution);
     }
 
     @Override

@@ -84,6 +84,95 @@ public interface MaterializedTableEvolution extends Explainable<MaterializedTabl
     MaterializedTableEvolution resetOption(String key);
 
     /**
+     * Distributes into buckets over the given columns. Algorithm and count are connector-defined.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param bucketKeys The bucket key columns.
+     * @return This evolution.
+     * @throws ValidationException if no bucket key is given
+     */
+    MaterializedTableEvolution distributedBy(String... bucketKeys);
+
+    /**
+     * Distributes into the given number of buckets over the given columns.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param numberOfBuckets The number of buckets.
+     * @param bucketKeys The bucket key columns.
+     * @return This evolution.
+     * @throws ValidationException if no bucket key is given
+     */
+    MaterializedTableEvolution distributedBy(int numberOfBuckets, String... bucketKeys);
+
+    /**
+     * Distributes by hash over the given columns. The bucket count is connector-defined.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param bucketKeys The bucket key columns.
+     * @return This evolution.
+     * @throws ValidationException if no bucket key is given
+     */
+    MaterializedTableEvolution distributedByHash(String... bucketKeys);
+
+    /**
+     * Distributes into the given number of buckets by hash over the given columns.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param numberOfBuckets The number of buckets.
+     * @param bucketKeys The bucket key columns.
+     * @return This evolution.
+     * @throws ValidationException if no bucket key is given
+     */
+    MaterializedTableEvolution distributedByHash(int numberOfBuckets, String... bucketKeys);
+
+    /**
+     * Distributes by range over the given columns. The bucket count is connector-defined.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param bucketKeys The bucket key columns.
+     * @return This evolution.
+     * @throws ValidationException if no bucket key is given
+     */
+    MaterializedTableEvolution distributedByRange(String... bucketKeys);
+
+    /**
+     * Distributes into the given number of buckets by range over the given columns.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param numberOfBuckets The number of buckets.
+     * @param bucketKeys The bucket key columns.
+     * @return This evolution.
+     * @throws ValidationException if no bucket key is given
+     */
+    MaterializedTableEvolution distributedByRange(int numberOfBuckets, String... bucketKeys);
+
+    /**
+     * Distributes into the given number of buckets. The algorithm is connector-defined.
+     *
+     * <p>Replaces the table's distribution, if it has one, and otherwise adds it.
+     *
+     * @param numberOfBuckets The number of buckets.
+     * @return This evolution.
+     */
+    MaterializedTableEvolution distributedInto(int numberOfBuckets);
+
+    /**
+     * Drops the distribution.
+     *
+     * <p>{@link #execute()} and {@code explain()} fail if the definition left by the earlier
+     * changes has no distribution.
+     *
+     * @return This evolution.
+     */
+    MaterializedTableEvolution dropDistribution();
+
+    /**
      * Applies all changes as one alter, with the semantics of {@code CREATE OR ALTER MATERIALIZED
      * TABLE}. Changes that leave the definition as it is alter nothing.
      *
@@ -94,6 +183,8 @@ public interface MaterializedTableEvolution extends Explainable<MaterializedTabl
      *
      * @return A new handle on the altered table.
      * @throws ValidationException if the table does not exist or is not a materialized table
+     * @throws ValidationException if {@link #dropDistribution()} is called when the definition left
+     *     by the earlier changes has no distribution
      */
     MaterializedTable execute();
 }

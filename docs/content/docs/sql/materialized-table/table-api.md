@@ -185,9 +185,17 @@ revenue.alter()
 
 `alter()` collects changes, and `execute()` applies them in call order to the current definition
 as one `CREATE OR ALTER MATERIALIZED TABLE`, with the effects described in
-[Redeploying](#redeploying). Unlike a redeploy, it keeps the options it doesn't edit, the
-distribution and the start mode. An alter that changes nothing leaves the materialized table and
-its refresh job untouched. In `explain()`, options that the alter resets still apply to the sink.
+[Redeploying](#redeploying). Unlike a redeploy, it keeps the start mode, and the options and the
+distribution it doesn't edit. An alter that changes nothing leaves the materialized table and its
+refresh job untouched. In `explain()`, options that the alter resets still apply to the sink.
+
+`distributedBy`, `distributedByHash`, `distributedByRange` and `distributedInto` set the
+distribution, like
+[`ADD DISTRIBUTION`]({{< ref "docs/sql/materialized-table/statements" >}}#add) if the
+materialized table has none and [`MODIFY DISTRIBUTION`]({{< ref "docs/sql/materialized-table/statements" >}}#alter-materialized-table)
+otherwise. `dropDistribution` drops it like
+[`DROP DISTRIBUTION`]({{< ref "docs/sql/materialized-table/statements" >}}#drop) and fails if there
+is no distribution to drop.
 
 # Suspending and Resuming a Materialized Table
 

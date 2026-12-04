@@ -25,6 +25,7 @@ import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.ExplainFormat;
 import org.apache.flink.table.api.MaterializedTable;
+import org.apache.flink.table.api.MaterializedTableDescriptor;
 import org.apache.flink.table.api.MaterializedTableEvolution;
 import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.Table;
@@ -32,6 +33,7 @@ import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.internal.TableEnvironmentInternal;
 import org.apache.flink.table.api.internal.TableImpl;
 import org.apache.flink.table.catalog.ResolvedCatalogMaterializedTable;
+import org.apache.flink.table.catalog.TableDistribution;
 import org.apache.flink.table.factories.FactoryUtil;
 import org.apache.flink.table.operations.QueryOperation;
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableChangeOperation;
@@ -43,6 +45,7 @@ import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,6 +67,9 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
 
     /** The last edit of each option: its new value, or empty for a reset. */
     private final Map<String, Optional<String>> optionEdits = new LinkedHashMap<>();
+
+    /** The distribution edits in call order; empty for a drop. */
+    private final List<Optional<TableDistribution>> distributionEdits = new ArrayList<>();
 
     MaterializedTableEvolutionImpl(
             TableEnvironmentInternal tableEnvironment, MaterializedTableImpl materializedTable) {
@@ -116,6 +122,57 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
     }
 
     @Override
+    public MaterializedTableEvolution distributedBy(String... bucketKeys) {
+        return setDistribution(MaterializedTableDescriptor.newBuilder().distributedBy(bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedBy(int numberOfBuckets, String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder()
+                        .distributedBy(numberOfBuckets, bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByHash(String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder().distributedByHash(bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByHash(int numberOfBuckets, String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder()
+                        .distributedByHash(numberOfBuckets, bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByRange(String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder().distributedByRange(bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedByRange(
+            int numberOfBuckets, String... bucketKeys) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder()
+                        .distributedByRange(numberOfBuckets, bucketKeys));
+    }
+
+    @Override
+    public MaterializedTableEvolution distributedInto(int numberOfBuckets) {
+        return setDistribution(
+                MaterializedTableDescriptor.newBuilder().distributedInto(numberOfBuckets));
+    }
+
+    @Override
+    public MaterializedTableEvolution dropDistribution() {
+        distributionEdits.add(Optional.empty());
+        return this;
+    }
+
+    @Override
     public MaterializedTable execute() {
         final AlterMaterializedTableChangeOperation operation = buildOperation();
         if (operation.getTableChanges().isEmpty()) {
@@ -132,6 +189,12 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
     public String explain(ExplainFormat format, ExplainDetail... extraDetails) {
         return tableEnvironment.explainInternal(
                 List.of(withRefreshQuery(buildOperation())), format, extraDetails);
+    }
+
+    private MaterializedTableEvolution setDistribution(
+            MaterializedTableDescriptor.Builder declaration) {
+        distributionEdits.add(Optional.of(declaration.build().getDistribution().orElseThrow()));
+        return this;
     }
 
     private AlterMaterializedTableChangeOperation withRefreshQuery(
@@ -164,6 +227,7 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
                         newSerializedQuery,
                         Collections.unmodifiableMap(options),
                         declaredSchema(storedTable),
+                        resultingDistribution(storedTable),
                         tableEnvironment.getCatalogManager());
         return new MaterializedTableOperationFactory(
                         tableEnvironment.getCatalogManager(), tableEnvironment.getConfig())
@@ -181,6 +245,21 @@ final class MaterializedTableEvolutionImpl implements MaterializedTableEvolution
         return newSerializedQuery == null
                 ? Schema.newBuilder().fromResolvedSchema(storedTable.getResolvedSchema()).build()
                 : null;
+    }
+
+    private @Nullable TableDistribution resultingDistribution(
+            ResolvedCatalogMaterializedTable storedTable) {
+        TableDistribution distribution = storedTable.getDistribution().orElse(null);
+        for (final Optional<TableDistribution> edit : distributionEdits) {
+            if (edit.isEmpty() && distribution == null) {
+                throw new ValidationException(
+                        String.format(
+                                "Materialized table %s does not have a distribution to drop.",
+                                materializedTable.getIdentifier()));
+            }
+            distribution = edit.orElse(null);
+        }
+        return distribution;
     }
 
     @Override
