@@ -165,9 +165,8 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             return;
         }
         final RowData currentRow = currentEntry.getRow(ROW, inputArity);
-        if (!row.equals(currentRow)
-                && DeduplicateUtils.replaces(
-                        keepMode, sequenceComparator.compare(row, currentRow))) {
+        if (DeduplicateUtils.replaces(keepMode, sequenceComparator.compare(row, currentRow))
+                && !row.equals(currentRow)) {
             current.setValue(GenericRowData.of(stateRow));
             if (isUpdateBeforeEmitted) {
                 emitStateRow(RowKind.UPDATE_BEFORE, currentRow);
@@ -205,18 +204,19 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         }
         final RowData currentRow = currentEntry.getRow(ROW, inputArity);
         final long currentArrivalPosition = currentEntry.getLong(ARRIVAL_POSITION);
-        final boolean isCurrent = row.equals(currentRow);
-        if (!isCurrent && wins(row, rowArrivalPosition, currentRow, currentArrivalPosition)) {
+        final boolean wins = wins(row, rowArrivalPosition, currentRow, currentArrivalPosition);
+        if (wins && !row.equals(currentRow)) {
             current.setValue(GenericRowData.of(stateRow, rowArrivalPosition, arrivalPosition));
             if (isUpdateBeforeEmitted) {
                 emitStateRow(RowKind.UPDATE_BEFORE, currentRow);
             }
             emitStateRow(RowKind.UPDATE_AFTER, stateRow);
         } else {
+            // A winning row that equals the current row is a later copy of it.
             current.setValue(
                     GenericRowData.of(
                             currentRow,
-                            isCurrent ? rowArrivalPosition : currentArrivalPosition,
+                            wins ? rowArrivalPosition : currentArrivalPosition,
                             arrivalPosition));
         }
     }
@@ -229,21 +229,6 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             throws Exception {
         final BinaryRowData key = liveRowKey(row);
         final RowData liveRowEntry = liveRows.get(key);
-        final RowData currentRow =
-                currentEntry == null ? null : currentEntry.getRow(ROW, inputArity);
-        final boolean isCurrent =
-                currentRow != null
-                        && (upsertKey == null
-                                ? row.equals(currentRow)
-                                : liveRowEntry != null
-                                        ? liveRowEntry.getRow(ROW, inputArity).equals(currentRow)
-                                        // The live row expired: copy the key before the buffer is
-                                        // reused for the key of the current row.
-                                        : key.copy()
-                                                .equals(
-                                                        keySerializer.toBinaryRow(
-                                                                keyProjection.replaceRow(
-                                                                        currentRow))));
         final long count =
                 liveRowEntry == null ? 0L : upsertKey != null ? 1L : liveRowEntry.getLong(COUNT);
         if (count > 1) {
@@ -257,11 +242,31 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             liveRows.remove(key);
         }
         // The live row of the current row can expire before the current row itself.
-        if (isCurrent && count <= 1) {
+        if (count <= 1 && isCurrent(row, key, liveRowEntry, currentEntry)) {
             selectCurrent(liveRows, current, currentEntry);
         } else if (isTtlEnabled && currentEntry != null) {
             current.setValue(currentEntry);
         }
+    }
+
+    /** Returns whether the retracted row is the current row. */
+    private boolean isCurrent(
+            final BinaryRowData row,
+            final BinaryRowData key,
+            @Nullable final RowData liveRowEntry,
+            @Nullable final RowData currentEntry) {
+        if (currentEntry == null) {
+            return false;
+        }
+        final RowData currentRow = currentEntry.getRow(ROW, inputArity);
+        if (upsertKey == null) {
+            return row.equals(currentRow);
+        }
+        if (liveRowEntry != null) {
+            return liveRowEntry.getRow(ROW, inputArity).equals(currentRow);
+        }
+        // The live row expired: copy the key before the buffer is reused for the current row.
+        return key.copy().equals(keySerializer.toBinaryRow(keyProjection.replaceRow(currentRow)));
     }
 
     /**
