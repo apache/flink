@@ -1,0 +1,170 @@
+<?xml version="1.0" ?>
+<!--
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements.  See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to you under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<Root>
+  <TestCase name="testFilterBelowJoin[pushDown=false]">
+    <Resource name="sql">
+      <![CDATA[SELECT T.s.a.b, R.info.city FROM T JOIN R ON T.id = R.id WHERE T.s.d > 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(b=[$1.a.b], city=[$4.city])
++- LogicalFilter(condition=[>($1.d, 0)])
+   +- LogicalJoin(condition=[=($0, $3)], joinType=[inner])
+      :- LogicalTableScan(table=[[default_catalog, default_database, T]])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f1 AS b, $f10 AS city])
++- Join(joinType=[InnerJoin], where=[(id = id0)], select=[id, $f1, id0, $f10], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :- Exchange(distribution=[hash[id]])
+   :  +- Calc(select=[id, s.a.b AS $f1], where=[(s.d > 0)])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, T, filter=[], project=[id, s]]], fields=[id, s])
+   +- Exchange(distribution=[hash[id]])
+      +- Calc(select=[id, info.city AS $f1])
+         +- TableSourceScan(table=[[default_catalog, default_database, R]], fields=[id, info])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFilterBelowJoin[pushDown=true]">
+    <Resource name="sql">
+      <![CDATA[SELECT T.s.a.b, R.info.city FROM T JOIN R ON T.id = R.id WHERE T.s.d > 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(b=[$1.a.b], city=[$4.city])
++- LogicalFilter(condition=[>($1.d, 0)])
+   +- LogicalJoin(condition=[=($0, $3)], joinType=[inner])
+      :- LogicalTableScan(table=[[default_catalog, default_database, T]])
+      +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f1 AS b, info_city AS city])
++- Join(joinType=[InnerJoin], where=[(id = id0)], select=[id, $f1, id0, info_city], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :- Exchange(distribution=[hash[id]])
+   :  +- Calc(select=[id, s_a_b AS $f1], where=[(s_d > 0)])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, T, filter=[], project=[id, s_a_b, s_d]]], fields=[id, s_a_b, s_d])
+   +- Exchange(distribution=[hash[id]])
+      +- TableSourceScan(table=[[default_catalog, default_database, R, project=[id, info_city]]], fields=[id, info_city])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFilterOnNotNullFieldAboveOuterJoin">
+    <Resource name="sql">
+      <![CDATA[SELECT T.id, RNotNull.info.city FROM T LEFT JOIN RNotNull ON T.id = RNotNull.id WHERE RNotNull.info.zip IS NULL]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], city=[$4.city])
++- LogicalFilter(condition=[IS NULL(CAST($4.zip):INTEGER)])
+   +- LogicalJoin(condition=[=($0, $3)], joinType=[left])
+      :- LogicalTableScan(table=[[default_catalog, default_database, T]])
+      +- LogicalTableScan(table=[[default_catalog, default_database, RNotNull]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[id, info_city AS city], where=[info_zip IS NULL])
++- Join(joinType=[LeftOuterJoin], where=[(id = id0)], select=[id, id0, info_city, info_zip], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :- Exchange(distribution=[hash[id]])
+   :  +- TableSourceScan(table=[[default_catalog, default_database, T, project=[id]]], fields=[id])
+   +- Exchange(distribution=[hash[id]])
+      +- TableSourceScan(table=[[default_catalog, default_database, RNotNull, project=[id, info_city, info_zip]]], fields=[id, info_city, info_zip])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFilterOnNotNullFieldOfNullableStruct">
+    <Resource name="sql">
+      <![CDATA[SELECT id, ns.w FROM N WHERE ns.v IS NULL]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], w=[$1.w])
++- LogicalFilter(condition=[IS NULL($1.v)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, N]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[id, ns_w AS w], where=[ns_v IS NULL])
++- TableSourceScan(table=[[default_catalog, default_database, N, filter=[], project=[id, ns_w, ns_v]]], fields=[id, ns_w, ns_v])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFilterWithWatermarkAssigner">
+    <Resource name="sql">
+      <![CDATA[SELECT id, s.a.b FROM W WHERE s.d > 0]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], b=[$1.a.b])
++- LogicalFilter(condition=[>($1.d, 0)])
+   +- LogicalWatermarkAssigner(rowtime=[ts], watermark=[-($3, 1000:INTERVAL SECOND)])
+      +- LogicalProject(id=[$0], s=[$1], m=[$2], ts=[TO_TIMESTAMP($2.t)])
+         +- LogicalTableScan(table=[[default_catalog, default_database, W]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[id, s_a_b AS b], where=[(s_d > 0)])
++- WatermarkAssigner(rowtime=[ts], watermark=[(ts - 1000:INTERVAL SECOND)])
+   +- Calc(select=[id, s_a_b, s_d, TO_TIMESTAMP(m_t) AS ts])
+      +- TableSourceScan(table=[[default_catalog, default_database, W, project=[id, s_a_b, s_d, m_t]]], fields=[id, s_a_b, s_d, m_t])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFilter[pushDown=false]">
+    <Resource name="sql">
+      <![CDATA[SELECT id, s.a.b FROM T WHERE s.d > 0 AND z <> 'x']]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], b=[$1.a.b])
++- LogicalFilter(condition=[AND(>($1.d, 0), <>($2, _UTF-16LE'x'))])
+   +- LogicalTableScan(table=[[default_catalog, default_database, T]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[id, s.a.b AS b], where=[((s.d > 0) AND (z <> 'x'))])
++- TableSourceScan(table=[[default_catalog, default_database, T, filter=[]]], fields=[id, s, z])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFilter[pushDown=true]">
+    <Resource name="sql">
+      <![CDATA[SELECT id, s.a.b FROM T WHERE s.d > 0 AND z <> 'x']]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], b=[$1.a.b])
++- LogicalFilter(condition=[AND(>($1.d, 0), <>($2, _UTF-16LE'x'))])
+   +- LogicalTableScan(table=[[default_catalog, default_database, T]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[id, s_a_b AS b], where=[((s_d > 0) AND (z <> 'x'))])
++- TableSourceScan(table=[[default_catalog, default_database, T, filter=[], project=[id, s_a_b, s_d, z]]], fields=[id, s_a_b, s_d, z])
+]]>
+    </Resource>
+  </TestCase>
+</Root>

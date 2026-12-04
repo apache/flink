@@ -107,6 +107,21 @@ case class JoinNestedProjectionResult(
     rewrittenProjects: JList[RexNode],
     rewrittenCondition: RexNode)
 
+/**
+ * Result of [[NestedProjectionUtil.rewriteForFilter]].
+ *
+ * @param inputProjects
+ *   expressions over the filter input, one per used leaf
+ * @param rewrittenProjects
+ *   the project expressions above the filter, rewritten to read the output of `inputProjects`
+ * @param rewrittenCondition
+ *   the filter condition, rewritten to read the output of `inputProjects`
+ */
+case class FilterNestedProjectionResult(
+    inputProjects: JList[RexNode],
+    rewrittenProjects: JList[RexNode],
+    rewrittenCondition: RexNode)
+
 object NestedProjectionUtil {
 
   /**
@@ -215,17 +230,8 @@ object NestedProjectionUtil {
     val exprs = new JArrayList[RexNode](projects)
     exprs.add(condition)
     val leftFieldCount = leftRowType.getFieldCount
-    // 1. Build the used-field tree over the whole join output. Top-level columns that no
-    //    expression reads are added as whole columns first, so that they pass through unchanged.
-    val usedIndices = RelOptUtil.InputFinder.bits(exprs, null)
-    val allColumns = new JArrayList[RexNode](exprs)
-    joinRowType.getFieldList.foreach {
-      field =>
-        if (!usedIndices.get(field.getIndex)) {
-          allColumns.add(rexBuilder.makeInputRef(field.getType, field.getIndex))
-        }
-    }
-    val schema = build(allColumns, joinRowType)
+    // 1. Build the used-field tree over the whole join output.
+    val schema = buildWithUnusedColumns(exprs, joinRowType, rexBuilder)
 
     // 2. Partition top-level columns by side, ordered by their pos in the original join row type
     val leftCols = new JArrayList[NestedColumn]
@@ -272,6 +278,58 @@ object NestedProjectionUtil {
   }
 
   /**
+   * Prepares pushing the nested field accesses of ROW columns to a project below a filter.
+   *
+   * `projects` are the expressions of the project above the filter and `condition` is the filter
+   * condition. The method returns a projection of the filter input that outputs the nested fields
+   * they access as flat columns, and rewrites `projects` and `condition` to read these columns.
+   *
+   * ROW columns from which nested fields are accessed are replaced by the extracted fields. All
+   * other top-level columns pass through as whole columns, in their input order.
+   */
+  def rewriteForFilter(
+      projects: JList[RexNode],
+      condition: RexNode,
+      inputRowType: RelDataType,
+      rexBuilder: RexBuilder): FilterNestedProjectionResult = {
+    val exprs = new JArrayList[RexNode](projects)
+    exprs.add(condition)
+    val schema = buildWithUnusedColumns(exprs, inputRowType, rexBuilder)
+
+    val cols = new JArrayList[NestedColumn](schema.columns.values())
+    java.util.Collections
+      .sort(cols, java.util.Comparator.comparingInt[NestedColumn](c => c.indexInOriginSchema))
+    val inputProjects = buildProject(cols, inputRowType, rexBuilder)
+
+    // A filter does not change nullability, so the columns keep the types of the projection.
+    val types = leafTypes(inputProjects, nullable = false, rexBuilder.getTypeFactory)
+    val rewrittenProjects = rewrite(projects, schema, rexBuilder, types)
+    val rewrittenCondition =
+      rewrite(java.util.Collections.singletonList(condition), schema, rexBuilder, types).get(0)
+
+    FilterNestedProjectionResult(inputProjects, rewrittenProjects, rewrittenCondition)
+  }
+
+  /**
+   * Like [[build]], but also adds the top-level columns of `rowType` that no expression reads, as
+   * whole columns, so that they pass through the projection unchanged.
+   */
+  private def buildWithUnusedColumns(
+      exprs: JList[RexNode],
+      rowType: RelDataType,
+      rexBuilder: RexBuilder): NestedSchema = {
+    val usedIndices = RelOptUtil.InputFinder.bits(exprs, null)
+    val allColumns = new JArrayList[RexNode](exprs)
+    rowType.getFieldList.foreach {
+      field =>
+        if (!usedIndices.get(field.getIndex)) {
+          allColumns.add(rexBuilder.makeInputRef(field.getType, field.getIndex))
+        }
+    }
+    build(allColumns, rowType)
+  }
+
+  /**
    * DFS-assign [[NestedColumn.indexOfLeafInNewSchema]] over the given columns (and their
    * descendants) starting at `startIndex`. Returns the number of leaf positions assigned.
    */
@@ -290,6 +348,18 @@ object NestedProjectionUtil {
       col.children.values().forEach(child => idx = assignLeafIndicesRec(child, idx))
       idx
     }
+  }
+
+  /**
+   * Builds the projection of a single input that outputs one column per leaf under `cols`, in the
+   * order of `cols`. Assigns the leaf positions of `cols`, starting at 0.
+   */
+  private def buildProject(
+      cols: JList[NestedColumn],
+      inputRowType: RelDataType,
+      rexBuilder: RexBuilder): JList[RexNode] = {
+    val cnt = assignLeafIndices(cols, startIndex = 0)
+    buildSideProjects(cols, inputRowType, indexShift = 0, cnt, rexBuilder)
   }
 
   /**
@@ -383,7 +453,7 @@ object NestedProjectionUtil {
   }
 
   /**
-   * Returns true if pushing the used leaves below the join removes at least one leaf.
+   * Returns true if pushing the used leaves below a join or filter removes at least one leaf.
    *
    * This is the case if `projects` and/or `condition` read a ROW column only through field accesses
    * and do not read all of its leaves.
