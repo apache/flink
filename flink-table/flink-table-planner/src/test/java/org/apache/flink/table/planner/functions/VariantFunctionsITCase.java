@@ -26,6 +26,7 @@ import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 import java.time.Instant;
 import java.util.stream.Stream;
 
+import static org.apache.flink.table.api.DataTypes.ARRAY;
 import static org.apache.flink.table.api.DataTypes.BIGINT;
 import static org.apache.flink.table.api.DataTypes.BOOLEAN;
 import static org.apache.flink.table.api.DataTypes.DECIMAL;
@@ -71,6 +72,7 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                 isValidVariant(),
                 isVariantNull(),
                 variantType(),
+                variantKeys(),
                 literalPathAccess());
     }
 
@@ -308,5 +310,26 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                         "VARIANT_TYPE(UnknownTypeVariantFunction(f2))",
                         TableRuntimeException.class,
                         UNREADABLE_TYPE);
+    }
+
+    private static TestSetSpec variantKeys() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.VARIANT_KEYS)
+                .onFieldsWithData(ORDER, null)
+                .andDataTypes(STRING().notNull(), STRING())
+                .testResult(
+                        $("f0").parseJson().variantKeys(),
+                        "VARIANT_KEYS(PARSE_JSON(f0))",
+                        new String[] {"coupon", "items", "order_id", "price", "user"},
+                        ARRAY(STRING().notNull()))
+                .testResult(
+                        $("f0").parseJson().at("items").variantKeys(),
+                        "VARIANT_KEYS(PARSE_JSON(f0)['items'])",
+                        null,
+                        ARRAY(STRING().notNull()))
+                .testResult(
+                        $("f1").parseJson().variantKeys(),
+                        "VARIANT_KEYS(PARSE_JSON(f1))",
+                        null,
+                        ARRAY(STRING().notNull()));
     }
 }

@@ -2525,6 +2525,19 @@ class Expression(Generic[T]):
         """
         return _unary_op("variantType")(self)
 
+    def variant_keys(self) -> 'Expression':
+        """
+        Returns the field names of a VARIANT object, in the order the object stores them, which is
+        by name. Returns NULL if the VARIANT is NULL or not an object. See the SQL function
+        VARIANT_KEYS for the order.
+
+        Example:
+        ::
+
+            >>> lit('{"b": 1, "a": 2}').parse_json().variant_keys() # ['a', 'b']
+        """
+        return _unary_op("variantKeys")(self)
+
     def json_length(self, path=None) -> 'Expression':
         """
         Returns the number of elements in a JSON document, or the length of the value at the

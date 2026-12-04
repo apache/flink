@@ -246,6 +246,7 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.UPPER;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_DECODE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_ENCODE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_GET;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_KEYS;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_TYPE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VAR_POP;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VAR_SAMP;
@@ -1578,6 +1579,15 @@ public abstract class BaseExpressions<InType, OutType> {
      */
     public OutType variantType() {
         return toApiSpecificExpression(unresolvedCall(VARIANT_TYPE, toExpr()));
+    }
+
+    /**
+     * Returns the field names of a {@link DataTypes#VARIANT()} object, in the order the object
+     * stores them, which is by name. Null if null or not an object. See the SQL function {@code
+     * VARIANT_KEYS} for the order.
+     */
+    public OutType variantKeys() {
+        return toApiSpecificExpression(unresolvedCall(VARIANT_KEYS, toExpr()));
     }
 
     /** Returns the base string decoded with base64. */
