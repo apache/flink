@@ -3326,6 +3326,16 @@ public final class BuiltInFunctionDefinitions {
                             "org.apache.flink.table.runtime.functions.scalar.VariantKeysFunction")
                     .build();
 
+    public static final BuiltInFunctionDefinition VARIANT_EXISTS =
+            BuiltInFunctionDefinition.newBuilder()
+                    .name("VARIANT_EXISTS")
+                    .kind(SCALAR)
+                    .inputTypeStrategy(SpecificInputTypeStrategies.VARIANT_EXISTS)
+                    .outputTypeStrategy(nullableIfArgs(explicit(DataTypes.BOOLEAN())))
+                    .runtimeClass(
+                            "org.apache.flink.table.runtime.functions.scalar.VariantExistsFunction")
+                    .build();
+
     // --------------------------------------------------------------------------------------------
     // Bitmap functions
     // --------------------------------------------------------------------------------------------

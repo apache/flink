@@ -38,6 +38,7 @@ notes:
 
 see_also:
   - {name: VARIANT subscript, ref: variant/variant-subscript}
+  - {name: VARIANT_EXISTS, ref: variant/variant-exists}
 
 examples:
   - title: Keys of parsed values

@@ -2538,6 +2538,20 @@ class Expression(Generic[T]):
         """
         return _unary_op("variantKeys")(self)
 
+    def variant_exists(self, path) -> 'Expression[bool]':
+        """
+        Returns TRUE if a path points at a value in a VARIANT, even a variant null, and FALSE
+        otherwise. Returns NULL if the VARIANT or the path is NULL. See the SQL function
+        VARIANT_GET for the path syntax.
+
+        Example:
+        ::
+
+            >>> lit('{"a": null}').parse_json().variant_exists('$.a') # TRUE
+            >>> lit('{"a": null}').parse_json().variant_exists('$.b') # FALSE
+        """
+        return _binary_op("variantExists")(self, path)
+
     def json_length(self, path=None) -> 'Expression':
         """
         Returns the number of elements in a JSON document, or the length of the value at the

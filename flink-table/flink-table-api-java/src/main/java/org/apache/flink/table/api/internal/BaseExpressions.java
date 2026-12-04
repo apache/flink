@@ -245,6 +245,7 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.UNHEX;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.UPPER;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_DECODE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_ENCODE;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_EXISTS;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_GET;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_KEYS;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_TYPE;
@@ -1588,6 +1589,16 @@ public abstract class BaseExpressions<InType, OutType> {
      */
     public OutType variantKeys() {
         return toApiSpecificExpression(unresolvedCall(VARIANT_KEYS, toExpr()));
+    }
+
+    /**
+     * Returns true if a path points at a value in a {@link DataTypes#VARIANT()}, even a variant
+     * null, and false otherwise. Null if the value or the path is null. See the SQL function {@code
+     * VARIANT_GET} for the path syntax.
+     */
+    public OutType variantExists(InType path) {
+        return toApiSpecificExpression(
+                unresolvedCall(VARIANT_EXISTS, toExpr(), objectToExpression(path)));
     }
 
     /** Returns the base string decoded with base64. */

@@ -73,6 +73,7 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                 isVariantNull(),
                 variantType(),
                 variantKeys(),
+                variantExists(),
                 literalPathAccess());
     }
 
@@ -331,5 +332,48 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                         "VARIANT_KEYS(PARSE_JSON(f1))",
                         null,
                         ARRAY(STRING().notNull()));
+    }
+
+    private static TestSetSpec variantExists() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.VARIANT_EXISTS)
+                .onFieldsWithData(ORDER, "$.user.name", null)
+                .andDataTypes(STRING().notNull(), STRING().notNull(), STRING())
+                // A variant null is a value.
+                .testResult(
+                        $("f0").parseJson().variantExists("$.coupon"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.coupon')",
+                        true,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists("$.missing"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.missing')",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists("$.items[1]"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.items[1]')",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists("$.order_id.x"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.order_id.x')",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists($("f1")),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), f1)",
+                        true,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f2").parseJson().variantExists("$.a"),
+                        "VARIANT_EXISTS(PARSE_JSON(f2), '$.a')",
+                        null,
+                        BOOLEAN())
+                // A path that becomes a literal only during optimization fails at run time.
+                .testTableApiRuntimeError(
+                        $("f0").parseJson().variantExists(lit("$.user[").cast(STRING())),
+                        TableRuntimeException.class,
+                        "Invalid path '$.user[': expected an index or a quoted name after "
+                                + "'$.user['.");
     }
 }

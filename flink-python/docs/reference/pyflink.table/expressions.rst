@@ -363,6 +363,7 @@ variant functions
     Expression.is_variant_null
     Expression.variant_type
     Expression.variant_keys
+    Expression.variant_exists
 
 value modification functions
 ----------------------------
