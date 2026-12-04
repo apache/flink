@@ -148,6 +148,52 @@ public class DeduplicateRestoreTestPrograms {
                                     + "keep => 'last')")
                     .build();
 
+    public static final TableTestProgram RETRACT_INPUT_UPSERT_KEY_RESTORE =
+            TableTestProgram.of(
+                            "deduplicate-retract-input-upsert-key-restore",
+                            "with an upsert key that contains PARTITION BY, the live rows of a key "
+                                    + "survive a restore under that key, so retractions after it "
+                                    + "are matched by the key and fall back to the rows from "
+                                    + "before it")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("page_hits")
+                                    .addSchema(
+                                            "user_id STRING",
+                                            "page STRING",
+                                            "hits INT",
+                                            "PRIMARY KEY (user_id, page) NOT ENFORCED")
+                                    .addMode(ChangelogMode.all())
+                                    .producedBeforeRestore(
+                                            Row.ofKind(RowKind.INSERT, "u1", "A", 1),
+                                            Row.ofKind(RowKind.INSERT, "u1", "B", 2),
+                                            Row.ofKind(RowKind.INSERT, "u2", "A", 7))
+                                    .producedAfterRestore(
+                                            Row.ofKind(RowKind.INSERT, "u1", "C", 3),
+                                            Row.ofKind(RowKind.DELETE, "u1", "C", 3),
+                                            Row.ofKind(RowKind.DELETE, "u1", "B", 99),
+                                            Row.ofKind(RowKind.INSERT, "u2", "B", 8))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema(
+                                            "user_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "page STRING",
+                                            "hits INT")
+                                    .addOption("sink-changelog-mode-enforced", "I,UA,D")
+                                    .consumedBeforeRestore(
+                                            "+I[u1, A, 1]", "+U[u1, B, 2]", "+I[u2, A, 7]")
+                                    .consumedAfterRestore(
+                                            "+U[u1, C, 3]",
+                                            "+U[u1, B, 2]",
+                                            "+U[u1, A, 1]",
+                                            "+U[u2, B, 8]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_hits PARTITION BY user_id, "
+                                    + "keep => 'last')")
+                    .build();
+
     public static final TableTestProgram RETRACT_INPUT_SEQUENCE_BY_RESTORE =
             TableTestProgram.of(
                             "deduplicate-retract-input-sequence-by-restore",

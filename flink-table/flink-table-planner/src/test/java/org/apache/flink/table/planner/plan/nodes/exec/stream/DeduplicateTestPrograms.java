@@ -45,6 +45,10 @@ public class DeduplicateTestPrograms {
         "customer_id STRING PRIMARY KEY NOT ENFORCED", "city STRING", "lsn BIGINT"
     };
 
+    private static final String[] PAGE_VIEWS_UPSERT_SCHEMA = {
+        "user_id STRING PRIMARY KEY NOT ENFORCED", "page STRING", "hits INT"
+    };
+
     private static final String[] LABEL_UPSERT_SCHEMA = {
         "id STRING PRIMARY KEY NOT ENFORCED", "label STRING"
     };
@@ -349,7 +353,9 @@ public class DeduplicateTestPrograms {
                                     + "with 'first', a row keeps the arrival of its earliest copy; "
                                     + "a retraction of one copy or of an unknown row emits nothing; "
                                     + "a -U of an aggregate input is retracted as -D; with "
-                                    + "sequence_by, the fallback goes to the best remaining row")
+                                    + "sequence_by, the fallback goes to the best remaining row; "
+                                    + "with an upsert key that contains PARTITION BY, a retraction "
+                                    + "is matched by that key")
                     .setupTableSource(
                             SourceTestStep.newBuilder("accounts")
                                     .addSchema(
@@ -481,6 +487,46 @@ public class DeduplicateTestPrograms {
                                     "+U[Berlin, c1]",
                                     "+I[Munich, c2]",
                                     "-D[Berlin, c1]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("page_views")
+                                    .addSchema(
+                                            "user_id STRING",
+                                            "page STRING",
+                                            "hits INT",
+                                            "PRIMARY KEY (user_id, page) NOT ENFORCED")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "u1", "A", 4),
+                                            Row.ofKind(RowKind.INSERT, "u1", "B", 5),
+                                            Row.ofKind(RowKind.INSERT, "u1", "C", 2),
+                                            Row.ofKind(RowKind.DELETE, "u1", "C", 999),
+                                            Row.ofKind(RowKind.DELETE, "u1", "B", 999))
+                                    .build())
+                    .setupTableSink(
+                            upsertSink(
+                                    "last_page_views",
+                                    PAGE_VIEWS_UPSERT_SCHEMA,
+                                    "+I[u1, A, 4]",
+                                    "+U[u1, B, 5]",
+                                    "+U[u1, C, 2]",
+                                    "+U[u1, B, 5]",
+                                    "+U[u1, A, 4]"))
+                    .setupTableSink(
+                            upsertSink(
+                                    "most_page_views",
+                                    PAGE_VIEWS_UPSERT_SCHEMA,
+                                    "+I[u1, A, 4]",
+                                    "+U[u1, B, 5]",
+                                    "+U[u1, A, 4]"))
+                    .runSql(
+                            "INSERT INTO last_page_views SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_views PARTITION BY user_id, "
+                                    + "keep => 'last')")
+                    .runSql(
+                            "INSERT INTO most_page_views SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_views PARTITION BY user_id, "
+                                    + "keep => 'last', "
+                                    + "sequence_by => DESCRIPTOR(hits))")
                     .runSql(
                             "INSERT INTO last_customer_per_city SELECT * FROM DEDUPLICATE("
                                     + "input => TABLE customers_cdc PARTITION BY city, "
