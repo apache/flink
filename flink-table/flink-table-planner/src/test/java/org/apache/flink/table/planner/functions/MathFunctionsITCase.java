@@ -50,17 +50,17 @@ class MathFunctionsITCase extends BuiltInFunctionTestBase {
     private Stream<TestSetSpec> atan2TestCases() {
         return Stream.of(
                 TestSetSpec.forFunction(BuiltInFunctionDefinitions.ATAN2)
-                        .onFieldsWithData(1, new BigDecimal("1.0"))
+                        .onFieldsWithData(1, new BigDecimal("-2.0"))
                         .andDataTypes(DataTypes.INT().notNull(), DataTypes.DECIMAL(2, 1).notNull())
                         .testResult(
-                                atan2($("f0"), lit(new BigDecimal("1.0"))),
-                                "ATAN2(f0, 1.0)",
-                                Math.PI / 4,
+                                atan2($("f0"), $("f1")),
+                                "ATAN2(f0, f1)",
+                                Math.atan2(1, -2),
                                 DataTypes.DOUBLE().notNull())
                         .testResult(
                                 atan2($("f1"), lit(1.0d)),
                                 "ATAN2(f1, 1.0E0)",
-                                Math.PI / 4,
+                                Math.atan2(-2, 1),
                                 DataTypes.DOUBLE().notNull()));
     }
 
