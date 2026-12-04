@@ -45,14 +45,7 @@ import java.util.List;
         version = 1,
         producedTransformations = CommonExecAsyncCorrelate.ASYNC_CORRELATE_TRANSFORMATION,
         minPlanVersion = FlinkVersion.v2_5,
-        minStateVersion = FlinkVersion.v2_5,
-        consumedOptions = {
-            "table.exec.async-table.max-concurrent-operations",
-            "table.exec.async-table.timeout",
-            "table.exec.async-table.retry-strategy",
-            "table.exec.async-table.retry-delay",
-            "table.exec.async-table.max-retries",
-        })
+        minStateVersion = FlinkVersion.v2_5)
 public class BatchExecAsyncCorrelate extends CommonExecAsyncCorrelate
         implements BatchExecNode<RowData> {
 

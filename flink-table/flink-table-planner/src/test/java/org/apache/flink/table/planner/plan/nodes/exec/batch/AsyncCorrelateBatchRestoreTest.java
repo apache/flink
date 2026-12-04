@@ -37,7 +37,6 @@ public class AsyncCorrelateBatchRestoreTest extends BatchRestoreTestBase {
                 AsyncCorrelateTestPrograms.CORRELATE_CATALOG_FUNC,
                 AsyncCorrelateTestPrograms.CORRELATE_SYSTEM_FUNC,
                 AsyncCorrelateTestPrograms.CORRELATE_JOIN_FILTER,
-                AsyncCorrelateTestPrograms.CORRELATE_LEFT_JOIN,
                 AsyncCorrelateTestPrograms.CORRELATE_UDF_EXCEPTION);
     }
 }

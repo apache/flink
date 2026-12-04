@@ -18,25 +18,28 @@
 
 package org.apache.flink.table.planner.plan.rules.physical.common;
 
+import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.functions.AsyncTableFunction;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.planner.plan.nodes.FlinkConvention;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalCalc;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalCorrelate;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalTableFunctionScan;
-import org.apache.flink.table.planner.plan.rules.physical.stream.StreamPhysicalCorrelateRule;
 import org.apache.flink.table.planner.plan.utils.AsyncUtil;
 
 import org.apache.calcite.plan.RelOptCluster;
 import org.apache.calcite.plan.RelOptRule;
 import org.apache.calcite.plan.RelOptRuleCall;
 import org.apache.calcite.plan.RelTraitSet;
+import org.apache.calcite.plan.hep.HepRelVertex;
 import org.apache.calcite.plan.volcano.RelSubset;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.convert.ConverterRule;
 import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.rex.RexProgram;
+import org.apache.calcite.rex.RexProgramBuilder;
 
 import java.util.List;
 import java.util.Optional;
@@ -101,8 +104,8 @@ public abstract class CommonPhysicalAsyncCorrelateRule extends ConverterRule {
                     condition);
         } else if (relNode instanceof FlinkLogicalCalc) {
             FlinkLogicalCalc calc = (FlinkLogicalCalc) relNode;
-            RelNode tableScan = StreamPhysicalCorrelateRule.getTableScan(calc);
-            FlinkLogicalCalc newCalc = StreamPhysicalCorrelateRule.getMergedCalc(calc);
+            RelNode tableScan = getTableScan(calc);
+            FlinkLogicalCalc newCalc = getMergedCalc(calc);
             // The projections are not handled here or in the base version, so currently we match
             // that functionality.
             return convertToCorrelate(
@@ -133,6 +136,41 @@ public abstract class CommonPhysicalAsyncCorrelateRule extends ConverterRule {
                     correlate.getRowType(),
                     correlate.getJoinType());
         }
+    }
+
+    private static RelNode getInput(FlinkLogicalCalc calc) {
+        RelNode input = calc.getInput();
+        if (input instanceof RelSubset) {
+            return ((RelSubset) input).getOriginal();
+        } else if (input instanceof HepRelVertex) {
+            return ((HepRelVertex) input).getCurrentRel();
+        }
+        return input;
+    }
+
+    private static FlinkLogicalCalc getMergedCalc(FlinkLogicalCalc calc) {
+        RelNode child = getInput(calc);
+        if (!(child instanceof FlinkLogicalCalc)) {
+            return calc;
+        }
+        FlinkLogicalCalc bottomCalc = getMergedCalc((FlinkLogicalCalc) child);
+        RexProgram mergedProgram =
+                RexProgramBuilder.mergePrograms(
+                        calc.getProgram(),
+                        bottomCalc.getProgram(),
+                        calc.getCluster().getRexBuilder());
+        return (FlinkLogicalCalc)
+                calc.copy(calc.getTraitSet(), bottomCalc.getInput(), mergedProgram);
+    }
+
+    private static FlinkLogicalTableFunctionScan getTableScan(FlinkLogicalCalc calc) {
+        RelNode child = getInput(calc);
+        if (child instanceof FlinkLogicalTableFunctionScan) {
+            return (FlinkLogicalTableFunctionScan) child;
+        } else if (child instanceof FlinkLogicalCalc) {
+            return getTableScan((FlinkLogicalCalc) child);
+        }
+        throw new TableException("This must be a bug, could not find table scan");
     }
 
     protected abstract RelNode convertToPhysicalAsyncCorrelate(
