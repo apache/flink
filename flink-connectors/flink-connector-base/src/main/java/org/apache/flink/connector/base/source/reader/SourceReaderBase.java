@@ -436,7 +436,8 @@ public abstract class SourceReaderBase<E, T, SplitT extends SourceSplit, SplitSt
     // ------------------ private helper methods ---------------------
 
     private InputStatus finishedOrAvailableLater() {
-        final boolean allFetchersHaveShutdown = splitFetcherManager.maybeShutdownFinishedFetchers();
+        final boolean allFetchersHaveShutdown =
+                splitFetcherManager.maybeShutdownFinishedFetchers(noMoreSplitsAssignment);
         if (!(noMoreSplitsAssignment && allFetchersHaveShutdown)) {
             return InputStatus.NOTHING_AVAILABLE;
         }
