@@ -24,10 +24,13 @@ import org.apache.flink.api.java.typeutils.RowTypeInfo;
 import org.apache.flink.core.testutils.FlinkAssertions;
 import org.apache.flink.runtime.operators.coordination.CoordinationRequest;
 import org.apache.flink.runtime.operators.coordination.CoordinationResponse;
+import org.apache.flink.runtime.rest.handler.RestHandlerException;
 import org.apache.flink.streaming.api.operators.collect.utils.CollectTestUtils;
 import org.apache.flink.types.Row;
 import org.apache.flink.util.NetUtils;
 import org.apache.flink.util.Preconditions;
+
+import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseStatus;
 
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +49,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for {@link CollectSinkOperatorCoordinator}. */
 class CollectSinkOperatorCoordinatorTest {
@@ -53,6 +57,22 @@ class CollectSinkOperatorCoordinatorTest {
     private static final TypeSerializer<Row> serializer =
             new RowTypeInfo(BasicTypeInfo.INT_TYPE_INFO, BasicTypeInfo.STRING_TYPE_INFO)
                     .createSerializer(new SerializerConfigImpl());
+
+    @Test
+    void testRejectsUnsupportedRequestType() throws Exception {
+        try (CollectSinkOperatorCoordinator coordinator = new CollectSinkOperatorCoordinator()) {
+            coordinator.start();
+            final CoordinationRequest request = new CoordinationRequest() {};
+            assertThatThrownBy(() -> coordinator.handleCoordinationRequest(request).join())
+                    .cause()
+                    .isInstanceOfSatisfying(
+                            RestHandlerException.class,
+                            failure ->
+                                    assertThat(failure.getHttpResponseStatus())
+                                            .isEqualTo(HttpResponseStatus.NOT_FOUND))
+                    .hasMessage("Coordination request must be a CollectCoordinationRequest");
+        }
+    }
 
     @Test
     void testNoAddress() throws Exception {
