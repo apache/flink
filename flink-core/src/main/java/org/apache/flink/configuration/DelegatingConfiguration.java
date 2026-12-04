@@ -102,17 +102,14 @@ public final class DelegatingConfiguration extends Configuration {
 
     @Override
     public void addAllToProperties(Properties props) {
-        // only add keys with our prefix
-        synchronized (backingConfig.confData) {
-            for (Map.Entry<String, Object> entry : backingConfig.confData.entrySet()) {
-                if (entry.getKey().startsWith(prefix)) {
-                    String keyWithoutPrefix =
-                            entry.getKey().substring(prefix.length(), entry.getKey().length());
-
-                    props.put(keyWithoutPrefix, entry.getValue());
-                } else {
-                    // don't add stuff that doesn't have our prefix
-                }
+        // goes through the backing config instead of its confData, which is empty if the backing
+        // config is itself a DelegatingConfiguration
+        final Properties backingProps = new Properties();
+        backingConfig.addAllToProperties(backingProps);
+        for (Map.Entry<Object, Object> entry : backingProps.entrySet()) {
+            final String key = (String) entry.getKey();
+            if (key.startsWith(prefix)) {
+                props.put(key.substring(prefix.length()), entry.getValue());
             }
         }
     }
