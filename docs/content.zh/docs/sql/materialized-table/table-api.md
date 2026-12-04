@@ -189,6 +189,32 @@ as one `CREATE OR ALTER MATERIALIZED TABLE`, with the effects described in
 distribution and the start mode. An alter that changes nothing leaves the materialized table and
 its refresh job untouched. In `explain()`, options that the alter resets still apply to the sink.
 
+`addSchema`, `modifySchema`, `dropColumns`, `dropWatermark`, `dropPrimaryKey` and `dropConstraint`
+change the schema like
+[`ALTER MATERIALIZED TABLE ... ADD`]({{< ref "docs/sql/materialized-table/statements" >}}#add),
+[`MODIFY`]({{< ref "docs/sql/materialized-table/statements" >}}#modify) and
+[`DROP`]({{< ref "docs/sql/materialized-table/statements" >}}#drop):
+
+```java
+tEnv.fromMaterializedTable("orders_curated")
+        .alter()
+        .addSchema(Schema.newBuilder()
+                .columnByExpression("order_hour", "HOUR(`order_time`)")
+                .build())
+        .modifySchema(Schema.newBuilder()
+                .watermark("order_time", $("order_time").minus(lit(10).seconds()))
+                .build())
+        .execute();
+```
+
+Unlike `ALTER MATERIALIZED TABLE ... ADD`, `addSchema` also accepts physical and persisted metadata
+columns, which the new query must produce. All of these methods combine with `query` in one alter.
+They apply to the stored schema, so to redefine a column that only the new query produces, declare
+it with `addSchema`, and to drop it, leave it out of the query. The edited schema is applied like a
+declared schema that starts with a physical column (see [Redeploying](#redeploying)), except that
+columns the new query appends stay nullable unless `addSchema` declares them. So declare an
+appended primary key column with `.notNull()`.
+
 # Suspending and Resuming a Materialized Table
 
 ```java
