@@ -22,6 +22,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,7 +58,52 @@ class Utf8UtilsTest {
                 Arguments.of("truncated 3-byte", bytes(0xE2), 0, 1, 1),
                 // Offset/length variant validates only the inner range.
                 Arguments.of("inner range valid", bytes(0x80, 'O', 'K', 0x80), 1, 2, -1),
-                Arguments.of("outer bytes invalid", bytes(0x80, 'O', 'K', 0x80), 0, 4, 0));
+                Arguments.of("outer bytes invalid", bytes(0x80, 'O', 'K', 0x80), 0, 4, 0),
+                // ASCII runs of 40 bytes are scanned four words, one word and a byte at a time.
+                Arguments.of(
+                        "ASCII run after 2-byte, then 2-byte",
+                        concat(bytes(0xC3, 0xA9), ascii(40), bytes(0xC3, 0xA9)),
+                        0,
+                        44,
+                        -1),
+                Arguments.of(
+                        "ASCII run after 2-byte, then bad byte",
+                        concat(bytes(0xC3, 0xA9), ascii(40), bytes(0x80)),
+                        0,
+                        43,
+                        42),
+                Arguments.of(
+                        "ASCII run after 2-byte, then truncated 3-byte",
+                        concat(bytes(0xC3, 0xA9), ascii(40), bytes(0xE2)),
+                        0,
+                        43,
+                        43),
+                Arguments.of(
+                        "ASCII run at an offset, then bad byte",
+                        concat(bytes(0x80), ascii(40), bytes(0x80)),
+                        1,
+                        41,
+                        41),
+                Arguments.of(
+                        "ASCII run ending before a bad byte outside the range",
+                        concat(ascii(40), bytes(0x80), ascii(8)),
+                        0,
+                        40,
+                        -1));
+    }
+
+    private static byte[] ascii(int length) {
+        final byte[] result = new byte[length];
+        Arrays.fill(result, (byte) 'x');
+        return result;
+    }
+
+    private static byte[] concat(byte[]... parts) {
+        final ByteArrayOutputStream result = new ByteArrayOutputStream();
+        for (byte[] part : parts) {
+            result.writeBytes(part);
+        }
+        return result.toByteArray();
     }
 
     private static byte[] bytes(int... values) {

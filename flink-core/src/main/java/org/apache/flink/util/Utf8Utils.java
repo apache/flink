@@ -88,13 +88,9 @@ public final class Utf8Utils {
      */
     public static int firstInvalidUtf8ByteIndex(
             final byte[] bytes, final int offset, final int numBytes) {
-        int sp = offset;
-        final int sl = sp + numBytes;
-
-        // ASCII fast-path
-        while (sp < sl && isAsciiByte(bytes[sp])) {
-            sp++;
-        }
+        final int sl = offset + numBytes;
+        // ASCII fast-path, a word at a time
+        int sp = offset + SwarUtils.asciiPrefix(bytes, offset, numBytes);
 
         while (sp < sl) {
             final int start = sp;
