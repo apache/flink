@@ -26,21 +26,26 @@ import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.data.binary.BinaryRowData;
+import org.apache.flink.table.data.utils.ProjectedRowData;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
 import org.apache.flink.table.functions.definitions.DeduplicateDefinition;
 import org.apache.flink.table.functions.definitions.DeduplicateDefinition.Keep;
 import org.apache.flink.table.runtime.functions.ptf.DeduplicateUtils.SequenceComparator;
+import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.inference.StateTypeStrategy;
 import org.apache.flink.table.types.inference.utils.CallContextUtils;
+import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.types.ColumnList;
 import org.apache.flink.types.RowKind;
 
 import javax.annotation.Nullable;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -52,7 +57,9 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * arrival position. The {@code current} state holds the current row, its arrival position, and the
  * arrival position of the key's last record. When the current row is retracted, the next one is
  * found among the live rows. With {@code sequence_by}, its values order the rows, so neither state
- * holds arrival positions.
+ * holds arrival positions. If an upsert key of the input contains the PARTITION BY columns, each
+ * upsert key has at most one live row, so {@code liveRows} maps that key to the row instead of
+ * counting copies of whole rows, and retractions are matched by that key.
  */
 @Internal
 public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
@@ -79,12 +86,28 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
 
     private final int inputArity;
 
+    private final @Nullable int[] upsertKey;
+
+    private final @Nullable LogicalType[] upsertKeyTypes;
+
+    private transient ProjectedRowData keyProjection;
+
+    private transient RowDataSerializer keySerializer;
+
     DeduplicateRetractFunction(final SpecializedContext context) {
         super(context, retractState(context));
         this.keepMode = DeduplicateDefinition.keep(context.getCallContext());
         this.sequenceComparator = DeduplicateUtils.sequenceComparator(context);
         this.hasSequenceBy = sequenceComparator != null;
         this.inputArity = DataType.getFieldCount(inputRowType(context));
+        this.upsertKey = DeduplicateUtils.upsertKeyContainingPartitionBy(context);
+        this.upsertKeyTypes =
+                upsertKey == null
+                        ? null
+                        : DataType.getFieldDataTypes(keyType(inputRowType(context), upsertKey))
+                                .stream()
+                                .map(DataType::getLogicalType)
+                                .toArray(LogicalType[]::new);
     }
 
     @Override
@@ -92,6 +115,10 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         super.open(context);
         if (sequenceComparator != null) {
             sequenceComparator.open(context);
+        }
+        if (upsertKey != null) {
+            keyProjection = ProjectedRowData.from(upsertKey);
+            keySerializer = new RowDataSerializer(upsertKeyTypes);
         }
     }
 
@@ -124,10 +151,12 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             final BinaryRowData row,
             @Nullable final RowData currentEntry)
             throws Exception {
-        final RowData liveRowEntry = liveRows.get(row);
-        final long count = liveRowEntry == null ? 1L : liveRowEntry.getLong(COUNT) + 1;
+        final BinaryRowData key = liveRowKey(row);
+        final RowData liveRowEntry = liveRows.get(key);
+        final long count =
+                liveRowEntry == null || upsertKey != null ? 1L : liveRowEntry.getLong(COUNT) + 1;
         final BinaryRowData stateRow = copyForState(row);
-        liveRows.put(stateRow, GenericRowData.of(count));
+        putLiveRow(liveRows, key, stateRow, count, 0L);
 
         if (currentEntry == null) {
             // No live row outlives the current row, so this is the only live row.
@@ -157,14 +186,16 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             throws Exception {
         final long arrivalPosition =
                 currentEntry == null ? 0L : currentEntry.getLong(LAST_ARRIVAL_POSITION) + 1;
-        final RowData liveRowEntry = liveRows.get(row);
-        final long count = liveRowEntry == null ? 1L : liveRowEntry.getLong(COUNT) + 1;
+        final BinaryRowData key = liveRowKey(row);
+        final RowData liveRowEntry = liveRows.get(key);
+        final boolean isNewLiveRow = liveRowEntry == null || upsertKey != null;
+        final long count = isNewLiveRow ? 1L : liveRowEntry.getLong(COUNT) + 1;
         final long rowArrivalPosition =
-                liveRowEntry == null || keepMode == Keep.LAST
+                isNewLiveRow || keepMode == Keep.LAST
                         ? arrivalPosition
                         : liveRowEntry.getLong(ARRIVAL_POSITION);
         final BinaryRowData stateRow = copyForState(row);
-        liveRows.put(stateRow, GenericRowData.of(count, rowArrivalPosition));
+        putLiveRow(liveRows, key, stateRow, count, rowArrivalPosition);
 
         if (currentEntry == null) {
             // No live row outlives the current row, so this is the only live row.
@@ -196,18 +227,34 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             final BinaryRowData row,
             @Nullable final RowData currentEntry)
             throws Exception {
+        final BinaryRowData key = liveRowKey(row);
+        final RowData liveRowEntry = liveRows.get(key);
+        final RowData currentRow =
+                currentEntry == null ? null : currentEntry.getRow(ROW, inputArity);
         final boolean isCurrent =
-                currentEntry != null && row.equals(currentEntry.getRow(ROW, inputArity));
-        final RowData liveRowEntry = liveRows.get(row);
-        final long count = liveRowEntry == null ? 0L : liveRowEntry.getLong(COUNT);
+                currentRow != null
+                        && (upsertKey == null
+                                ? row.equals(currentRow)
+                                : liveRowEntry != null
+                                        ? liveRowEntry.getRow(ROW, inputArity).equals(currentRow)
+                                        // The live row expired: copy the key before the buffer is
+                                        // reused for the key of the current row.
+                                        : key.copy()
+                                                .equals(
+                                                        keySerializer.toBinaryRow(
+                                                                keyProjection.replaceRow(
+                                                                        currentRow))));
+        final long count =
+                liveRowEntry == null ? 0L : upsertKey != null ? 1L : liveRowEntry.getLong(COUNT);
         if (count > 1) {
-            liveRows.put(
+            putLiveRow(
+                    liveRows,
+                    key,
                     copyForState(row),
-                    hasSequenceBy
-                            ? GenericRowData.of(count - 1)
-                            : GenericRowData.of(count - 1, liveRowEntry.getLong(ARRIVAL_POSITION)));
+                    count - 1,
+                    hasSequenceBy ? 0L : liveRowEntry.getLong(ARRIVAL_POSITION));
         } else if (count == 1) {
-            liveRows.remove(row);
+            liveRows.remove(key);
         }
         // The live row of the current row can expire before the current row itself.
         if (isCurrent && count <= 1) {
@@ -229,15 +276,15 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         RowData next = null;
         long nextArrivalPosition = 0L;
         for (final Map.Entry<RowData, RowData> candidate : liveRows.entries()) {
+            final RowData candidateRow =
+                    upsertKey == null
+                            ? candidate.getKey()
+                            : candidate.getValue().getRow(ROW, inputArity);
             final long candidateArrivalPosition =
                     hasSequenceBy ? 0L : candidate.getValue().getLong(ARRIVAL_POSITION);
             if (next == null
-                    || wins(
-                            candidate.getKey(),
-                            candidateArrivalPosition,
-                            next,
-                            nextArrivalPosition)) {
-                next = candidate.getKey();
+                    || wins(candidateRow, candidateArrivalPosition, next, nextArrivalPosition)) {
+                next = candidateRow;
                 nextArrivalPosition = candidateArrivalPosition;
             }
         }
@@ -247,7 +294,7 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             emitStateRow(RowKind.DELETE, previous);
             return;
         }
-        final BinaryRowData nextRow = ((BinaryRowData) next).copy();
+        final BinaryRowData nextRow = copyForState(toBinaryRow(next));
         current.setValue(
                 hasSequenceBy
                         ? GenericRowData.of(nextRow)
@@ -259,6 +306,40 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
             emitStateRow(RowKind.UPDATE_BEFORE, previous);
         }
         emitStateRow(RowKind.UPDATE_AFTER, nextRow);
+    }
+
+    /**
+     * Returns the map key of a row in {@code liveRows}: the row itself, or its upsert key. An
+     * upsert key is valid until the next call.
+     */
+    private BinaryRowData liveRowKey(final BinaryRowData row) {
+        if (upsertKey == null) {
+            return row;
+        }
+        return keySerializer.toBinaryRow(keyProjection.replaceRow(row));
+    }
+
+    /** Puts a live row, leaving out what the state layout does not hold. */
+    private void putLiveRow(
+            final MapView<RowData, RowData> liveRows,
+            final BinaryRowData key,
+            final BinaryRowData stateRow,
+            final long count,
+            final long arrivalPosition)
+            throws Exception {
+        if (upsertKey == null) {
+            liveRows.put(
+                    stateRow,
+                    hasSequenceBy
+                            ? GenericRowData.of(count)
+                            : GenericRowData.of(count, arrivalPosition));
+        } else {
+            liveRows.put(
+                    copyForState(key),
+                    hasSequenceBy
+                            ? GenericRowData.of(stateRow)
+                            : GenericRowData.of(stateRow, arrivalPosition));
+        }
     }
 
     /**
@@ -277,6 +358,12 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
         return keepMode == Keep.LAST ? order > 0 : order < 0;
     }
 
+    private static DataType keyType(final DataType rowType, final int[] upsertKey) {
+        final List<DataTypes.Field> fields = DataType.getFields(rowType);
+        return DataTypes.ROW(
+                Arrays.stream(upsertKey).mapToObj(fields::get).toArray(DataTypes.Field[]::new));
+    }
+
     private static LinkedHashMap<String, StateTypeStrategy> retractState(
             final SpecializedContext context) {
         final DataType rowType = inputRowType(context);
@@ -284,12 +371,28 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
                 CallContextUtils.getStateTtl(context.getCallContext(), ARG_STATE_TTL).orElse(null);
         final boolean hasSequenceBy =
                 DeduplicateDefinition.sequenceByOutputIndices(context.getCallContext()).length > 0;
-        final DataType liveRowType =
-                hasSequenceBy
-                        ? DataTypes.ROW(DataTypes.FIELD("count", DataTypes.BIGINT().notNull()))
-                        : DataTypes.ROW(
-                                DataTypes.FIELD("count", DataTypes.BIGINT().notNull()),
-                                DataTypes.FIELD("arrival_position", DataTypes.BIGINT().notNull()));
+        final int[] upsertKey = DeduplicateUtils.upsertKeyContainingPartitionBy(context);
+        final DataType liveRowKeyType;
+        final DataType liveRowType;
+        if (upsertKey == null) {
+            liveRowKeyType = rowType;
+            liveRowType =
+                    hasSequenceBy
+                            ? DataTypes.ROW(DataTypes.FIELD("count", DataTypes.BIGINT().notNull()))
+                            : DataTypes.ROW(
+                                    DataTypes.FIELD("count", DataTypes.BIGINT().notNull()),
+                                    DataTypes.FIELD(
+                                            "arrival_position", DataTypes.BIGINT().notNull()));
+        } else {
+            liveRowKeyType = keyType(rowType, upsertKey);
+            liveRowType =
+                    hasSequenceBy
+                            ? DataTypes.ROW(DataTypes.FIELD("row", rowType.notNull()))
+                            : DataTypes.ROW(
+                                    DataTypes.FIELD("row", rowType.notNull()),
+                                    DataTypes.FIELD(
+                                            "arrival_position", DataTypes.BIGINT().notNull()));
+        }
         final DataType currentType =
                 hasSequenceBy
                         ? DataTypes.ROW(DataTypes.FIELD("row", rowType.notNull()))
@@ -299,7 +402,10 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
                                 DataTypes.FIELD(
                                         "last_arrival_position", DataTypes.BIGINT().notNull()));
         return internalState(
-                stateEntry(LIVE_ROWS_STATE, MapView.newMapViewDataType(rowType, liveRowType), ttl),
+                stateEntry(
+                        LIVE_ROWS_STATE,
+                        MapView.newMapViewDataType(liveRowKeyType, liveRowType),
+                        ttl),
                 stateEntry(CURRENT_STATE, ValueView.newValueViewDataType(currentType), ttl));
     }
 

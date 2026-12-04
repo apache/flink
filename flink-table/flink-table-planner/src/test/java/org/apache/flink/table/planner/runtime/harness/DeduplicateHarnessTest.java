@@ -52,6 +52,9 @@ class DeduplicateHarnessTest {
     private static final Function<RowData, String> VISIT =
             row -> row.getString(0) + ", " + row.getString(1);
 
+    private static final Function<RowData, String> PAGE_HIT =
+            row -> row.getString(0) + ", " + row.getString(1) + ", " + row.getInt(2);
+
     @ParameterizedTest(name = "keep={0}")
     @ValueSource(strings = {"first", "last"})
     void testDuplicateResetsTtl(final String keep) throws Exception {
@@ -108,6 +111,27 @@ class DeduplicateHarnessTest {
         }
     }
 
+    @Test
+    void testRetractByUpsertKeyAfterLiveRowExpired() throws Exception {
+        try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
+                createHarness(
+                        "SELECT * FROM DEDUPLICATE("
+                                + "input => TABLE page_hits PARTITION BY user_id, "
+                                + "keep => 'first', "
+                                + "state_ttl => INTERVAL '1' HOUR)")) {
+            final List<String> output = new ArrayList<>();
+            output.addAll(process(harness, "10:00", PAGE_HIT, pageHit(RowKind.INSERT, "A", 1)));
+            output.addAll(process(harness, "10:30", PAGE_HIT, pageHit(RowKind.INSERT, "B", 2)));
+            output.addAll(process(harness, "10:50", PAGE_HIT, pageHit(RowKind.INSERT, "C", 3)));
+            // the live row of A expired at 11:00; its delete is matched by the key, not by hits
+            output.addAll(process(harness, "11:10", PAGE_HIT, pageHit(RowKind.DELETE, "A", 99)));
+
+            assertThat(output)
+                    .containsExactly(
+                            "+I[u1, A, 1]@10:00", "-U[u1, A, 1]@11:10", "+U[u1, B, 2]@11:10");
+        }
+    }
+
     private static List<String> process(
             final KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness,
             final String time,
@@ -132,6 +156,11 @@ class DeduplicateHarnessTest {
         return GenericRowData.of(StringData.fromString("p1"), amount);
     }
 
+    private static RowData pageHit(final RowKind kind, final String page, final int hits) {
+        return GenericRowData.ofKind(
+                kind, StringData.fromString("u1"), StringData.fromString(page), hits);
+    }
+
     private static RowData visit(final RowKind kind, final String page) {
         return GenericRowData.ofKind(
                 kind, StringData.fromString("u1"), StringData.fromString(page));
@@ -146,6 +175,10 @@ class DeduplicateHarnessTest {
                         + "WITH ('connector' = 'values')");
         tEnv.executeSql(
                 "CREATE TABLE visits (user_id STRING, page STRING) "
+                        + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UB,UA,D')");
+        tEnv.executeSql(
+                "CREATE TABLE page_hits (user_id STRING, page STRING, hits INT, "
+                        + "PRIMARY KEY (user_id, page) NOT ENFORCED) "
                         + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UB,UA,D')");
         final KeyedMultipleInputTransformation<?> transformation =
                 findPtf(tEnv.toChangelogStream(tEnv.sqlQuery(query)).getTransformation())
