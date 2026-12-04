@@ -1,0 +1,89 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP_CONTAINS_KEY
+summary: Returns whether a map has a key.
+
+syntax:
+  sql: MAP_CONTAINS_KEY(m, key_expr)
+  java: $("m").mapContainsKey(keyExpr)
+  python: col("m").map_contains_key(key_expr)
+
+arguments:
+  - name: m
+    type: A map
+    required: true
+    description: The map to search.
+  - name: key_expr
+    type: A value of the key type of `m`
+    required: true
+    description: The key to look for.
+
+returns:
+  description: TRUE if `m` has a key equal to `key_expr`, FALSE otherwise.
+  nulls: Returns NULL if `m` is NULL. For a NULL `key_expr`, it returns TRUE if `m` has a NULL key, and FALSE otherwise.
+  type: "`BOOLEAN`, NOT NULL if `m` is NOT NULL."
+
+notes:
+  - "`key_expr` is cast to the key type of `m` first, so a longer string is cut and a number is rounded to the key's scale: `MAP_CONTAINS_KEY(MAP['USA', 1, 'CAN', 2], 'CANADA')` returns TRUE instead of FALSE. A number too large for the key type becomes NULL, so it returns TRUE for a map that has a NULL key. A `key_expr` that doesn't cast implicitly fails the statement, such as a `STRING` column against `MAP['US', 1, 'CA', 2]`, whose keys are `CHAR(2)`, or a `BIGINT` against `INT` keys."
+  - "Inside the argument of `UNNEST`, `key_expr` isn't cast to the key type of `m` unless both arguments are constants, so a longer string isn't cut, a `DECIMAL` isn't rounded to the key's scale, and a number of another type fails the job, such as an `INT` against `BIGINT`, `DOUBLE` or `DECIMAL` keys or a `SMALLINT` against `INT` keys: `UNNEST(ARRAY[MAP_CONTAINS_KEY(MAP['USA', 1, 'CAN', 2, 'MX', 3], country)])` returns FALSE instead of TRUE for a `country` of `CANADA`. Compute the array in a subquery and unnest its column instead."
+
+see_also:
+  - {name: ARRAY_CONTAINS, ref: collection/array-contains}
+  - {name: MAP subscript, ref: collection/map-subscript}
+  - {name: MAP_KEYS, ref: collection/map-keys}
+
+examples:
+  - title: Look up a key
+    description: "`MAP_CONTAINS_KEY` returns FALSE for a key that `m` doesn't have, and NULL for a NULL map."
+    sql: |
+      SELECT m, k, MAP_CONTAINS_KEY(m, k) AS `MAP_CONTAINS_KEY(m, k)`
+      FROM (VALUES
+        (MAP['a', 1, 'b', 2], 'a'),
+        (MAP['a', 1, 'b', 2], 'z'),
+        (CAST(NULL AS MAP<STRING, INT>), 'a')) AS t(m, k);
+    result: |
+      | m          | k | MAP_CONTAINS_KEY(m, k) |
+      |------------|---|------------------------|
+      | {a=1, b=2} | a | TRUE                   |
+      | {a=1, b=2} | z | FALSE                  |
+      | NULL       | a | NULL                   |
+
+  - title: Look up a NULL key
+    description: A NULL key finds a NULL key of the map.
+    sql: |
+      SELECT m, MAP_CONTAINS_KEY(m, CAST(NULL AS STRING)) AS `MAP_CONTAINS_KEY(m, CAST(NULL AS STRING))`
+      FROM (VALUES (MAP[CAST(NULL AS STRING), 1, 'a', 2]), (MAP['b', 3])) AS t(m);
+    result: |
+      | m             | MAP_CONTAINS_KEY(m, CAST(NULL AS STRING)) |
+      |---------------|-------------------------------------------|
+      | {NULL=1, a=2} | TRUE                                      |
+      | {b=3}         | FALSE                                     |
+
+  - title: The key is cast to the key type
+    description: The keys are `VARCHAR(3)` and `DECIMAL(2, 1)`, so `CANADA` is cut to `CAN` and `1.99` is rounded to `2.0`. Both are found.
+    sql: |
+      SELECT country, x,
+        MAP_CONTAINS_KEY(MAP['USA', 1, 'CAN', 2, 'MX', 3], country) AS `MAP_CONTAINS_KEY(MAP['USA', 1, 'CAN', 2, 'MX', 3], country)`,
+        MAP_CONTAINS_KEY(MAP[1.5, 'a', 2.0, 'b'], x) AS `MAP_CONTAINS_KEY(MAP[1.5, 'a', 2.0, 'b'], x)`
+      FROM (VALUES ('USA', 1.5), ('CANADA', 1.99), ('DE', 1.94)) AS t(country, x);
+    result: |
+      | country | x    | MAP_CONTAINS_KEY(MAP['USA', 1, 'CAN', 2, 'MX', 3], country) | MAP_CONTAINS_KEY(MAP[1.5, 'a', 2.0, 'b'], x) |
+      |---------|------|-------------------------------------------------------------|----------------------------------------------|
+      | USA     | 1.50 | TRUE                                                        | TRUE                                         |
+      | CANADA  | 1.99 | TRUE                                                        | TRUE                                         |
+      | DE      | 1.94 | FALSE                                                       | FALSE                                        |
