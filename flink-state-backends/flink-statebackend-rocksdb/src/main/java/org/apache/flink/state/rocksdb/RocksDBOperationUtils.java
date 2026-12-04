@@ -168,16 +168,24 @@ public class RocksDBOperationUtils {
     }
 
     /**
-     * Returns the smallest key that is greater than every key starting with {@code prefix}, or
-     * {@code null} if there is none.
+     * Returns the exclusive upper bound of a scan over all keys that start with {@code prefix}, or
+     * {@code null} if the scan needs no upper bound. A scan from {@code prefix} up to this bound
+     * visits exactly the keys that start with {@code prefix}.
      *
-     * <p>Keys are ordered as unsigned bytes. Incrementing the last byte of the prefix moves past
-     * every key that starts with it. A {@code 0xFF} byte cannot be incremented, so trailing {@code
-     * 0xFF} bytes are dropped and the byte before them is incremented instead. For example, {@code
-     * [0x12, 0xFE, 0xFF]} becomes {@code [0x12, 0xFF]}.
+     * <p>The bound is the smallest key that is greater than every key starting with the prefix.
+     * RocksDB compares keys as unsigned bytes, so incrementing the last byte of the prefix gives
+     * that key. A {@code 0xFF} byte cannot be incremented, so trailing {@code 0xFF} bytes are
+     * dropped first and the byte before them is incremented. Examples:
      *
-     * <p>No such key exists for an empty prefix or for a prefix made only of {@code 0xFF} bytes.
-     * Every key at or after such a prefix still starts with it.
+     * <ul>
+     *   <li>{@code [0x12, 0x34]} gives {@code [0x12, 0x35]}.
+     *   <li>{@code [0x12, 0x7F]} gives {@code [0x12, 0x80]}, which is greater because bytes compare
+     *       as unsigned.
+     *   <li>{@code [0x12, 0xFE, 0xFF]} gives {@code [0x12, 0xFF]}.
+     *   <li>{@code [0x12, 0xFF, 0xFF]} gives {@code [0x13]}.
+     *   <li>{@code [0xFF, 0xFF]} and the empty prefix give {@code null}: every key at or after such
+     *       a prefix starts with it, so no key outside the prefix can follow it.
+     * </ul>
      */
     @Nullable
     @VisibleForTesting
