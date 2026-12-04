@@ -218,6 +218,28 @@ ProcessTableFunction(invocation=[f(DEFAULT(), _UTF-16LE'my-ptf')], uid=[my-ptf],
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testFullDeletesInputChangelogFunction">
+    <Resource name="sql">
+      <![CDATA[INSERT INTO t_key_only_delete_sink SELECT * FROM f(r => TABLE t_full_delete_upsert_source PARTITION BY name)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalSink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode])
++- LogicalProject(name=[$0], name0=[$1], count=[$2], mode=[$3])
+   +- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)])
+      +- LogicalProject(name=[$0], score=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, t_full_delete_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Sink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode], changelogMode=[NONE])
++- ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], uid=[f], select=[name,name0,count,mode], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)], changelogMode=[I,UA,D])
+   +- Exchange(distribution=[hash[name]], changelogMode=[I,UA,D])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_full_delete_upsert_source]], fields=[name, score], changelogMode=[I,UA,D])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testFunctionWithMultipleTableArgs">
     <Resource name="sql">
       <![CDATA[SELECT * FROM v]]>
@@ -324,6 +346,28 @@ LogicalProject(out=[$0])
       <![CDATA[
 ProcessTableFunction(invocation=[f(12:INTERVAL YEAR, DEFAULT(), DEFAULT())], uid=[null], select=[out], rowType=[RecordType(VARCHAR(2147483647) out)])
 +- Values(tuples=[[{  }]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testKeyOnlyDeletesInputChangelogFunction">
+    <Resource name="sql">
+      <![CDATA[INSERT INTO t_key_only_delete_sink SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalSink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode])
++- LogicalProject(name=[$0], name0=[$1], count=[$2], mode=[$3])
+   +- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)])
+      +- LogicalProject(name=[$0], score=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, t_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Sink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode], changelogMode=[NONE])
++- ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], uid=[f], select=[name,name0,count,mode], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)], changelogMode=[I,UA,PD])
+   +- Exchange(distribution=[hash[name]], changelogMode=[I,UA,PD])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_upsert_source]], fields=[name, score], changelogMode=[I,UA,PD])
 ]]>
     </Resource>
   </TestCase>

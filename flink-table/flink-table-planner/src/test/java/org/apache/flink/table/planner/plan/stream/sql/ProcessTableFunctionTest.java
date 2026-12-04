@@ -58,7 +58,9 @@ import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctio
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.TypedSetSemanticTableFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingRetractRowSemanticFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingUpsertFunction;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingUpsertKeyOnlyDeletesFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.User;
+import org.apache.flink.table.planner.utils.JavaScalaConversionUtil;
 import org.apache.flink.table.planner.utils.TableTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
 import org.apache.flink.table.types.inference.StaticArgument;
@@ -141,6 +143,15 @@ class ProcessTableFunctionTest extends TableTestBase {
                         "CREATE TABLE t_upsert_source (`name` STRING PRIMARY KEY NOT ENFORCED, `score` INT) "
                                 + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D', "
                                 + "'source.produces-delete-by-key' = 'true')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE t_full_delete_upsert_source (`name` STRING PRIMARY KEY NOT ENFORCED, `score` INT) "
+                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE t_key_only_delete_sink (`name` STRING PRIMARY KEY NOT ENFORCED, `name0` STRING, `count` BIGINT, `mode` STRING) "
+                                + "WITH ('connector' = 'values', 'sink-insert-only' = 'false', "
+                                + "'sink.supports-delete-by-key' = 'true')");
         util.tableEnv()
                 .executeSql(
                         "CREATE TABLE t_no_pk_sink (`name` STRING, `name0` STRING, `count` BIGINT, `mode` STRING) "
@@ -481,10 +492,6 @@ class ProcessTableFunctionTest extends TableTestBase {
     @Test
     void testUpsertInputWithRowSemanticsAndFullDeletes() {
         util.addTemporarySystemFunction("f", RowSemanticUpdatingFunction.class);
-        util.tableEnv()
-                .executeSql(
-                        "CREATE TABLE t_full_delete_upsert_source (`name` STRING PRIMARY KEY NOT ENFORCED, `score` INT) "
-                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D')");
         util.verifyRelPlan(
                 "SELECT * FROM f(r => TABLE t_full_delete_upsert_source)",
                 singletonList(ExplainDetail.CHANGELOG_MODE));
@@ -529,6 +536,24 @@ class ProcessTableFunctionTest extends TableTestBase {
         util.verifyRelPlan(
                 "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY score)",
                 singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testKeyOnlyDeletesInputChangelogFunction() {
+        util.addTemporarySystemFunction("f", UpdatingUpsertKeyOnlyDeletesFunction.class);
+        util.verifyRelPlanInsert(
+                "INSERT INTO t_key_only_delete_sink "
+                        + "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)",
+                JavaScalaConversionUtil.toScala(singletonList(ExplainDetail.CHANGELOG_MODE)));
+    }
+
+    @Test
+    void testFullDeletesInputChangelogFunction() {
+        util.addTemporarySystemFunction("f", UpdatingUpsertKeyOnlyDeletesFunction.class);
+        util.verifyRelPlanInsert(
+                "INSERT INTO t_key_only_delete_sink "
+                        + "SELECT * FROM f(r => TABLE t_full_delete_upsert_source PARTITION BY name)",
+                JavaScalaConversionUtil.toScala(singletonList(ExplainDetail.CHANGELOG_MODE)));
     }
 
     @Test
