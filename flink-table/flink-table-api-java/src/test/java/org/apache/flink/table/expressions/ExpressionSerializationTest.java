@@ -93,6 +93,9 @@ public class ExpressionSerializationTest {
                 TestSpec.forExpr($("f0").isValidVariant())
                         .withField("f0", DataTypes.VARIANT())
                         .expectStr("IS_VALID_VARIANT(`f0`)"),
+                TestSpec.forExpr($("f0").isVariantNull())
+                        .withField("f0", DataTypes.VARIANT())
+                        .expectStr("IS_VARIANT_NULL(`f0`)"),
                 TestSpec.forExpr($("f0").variantType())
                         .withField("f0", DataTypes.VARIANT())
                         .expectStr("VARIANT_TYPE(`f0`)"),

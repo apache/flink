@@ -283,6 +283,7 @@ class PyFlinkBatchExpressionTests(PyFlinkTestCase):
 
         # variant functions
         self.assertEqual("IS_VALID_VARIANT(a)", str(expr1.is_valid_variant()))
+        self.assertEqual("IS_VARIANT_NULL(a)", str(expr1.is_variant_null()))
         self.assertEqual("VARIANT_TYPE(a)", str(expr1.variant_type()))
         self.assertEqual("VARIANT_GET(a, '$.x')", str(expr1.variant_get('$.x')))
         self.assertEqual("VARIANT_GET(a, '$.x', 'INT')",

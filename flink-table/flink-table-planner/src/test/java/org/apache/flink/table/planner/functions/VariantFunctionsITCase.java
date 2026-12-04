@@ -69,6 +69,7 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                 tryVariantGet(),
                 unreadableVariant(),
                 isValidVariant(),
+                isVariantNull(),
                 variantType(),
                 literalPathAccess());
     }
@@ -248,6 +249,32 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                         "IS_VALID_VARIANT(UnknownTypeVariantFunction(f2))",
                         false,
                         BOOLEAN());
+    }
+
+    private static TestSetSpec isVariantNull() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.IS_VARIANT_NULL)
+                .onFieldsWithData(ORDER, null, 0)
+                .andDataTypes(STRING().notNull(), STRING(), INT())
+                .withFunction(CastFunctionITCase.UnknownTypeVariantFunction.class)
+                .testResult(
+                        $("f0").parseJson().at("coupon").isVariantNull(),
+                        "IS_VARIANT_NULL(PARSE_JSON(f0)['coupon'])",
+                        true,
+                        BOOLEAN())
+                .testResult(
+                        $("f0").parseJson().isVariantNull(),
+                        "IS_VARIANT_NULL(PARSE_JSON(f0))",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f1").parseJson().isVariantNull(),
+                        "IS_VARIANT_NULL(PARSE_JSON(f1))",
+                        null,
+                        BOOLEAN())
+                .testSqlRuntimeError(
+                        "IS_VARIANT_NULL(UnknownTypeVariantFunction(f2))",
+                        TableRuntimeException.class,
+                        UNREADABLE_TYPE);
     }
 
     private static TestSetSpec variantType() {

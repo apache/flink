@@ -39,6 +39,7 @@ notes:
   - Fails for a `VARIANT` that can't be read, such as a value with a type that a later version of the Parquet Variant spec adds.
 
 see_also:
+  - {name: IS_VARIANT_NULL, ref: variant/is-variant-null}
   - {name: JSON_TYPE, ref: json/json-type}
   - {name: VARIANT subscript, ref: variant/variant-subscript}
 

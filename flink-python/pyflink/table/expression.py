@@ -2500,6 +2500,18 @@ class Expression(Generic[T]):
         """
         return _unary_op("isValidVariant")(self)
 
+    def is_variant_null(self) -> 'Expression[bool]':
+        """
+        Returns TRUE if a VARIANT is a variant null, such as a JSON null, and FALSE otherwise.
+        Returns NULL if the VARIANT is NULL, since a variant null is not a SQL NULL.
+
+        Example:
+        ::
+
+            >>> lit('{"a": null}').parse_json().at('a').is_variant_null() # TRUE
+        """
+        return _unary_op("isVariantNull")(self)
+
     def variant_type(self) -> 'Expression[str]':
         """
         Returns how the top-level value of a VARIANT is stored, such as OBJECT, ARRAY, NULL or

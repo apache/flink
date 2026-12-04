@@ -141,6 +141,7 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_NUL
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_TRUE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_VALID_UTF8;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_VALID_VARIANT;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_VARIANT_NULL;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.JSON_EXISTS;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.JSON_LENGTH;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.JSON_QUERY;
@@ -1559,6 +1560,15 @@ public abstract class BaseExpressions<InType, OutType> {
      */
     public OutType isValidVariant() {
         return toApiSpecificExpression(unresolvedCall(IS_VALID_VARIANT, toExpr()));
+    }
+
+    /**
+     * Returns true if a value of type {@link DataTypes#VARIANT()} is a variant null, such as a JSON
+     * {@code null}, and false otherwise. Null if null, since a variant null is not a SQL {@code
+     * NULL}.
+     */
+    public OutType isVariantNull() {
+        return toApiSpecificExpression(unresolvedCall(IS_VARIANT_NULL, toExpr()));
     }
 
     /**

@@ -3286,6 +3286,19 @@ public final class BuiltInFunctionDefinitions {
                             "org.apache.flink.table.runtime.functions.scalar.IsValidVariantFunction")
                     .build();
 
+    public static final BuiltInFunctionDefinition IS_VARIANT_NULL =
+            BuiltInFunctionDefinition.newBuilder()
+                    .name("IS_VARIANT_NULL")
+                    .kind(SCALAR)
+                    .inputTypeStrategy(
+                            sequence(
+                                    List.of("variant_expr"),
+                                    List.of(logical(LogicalTypeRoot.VARIANT))))
+                    .outputTypeStrategy(nullableIfArgs(explicit(DataTypes.BOOLEAN())))
+                    .runtimeClass(
+                            "org.apache.flink.table.runtime.functions.scalar.IsVariantNullFunction")
+                    .build();
+
     public static final BuiltInFunctionDefinition VARIANT_TYPE =
             BuiltInFunctionDefinition.newBuilder()
                     .name("VARIANT_TYPE")
