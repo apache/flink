@@ -1,0 +1,170 @@
+{
+  "flinkVersion" : "2.5",
+  "nodes" : [ {
+    "id" : 13,
+    "type" : "stream-exec-table-source-scan_2",
+    "scanTableSource" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`accounts`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "customer_id",
+              "dataType" : "VARCHAR(2147483647)"
+            }, {
+              "name" : "account_id",
+              "dataType" : "VARCHAR(2147483647) NOT NULL"
+            }, {
+              "name" : "opened_at",
+              "dataType" : "BIGINT"
+            } ],
+            "primaryKey" : {
+              "name" : "PK_account_id",
+              "type" : "PRIMARY_KEY",
+              "columns" : [ "account_id" ]
+            }
+          }
+        }
+      }
+    },
+    "outputType" : "ROW<`customer_id` VARCHAR(2147483647), `account_id` VARCHAR(2147483647) NOT NULL, `opened_at` BIGINT>",
+    "description" : "TableSourceScan(table=[[default_catalog, default_database, accounts]], fields=[customer_id, account_id, opened_at])"
+  }, {
+    "id" : 14,
+    "type" : "stream-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` VARCHAR(2147483647), `account_id` VARCHAR(2147483647) NOT NULL, `opened_at` BIGINT>",
+    "description" : "Exchange(distribution=[hash[customer_id]])"
+  }, {
+    "id" : 15,
+    "type" : "stream-exec-process-table-function_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` VARCHAR(2147483647), `account_id` VARCHAR(2147483647) NOT NULL, `opened_at` BIGINT>",
+    "description" : "ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DESCRIPTOR(_UTF-16LE'opened_at'), DEFAULT(), DEFAULT(), DEFAULT())], uid=[DEDUPLICATE], select=[customer_id,account_id,opened_at], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) account_id, BIGINT opened_at)])",
+    "uid" : "DEDUPLICATE",
+    "functionCall" : {
+      "kind" : "CALL",
+      "internalName" : "$DEDUPLICATE$1",
+      "operands" : [ {
+        "kind" : "TABLE_ARG_CALL",
+        "inputIndex" : 0,
+        "partitionKeys" : [ 0 ],
+        "type" : "ROW<`customer_id` VARCHAR(2147483647), `account_id` VARCHAR(2147483647) NOT NULL, `opened_at` BIGINT> NOT NULL"
+      }, {
+        "kind" : "LITERAL",
+        "value" : "last",
+        "type" : "CHAR(4) NOT NULL"
+      }, {
+        "kind" : "CALL",
+        "internalName" : "$DESCRIPTOR$1",
+        "operands" : [ {
+          "kind" : "LITERAL",
+          "value" : "opened_at",
+          "type" : "CHAR(9) NOT NULL"
+        } ],
+        "type" : "DESCRIPTOR NOT NULL"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
+        "type" : "INTERVAL SECOND(6)"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
+        "type" : "DESCRIPTOR"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
+        "type" : "VARCHAR(2147483647)"
+      } ],
+      "type" : "ROW<`customer_id` VARCHAR(2147483647), `account_id` VARCHAR(2147483647) NOT NULL, `opened_at` BIGINT> NOT NULL"
+    },
+    "inputChangelogModes" : [ [ "INSERT", "UPDATE_BEFORE", "UPDATE_AFTER", "DELETE" ] ],
+    "outputChangelogMode" : [ "INSERT", "UPDATE_AFTER", "DELETE" ],
+    "inputUpsertKeys" : [ [ ] ]
+  }, {
+    "id" : 16,
+    "type" : "stream-exec-sink_2",
+    "configuration" : {
+      "table.exec.sink.keyed-shuffle" : "AUTO",
+      "table.exec.sink.not-null-enforcer" : "ERROR",
+      "table.exec.sink.rowtime-inserter" : "ENABLED",
+      "table.exec.sink.type-length-enforcer" : "IGNORE",
+      "table.exec.sink.upsert-materialize" : "AUTO"
+    },
+    "dynamicTableSink" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`sink`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "customer_id",
+              "dataType" : "VARCHAR(2147483647) NOT NULL"
+            }, {
+              "name" : "account_id",
+              "dataType" : "VARCHAR(2147483647)"
+            }, {
+              "name" : "opened_at",
+              "dataType" : "BIGINT"
+            } ],
+            "primaryKey" : {
+              "name" : "PK_customer_id",
+              "type" : "PRIMARY_KEY",
+              "columns" : [ "customer_id" ]
+            }
+          }
+        }
+      }
+    },
+    "inputChangelogMode" : [ "INSERT", "UPDATE_AFTER", "DELETE" ],
+    "upsertMaterializeStrategy" : "MAP",
+    "inputUpsertKey" : [ 0 ],
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` VARCHAR(2147483647), `account_id` VARCHAR(2147483647) NOT NULL, `opened_at` BIGINT>",
+    "description" : "Sink(table=[default_catalog.default_database.sink], fields=[customer_id, account_id, opened_at])"
+  } ],
+  "edges" : [ {
+    "source" : 13,
+    "target" : 14,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 14,
+    "target" : 15,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 15,
+    "target" : 16,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  } ]
+}

@@ -119,6 +119,26 @@ ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testUpsertInputPartitionedByPrimaryKey">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM DEDUPLICATE(input => TABLE customers_cdc PARTITION BY customer_id, keep => 'last')]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(customer_id=[$0], city=[$1])
++- LogicalTableFunctionScan(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city)])
+   +- LogicalProject(customer_id=[$0], city=[$1])
+      +- LogicalTableScan(table=[[default_catalog, default_database, customers_cdc]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], uid=[DEDUPLICATE], select=[customer_id,city], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city)], changelogMode=[I,UA,D], upsertKeys=[[customer_id]])
++- Exchange(distribution=[hash[customer_id]], changelogMode=[I,UA,D], upsertKeys=[[customer_id]])
+   +- TableSourceScan(table=[[default_catalog, default_database, customers_cdc]], fields=[customer_id, city], changelogMode=[I,UA,D], upsertKeys=[[customer_id]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testUpsertKeyIsPartitionKey">
     <Resource name="sql">
       <![CDATA[SELECT * FROM DEDUPLICATE(input => TABLE user_events PARTITION BY user_id, keep => 'last')]]>
