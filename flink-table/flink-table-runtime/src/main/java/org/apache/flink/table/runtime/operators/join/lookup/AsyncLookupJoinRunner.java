@@ -36,6 +36,7 @@ import org.apache.flink.table.runtime.generated.GeneratedFunction;
 import org.apache.flink.table.runtime.generated.GeneratedResultFuture;
 import org.apache.flink.table.runtime.operators.AbstractAsyncFunctionRunner;
 import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
+import org.apache.flink.util.InstantiationUtil;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -102,8 +103,6 @@ public class AsyncLookupJoinRunner extends AbstractAsyncFunctionRunner<Object> {
         // try to compile the generated ResultFuture, fail fast if the code is corrupt.
         generatedResultFuture.compile(cl);
 
-        fetcherConverter.open(cl);
-
         // asyncBufferCapacity + 1 as the queue size in order to avoid
         // blocking on the queue when taking a collector.
         this.resultFutureBuffer = new ArrayBlockingQueue<>(asyncBufferCapacity + 1);
@@ -113,7 +112,7 @@ public class AsyncLookupJoinRunner extends AbstractAsyncFunctionRunner<Object> {
                     new JoinedRowResultFuture(
                             resultFutureBuffer,
                             createFetcherResultFuture(new Configuration()),
-                            fetcherConverter,
+                            createResultConverter(cl),
                             isLeftOuterJoin,
                             rightRowSerializer.getArity());
             // add will throw exception immediately if the queue is full which should never happen
@@ -140,6 +139,20 @@ public class AsyncLookupJoinRunner extends AbstractAsyncFunctionRunner<Object> {
         }
     }
 
+    /**
+     * Converters are not thread-safe and each future converts on the thread that completes it, so
+     * every future gets its own converter.
+     */
+    private DataStructureConverter<RowData, Object> createResultConverter(ClassLoader cl)
+            throws Exception {
+        final DataStructureConverter<RowData, Object> converter =
+                fetcherConverter.isIdentityConversion()
+                        ? fetcherConverter
+                        : InstantiationUtil.clone(fetcherConverter, cl);
+        converter.open(cl);
+        return converter;
+    }
+
     public TableFunctionResultFuture<RowData> createFetcherResultFuture(Configuration parameters)
             throws Exception {
         TableFunctionResultFuture<RowData> resultFuture =
@@ -157,7 +170,9 @@ public class AsyncLookupJoinRunner extends AbstractAsyncFunctionRunner<Object> {
             return;
         }
 
-        JoinedRowResultFuture replacementFuture = createReplacementFuture(input, resultFuture);
+        // the retired future no longer converts, so the replacement takes over its converter
+        JoinedRowResultFuture replacementFuture =
+                createReplacementFuture(input, resultFuture, inFlightFuture.resultConverter);
         dispatchTimeout(input, replacementFuture);
     }
 
@@ -184,12 +199,15 @@ public class AsyncLookupJoinRunner extends AbstractAsyncFunctionRunner<Object> {
     }
 
     private JoinedRowResultFuture createReplacementFuture(
-            RowData input, ResultFuture<RowData> resultFuture) throws Exception {
+            RowData input,
+            ResultFuture<RowData> resultFuture,
+            DataStructureConverter<RowData, Object> resultConverter)
+            throws Exception {
         JoinedRowResultFuture replacementFuture =
                 new JoinedRowResultFuture(
                         resultFutureBuffer,
                         createFetcherResultFuture(new Configuration()),
-                        fetcherConverter,
+                        resultConverter,
                         isLeftOuterJoin,
                         rightRowSerializer.getArity());
         replacementFuture.inuse.set(true);
