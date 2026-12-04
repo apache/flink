@@ -18,8 +18,15 @@
 
 package org.apache.flink.table.planner.plan.optimize;
 
+import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.StatementSet;
 import org.apache.flink.table.api.TableConfig;
+import org.apache.flink.table.api.TableEnvironment;
+import org.apache.flink.table.catalog.CatalogMaterializedTable;
+import org.apache.flink.table.catalog.CatalogMaterializedTable.LogicalRefreshMode;
+import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshStatus;
+import org.apache.flink.table.catalog.ObjectPath;
 import org.apache.flink.table.planner.utils.TableTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
 import org.apache.flink.testutils.junit.extensions.parameterized.ParameterizedTestExtension;
@@ -31,6 +38,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Map;
 
 import static org.assertj.core.api.Assumptions.assumeThat;
 
@@ -158,6 +166,43 @@ class ScanReuseTest extends TableTestBase {
                 "SELECT * FROM"
                         + " (SELECT a, nested.i FROM MyTable) T1,"
                         + " (SELECT a, nested FROM MyTable) T2 WHERE T1.a = T2.a";
+        util.verifyExecPlan(sqlQuery);
+    }
+
+    @TestTemplate
+    void testProjectOnMaterializedTable() throws Exception {
+        final CatalogMaterializedTable materializedTable =
+                CatalogMaterializedTable.newBuilder()
+                        .schema(
+                                Schema.newBuilder()
+                                        .column("a", DataTypes.INT())
+                                        .column("b", DataTypes.BIGINT())
+                                        .column("c", DataTypes.STRING())
+                                        .build())
+                        .options(
+                                Map.of(
+                                        "connector",
+                                        "values",
+                                        "bounded",
+                                        String.valueOf(!isStreaming)))
+                        .originalQuery("SELECT a, b, c FROM MyTable")
+                        .expandedQuery(
+                                "SELECT `MyTable`.`a`, `MyTable`.`b`, `MyTable`.`c`\n"
+                                        + "FROM `default_catalog`.`default_database`.`MyTable`")
+                        .logicalRefreshMode(LogicalRefreshMode.AUTOMATIC)
+                        .refreshStatus(RefreshStatus.ACTIVATED)
+                        .build();
+        final TableEnvironment tableEnv = util.tableEnv();
+        tableEnv.getCatalog(tableEnv.getCurrentCatalog())
+                .orElseThrow()
+                .createTable(
+                        new ObjectPath(tableEnv.getCurrentDatabase(), "MyMaterializedTable"),
+                        materializedTable,
+                        false);
+
+        final String sqlQuery =
+                "SELECT T1.a, T1.b, T2.c FROM MyMaterializedTable T1, MyMaterializedTable T2"
+                        + " WHERE T1.a = T2.a";
         util.verifyExecPlan(sqlQuery);
     }
 
