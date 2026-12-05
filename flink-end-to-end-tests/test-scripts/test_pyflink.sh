@@ -68,7 +68,7 @@ uv pip install dist/*
 
 cd dev
 
-zip -q -r "${TEST_DATA_DIR}/venv.zip" .uv
+zip -q -r -1 "${TEST_DATA_DIR}/venv.zip" .uv
 
 deactivate
 
