@@ -335,6 +335,14 @@ class AllToAllVertexInputInfoComputerTest {
                 vertexInputs3, inputInfoWithoutCorrelations.get(0), 3);
         checkConsumedDataVolumePerSubtask(
                 new long[] {10L, 10L, 10L}, inputInfoWithoutCorrelations, vertexInputs3);
+
+        // with a data volume per task close to the total
+        Map<IntermediateDataSetID, JobVertexInputInfo> vertexInputs4 =
+                computer.compute(new JobVertexID(), inputInfoWithoutCorrelations, 2, 1, 5, 28);
+        checkCorrectnessForNonCorrelatedInput(
+                vertexInputs4, inputInfoWithoutCorrelations.get(0), 2);
+        checkConsumedDataVolumePerSubtask(
+                new long[] {15L, 15L}, inputInfoWithoutCorrelations, vertexInputs4);
     }
 
     @Test

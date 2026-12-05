@@ -202,6 +202,29 @@ class VertexParallelismAndInputInfosDeciderUtilsTest {
         assertThat(subpartitionSliceRanges).isEmpty();
     }
 
+    @Test
+    void testComputeSubpartitionSliceRangeBalancesDataVolume() {
+        long[] dataBytesPerSlice = new long[69];
+        Arrays.fill(dataBytesPerSlice, 1L);
+        Map<Integer, List<SubpartitionSlice>> subpartitionSlicesByTypeNumber =
+                Map.of(1, createSubpartitionSlices(dataBytesPerSlice.length, dataBytesPerSlice));
+
+        // 69 bytes need two tasks of at most 64 bytes, which should get 35 and 34 bytes.
+        assertThat(tryComputeSubpartitionSliceRange(1, 10, 64, subpartitionSlicesByTypeNumber))
+                .hasValue(List.of(new IndexRange(0, 34), new IndexRange(35, 68)));
+    }
+
+    @Test
+    void testComputeSubpartitionSliceRangeWithZeroDataVolumeLimit() {
+        // A tiny input next to large ones gets a limit of 0, so the search must start at 0.
+        Map<Integer, List<SubpartitionSlice>> subpartitionSlicesByTypeNumber =
+                Map.of(1, createSubpartitionSlices(3, new long[] {1, 0, 1}));
+
+        assertThat(tryComputeSubpartitionSliceRange(1, 10, 0, subpartitionSlicesByTypeNumber))
+                .hasValue(
+                        List.of(new IndexRange(0, 0), new IndexRange(1, 1), new IndexRange(2, 2)));
+    }
+
     List<SubpartitionSlice> createSubpartitionSlices(int numSlices, long[] dataBytesPerSlice) {
         List<SubpartitionSlice> subpartitionSlices = new ArrayList<>();
         for (int i = 0; i < numSlices; ++i) {
