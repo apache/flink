@@ -30,6 +30,7 @@ import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.util.FlinkRuntimeException;
 
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Objects;
@@ -125,7 +126,7 @@ public final class ArrayAggFunction<T>
 
     public void retract(ArrayAggAccumulator<T> acc, T value) throws Exception {
         if (value != null || !ignoreNulls) {
-            if (!acc.list.remove(value)) {
+            if (!removeFirst(acc.list, value)) {
                 acc.retractList.add(value);
             }
         }
@@ -144,7 +145,7 @@ public final class ArrayAggFunction<T>
         }
 
         for (T element : acc.retractList) {
-            if (!acc.list.remove(element)) {
+            if (!removeFirst(acc.list, element)) {
                 newRetractBuffer.add(element);
             }
         }
@@ -171,5 +172,20 @@ public final class ArrayAggFunction<T>
     public void resetAccumulator(ArrayAggAccumulator<T> acc) {
         acc.list.clear();
         acc.retractList.clear();
+    }
+
+    /**
+     * Removes the first element equal to {@code value}. Unlike {@link List#remove(Object)}, it
+     * compares BINARY, VARBINARY and UUID values, which are {@code byte[]}, by content.
+     */
+    private static <T> boolean removeFirst(List<T> list, T value) {
+        final Iterator<T> it = list.iterator();
+        while (it.hasNext()) {
+            if (Objects.deepEquals(value, it.next())) {
+                it.remove();
+                return true;
+            }
+        }
+        return false;
     }
 }
