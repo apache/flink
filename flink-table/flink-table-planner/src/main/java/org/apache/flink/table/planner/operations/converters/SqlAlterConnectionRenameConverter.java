@@ -19,10 +19,19 @@
 package org.apache.flink.table.planner.operations.converters;
 
 import org.apache.flink.sql.parser.ddl.connection.SqlAlterConnectionRename;
+import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.catalog.CatalogManager;
+import org.apache.flink.table.catalog.ContextResolvedConnection;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.catalog.UnresolvedIdentifier;
+import org.apache.flink.table.operations.NopOperation;
 import org.apache.flink.table.operations.Operation;
 import org.apache.flink.table.operations.ddl.AlterConnectionRenameOperation;
+import org.apache.flink.util.StringUtils;
+
+import org.apache.calcite.sql.SqlIdentifier;
+
+import java.util.Optional;
 
 /** A converter for {@link SqlAlterConnectionRename}. */
 public class SqlAlterConnectionRenameConverter
@@ -31,21 +40,38 @@ public class SqlAlterConnectionRenameConverter
     @Override
     public Operation convertSqlNode(
             SqlAlterConnectionRename sqlAlterConnectionRename, ConvertContext context) {
-        ObjectIdentifier connectionIdentifier =
-                context.getCatalogManager()
-                        .qualifyIdentifier(
-                                UnresolvedIdentifier.of(sqlAlterConnectionRename.getFullName()));
-
-        SqlIdentifier newName = sqlAlterConnectionRename.getNewConnectionName();
-        if (!newName.isSimple()) {
+        final SqlIdentifier newName = sqlAlterConnectionRename.getNewConnectionName();
+        if (!newName.isSimple() || StringUtils.isNullOrWhitespaceOnly(newName.getSimple())) {
             throw new ValidationException(
                     String.format(
                             "The new connection name must be a simple identifier, but was '%s'.",
                             newName));
         }
+
+        final CatalogManager catalogManager = context.getCatalogManager();
+        final ObjectIdentifier connectionIdentifier =
+                catalogManager.qualifyIdentifier(
+                        UnresolvedIdentifier.of(sqlAlterConnectionRename.getFullName()));
+        final Optional<ContextResolvedConnection> connection =
+                catalogManager.getResolvedConnection(connectionIdentifier);
+        final boolean ignoreIfNotExists = sqlAlterConnectionRename.ifConnectionExists();
+        if (connection.isEmpty()) {
+            if (ignoreIfNotExists) {
+                return new NopOperation();
+            }
+            throw new ValidationException(
+                    String.format(
+                            "Connection with identifier '%s' does not exist.",
+                            connectionIdentifier.asSummaryString()));
+        }
+        if (connection.get().isTemporary()) {
+            throw new ValidationException(
+                    String.format(
+                            "Connection with identifier '%s' is a temporary connection.",
+                            connectionIdentifier.asSummaryString()));
+        }
+
         return new AlterConnectionRenameOperation(
-                connectionIdentifier,
-                newName.getSimple(),
-                sqlAlterConnectionRename.ifConnectionExists());
+                connectionIdentifier, newName.getSimple(), ignoreIfNotExists);
     }
 }

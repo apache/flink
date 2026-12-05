@@ -21,7 +21,9 @@ package org.apache.flink.table.planner.operations;
 import org.apache.flink.sql.parser.error.SqlValidateException;
 import org.apache.flink.table.api.SqlParserException;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.catalog.CatalogConnection;
 import org.apache.flink.table.catalog.ObjectIdentifier;
+import org.apache.flink.table.catalog.ObjectPath;
 import org.apache.flink.table.catalog.SensitiveConnection;
 import org.apache.flink.table.operations.DescribeConnectionOperation;
 import org.apache.flink.table.operations.Operation;
@@ -34,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
 import java.util.stream.Stream;
@@ -132,7 +135,8 @@ class SqlConnectionOperationConverterTest extends SqlNodeToOperationConversionTe
     }
 
     @Test
-    void testAlterConnectionRename() {
+    void testAlterConnectionRename() throws Exception {
+        createPermanentConnection();
         Operation operation = parse("ALTER CONNECTION my_conn RENAME TO new_conn");
         assertThat(operation).isInstanceOf(AlterConnectionRenameOperation.class);
         AlterConnectionRenameOperation op = (AlterConnectionRenameOperation) operation;
@@ -144,19 +148,41 @@ class SqlConnectionOperationConverterTest extends SqlNodeToOperationConversionTe
     }
 
     @Test
-    void testAlterConnectionRenameIfExists() {
+    void testAlterConnectionRenameIfExists() throws Exception {
+        createPermanentConnection();
         Operation operation = parse("ALTER CONNECTION IF EXISTS my_conn RENAME TO new_conn");
         AlterConnectionRenameOperation op = (AlterConnectionRenameOperation) operation;
         assertThat(op.ignoreIfNotExists()).isTrue();
     }
 
     @Test
-    void testAlterConnectionRenameWithFullyQualifiedName() {
-        Operation operation = parse("ALTER CONNECTION cat1.db1.my_conn RENAME TO new_conn");
+    void testAlterConnectionRenameWithFullyQualifiedName() throws Exception {
+        createPermanentConnection();
+        Operation operation =
+                parse("ALTER CONNECTION builtin.`default`.my_conn RENAME TO new_conn");
         AlterConnectionRenameOperation op = (AlterConnectionRenameOperation) operation;
         assertThat(op.getConnectionIdentifier())
-                .isEqualTo(ObjectIdentifier.of("cat1", "db1", "my_conn"));
+                .isEqualTo(ObjectIdentifier.of("builtin", "default", "my_conn"));
         assertThat(op.getNewConnectionName()).isEqualTo("new_conn");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"db.c2", "cat.db.c2"})
+    void testAlterConnectionRenameRejectsQualifiedTarget(String target) throws Exception {
+        createPermanentConnection();
+        assertThatThrownBy(() -> parse("ALTER CONNECTION my_conn RENAME TO " + target))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage(
+                        "The new connection name must be a simple identifier, but was '%s'.",
+                        target);
+    }
+
+    @Test
+    void testAlterConnectionRenameRejectsMissingSource() {
+        assertThatThrownBy(() -> parse("ALTER CONNECTION missing_conn RENAME TO new_conn"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage(
+                        "Connection with identifier 'builtin.default.missing_conn' does not exist.");
     }
 
     @Test
@@ -243,6 +269,13 @@ class SqlConnectionOperationConverterTest extends SqlNodeToOperationConversionTe
                         "DESCRIBE CONNECTION cat1.db1.my_conn",
                         ObjectIdentifier.of("cat1", "db1", "my_conn"),
                         false));
+    }
+
+    private void createPermanentConnection() throws Exception {
+        catalog.createConnection(
+                new ObjectPath(catalogManager.getCurrentDatabase(), "my_conn"),
+                CatalogConnection.of(Map.of("k", "v"), null),
+                false);
     }
 
     private void createTemporaryConnection(String connectionName) {

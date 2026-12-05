@@ -19,13 +19,22 @@
 package org.apache.flink.table.operations.ddl;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.internal.TableResultImpl;
 import org.apache.flink.table.api.internal.TableResultInternal;
+import org.apache.flink.table.catalog.Catalog;
+import org.apache.flink.table.catalog.CatalogManager;
+import org.apache.flink.table.catalog.ContextResolvedConnection;
 import org.apache.flink.table.catalog.ObjectIdentifier;
+import org.apache.flink.table.catalog.exceptions.ConnectionAlreadyExistException;
+import org.apache.flink.table.catalog.exceptions.ConnectionNotExistException;
 
 /** Operation for ALTER CONNECTION .. RENAME TO .. statements. */
 @Internal
 public class AlterConnectionRenameOperation implements AlterOperation {
+
+    private static final String CONNECTION_ALREADY_EXISTS =
+            "Connection with identifier '%s' already exists.";
 
     private final ObjectIdentifier connectionIdentifier;
     private final String newConnectionName;
@@ -63,8 +72,33 @@ public class AlterConnectionRenameOperation implements AlterOperation {
 
     @Override
     public TableResultInternal execute(Context ctx) {
-        ctx.getCatalogManager()
-                .renameConnection(connectionIdentifier, newConnectionName, ignoreIfNotExists);
-        return TableResultImpl.TABLE_RESULT_OK;
+        final CatalogManager catalogManager = ctx.getCatalogManager();
+        final ObjectIdentifier targetIdentifier =
+                ObjectIdentifier.of(
+                        connectionIdentifier.getCatalogName(),
+                        connectionIdentifier.getDatabaseName(),
+                        newConnectionName);
+        if (catalogManager
+                .getResolvedConnection(targetIdentifier)
+                .map(ContextResolvedConnection::isTemporary)
+                .orElse(false)) {
+            throw new ValidationException(
+                    String.format(CONNECTION_ALREADY_EXISTS, targetIdentifier.asSummaryString()));
+        }
+
+        final Catalog catalog =
+                catalogManager.getCatalogOrThrowException(connectionIdentifier.getCatalogName());
+        try {
+            catalog.renameConnection(
+                    connectionIdentifier.toObjectPath(), newConnectionName, ignoreIfNotExists);
+            return TableResultImpl.TABLE_RESULT_OK;
+        } catch (ConnectionAlreadyExistException e) {
+            throw new ValidationException(
+                    String.format(CONNECTION_ALREADY_EXISTS, targetIdentifier.asSummaryString()),
+                    e);
+        } catch (ConnectionNotExistException e) {
+            throw new ValidationException(
+                    String.format("Could not execute %s", asSummaryString()), e);
+        }
     }
 }

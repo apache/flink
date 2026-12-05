@@ -24,6 +24,7 @@ import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.TableResult;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.internal.TableEnvironmentInternal;
+import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogConnection;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.ObjectIdentifier;
@@ -112,12 +113,60 @@ class ConnectionITCase extends AbstractTestBase {
     }
 
     @TestTemplate
-    void testAlterConnectionRenameTemporaryConnection() {
-        tEnv.executeSql("CREATE TEMPORARY CONNECTION my_conn WITH ('k' = 'v')");
+    void testAlterConnectionRenamePermanentConnection() throws Exception {
+        tEnv.executeSql("CREATE DATABASE other_db");
+        ObjectIdentifier source =
+                ObjectIdentifier.of(catalogManager().getCurrentCatalog(), "other_db", "my_conn");
+        ObjectIdentifier target =
+                ObjectIdentifier.of(catalogManager().getCurrentCatalog(), "other_db", "new_conn");
+        CatalogConnection connection = CatalogConnection.of(Map.of("k", "v"), "hi there");
+        catalogManager()
+                .getCatalogOrThrowException(source.getCatalogName())
+                .createConnection(source.toObjectPath(), connection, false);
 
-        tEnv.executeSql("ALTER CONNECTION my_conn RENAME TO new_conn");
+        tEnv.executeSql("ALTER CONNECTION other_db.my_conn RENAME TO new_conn");
 
-        assertThat(catalogManager().getConnection(connectionIdentifier("my_conn"))).isEmpty();
+        assertThat(catalogManager().getConnection(source)).isEmpty();
+        assertThat(catalogManager().getConnection(target))
+                .hasValueSatisfying(
+                        renamed -> {
+                            assertThat(renamed.getOptions()).isEqualTo(connection.getOptions());
+                            assertThat(renamed.getComment()).isEqualTo(connection.getComment());
+                        });
+    }
+
+    @TestTemplate
+    void testAlterConnectionRenameRejectsTemporarySource() throws Exception {
+        ObjectIdentifier source = connectionIdentifier("my_conn");
+        ObjectIdentifier target = connectionIdentifier("new_conn");
+        Catalog catalog = catalogManager().getCatalogOrThrowException(source.getCatalogName());
+        catalog.createConnection(
+                source.toObjectPath(), CatalogConnection.of(Map.of("k", "permanent"), null), false);
+        tEnv.executeSql("CREATE TEMPORARY CONNECTION my_conn WITH ('k' = 'temporary')");
+
+        assertThatThrownBy(
+                        () ->
+                                tEnv.executeSql(
+                                        "ALTER CONNECTION IF EXISTS my_conn RENAME TO new_conn"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage(
+                        "Connection with identifier 'default_catalog.default_database.my_conn' is a temporary connection.");
+        assertThat(catalog.getConnection(source.toObjectPath()).getOptions())
+                .containsOnly(entry("k", "permanent"));
+        assertThat(catalogManager().getConnection(source))
+                .hasValueSatisfying(
+                        connection ->
+                                assertThat(connection.getOptions())
+                                        .containsOnly(entry("k", "temporary")));
+        assertThat(catalogManager().getConnection(target)).isEmpty();
+    }
+
+    @TestTemplate
+    void testAlterConnectionRenameIfExists() {
+        tEnv.executeSql("CREATE TEMPORARY CONNECTION new_conn WITH ('k' = 'v')");
+
+        tEnv.executeSql("ALTER CONNECTION IF EXISTS missing_conn RENAME TO new_conn");
+
         assertThat(catalogManager().getConnection(connectionIdentifier("new_conn")))
                 .hasValueSatisfying(
                         connection ->
@@ -125,27 +174,9 @@ class ConnectionITCase extends AbstractTestBase {
     }
 
     @TestTemplate
-    void testAlterConnectionRenameIfExists() {
-        tEnv.executeSql("ALTER CONNECTION IF EXISTS missing_conn RENAME TO new_conn");
-
-        assertThat(catalogManager().getConnection(connectionIdentifier("new_conn"))).isEmpty();
-    }
-
-    @TestTemplate
-    void testAlterConnectionRenameToExistingConnectionRejected() {
-        tEnv.executeSql("CREATE TEMPORARY CONNECTION my_conn WITH ('k' = 'v')");
-        tEnv.executeSql("CREATE TEMPORARY CONNECTION new_conn WITH ('k' = 'v')");
-
-        assertThatThrownBy(() -> tEnv.executeSql("ALTER CONNECTION my_conn RENAME TO new_conn"))
-                .isInstanceOf(ValidationException.class)
-                .hasMessage(
-                        "Connection with identifier 'default_catalog.default_database.new_conn' already exists.");
-    }
-
-    @TestTemplate
-    void testAlterTemporaryConnectionRenameToExistingPermanentConnectionRejected() {
+    void testAlterConnectionRenameToExistingPermanentConnectionRejected() {
         TableEnvironment tableEnv = tableEnvWithSecretStore();
-        tableEnv.executeSql("CREATE TEMPORARY CONNECTION my_conn WITH ('k' = 'v')");
+        tableEnv.executeSql("CREATE CONNECTION my_conn WITH ('k' = 'v')");
         tableEnv.executeSql("CREATE CONNECTION new_conn WITH ('k' = 'v')");
 
         assertThatThrownBy(() -> tableEnv.executeSql("ALTER CONNECTION my_conn RENAME TO new_conn"))
