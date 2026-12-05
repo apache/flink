@@ -97,8 +97,6 @@ public final class Utf8Utils {
             final int b1 = bytes[sp++];
 
             if (isAsciiByte(b1)) {
-                // the rest of this ASCII run, a word at a time
-                sp += SwarUtils.asciiPrefix(bytes, sp, sl - sp);
                 continue;
             }
 
