@@ -34,6 +34,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.Externalizable;
 import java.io.IOException;
+import java.io.NotSerializableException;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -173,19 +174,22 @@ public class ClosureCleaner {
                                                 : ("The implementation of the "
                                                         + functionType
                                                         + " is not serializable."))
-                                .append(formatReferencePath(referencePath, cls));
+                                .append(
+                                        formatReferencePath(
+                                                referencePath,
+                                                getNonSerializableClassName(e, cls)));
                 if (closureAccessed) {
                     msgBuilder.append(
                             "\n"
-                                + "The implementation accesses fields of its enclosing class, which"
-                                + " is a common reason for non-serializability. A common solution"
-                                + " is to make the function a proper (non-inner) class, or a static"
-                                + " inner class.");
+                                    + "The implementation accesses fields of its enclosing class, which"
+                                    + " is a common reason for non-serializability. A common solution"
+                                    + " is to make the function a proper (non-inner) class, or a static"
+                                    + " inner class.");
                 } else {
                     msgBuilder.append(
                             "\n"
-                                + "The object probably contains or references non serializable"
-                                + " fields.");
+                                    + "The object probably contains or references non serializable"
+                                    + " fields.");
                 }
 
                 throw new InvalidProgramException(msgBuilder.toString(), e);
@@ -292,12 +296,27 @@ public class ClosureCleaner {
         }
     }
 
+    private static String getNonSerializableClassName(
+            Throwable serializationException, Class<?> fallbackClass) {
+        Throwable current = serializationException;
+        while (current != null) {
+            if (current instanceof NotSerializableException) {
+                final String message = current.getMessage();
+                if (message != null && !message.isEmpty()) {
+                    return message.split("\\R", 2)[0];
+                }
+            }
+            current = current.getCause();
+        }
+        return fallbackClass.getName();
+    }
+
     private static String formatReferencePath(
-            Deque<Field> referencePath, Class<?> nonSerializableClass) {
+            Deque<Field> referencePath, String nonSerializableClassName) {
         final StringBuilder path =
                 new StringBuilder("\nReference path:")
                         .append("\n\t- object not serializable (class: ")
-                        .append(nonSerializableClass.getName())
+                        .append(nonSerializableClassName)
                         .append(")");
         final Iterator<Field> fields = referencePath.descendingIterator();
         while (fields.hasNext()) {

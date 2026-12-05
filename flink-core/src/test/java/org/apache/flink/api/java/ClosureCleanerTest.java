@@ -156,10 +156,63 @@ class ClosureCleanerTest {
                 .isInstanceOf(InvalidProgramException.class)
                 .hasMessageMatching(
                         "(?s).*Reference path:.*object not serializable \\(class:"
-                            + " java\\.lang\\.Object\\).*field \\(class: .*ClosureCleanerTest.*,"
-                            + " name: obj, type: class java\\.lang\\.Object\\).*field \\(class:"
-                            + " .*LocalMap, name: map4, type: interface .*MapFunction\\).*field"
-                            + " \\(class: .*ComplexMap, name: map4, type: class .*LocalMap\\).*");
+                                + " java\\.lang\\.Object\\).*field \\(class: .*ClosureCleanerTest.*,"
+                                + " name: obj, type: class java\\.lang\\.Object\\).*field \\(class:"
+                                + " .*LocalMap, name: map4, type: interface .*MapFunction\\).*field"
+                                + " \\(class: .*ComplexMap, name: map4, type: class .*LocalMap\\).*");
+    }
+
+    @Test
+    void testReferencePathUsesNonSerializableExceptionClass() {
+        MapFunction<Integer, Integer> map =
+                new MapFunction<>() {
+                    private final Object[] objects = {new Object()};
+
+                    @Override
+                    public Integer map(Integer value) {
+                        return value + objects.hashCode();
+                    }
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        map, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasMessageContaining("object not serializable (class: java.lang.Object)")
+                .hasMessageContaining("name: objects, type: class [Ljava.lang.Object;");
+    }
+
+    @Test
+    void testReferencePathUsesNonSerializableExceptionClassForLambda() {
+        final Object captured = new Object();
+        MapFunction<Integer, Integer> complexMap =
+                new ComplexMap(value -> value + captured.hashCode());
+
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        complexMap,
+                                        ExecutionConfig.ClosureCleanerLevel.RECURSIVE,
+                                        true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasMessageContaining("object not serializable (class: java.lang.Object)")
+                .hasMessageContaining(
+                        "name: map4, type: class " + ComplexMap.LocalMap.class.getName());
+    }
+
+    @Test
+    void testReferencePathDoesNotRetainCleanedFields() {
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        new MapWithCleanableField(),
+                                        ExecutionConfig.ClosureCleanerLevel.RECURSIVE,
+                                        true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasMessageContaining("object not serializable (class: java.lang.Object)")
+                .hasMessageContaining("name: failing, type: class java.lang.Object")
+                .hasMessageNotContaining("name: cleanable");
     }
 
     @Test
@@ -331,6 +384,21 @@ class ComplexMap implements MapFunction<Integer, Integer> {
     @Override
     public Integer map(Integer value) throws Exception {
         return map4.map(value);
+    }
+}
+
+class MapWithCleanableField implements MapFunction<Integer, Integer> {
+
+    // Declared before the failing field: the cleaner throws as soon as it reaches that field, so
+    // this one must already have been cleaned and removed from the reference path by then.
+    private final MapFunction<Integer, Integer> cleanable =
+            new NonSerializableMapCreator().getMap();
+
+    private final Object failing = new Object();
+
+    @Override
+    public Integer map(Integer value) throws Exception {
+        return cleanable.map(value);
     }
 }
 
