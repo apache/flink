@@ -24,10 +24,13 @@ import org.apache.flink.runtime.operators.coordination.CoordinationRequestHandle
 import org.apache.flink.runtime.operators.coordination.CoordinationResponse;
 import org.apache.flink.runtime.operators.coordination.OperatorCoordinator;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
+import org.apache.flink.runtime.rest.handler.RestHandlerException;
 import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
 import org.apache.flink.util.concurrent.FutureUtils;
+
+import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseStatus;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -112,9 +115,12 @@ public class CollectSinkOperatorCoordinator
     @Override
     public CompletableFuture<CoordinationResponse> handleCoordinationRequest(
             CoordinationRequest request) {
-        Preconditions.checkArgument(
-                request instanceof CollectCoordinationRequest,
-                "Coordination request must be a CollectCoordinationRequest");
+        if (!(request instanceof CollectCoordinationRequest)) {
+            return CompletableFuture.failedFuture(
+                    new RestHandlerException(
+                            "The collect sink coordinator only handles collect requests.",
+                            HttpResponseStatus.NOT_FOUND));
+        }
 
         CollectCoordinationRequest collectRequest = (CollectCoordinationRequest) request;
         if (address == null) {

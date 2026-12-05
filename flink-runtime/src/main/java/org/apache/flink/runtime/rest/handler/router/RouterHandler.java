@@ -84,7 +84,9 @@ public class RouterHandler extends SimpleChannelInboundHandler<HttpRequest> {
         // Route
         HttpMethod method = httpRequest.method();
         QueryStringDecoder qsd = new QueryStringDecoder(httpRequest.uri());
-        RouteResult<?> routeResult = router.route(method, qsd.path(), qsd.parameters());
+        // Router splits the path before decoding each segment, so an encoded slash can be part
+        // of a parameter value.
+        RouteResult<?> routeResult = router.route(method, qsd.rawPath(), qsd.parameters());
 
         if (routeResult == null) {
             respondNotFound(channelHandlerContext, httpRequest);

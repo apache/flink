@@ -19,15 +19,19 @@
 package org.apache.flink.table.runtime.operators.dynamicfiltering;
 
 import org.apache.flink.runtime.jobgraph.OperatorID;
+import org.apache.flink.runtime.operators.coordination.ExternalCoordinationRequest;
 import org.apache.flink.runtime.operators.coordination.MockOperatorCoordinatorContext;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 import org.apache.flink.runtime.operators.coordination.TestingOperatorCoordinator;
+import org.apache.flink.runtime.rest.handler.RestHandlerException;
 import org.apache.flink.runtime.source.event.SourceEventWrapper;
 import org.apache.flink.table.connector.source.DynamicFilteringData;
 import org.apache.flink.table.connector.source.DynamicFilteringEvent;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.RowType;
+
+import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseStatus;
 
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +44,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Test for {@link DynamicFilteringDataCollectorOperatorCoordinator}. */
 class DynamicFilteringDataCollectorOperatorCoordinatorTest {
+
+    @Test
+    void testExternalRequestIsNotSupported() throws Exception {
+        try (DynamicFilteringDataCollectorOperatorCoordinator coordinator =
+                new DynamicFilteringDataCollectorOperatorCoordinator(
+                        new MockOperatorCoordinatorContext(new OperatorID(), 1), List.of())) {
+            assertThatThrownBy(
+                            () ->
+                                    coordinator
+                                            .handleCoordinationRequest(
+                                                    new ExternalCoordinationRequest("{}"))
+                                            .join())
+                    .cause()
+                    .isInstanceOfSatisfying(
+                            RestHandlerException.class,
+                            failure ->
+                                    assertThat(failure.getHttpResponseStatus())
+                                            .isEqualTo(HttpResponseStatus.NOT_FOUND));
+        }
+    }
 
     @Test
     void testRedistributeData() throws Exception {
