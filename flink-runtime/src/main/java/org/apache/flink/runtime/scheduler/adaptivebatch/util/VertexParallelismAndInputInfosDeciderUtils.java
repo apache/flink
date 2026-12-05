@@ -440,7 +440,41 @@ public class VertexParallelismAndInputInfosDeciderUtils {
                             computeSubpartitionSliceRanges(
                                     limit, subpartitionSlicesSize, subpartitionSlices));
         }
-        return Optional.of(subpartitionSliceRanges);
+        return Optional.of(
+                balanceSubpartitionSliceRanges(
+                        subpartitionSliceRanges,
+                        maxDataVolumePerTask,
+                        subpartitionSlicesSize,
+                        subpartitionSlices));
+    }
+
+    /**
+     * Returns the ranges for the smallest limit that keeps the parallelism, which minimizes the
+     * data volume of the largest task.
+     */
+    private static List<IndexRange> balanceSubpartitionSliceRanges(
+            List<IndexRange> subpartitionSliceRanges,
+            long limit,
+            int subpartitionSlicesSize,
+            Map<Integer, List<SubpartitionSlice>> subpartitionSlices) {
+        int parallelism = subpartitionSliceRanges.size();
+        if (parallelism <= 1) {
+            return subpartitionSliceRanges;
+        }
+        long balancedLimit =
+                BisectionSearchUtils.findMinLegalValue(
+                        value ->
+                                computeParallelism(
+                                                value, subpartitionSlicesSize, subpartitionSlices)
+                                        <= parallelism,
+                        0L,
+                        limit);
+        List<IndexRange> balancedSubpartitionSliceRanges =
+                computeSubpartitionSliceRanges(
+                        balancedLimit, subpartitionSlicesSize, subpartitionSlices);
+        // Holds because the parallelism never grows with the limit.
+        checkState(balancedSubpartitionSliceRanges.size() == parallelism);
+        return balancedSubpartitionSliceRanges;
     }
 
     private static Optional<List<IndexRange>>
