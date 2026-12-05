@@ -53,7 +53,22 @@ public final class SwarUtils {
     public static int asciiPrefix(byte[] bytes, int offset, int len) {
         int i = offset;
         final int end = offset + len;
-        while (end - i >= Long.BYTES && (readWord(bytes, i) & HIGH_BITS) == 0) {
+        // four words per test: any high bit in any of them stops the run
+        while (end - i >= 4 * Long.BYTES
+                && ((readWord(bytes, i)
+                                        | readWord(bytes, i + Long.BYTES)
+                                        | readWord(bytes, i + 2 * Long.BYTES)
+                                        | readWord(bytes, i + 3 * Long.BYTES))
+                                & HIGH_BITS)
+                        == 0) {
+            i += 4 * Long.BYTES;
+        }
+        while (end - i >= Long.BYTES) {
+            final long high = (long) LONG_VIEW_LE.get(bytes, i) & HIGH_BITS;
+            if (high != 0) {
+                // the lowest high bit is the first non-ASCII byte
+                return i - offset + (Long.numberOfTrailingZeros(high) >>> 3);
+            }
             i += Long.BYTES;
         }
         while (i < end && bytes[i] >= 0) {

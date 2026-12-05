@@ -33,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Tests for {@link SwarUtils}. */
 class SwarUtilsTest {
 
-    // Longer than two words, with a tail, so every byte is checked by the word and the tail loop.
-    private static final int LENGTH = 19;
+    // Longer than four words, one word and a tail, so every byte is checked by each loop.
+    private static final int LENGTH = 43;
 
     @Test
     void testIsAsciiOnAsciiRange() {
