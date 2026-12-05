@@ -143,6 +143,18 @@ class WindowAggregateTest(aggPhaseEnforcer: AggregatePhaseStrategy) extends Tabl
   }
 
   @TestTemplate
+  def testTumble_StddevOnRowtimeWithCDCSource(): Unit = {
+    assumeThat(isTwoPhase).isTrue
+    val sql =
+      """
+        |SELECT a, window_start, window_end, STDDEV_SAMP(d)
+        |FROM TABLE(TUMBLE(TABLE MyCDCTable, DESCRIPTOR(rowtime), INTERVAL '15' MINUTE))
+        |GROUP BY a, window_start, window_end
+      """.stripMargin
+    util.verifyRelPlan(sql, ExplainDetail.CHANGELOG_MODE)
+  }
+
+  @TestTemplate
   def testTumble_OnProctime(): Unit = {
     assumeThat(isTwoPhase).isTrue
     val sql =
