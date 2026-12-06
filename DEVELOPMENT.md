@@ -206,6 +206,27 @@ When switching back to newer Flink versions you may have to revert this change a
 This happens if you are using JDK 11 and compile to Java 8 with the `--release` option. This option is currently incompatible with our build setup.
 Go to "Settings" → "Build, Execution, Deployment" → "Compiler" → "Java Compiler" and uncheck the "Use '--release' option for cross-compilation (Java 9 and later)".
 
+#### Compilation fails with `exporting a package from system module ... is not allowed with --release`
+
+Recent versions of IntelliJ IDEA enable the `--release` cross-compilation flag by default, which
+can fail compilation on JDK 17 and JDK 21 with errors such as:
+
+```text
+java: exporting a package from system module java.management is not allowed with --release
+java: exporting a package from system module java.rmi is not allowed with --release
+java: exporting a package from system module java.security.jgss is not allowed with --release
+```
+
+Flink's `pom.xml` configures `--add-exports` flags for internal JVM packages (and disables
+`--release`), whereas `javac` rejects combining `--release` with `--add-exports` (JEP 247).
+
+To resolve this, choose one of the following options:
+
+1. Go to "Settings" → "Build, Execution, Deployment" → "Compiler" → "Java Compiler" and uncheck
+   "Use '--release' option for cross-compilation (Java 9 and later)".
+2. Alternatively, in "View" → "Tool Windows" → "Maven", activate the profiles matching your Project
+   SDK (for example, `java21` and `java21-target` when using JDK 21) and reload the Maven project.
+
 #### Examples fail with a `NoClassDefFoundError` for Flink classes.
 
 This happens if Flink dependencies are set to "provided", resulting in them not being available
