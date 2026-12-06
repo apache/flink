@@ -47,8 +47,6 @@ notes:
   - For a `DECIMAL` `x` and a `digits` below the scale of `x` that isn't a literal, such as a column, the result is wrong, such as `0.123` instead of `12.3` for `TRUNCATE(12.345, n)` with `n` `1`. Use a literal `digits`, or cast `x` to `DOUBLE`, which keeps about 15 significant digits.
   - A `DOUBLE` is cut from its shortest decimal form, so `TRUNCATE(0.7E0, 1)` is `0.7`. A `FLOAT` isn't, so `TRUNCATE(CAST(0.7 AS FLOAT), 1)` is `0.6` instead of `0.7`.
   - A `FLOAT` or `DOUBLE` that is `NaN`, infinite, or `1E20` or more in absolute value fails the job.
-  - A `TINYINT` or `SMALLINT` `x` fails. Cast it to `INT` first.
-
 see_also:
   - {name: CEIL, ref: mathematical/ceil}
   - {name: FLOOR, ref: mathematical/floor}
