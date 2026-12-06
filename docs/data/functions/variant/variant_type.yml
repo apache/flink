@@ -1,0 +1,89 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: VARIANT_TYPE
+summary: Returns how the top-level value of a `VARIANT` is stored, such as `OBJECT`, `ARRAY` or `TINYINT`.
+
+syntax:
+  sql: VARIANT_TYPE(variant_expr)
+  java: $("variantExpr").variantType()
+  python: col("variant_expr").variant_type()
+
+arguments:
+  - name: variant_expr
+    type: VARIANT
+    required: true
+
+returns:
+  description: The name of the type that `variant_expr` is stored as. One of `OBJECT`, `ARRAY`, `NULL` for a variant null, `BOOLEAN`, `TINYINT`, `SMALLINT`, `INT`, `BIGINT`, `FLOAT`, `DOUBLE`, `DECIMAL`, `STRING`, `DATE`, `TIME`, `TIMESTAMP`, `TIMESTAMP_LTZ`, `TIMESTAMP_NS`, `TIMESTAMP_LTZ_NS`, `BYTES` and `UUID`.
+  nulls: Returns NULL if `variant_expr` is NULL.
+  type: "`STRING`, NOT NULL if `variant_expr` is NOT NULL."
+
+notes:
+  - An integer keeps the size it's stored in, so the same number can give different names. `PARSE_JSON` stores an integer in as few bytes as it needs, so `17` gives `TINYINT`, while a cast of a `BIGINT` to `VARIANT` gives `BIGINT`.
+  - Only the top-level value counts. To check a nested value, select it first, such as `VARIANT_TYPE(v['items'])`.
+  - Fails for a `VARIANT` that can't be read, such as a value with a type that a later version of the Parquet Variant spec adds.
+
+see_also:
+  - {name: IS_VARIANT_NULL, ref: variant/is-variant-null}
+  - {name: JSON_TYPE, ref: json/json-type}
+  - {name: VARIANT subscript, ref: variant/variant-subscript}
+
+examples:
+  - title: Types of parsed values
+    description: Each value that `PARSE_JSON` returns is stored in a type that fits it. A JSON `null` gives the string `NULL`, while a NULL `doc` gives NULL.
+    sql: |
+      SELECT doc, VARIANT_TYPE(PARSE_JSON(doc)) AS `VARIANT_TYPE(PARSE_JSON(doc))`
+      FROM (VALUES ('{"a": 1}'), ('[1, 2]'), ('null'), ('true'), ('17'), ('300'), ('1.5'), ('1e10'), ('"text"'), (CAST(NULL AS STRING))) AS t(doc);
+    result: |
+      | doc      | VARIANT_TYPE(PARSE_JSON(doc)) |
+      |----------|-------------------------------|
+      | {"a": 1} | OBJECT                        |
+      | [1, 2]   | ARRAY                         |
+      | null     | NULL                          |
+      | true     | BOOLEAN                       |
+      | 17       | TINYINT                       |
+      | 300      | SMALLINT                      |
+      | 1.5      | DECIMAL                       |
+      | 1e10     | DOUBLE                        |
+      | "text"   | STRING                        |
+      | NULL     | NULL                          |
+
+  - title: Integers keep their stored size
+    description: The same number gives `TINYINT` from `PARSE_JSON` and `BIGINT` from a cast of a `BIGINT`.
+    sql: |
+      SELECT n,
+        VARIANT_TYPE(PARSE_JSON(CAST(n AS STRING))) AS `VARIANT_TYPE(PARSE_JSON(CAST(n AS STRING)))`,
+        VARIANT_TYPE(CAST(n AS VARIANT)) AS `VARIANT_TYPE(CAST(n AS VARIANT))`
+      FROM (VALUES (CAST(17 AS BIGINT))) AS t(n);
+    result: |
+      | n  | VARIANT_TYPE(PARSE_JSON(CAST(n AS STRING))) | VARIANT_TYPE(CAST(n AS VARIANT)) |
+      |----|---------------------------------------------|----------------------------------|
+      | 17 | TINYINT                                     | BIGINT                           |
+
+  - title: Types of nested values
+    description: Select a nested value first.
+    sql: |
+      SELECT doc,
+        VARIANT_TYPE(v['items']) AS `VARIANT_TYPE(v['items'])`,
+        VARIANT_TYPE(v['items'][1]['qty']) AS `VARIANT_TYPE(v['items'][1]['qty'])`
+      FROM (SELECT doc, PARSE_JSON(doc) AS v
+        FROM (VALUES ('{"items": [{"qty": 2.5}]}')) AS t(doc));
+    result: |
+      | doc                       | VARIANT_TYPE(v['items']) | VARIANT_TYPE(v['items'][1]['qty']) |
+      |---------------------------|--------------------------|------------------------------------|
+      | {"items": [{"qty": 2.5}]} | ARRAY                    | DECIMAL                            |
