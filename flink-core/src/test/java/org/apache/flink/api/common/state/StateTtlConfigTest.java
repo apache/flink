@@ -20,6 +20,7 @@ package org.apache.flink.api.common.state;
 import org.apache.flink.api.common.state.StateTtlConfig.CleanupStrategies;
 import org.apache.flink.api.common.state.StateTtlConfig.IncrementalCleanupStrategy;
 import org.apache.flink.api.common.state.StateTtlConfig.RocksdbCompactFilterCleanupStrategy;
+import org.apache.flink.util.InstantiationUtil;
 
 import org.junit.jupiter.api.Test;
 
@@ -72,6 +73,42 @@ class StateTtlConfigTest {
         assertThat(cleanupStrategies.inRocksdbCompactFilter()).isTrue();
         assertThat(incrementalCleanupStrategy.getCleanupSize()).isEqualTo(5);
         assertThat(incrementalCleanupStrategy.runCleanupForEveryRecord()).isFalse();
+    }
+
+    @Test
+    void testRocksdbCompactFilterCleanupWithoutPeriodicCompactionTime() throws Exception {
+        // the config is shipped to the tasks with Java serialization
+        RocksdbCompactFilterCleanupStrategy rocksdbCleanupStrategy =
+                InstantiationUtil.clone(
+                                StateTtlConfig.newBuilder(Duration.ofSeconds(1))
+                                        .cleanupInRocksdbCompactFilter(100)
+                                        .build())
+                        .getCleanupStrategies()
+                        .getRocksdbCompactFilterCleanupStrategy();
+
+        assertThat(rocksdbCleanupStrategy.getQueryTimeAfterNumEntries()).isEqualTo(100);
+        assertThat(rocksdbCleanupStrategy.isPeriodicCompactionTimeConfigured()).isFalse();
+        assertThat(rocksdbCleanupStrategy.getPeriodicCompactionTime())
+                .isEqualTo(Duration.ofDays(30));
+    }
+
+    @Test
+    void testRocksdbCompactFilterCleanupWithPeriodicCompactionTime() throws Exception {
+        for (Duration periodicCompactionTime :
+                Arrays.asList(Duration.ZERO, Duration.ofHours(1), Duration.ofDays(30))) {
+            RocksdbCompactFilterCleanupStrategy rocksdbCleanupStrategy =
+                    InstantiationUtil.clone(
+                                    StateTtlConfig.newBuilder(Duration.ofSeconds(1))
+                                            .cleanupInRocksdbCompactFilter(
+                                                    100, periodicCompactionTime)
+                                            .build())
+                            .getCleanupStrategies()
+                            .getRocksdbCompactFilterCleanupStrategy();
+
+            assertThat(rocksdbCleanupStrategy.isPeriodicCompactionTimeConfigured()).isTrue();
+            assertThat(rocksdbCleanupStrategy.getPeriodicCompactionTime())
+                    .isEqualTo(periodicCompactionTime);
+        }
     }
 
     @Test
