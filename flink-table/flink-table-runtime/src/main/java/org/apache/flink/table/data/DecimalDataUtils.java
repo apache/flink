@@ -92,17 +92,16 @@ public final class DecimalDataUtils {
         }
     }
 
-    // floor()/ceil() preserve precision, but set scale to 0.
-    // note that result may exceed the original precision.
+    // floor()/ceil() keep the input precision, as the inferred result type is DECIMAL(p, 0).
 
     public static DecimalData floor(DecimalData decimal) {
         BigDecimal bd = decimal.toBigDecimal().setScale(0, RoundingMode.FLOOR);
-        return fromBigDecimal(bd, bd.precision(), 0);
+        return fromBigDecimal(bd, decimal.precision(), 0);
     }
 
     public static DecimalData ceil(DecimalData decimal) {
         BigDecimal bd = decimal.toBigDecimal().setScale(0, RoundingMode.CEILING);
-        return fromBigDecimal(bd, bd.precision(), 0);
+        return fromBigDecimal(bd, decimal.precision(), 0);
     }
 
     public static DecimalData add(DecimalData v1, DecimalData v2, int precision, int scale) {
