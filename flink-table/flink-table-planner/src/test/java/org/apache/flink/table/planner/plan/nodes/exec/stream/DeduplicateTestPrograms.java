@@ -18,15 +18,18 @@
 
 package org.apache.flink.table.planner.plan.nodes.exec.stream;
 
+import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.test.program.SinkTestStep;
 import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
+import org.apache.flink.types.RowKind;
 
 import javax.annotation.Nullable;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 
 /** {@link TableTestProgram} definitions for testing the built-in DEDUPLICATE PTF. */
@@ -40,6 +43,10 @@ public class DeduplicateTestPrograms {
 
     private static final String[] CUSTOMER_UPSERT_SCHEMA = {
         "customer_id STRING PRIMARY KEY NOT ENFORCED", "city STRING", "lsn BIGINT"
+    };
+
+    private static final String[] PAGE_VIEWS_UPSERT_SCHEMA = {
+        "user_id STRING PRIMARY KEY NOT ENFORCED", "page STRING", "hits INT"
     };
 
     private static final String[] LABEL_UPSERT_SCHEMA = {
@@ -246,6 +253,301 @@ public class DeduplicateTestPrograms {
                             "INSERT INTO sink SELECT * FROM DEDUPLICATE("
                                     + "input => TABLE sessions PARTITION BY (device, user_id), "
                                     + "keep => 'last')")
+                    .build();
+
+    public static final TableTestProgram UPDATING_INPUT =
+            TableTestProgram.of(
+                            "deduplicate-updating-input",
+                            "with one live row per key, every change is forwarded whatever "
+                                    + "keep and sequence_by say, a key-only -D is emitted with the "
+                                    + "full row, a -D without state emits nothing, +U without "
+                                    + "state is a first record, and a consumer without a key "
+                                    + "gets -U")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("customers_cdc")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "city STRING",
+                                            "lsn BIGINT")
+                                    .addMode(ChangelogMode.upsert())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "c1", "Berlin", 100L),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c1", "Munich", 120L),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c1", "Hamburg", 110L),
+                                            Row.ofKind(RowKind.DELETE, "c1", null, null),
+                                            Row.ofKind(RowKind.DELETE, "c1", null, null),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c1", "Bremen", 115L))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "city STRING",
+                                            "lsn BIGINT")
+                                    .consumedValues(
+                                            "+I[c1, Berlin, 100]",
+                                            "+U[c1, Munich, 120]",
+                                            "+U[c1, Hamburg, 110]",
+                                            "-D[c1, Hamburg, 110]",
+                                            "+I[c1, Bremen, 115]")
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_first")
+                                    .addSchema("customer_id STRING", "city STRING", "lsn BIGINT")
+                                    .consumedValues(
+                                            "+I[c1, Berlin, 100]",
+                                            "-U[c1, Berlin, 100]",
+                                            "+U[c1, Munich, 120]",
+                                            "-U[c1, Munich, 120]",
+                                            "+U[c1, Hamburg, 110]",
+                                            "-D[c1, Hamburg, 110]",
+                                            "+I[c1, Bremen, 115]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE customers_cdc PARTITION BY customer_id, "
+                                    + "keep => 'last', "
+                                    + "sequence_by => DESCRIPTOR(lsn))")
+                    .runSql(
+                            "INSERT INTO sink_first SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE customers_cdc PARTITION BY customer_id, "
+                                    + "keep => 'first')")
+                    .build();
+
+    public static final TableTestProgram RETRACT_INPUT =
+            TableTestProgram.of(
+                            "deduplicate-retract-input",
+                            "on retract input partitioned by its upsert key, the planner drops "
+                                    + "the -U before the PTF, so every change is forwarded as is")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("customers_cdc")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "city STRING")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "c1", "Berlin"),
+                                            Row.ofKind(RowKind.UPDATE_BEFORE, "c1", "Berlin"),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c1", "Munich"),
+                                            Row.ofKind(RowKind.DELETE, "c1", "Munich"))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "city STRING")
+                                    .consumedValues(
+                                            "+I[c1, Berlin]", "+U[c1, Munich]", "-D[c1, Munich]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE customers_cdc PARTITION BY customer_id, "
+                                    + "keep => 'last')")
+                    .build();
+
+    public static final TableTestProgram LIVE_ROWS =
+            TableTestProgram.of(
+                            "deduplicate-live-rows",
+                            "with several live rows per key, a retraction of the kept row falls "
+                                    + "back to the next live row, and of the last row emits -D; "
+                                    + "with 'first', a row keeps the arrival of its earliest copy; "
+                                    + "a retraction of one copy or of an unknown row emits nothing; "
+                                    + "a -U of an aggregate input is retracted as -D; with "
+                                    + "sequence_by, the fallback goes to the best remaining row; "
+                                    + "with an upsert key that contains PARTITION BY, a retraction "
+                                    + "is matched by that key")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "balance INT")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.DELETE, "c3", "a9", 90),
+                                            Row.ofKind(RowKind.INSERT, "c1", "a1", 10),
+                                            Row.ofKind(RowKind.INSERT, "c1", "a2", 20),
+                                            Row.ofKind(RowKind.INSERT, "c2", "a3", 30),
+                                            Row.ofKind(RowKind.DELETE, "c1", "a2", 20),
+                                            Row.ofKind(RowKind.UPDATE_BEFORE, "c1", "a1", 10),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c1", "a1", 15),
+                                            Row.ofKind(RowKind.DELETE, "c2", "a3", 30))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("visits")
+                                    .addSchema("user_id STRING", "page STRING")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "u1", "B"),
+                                            Row.ofKind(RowKind.INSERT, "u1", "A"),
+                                            Row.ofKind(RowKind.INSERT, "u1", "C"),
+                                            Row.ofKind(RowKind.INSERT, "u1", "A"),
+                                            Row.ofKind(RowKind.DELETE, "u1", "B"),
+                                            Row.ofKind(RowKind.DELETE, "u1", "A"))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "account_id STRING",
+                                            "balance INT")
+                                    .consumedValues(
+                                            "+I[c1, a1, 10]",
+                                            "+U[c1, a2, 20]",
+                                            "+I[c2, a3, 30]",
+                                            "+U[c1, a1, 10]",
+                                            "-D[c1, a1, 10]",
+                                            "+I[c1, a1, 15]",
+                                            "-D[c2, a3, 30]")
+                                    .build())
+                    .setupTableSink(
+                            upsertSink(
+                                    "first_visits",
+                                    USER_EVENTS_UPSERT_SCHEMA,
+                                    "+I[u1, B]",
+                                    "+U[u1, A]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("clicks")
+                                    .addSchema("user_id STRING", "page STRING")
+                                    .producedValues(Row.of("u1", "A"), Row.of("u1", "A"))
+                                    .build())
+                    .setupSql(
+                            "CREATE VIEW page_counts AS SELECT user_id, page, COUNT(*) AS cnt "
+                                    + "FROM clicks GROUP BY user_id, page")
+                    .setupTableSink(
+                            upsertSink(
+                                    "last_page_counts",
+                                    new String[] {
+                                        "user_id STRING PRIMARY KEY NOT ENFORCED",
+                                        "page STRING",
+                                        "cnt BIGINT"
+                                    },
+                                    "+I[u1, A, 1]",
+                                    "-D[u1, A, 1]",
+                                    "+I[u1, A, 2]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("opened_accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "opened_at TIME")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(
+                                                    RowKind.INSERT,
+                                                    "c1",
+                                                    "a1",
+                                                    LocalTime.of(10, 0)),
+                                            Row.ofKind(
+                                                    RowKind.INSERT,
+                                                    "c1",
+                                                    "a2",
+                                                    LocalTime.of(11, 0)),
+                                            Row.ofKind(
+                                                    RowKind.INSERT, "c1", "a3", LocalTime.of(9, 0)),
+                                            Row.ofKind(
+                                                    RowKind.DELETE,
+                                                    "c1",
+                                                    "a2",
+                                                    LocalTime.of(11, 0)))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("latest_opened_accounts")
+                                    .addSchema(
+                                            "customer_id STRING",
+                                            "account_id STRING",
+                                            "opened_at TIME")
+                                    .consumedValues(
+                                            "+I[c1, a1, 10:00]",
+                                            "-U[c1, a1, 10:00]",
+                                            "+U[c1, a2, 11:00]",
+                                            "-U[c1, a2, 11:00]",
+                                            "+U[c1, a1, 10:00]")
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("customers_cdc")
+                                    .addSchema(
+                                            "customer_id STRING PRIMARY KEY NOT ENFORCED",
+                                            "city STRING")
+                                    .addMode(ChangelogMode.upsert())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "c1", "Berlin"),
+                                            Row.ofKind(RowKind.INSERT, "c2", "Berlin"),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, "c2", "Munich"),
+                                            Row.ofKind(RowKind.DELETE, "c1", null))
+                                    .build())
+                    .setupTableSink(
+                            upsertSink(
+                                    "last_customer_per_city",
+                                    new String[] {
+                                        "city STRING PRIMARY KEY NOT ENFORCED", "customer_id STRING"
+                                    },
+                                    "+I[Berlin, c1]",
+                                    "+U[Berlin, c2]",
+                                    "+U[Berlin, c1]",
+                                    "+I[Munich, c2]",
+                                    "-D[Berlin, c1]"))
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("page_views")
+                                    .addSchema(
+                                            "user_id STRING",
+                                            "page STRING",
+                                            "hits INT",
+                                            "PRIMARY KEY (user_id, page) NOT ENFORCED")
+                                    .addMode(ChangelogMode.all())
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, "u1", "A", 4),
+                                            Row.ofKind(RowKind.INSERT, "u1", "B", 5),
+                                            Row.ofKind(RowKind.INSERT, "u1", "C", 2),
+                                            Row.ofKind(RowKind.DELETE, "u1", "C", 999),
+                                            Row.ofKind(RowKind.DELETE, "u1", "B", 999))
+                                    .build())
+                    .setupTableSink(
+                            upsertSink(
+                                    "last_page_views",
+                                    PAGE_VIEWS_UPSERT_SCHEMA,
+                                    "+I[u1, A, 4]",
+                                    "+U[u1, B, 5]",
+                                    "+U[u1, C, 2]",
+                                    "+U[u1, B, 5]",
+                                    "+U[u1, A, 4]"))
+                    .setupTableSink(
+                            upsertSink(
+                                    "most_page_views",
+                                    PAGE_VIEWS_UPSERT_SCHEMA,
+                                    "+I[u1, A, 4]",
+                                    "+U[u1, B, 5]",
+                                    "+U[u1, A, 4]"))
+                    .runSql(
+                            "INSERT INTO last_page_views SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_views PARTITION BY user_id, "
+                                    + "keep => 'last')")
+                    .runSql(
+                            "INSERT INTO most_page_views SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_views PARTITION BY user_id, "
+                                    + "keep => 'last', "
+                                    + "sequence_by => DESCRIPTOR(hits))")
+                    .runSql(
+                            "INSERT INTO last_customer_per_city SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE customers_cdc PARTITION BY city, "
+                                    + "keep => 'last')")
+                    .runSql(
+                            "INSERT INTO latest_opened_accounts SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE opened_accounts PARTITION BY customer_id, "
+                                    + "keep => 'last', "
+                                    + "sequence_by => DESCRIPTOR(opened_at))")
+                    .runSql(
+                            "INSERT INTO sink SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE accounts PARTITION BY customer_id, "
+                                    + "keep => 'last')")
+                    .runSql(
+                            "INSERT INTO last_page_counts SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE page_counts PARTITION BY user_id, "
+                                    + "keep => 'last')")
+                    .runSql(
+                            "INSERT INTO first_visits SELECT * FROM DEDUPLICATE("
+                                    + "input => TABLE visits PARTITION BY user_id, "
+                                    + "keep => 'first')")
                     .build();
 
     public static final TableTestProgram SEQUENCE_BY =

@@ -1,0 +1,170 @@
+{
+  "flinkVersion" : "2.5",
+  "nodes" : [ {
+    "id" : 17,
+    "type" : "stream-exec-table-source-scan_2",
+    "scanTableSource" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`page_hits`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "user_id",
+              "dataType" : "VARCHAR(2147483647) NOT NULL"
+            }, {
+              "name" : "page",
+              "dataType" : "VARCHAR(2147483647) NOT NULL"
+            }, {
+              "name" : "hits",
+              "dataType" : "INT"
+            } ],
+            "primaryKey" : {
+              "name" : "PK_user_id_page",
+              "type" : "PRIMARY_KEY",
+              "columns" : [ "user_id", "page" ]
+            }
+          }
+        }
+      }
+    },
+    "outputType" : "ROW<`user_id` VARCHAR(2147483647) NOT NULL, `page` VARCHAR(2147483647) NOT NULL, `hits` INT>",
+    "description" : "TableSourceScan(table=[[default_catalog, default_database, page_hits]], fields=[user_id, page, hits])"
+  }, {
+    "id" : 18,
+    "type" : "stream-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`user_id` VARCHAR(2147483647) NOT NULL, `page` VARCHAR(2147483647) NOT NULL, `hits` INT>",
+    "description" : "Exchange(distribution=[hash[user_id]])"
+  }, {
+    "id" : 19,
+    "type" : "stream-exec-process-table-function_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`user_id` VARCHAR(2147483647) NOT NULL, `page` VARCHAR(2147483647) NOT NULL, `hits` INT>",
+    "description" : "ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DESCRIPTOR(_UTF-16LE'hits'), DEFAULT(), DEFAULT(), DEFAULT())], uid=[DEDUPLICATE], select=[user_id,page,hits], rowType=[RecordType(VARCHAR(2147483647) user_id, VARCHAR(2147483647) page, INTEGER hits)])",
+    "uid" : "DEDUPLICATE",
+    "functionCall" : {
+      "kind" : "CALL",
+      "internalName" : "$DEDUPLICATE$1",
+      "operands" : [ {
+        "kind" : "TABLE_ARG_CALL",
+        "inputIndex" : 0,
+        "partitionKeys" : [ 0 ],
+        "type" : "ROW<`user_id` VARCHAR(2147483647) NOT NULL, `page` VARCHAR(2147483647) NOT NULL, `hits` INT> NOT NULL"
+      }, {
+        "kind" : "LITERAL",
+        "value" : "last",
+        "type" : "CHAR(4) NOT NULL"
+      }, {
+        "kind" : "CALL",
+        "internalName" : "$DESCRIPTOR$1",
+        "operands" : [ {
+          "kind" : "LITERAL",
+          "value" : "hits",
+          "type" : "CHAR(4) NOT NULL"
+        } ],
+        "type" : "DESCRIPTOR NOT NULL"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
+        "type" : "INTERVAL SECOND(6)"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
+        "type" : "DESCRIPTOR"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
+        "type" : "VARCHAR(2147483647)"
+      } ],
+      "type" : "ROW<`user_id` VARCHAR(2147483647) NOT NULL, `page` VARCHAR(2147483647) NOT NULL, `hits` INT> NOT NULL"
+    },
+    "inputChangelogModes" : [ [ "INSERT", "UPDATE_BEFORE", "UPDATE_AFTER", "DELETE" ] ],
+    "outputChangelogMode" : [ "INSERT", "UPDATE_AFTER", "DELETE" ],
+    "inputUpsertKeys" : [ [ [ 0, 1 ] ] ]
+  }, {
+    "id" : 20,
+    "type" : "stream-exec-sink_2",
+    "configuration" : {
+      "table.exec.sink.keyed-shuffle" : "AUTO",
+      "table.exec.sink.not-null-enforcer" : "ERROR",
+      "table.exec.sink.rowtime-inserter" : "ENABLED",
+      "table.exec.sink.type-length-enforcer" : "IGNORE",
+      "table.exec.sink.upsert-materialize" : "AUTO"
+    },
+    "dynamicTableSink" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`sink`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "user_id",
+              "dataType" : "VARCHAR(2147483647) NOT NULL"
+            }, {
+              "name" : "page",
+              "dataType" : "VARCHAR(2147483647)"
+            }, {
+              "name" : "hits",
+              "dataType" : "INT"
+            } ],
+            "primaryKey" : {
+              "name" : "PK_user_id",
+              "type" : "PRIMARY_KEY",
+              "columns" : [ "user_id" ]
+            }
+          }
+        }
+      }
+    },
+    "inputChangelogMode" : [ "INSERT", "UPDATE_AFTER", "DELETE" ],
+    "upsertMaterializeStrategy" : "VALUE",
+    "inputUpsertKey" : [ 0 ],
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`user_id` VARCHAR(2147483647) NOT NULL, `page` VARCHAR(2147483647) NOT NULL, `hits` INT>",
+    "description" : "Sink(table=[default_catalog.default_database.sink], fields=[user_id, page, hits])"
+  } ],
+  "edges" : [ {
+    "source" : 17,
+    "target" : 18,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 18,
+    "target" : 19,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 19,
+    "target" : 20,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  } ]
+}

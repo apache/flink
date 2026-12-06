@@ -29,7 +29,9 @@ import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.runtime.keyselector.RowDataKeySelector;
+import org.apache.flink.types.RowKind;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -46,6 +48,12 @@ class DeduplicateHarnessTest {
 
     private static final Function<RowData, String> PAYMENT =
             row -> row.getString(0) + ", " + row.getInt(1);
+
+    private static final Function<RowData, String> VISIT =
+            row -> row.getString(0) + ", " + row.getString(1);
+
+    private static final Function<RowData, String> PAGE_HIT =
+            row -> row.getString(0) + ", " + row.getString(1) + ", " + row.getInt(2);
 
     @ParameterizedTest(name = "keep={0}")
     @ValueSource(strings = {"first", "last"})
@@ -64,6 +72,63 @@ class DeduplicateHarnessTest {
             }
 
             assertThat(output).containsExactly("+I[p1, 50]@10:00", "+I[p1, 50]@10:20");
+        }
+    }
+
+    @Test
+    void testRetractKeepsCurrentRowWhileKeyIsActive() throws Exception {
+        try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
+                createHarness(
+                        "SELECT * FROM DEDUPLICATE("
+                                + "input => TABLE visits PARTITION BY user_id, "
+                                + "keep => 'first', "
+                                + "state_ttl => INTERVAL '1' HOUR)")) {
+            final List<String> output = new ArrayList<>();
+            output.addAll(process(harness, "10:00", VISIT, visit(RowKind.INSERT, "a1")));
+            output.addAll(process(harness, "10:40", VISIT, visit(RowKind.INSERT, "a2")));
+            // the live row of a1 expired at 11:00, but a1 stays the current row
+            output.addAll(process(harness, "11:10", VISIT, visit(RowKind.INSERT, "a3")));
+            output.addAll(process(harness, "11:20", VISIT, visit(RowKind.DELETE, "a1")));
+            // the live row of a2 expired at 11:40, but a delete of the current row still retracts
+            // it
+            output.addAll(process(harness, "12:00", VISIT, visit(RowKind.DELETE, "a2")));
+            // every record of the key keeps the current row alive, also the ones that do not change
+            // it
+            output.addAll(process(harness, "12:05", VISIT, visit(RowKind.INSERT, "a4")));
+            output.addAll(process(harness, "12:40", VISIT, visit(RowKind.DELETE, "a4")));
+            output.addAll(process(harness, "13:30", VISIT, visit(RowKind.INSERT, "a5")));
+            output.addAll(process(harness, "13:35", VISIT, visit(RowKind.DELETE, "a3")));
+
+            assertThat(output)
+                    .containsExactly(
+                            "+I[u1, a1]@10:00",
+                            "-U[u1, a1]@11:20",
+                            "+U[u1, a2]@11:20",
+                            "-U[u1, a2]@12:00",
+                            "+U[u1, a3]@12:00",
+                            "-U[u1, a3]@13:35",
+                            "+U[u1, a5]@13:35");
+        }
+    }
+
+    @Test
+    void testRetractByUpsertKeyAfterLiveRowExpired() throws Exception {
+        try (KeyedMultiInputStreamOperatorTestHarness<RowData, ?> harness =
+                createHarness(
+                        "SELECT * FROM DEDUPLICATE("
+                                + "input => TABLE page_hits PARTITION BY user_id, "
+                                + "keep => 'first', "
+                                + "state_ttl => INTERVAL '1' HOUR)")) {
+            final List<String> output = new ArrayList<>();
+            output.addAll(process(harness, "10:00", PAGE_HIT, pageHit(RowKind.INSERT, "A", 1)));
+            output.addAll(process(harness, "10:30", PAGE_HIT, pageHit(RowKind.INSERT, "B", 2)));
+            output.addAll(process(harness, "10:50", PAGE_HIT, pageHit(RowKind.INSERT, "C", 3)));
+            // the live row of A expired at 11:00; its delete is matched by the key, not by hits
+            output.addAll(process(harness, "11:10", PAGE_HIT, pageHit(RowKind.DELETE, "A", 99)));
+
+            assertThat(output)
+                    .containsExactly(
+                            "+I[u1, A, 1]@10:00", "-U[u1, A, 1]@11:10", "+U[u1, B, 2]@11:10");
         }
     }
 
@@ -91,6 +156,16 @@ class DeduplicateHarnessTest {
         return GenericRowData.of(StringData.fromString("p1"), amount);
     }
 
+    private static RowData pageHit(final RowKind kind, final String page, final int hits) {
+        return GenericRowData.ofKind(
+                kind, StringData.fromString("u1"), StringData.fromString(page), hits);
+    }
+
+    private static RowData visit(final RowKind kind, final String page) {
+        return GenericRowData.ofKind(
+                kind, StringData.fromString("u1"), StringData.fromString(page));
+    }
+
     private static KeyedMultiInputStreamOperatorTestHarness<RowData, ?> createHarness(
             final String query) throws Exception {
         final StreamTableEnvironment tEnv =
@@ -98,6 +173,13 @@ class DeduplicateHarnessTest {
         tEnv.executeSql(
                 "CREATE TABLE payments (payment_id STRING, amount INT) "
                         + "WITH ('connector' = 'values')");
+        tEnv.executeSql(
+                "CREATE TABLE visits (user_id STRING, page STRING) "
+                        + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UB,UA,D')");
+        tEnv.executeSql(
+                "CREATE TABLE page_hits (user_id STRING, page STRING, hits INT, "
+                        + "PRIMARY KEY (user_id, page) NOT ENFORCED) "
+                        + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UB,UA,D')");
         final KeyedMultipleInputTransformation<?> transformation =
                 findPtf(tEnv.toChangelogStream(tEnv.sqlQuery(query)).getTransformation())
                         .orElseThrow(() -> new AssertionError("No PTF transformation found."));
