@@ -26,6 +26,7 @@ import javax.annotation.Nullable;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 
 import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,6 +146,15 @@ public class BufferBuilderTestUtils {
         for (int i = 0; i < numLongs; i++) {
             assertThat(bb.getLong()).isEqualTo(nextValue++);
         }
+    }
+
+    /** Wraps a copy of {@code bytes[from, to)} into a data buffer. */
+    public static Buffer buildBuffer(byte[] bytes, int from, int to) {
+        return new NetworkBuffer(
+                MemorySegmentFactory.wrap(Arrays.copyOfRange(bytes, from, to)),
+                FreeingBufferRecycler.INSTANCE,
+                Buffer.DataType.DATA_BUFFER,
+                to - from);
     }
 
     public static Buffer buildSomeBuffer() {
