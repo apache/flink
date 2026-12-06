@@ -34,11 +34,11 @@ under the License.
 	<properties>
 		<!-- If updating these dependency versions, please also update the corresponding links -->
 		<!-- in the GCS file system documentation. -->
-		<fs.gs.sdk.version>2.68.0</fs.gs.sdk.version>
-		<fs.gs.connector.version>hadoop3-2.2.18</fs.gs.connector.version>
-		<fs.gs.cloud.nio.version>0.128.7</fs.gs.cloud.nio.version>
+		<fs.gs.sdk.version>2.79.0</fs.gs.sdk.version>
+		<fs.gs.connector.version>3.1.23</fs.gs.connector.version>
+		<fs.gs.cloud.nio.version>0.143.0</fs.gs.cloud.nio.version>
 		<!-- Set this to the highest version of grpc artifacts from gcs-connector and google-cloud-storage -->
-		<fs.gs.grpc.version>1.81.0</fs.gs.grpc.version>
+		<fs.gs.grpc.version>1.85.1</fs.gs.grpc.version>
 	</properties>
 
 	<dependencies>
@@ -164,6 +164,27 @@ under the License.
 					<groupId>org.codehaus.mojo</groupId>
 					<artifactId>animal-sniffer-annotations</artifactId>
 				</exclusion>
+				<exclusion>
+					<groupId>org.checkerframework</groupId>
+					<artifactId>checker-qual</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>com.google.j2objc</groupId>
+					<artifactId>j2objc-annotations</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>com.google.guava</groupId>
+					<artifactId>failureaccess</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>org.jspecify</groupId>
+					<artifactId>jspecify</artifactId>
+				</exclusion>
+				<!-- gcsio declares grpc-testing (and through it junit and hamcrest) in compile scope -->
+				<exclusion>
+					<groupId>io.grpc</groupId>
+					<artifactId>grpc-testing</artifactId>
+				</exclusion>
 				<!-- exclude dependency because of its GPLv2 license, see https://github.com/apache/flink/pull/15599#issuecomment-850241316 -->
 				<exclusion>
 					<groupId>javax.annotation</groupId>
@@ -201,6 +222,15 @@ under the License.
 						<artifactId>slf4j-reload4j</artifactId>
 					</exclusion>
 				</exclusions>
+			</dependency>
+
+			<!-- gcsio also depends on google-cloud-storage-control, which is released together with google-cloud-storage -->
+			<dependency>
+				<groupId>com.google.cloud</groupId>
+				<artifactId>google-cloud-storage-bom</artifactId>
+				<version>${fs.gs.sdk.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
 			</dependency>
 
 			<!-- Force grpc dependencies to the same version -->
