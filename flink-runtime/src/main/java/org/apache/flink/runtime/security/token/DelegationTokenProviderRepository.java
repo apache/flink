@@ -23,6 +23,7 @@ import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.core.plugin.PluginManager;
+import org.apache.flink.core.security.token.DelegationTokenManagerCallback;
 import org.apache.flink.core.security.token.DelegationTokenProvider;
 import org.apache.flink.util.FlinkRuntimeException;
 
@@ -58,12 +59,21 @@ public class DelegationTokenProviderRepository {
 
     @Nullable private final PluginManager pluginManager;
 
+    private final DelegationTokenManagerCallback callback;
+
     @VisibleForTesting final Map<String, DelegationTokenProvider> delegationTokenProviders;
 
+    /**
+     * @param callback handed to every provider when it is initialized, a provider uses it to ask
+     *     for an obtain outside of the schedule
+     */
     public DelegationTokenProviderRepository(
-            Configuration configuration, @Nullable PluginManager pluginManager) {
+            Configuration configuration,
+            @Nullable PluginManager pluginManager,
+            DelegationTokenManagerCallback callback) {
         this.configuration = checkNotNull(configuration, "Flink configuration must not be null");
         this.pluginManager = pluginManager;
+        this.callback = checkNotNull(callback, "Callback must not be null");
         this.delegationTokenProviders = loadProviders();
         Set<String> warnings = new HashSet<>();
         checkSamePrefixedProviders(delegationTokenProviders, warnings);
@@ -80,7 +90,7 @@ public class DelegationTokenProviderRepository {
                 (provider) -> {
                     try {
                         if (isProviderEnabled(configuration, provider.serviceName())) {
-                            provider.init(configuration);
+                            provider.init(configuration, callback);
                             LOG.info(
                                     "Delegation token provider {} loaded and initialized",
                                     provider.serviceName());
