@@ -27,10 +27,11 @@ import org.apache.flink.table.planner.plan.utils.WindowUtil.checkEmitConfigurati
 import org.apache.flink.table.planner.utils.ShortcutUtils.{unwrapTableConfig, unwrapTypeFactory}
 import org.apache.flink.table.runtime.groupwindow.NamedWindowProperty
 
-import org.apache.calcite.plan.{RelOptCluster, RelTraitSet}
+import org.apache.calcite.plan.{RelOptCluster, RelOptCost, RelOptPlanner, RelTraitSet}
 import org.apache.calcite.rel.`type`.RelDataType
 import org.apache.calcite.rel.{RelNode, RelWriter}
 import org.apache.calcite.rel.core.AggregateCall
+import org.apache.calcite.rel.metadata.RelMetadataQuery
 
 import java.util
 
@@ -109,6 +110,15 @@ class StreamPhysicalWindowAggregate(
       windowing,
       namedWindowProperties
     )
+  }
+
+  override def computeSelfCost(planner: RelOptPlanner, mq: RelMetadataQuery): RelOptCost = {
+    // can't be translated, so the cost model must never prefer it over the pulled-up plan
+    if (windowing.isInstanceOf[WindowAttachedWindowingStrategy] && windowing.isProctime) {
+      planner.getCostFactory.makeInfiniteCost()
+    } else {
+      super.computeSelfCost(planner, mq)
+    }
   }
 
   override def translateToExecNode(): ExecNode[_] = {
