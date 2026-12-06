@@ -86,6 +86,12 @@ abstract class RescaleTimelineITCaseBase {
                                 .setNumberTaskManagers(NUMBER_TASK_MANAGERS)
                                 .build());
         miniClusterResource.before();
+        // A young GC stops every thread of this JVM, including both TaskManagers, and on a busy
+        // CI machine it can last most of the 50ms submission stabilization timeout. The second
+        // TaskManager then offers its slots too late, the job starts with fewer slots and an
+        // extra rescale breaks the expected history. Collecting garbage here, before the test
+        // submits its job, keeps young GCs out of that window.
+        System.gc();
     }
 
     @AfterEach
