@@ -529,7 +529,7 @@ Calc(select=[c, w0$o0 AS cnt1, CASE((w0$o0 > 0), w0$o1, null:INTEGER) AS cnt2])
   <TestCase name="testTemporalJoinWithWatermarks">
     <Resource name="sql">
       <![CDATA[
-SELECT count(o.amount) OVER (PARTITION BY o.product_id) AS amount_count
+SELECT count(o.amount) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS amount_count
 FROM orders AS o
 LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
 ON o.product_id = p.product_id
@@ -537,7 +537,7 @@ ON o.product_id = p.product_id
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(amount_count=[COUNT($1) OVER (PARTITION BY $0)])
+LogicalProject(amount_count=[COUNT($1) OVER (PARTITION BY $0 ORDER BY $2 NULLS FIRST)])
 +- LogicalCorrelate(correlation=[$cor0], joinType=[left], requiredColumns=[{0, 2}])
    :- LogicalWatermarkAssigner(rowtime=[order_ts], watermark=[-($2, 5000:INTERVAL SECOND)])
    :  +- LogicalTableScan(table=[[default_catalog, default_database, orders]])
@@ -551,7 +551,7 @@ LogicalProject(amount_count=[COUNT($1) OVER (PARTITION BY $0)])
     <Resource name="optimized exec plan">
       <![CDATA[
 Calc(select=[w0$o0 AS $0])
-+- OverAggregate(partitionBy=[product_id], orderBy=[], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts, COUNT(amount) AS w0$o0])
++- OverAggregate(partitionBy=[product_id], orderBy=[order_ts ASC], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts, COUNT(amount) AS w0$o0])
    +- Exchange(distribution=[hash[product_id]])
       +- Calc(select=[product_id, amount, order_ts, product_id0, record_ts, CAST(mod_record_ts AS TIMESTAMP(3)) AS mod_record_ts])
          +- TemporalJoin(joinType=[LeftOuterJoin], where=[((product_id = product_id0) AND __TEMPORAL_JOIN_CONDITION(order_ts, mod_record_ts, __TEMPORAL_JOIN_CONDITION_PRIMARY_KEY(product_id0), __TEMPORAL_JOIN_LEFT_KEY(product_id), __TEMPORAL_JOIN_RIGHT_KEY(product_id0)))], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts])
@@ -568,9 +568,9 @@ Calc(select=[w0$o0 AS $0])
   <TestCase name="testTemporalJoinWithWatermarksMix">
     <Resource name="sql">
       <![CDATA[
-SELECT first_value(o.order_ts) OVER (PARTITION BY o.product_id) AS first_order_ts,
-       min(o.order_ts) OVER (PARTITION BY o.product_id) AS min_order_ts,
-       max(o.amount) OVER (PARTITION BY o.product_id) AS max_amount
+SELECT first_value(o.order_ts) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS first_order_ts,
+       min(o.order_ts) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS min_order_ts,
+       max(o.amount) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS max_amount
 FROM orders AS o
 LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
 ON o.product_id = p.product_id
@@ -578,7 +578,7 @@ ON o.product_id = p.product_id
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(first_order_ts=[FIRST_VALUE($2) OVER (PARTITION BY $0)], min_order_ts=[MIN($2) OVER (PARTITION BY $0)], max_amount=[MAX($1) OVER (PARTITION BY $0)])
+LogicalProject(first_order_ts=[FIRST_VALUE($2) OVER (PARTITION BY $0 ORDER BY $2 NULLS FIRST)], min_order_ts=[MIN($2) OVER (PARTITION BY $0 ORDER BY $2 NULLS FIRST)], max_amount=[MAX($1) OVER (PARTITION BY $0 ORDER BY $2 NULLS FIRST)])
 +- LogicalCorrelate(correlation=[$cor0], joinType=[left], requiredColumns=[{0, 2}])
    :- LogicalWatermarkAssigner(rowtime=[order_ts], watermark=[-($2, 5000:INTERVAL SECOND)])
    :  +- LogicalTableScan(table=[[default_catalog, default_database, orders]])
@@ -592,7 +592,7 @@ LogicalProject(first_order_ts=[FIRST_VALUE($2) OVER (PARTITION BY $0)], min_orde
     <Resource name="optimized exec plan">
       <![CDATA[
 Calc(select=[w0$o0 AS $0, w0$o1 AS $1, w0$o2 AS $2])
-+- OverAggregate(partitionBy=[product_id], orderBy=[], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts, FIRST_VALUE(order_ts) AS w0$o0, MIN(order_ts) AS w0$o1, MAX(amount) AS w0$o2])
++- OverAggregate(partitionBy=[product_id], orderBy=[order_ts ASC], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts, FIRST_VALUE(order_ts) AS w0$o0, MIN(order_ts) AS w0$o1, MAX(amount) AS w0$o2])
    +- Exchange(distribution=[hash[product_id]])
       +- Calc(select=[product_id, amount, order_ts, product_id0, record_ts, CAST(mod_record_ts AS TIMESTAMP(3)) AS mod_record_ts])
          +- TemporalJoin(joinType=[LeftOuterJoin], where=[((product_id = product_id0) AND __TEMPORAL_JOIN_CONDITION(order_ts, mod_record_ts, __TEMPORAL_JOIN_CONDITION_PRIMARY_KEY(product_id0), __TEMPORAL_JOIN_LEFT_KEY(product_id), __TEMPORAL_JOIN_RIGHT_KEY(product_id0)))], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts])
@@ -649,7 +649,7 @@ Calc(select=[w0$o0 AS $0, w0$o1 AS $1])
   <TestCase name="testTemporalJoinWithWatermarksWithMaterializedTimeArg">
     <Resource name="sql">
       <![CDATA[
-SELECT count(o.order_ts) OVER (PARTITION BY o.product_id) AS total_order_ts
+SELECT count(o.order_ts) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS total_order_ts
 FROM orders AS o
 LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
 ON o.product_id = p.product_id
@@ -657,7 +657,7 @@ ON o.product_id = p.product_id
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(total_order_ts=[COUNT($2) OVER (PARTITION BY $0)])
+LogicalProject(total_order_ts=[COUNT($2) OVER (PARTITION BY $0 ORDER BY $2 NULLS FIRST)])
 +- LogicalCorrelate(correlation=[$cor0], joinType=[left], requiredColumns=[{0, 2}])
    :- LogicalWatermarkAssigner(rowtime=[order_ts], watermark=[-($2, 5000:INTERVAL SECOND)])
    :  +- LogicalTableScan(table=[[default_catalog, default_database, orders]])
@@ -671,7 +671,7 @@ LogicalProject(total_order_ts=[COUNT($2) OVER (PARTITION BY $0)])
     <Resource name="optimized exec plan">
       <![CDATA[
 Calc(select=[w0$o0 AS $0])
-+- OverAggregate(partitionBy=[product_id], orderBy=[], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts, COUNT(order_ts) AS w0$o0])
++- OverAggregate(partitionBy=[product_id], orderBy=[order_ts ASC], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts, COUNT(order_ts) AS w0$o0])
    +- Exchange(distribution=[hash[product_id]])
       +- Calc(select=[product_id, amount, order_ts, product_id0, record_ts, CAST(mod_record_ts AS TIMESTAMP(3)) AS mod_record_ts])
          +- TemporalJoin(joinType=[LeftOuterJoin], where=[((product_id = product_id0) AND __TEMPORAL_JOIN_CONDITION(order_ts, mod_record_ts, __TEMPORAL_JOIN_CONDITION_PRIMARY_KEY(product_id0), __TEMPORAL_JOIN_LEFT_KEY(product_id), __TEMPORAL_JOIN_RIGHT_KEY(product_id0)))], select=[product_id, amount, order_ts, product_id0, record_ts, mod_record_ts])
@@ -732,29 +732,6 @@ Calc(select=[c, w0$o0 AS $1])
    +- Exchange(distribution=[hash[b]])
       +- Calc(select=[a, b, c, proctime])
          +- DataStreamScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, proctime, rowtime])
-]]>
-    </Resource>
-  </TestCase>
-  <TestCase name="testWithoutOrderByClause">
-    <Resource name="sql">
-      <![CDATA[
-SELECT c,
-    COUNT(a) OVER (PARTITION BY c) AS cnt1
-FROM MyTable
-      ]]>
-    </Resource>
-    <Resource name="ast">
-      <![CDATA[
-LogicalProject(c=[$2], cnt1=[COUNT($0) OVER (PARTITION BY $2)])
-+- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
-]]>
-    </Resource>
-    <Resource name="optimized exec plan">
-      <![CDATA[
-Calc(select=[c, w0$o0 AS $1])
-+- OverAggregate(partitionBy=[c], orderBy=[], window=[ RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING], select=[a, b, c, proctime, rowtime, COUNT(a) AS w0$o0])
-   +- Exchange(distribution=[hash[c]])
-      +- DataStreamScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, proctime, rowtime])
 ]]>
     </Resource>
   </TestCase>

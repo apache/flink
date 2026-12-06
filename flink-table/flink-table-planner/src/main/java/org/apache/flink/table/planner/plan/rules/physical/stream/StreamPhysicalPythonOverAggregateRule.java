@@ -20,11 +20,14 @@ package org.apache.flink.table.planner.plan.rules.physical.stream;
 
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.functions.python.PythonFunctionKind;
+import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.plan.nodes.FlinkConventions;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalOverAggregate;
 import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalPythonOverAggregate;
 import org.apache.flink.table.planner.plan.trait.FlinkRelDistribution;
+import org.apache.flink.table.planner.plan.utils.OverAggregateUtil;
 import org.apache.flink.table.planner.plan.utils.PythonUtil;
+import org.apache.flink.table.planner.plan.utils.StreamOverAggregateUtil;
 
 import org.apache.calcite.plan.RelOptRule;
 import org.apache.calcite.plan.RelOptRuleCall;
@@ -94,6 +97,10 @@ public class StreamPhysicalPythonOverAggregateRule extends ConverterRule {
                             + "All aggregates must be computed on the same window. "
                             + "please re-check the over window statement.");
         }
+        StreamOverAggregateUtil.validate(
+                OverAggregateUtil.createOverSpec(logicWindow),
+                FlinkTypeFactory.toLogicalRowType(logicWindow.getInput().getRowType()),
+                true);
 
         ImmutableBitSet keys = logicWindow.groups.get(0).keys;
 
