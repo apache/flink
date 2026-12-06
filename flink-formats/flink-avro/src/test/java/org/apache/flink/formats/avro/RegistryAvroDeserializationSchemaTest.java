@@ -23,6 +23,7 @@ import org.apache.flink.formats.avro.generated.Address;
 import org.apache.flink.formats.avro.generated.SimpleRecord;
 import org.apache.flink.formats.avro.utils.TestDataGenerator;
 
+import org.apache.avro.AvroTypeException;
 import org.apache.avro.Schema;
 import org.apache.avro.SchemaBuilder;
 import org.apache.avro.generic.GenericData;
@@ -39,6 +40,7 @@ import java.util.Random;
 
 import static org.apache.flink.formats.avro.utils.AvroTestUtils.writeRecord;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for {@link RegistryAvroDeserializationSchema}. */
 class RegistryAvroDeserializationSchemaTest {
@@ -117,5 +119,64 @@ class RegistryAvroDeserializationSchemaTest {
 
         assertThat(simpleRecord.getName().toString()).isEqualTo("someName");
         assertThat(simpleRecord.getOptionalField()).isNull();
+    }
+
+    @Test
+    void testGenericRecordReadEnumAsString() throws IOException {
+        final Schema color = SchemaBuilder.enumeration("Color").symbols("RED", "GREEN");
+        final Schema writerSchema =
+                SchemaBuilder.record("Event")
+                        .fields()
+                        .name("color")
+                        .type(color)
+                        .noDefault()
+                        .requiredInt("id")
+                        .endRecord();
+        final Schema readerSchema =
+                SchemaBuilder.record("Event")
+                        .fields()
+                        .requiredInt("id")
+                        .optionalString("color")
+                        .endRecord();
+        final GenericRecord written =
+                new GenericRecordBuilder(writerSchema)
+                        .set("color", new GenericData.EnumSymbol(color, "GREEN"))
+                        .set("id", 1)
+                        .build();
+        final byte[] message = writeRecord(written, writerSchema);
+
+        // Avro's schema resolution does not promote an enum to a string
+        assertThatThrownBy(
+                        () ->
+                                createDeserializer(readerSchema, writerSchema, false)
+                                        .deserialize(message))
+                .isInstanceOf(AvroTypeException.class)
+                .hasMessageContaining("Found Color, expecting union");
+
+        final GenericRecord read =
+                createDeserializer(readerSchema, writerSchema, true).deserialize(message);
+        assertThat(read.get(0)).isEqualTo(1);
+        assertThat(read.get(1)).hasToString("GREEN");
+    }
+
+    private static RegistryAvroDeserializationSchema<GenericRecord> createDeserializer(
+            Schema readerSchema, Schema writerSchema, boolean readEnumAsString) {
+        return new RegistryAvroDeserializationSchema<>(
+                GenericRecord.class,
+                readerSchema,
+                () ->
+                        new SchemaCoder() {
+                            @Override
+                            public Schema readSchema(InputStream in) {
+                                return writerSchema;
+                            }
+
+                            @Override
+                            public void writeSchema(Schema schema, OutputStream out) {
+                                // do nothing
+                            }
+                        },
+                AvroEncoding.BINARY,
+                readEnumAsString);
     }
 }
