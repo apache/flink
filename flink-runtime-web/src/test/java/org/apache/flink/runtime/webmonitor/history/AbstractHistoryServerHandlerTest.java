@@ -248,6 +248,20 @@ public class AbstractHistoryServerHandlerTest {
     }
 
     /**
+     * Tests that an explicitly ".json"-suffixed request for a file an {@link ArchiveStorage} wrote
+     * straight under {@code webDir} (as opposed to under {@code web UI dir}) still falls back to
+     * {@code webDir} instead of 404ing.
+     */
+    @TestTemplate
+    void testRespondWithFileFallsBackToWebDir() throws Exception {
+        Files.writeString(webDir.resolve("legacy.json"), "{\"legacy\":true}");
+
+        Tuple2<Integer, String> response = HttpUtils.getFromHTTP(baseUrl + "/legacy.json");
+        assertThat(response.f0).isEqualTo(200);
+        assertThat(response.f1).isEqualTo("{\"legacy\":true}");
+    }
+
+    /**
      * Tests file-system safety checks performed by {@code responseWithFile}:
      *
      * <ul>

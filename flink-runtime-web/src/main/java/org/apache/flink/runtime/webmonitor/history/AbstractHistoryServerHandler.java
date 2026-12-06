@@ -191,7 +191,15 @@ public abstract class AbstractHistoryServerHandler<Entry>
         } else {
             File destFile = new File(webUiDir, requestPath);
             if (!destFile.exists()) {
-                tryLoadFromClassloader(destFile, requestPath);
+                // fall back to rootPath directly, e.g. for a request with an explicit
+                // ".json" extension that bypasses loadResource() above and targets a
+                // file an ArchiveStorage wrote straight under rootPath
+                File legacyFile = new File(rootPath, requestPath);
+                if (legacyFile.exists()) {
+                    destFile = legacyFile;
+                } else {
+                    tryLoadFromClassloader(destFile, requestPath);
+                }
             }
             responseWithFile(ctx, routedRequest.getRequest(), requestPath, destFile);
         }
