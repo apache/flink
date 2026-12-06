@@ -61,12 +61,16 @@ abstract class RescaleTimelineITCaseBase {
         configuration.set(JobManagerOptions.SCHEDULER, JobManagerOptions.SchedulerType.Adaptive);
         configuration.set(
                 JobManagerOptions.SCHEDULER_SUBMISSION_RESOURCE_STABILIZATION_TIMEOUT,
-                Duration.ofMillis(50));
+                // Doubled from 50ms to leave more margin on slow CI machines. If this test turns
+                // flaky again, increase the value further.
+                Duration.ofMillis(100));
         configuration.set(
                 JobManagerOptions.SCHEDULER_EXECUTING_COOLDOWN_AFTER_RESCALING,
-                // Use the 0.1 seconds to trigger the long-time non-terminal rescale event after a
-                // rescaling.
-                Duration.ofMillis(100));
+                // Use the 0.2 seconds to trigger the long-time non-terminal rescale event after a
+                // rescaling. Doubled from 100ms: on a loaded machine the cooldown could end before
+                // the test cancels or fails the job, closing the rescale as idle instead of
+                // merging or cancelling it. If those tests turn flaky again, increase it further.
+                Duration.ofMillis(200));
         configuration.set(
                 JobManagerOptions.SCHEDULER_EXECUTING_RESOURCE_STABILIZATION_TIMEOUT,
                 Duration.ofMillis(50));
