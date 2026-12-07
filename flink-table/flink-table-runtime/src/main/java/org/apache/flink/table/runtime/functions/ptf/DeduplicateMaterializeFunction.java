@@ -86,7 +86,7 @@ public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
     private DeduplicateMaterializeFunction(
             final SpecializedContext context,
             final DeduplicateLiveRowsStateView liveRowsStateView) {
-        super(context, retractState(context, liveRowsStateView));
+        super(context, stateTypes(context, liveRowsStateView));
         this.keepMode = DeduplicateDefinition.keep(context.getCallContext());
         this.sequenceComparator = DeduplicateUtils.sequenceComparator(context);
         this.hasSequenceBy = sequenceComparator != null;
@@ -260,7 +260,7 @@ public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
         return keepMode == Keep.LAST ? order > 0 : order < 0;
     }
 
-    private static LinkedHashMap<String, StateTypeStrategy> retractState(
+    private static LinkedHashMap<String, StateTypeStrategy> stateTypes(
             final SpecializedContext context,
             final DeduplicateLiveRowsStateView liveRowsStateView) {
         final DataType rowType = inputRowType(context);
