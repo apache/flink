@@ -197,13 +197,15 @@ class SupervisorActor extends AbstractActor {
 
     public static StartRpcActorResponse startRpcActor(
             ActorRef supervisor, StartRpcActor.PropsFactory propsFactory, String endpointId) {
-        return Patterns.ask(
-                        supervisor,
-                        createStartRpcActorMessage(propsFactory, endpointId),
-                        RpcUtils.INF_DURATION)
-                .toCompletableFuture()
-                .thenApply(StartRpcActorResponse.class::cast)
-                .join();
+        // not thenApply: it runs on the common pool, which on JDK 25+ (JDK-8360593) may have
+        // 1 worker blocked on the lock we hold
+        return (StartRpcActorResponse)
+                Patterns.ask(
+                                supervisor,
+                                createStartRpcActorMessage(propsFactory, endpointId),
+                                RpcUtils.INF_DURATION)
+                        .toCompletableFuture()
+                        .join();
     }
 
     public static StartRpcActor createStartRpcActorMessage(

@@ -48,6 +48,7 @@ import org.apache.pekko.actor.Address;
 import org.apache.pekko.actor.DeadLetter;
 import org.apache.pekko.actor.Props;
 import org.apache.pekko.pattern.Patterns;
+import org.apache.pekko.util.Timeout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -546,8 +547,10 @@ public class PekkoRpcService implements RpcService {
     private CompletableFuture<ActorRef> resolveActorAddress(String address) {
         final ActorSelection actorSel = actorSystem.actorSelection(address);
 
-        return actorSel.resolveOne(configuration.getTimeout())
-                .toCompletableFuture()
+        // not the CompletionStage overload: its stages need a free common pool worker, which on
+        // JDK 25+ (JDK-8360593) may be the only one
+        return ScalaFutureUtils.toJava(
+                        actorSel.resolveOne(Timeout.create(configuration.getTimeout())))
                 .exceptionally(
                         error -> {
                             throw new CompletionException(
