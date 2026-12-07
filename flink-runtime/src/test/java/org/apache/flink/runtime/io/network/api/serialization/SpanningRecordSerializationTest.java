@@ -306,6 +306,80 @@ class SpanningRecordSerializationTest {
     }
 
     @Test
+    void testRejectsBufferBeforeRemainingRecordsAreRead() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        Buffer first = bufferOf(serializeInts(1, 2));
+        deserializer.setNextBuffer(first);
+        assertReads(deserializer, 1, INTERMEDIATE_RECORD_FROM_BUFFER);
+
+        assertRejectsNextBuffer(deserializer);
+        assertReads(deserializer, 2, LAST_RECORD_FROM_BUFFER);
+        assertThat(first.isRecycled()).isTrue();
+    }
+
+    /** The second buffer completes a spanning record and holds one more record after it. */
+    @Test
+    void testRejectsBufferBeforeCompletedSpanningRecordIsRead() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        byte[] serialized = serializeInts(1, 2);
+        int split = serialized.length / 2 - 2;
+        deserializer.setNextBuffer(buildBuffer(serialized, 0, split));
+        assertThat(deserializer.getNextRecord(new IntType())).isEqualTo(PARTIAL_RECORD);
+        Buffer second = buildBuffer(serialized, split, serialized.length);
+        deserializer.setNextBuffer(second);
+
+        assertRejectsNextBuffer(deserializer);
+        assertReads(deserializer, 1, INTERMEDIATE_RECORD_FROM_BUFFER);
+        assertReads(deserializer, 2, LAST_RECORD_FROM_BUFFER);
+        assertThat(second.isRecycled()).isTrue();
+    }
+
+    /**
+     * The second buffer neither completes the record nor holds other records. Setting the next
+     * buffer before reading it would lose nothing, but would leak the second buffer.
+     */
+    @Test
+    void testRejectsBufferBeforeMiddleOfSpanningRecordIsRead() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        byte[] serialized = serializeInts(1);
+        deserializer.setNextBuffer(buildBuffer(serialized, 0, 5));
+        assertThat(deserializer.getNextRecord(new IntType())).isEqualTo(PARTIAL_RECORD);
+        Buffer middle = buildBuffer(serialized, 5, 6);
+        deserializer.setNextBuffer(middle);
+
+        assertRejectsNextBuffer(deserializer);
+        assertThat(deserializer.getNextRecord(new IntType())).isEqualTo(PARTIAL_RECORD);
+        assertThat(middle.isRecycled()).isTrue();
+        deserializer.setNextBuffer(buildBuffer(serialized, 6, serialized.length));
+        assertReads(deserializer, 1, LAST_RECORD_FROM_BUFFER);
+    }
+
+    @Test
+    void testClearRecyclesBufferAndAcceptsNextBuffer() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        Buffer first = bufferOf(serializeInts(1, 2));
+        deserializer.setNextBuffer(first);
+        assertReads(deserializer, 1, INTERMEDIATE_RECORD_FROM_BUFFER);
+        deserializer.clear();
+        assertThat(first.isRecycled()).isTrue();
+
+        deserializer.setNextBuffer(bufferOf(serializeInts(3)));
+        assertReads(deserializer, 3, LAST_RECORD_FROM_BUFFER);
+    }
+
+    @Test
+    void testAcceptsBufferAfterClearOfBufferRecycledElsewhere() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        Buffer first = bufferOf(serializeInts(1));
+        deserializer.setNextBuffer(first);
+        first.recycleBuffer();
+        deserializer.clear();
+
+        deserializer.setNextBuffer(bufferOf(serializeInts(2)));
+        assertReads(deserializer, 2, LAST_RECORD_FROM_BUFFER);
+    }
+
+    @Test
     void testRejectsBufferThatWasReadFrom() throws Exception {
         RecordDeserializer<IntType> deserializer = createDeserializer();
         byte[] serialized = serializeInts(1, 2);
@@ -336,6 +410,16 @@ class SpanningRecordSerializationTest {
     private RecordDeserializer<IntType> createDeserializer() {
         return new SpillingAdaptiveSpanningRecordDeserializer<>(
                 new String[] {tempFolder.getAbsolutePath()});
+    }
+
+    private static void assertRejectsNextBuffer(RecordDeserializer<IntType> deserializer)
+            throws IOException {
+        Buffer next = bufferOf(serializeInts(3));
+        assertThatThrownBy(() -> deserializer.setNextBuffer(next))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Records of the previous buffer have not been read yet.");
+        assertThat(next.isRecycled()).isFalse();
+        next.recycleBuffer();
     }
 
     private static void assertReads(
