@@ -240,6 +240,26 @@ public class ForStOperationUtils {
     }
 
     /**
+     * Creates default read options for an iterator bounded by a key prefix. The caller owns both
+     * the options and the upper bound.
+     *
+     * <p>They differ from a bounded copy of default read options only in what they skip: new read
+     * options have neither {@code prefixSameAsStart} nor a lower bound to clear.
+     */
+    static ReadOptions createForPrefixBoundedIterators(AbstractSlice<?> upperBound) {
+        final ReadOptions boundedReadOptions = new ReadOptions();
+        try {
+            // See copyForPrefixBoundedIterators for why auto-prefix mode is needed.
+            boundedReadOptions.setAutoPrefixMode(true);
+            boundedReadOptions.setIterateUpperBound(upperBound);
+            return boundedReadOptions;
+        } catch (RuntimeException | Error e) {
+            IOUtils.closeQuietly(boundedReadOptions);
+            throw e;
+        }
+    }
+
+    /**
      * Returns the exclusive upper bound of a scan over all keys that start with {@code prefix}, or
      * {@code null} if the scan needs no upper bound. A scan from {@code prefix} up to this bound
      * visits exactly the keys that start with {@code prefix}.
