@@ -213,7 +213,16 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
             MemorySegment seg1 = binarySection.segments[0];
             MemorySegment seg2 = other.binarySection.segments[0];
 
-            for (int i = 0; i < len; i++) {
+            int i = 0;
+            // big-endian, so that an unsigned compare of words orders them like their bytes
+            for (; i <= len - Long.BYTES; i += Long.BYTES) {
+                long l1 = seg1.getLongBigEndian(binarySection.offset + i);
+                long l2 = seg2.getLongBigEndian(other.binarySection.offset + i);
+                if (l1 != l2) {
+                    return Long.compareUnsigned(l1, l2);
+                }
+            }
+            for (; i < len; i++) {
                 int res =
                         (seg1.get(binarySection.offset + i) & 0xFF)
                                 - (seg2.get(other.binarySection.offset + i) & 0xFF);
@@ -267,11 +276,9 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
 
         while (needCompare > 0) {
             // compare in one segment.
-            for (int i = 0; i < needCompare; i++) {
-                int res = (seg1.get(offset1 + i) & 0xFF) - (seg2.get(offset2 + i) & 0xFF);
-                if (res != 0) {
-                    return res;
-                }
+            int res = seg1.compare(seg2, offset1, offset2, needCompare);
+            if (res != 0) {
+                return res;
             }
             if (needCompare == len) {
                 break;
