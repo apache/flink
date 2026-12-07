@@ -580,35 +580,30 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
             for (StateExecutor executor : managedStateExecutors) {
                 executor.shutdown();
             }
-            // IMPORTANT: null reference to signal potential async checkpoint workers that the db
-            // was disposed, as working on the disposed object results in SEGFAULTS.
-            if (db != null) {
 
-                // Metric collection occurs on a background thread. When this method returns
-                // it is guaranteed that thr ForSt reference has been invalidated
-                // and no more metric collection will be attempted against the database.
-                if (nativeMetricMonitor != null) {
-                    nativeMetricMonitor.close();
-                }
-
-                IOUtils.closeQuietly(defaultColumnFamily);
-
-                // ... and finally close the DB instance ...
-                IOUtils.closeQuietly(db);
-
-                LOG.info(
-                        "Closed ForSt State Backend. Cleaning up ForSt: {}.",
-                        optionsContainer.getPathContainer());
-
-                try {
-                    optionsContainer.clearDirectories();
-                } catch (Exception ex) {
-                    LOG.warn(
-                            "Could not delete ForSt: {}.", optionsContainer.getPathContainer(), ex);
-                }
-
-                IOUtils.closeQuietly(optionsContainer);
+            // Metric collection occurs on a background thread. When this method returns
+            // it is guaranteed that thr ForSt reference has been invalidated
+            // and no more metric collection will be attempted against the database.
+            if (nativeMetricMonitor != null) {
+                nativeMetricMonitor.close();
             }
+
+            IOUtils.closeQuietly(defaultColumnFamily);
+
+            // ... and finally close the DB instance ...
+            IOUtils.closeQuietly(db);
+
+            LOG.info(
+                    "Closed ForSt State Backend. Cleaning up ForSt: {}.",
+                    optionsContainer.getPathContainer());
+
+            try {
+                optionsContainer.clearDirectories();
+            } catch (Exception ex) {
+                LOG.warn("Could not delete ForSt: {}.", optionsContainer.getPathContainer(), ex);
+            }
+
+            IOUtils.closeQuietly(optionsContainer);
             IOUtils.closeQuietly(snapshotStrategy);
             this.disposed = true;
         }
