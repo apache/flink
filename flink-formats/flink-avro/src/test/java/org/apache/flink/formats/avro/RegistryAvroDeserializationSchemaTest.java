@@ -21,7 +21,9 @@ package org.apache.flink.formats.avro;
 import org.apache.flink.formats.avro.AvroFormatOptions.AvroEncoding;
 import org.apache.flink.formats.avro.generated.Address;
 import org.apache.flink.formats.avro.generated.SimpleRecord;
+import org.apache.flink.formats.avro.typeutils.AvroSchemaConverter;
 import org.apache.flink.formats.avro.utils.TestDataGenerator;
+import org.apache.flink.table.api.DataTypes;
 
 import org.apache.avro.AvroTypeException;
 import org.apache.avro.Schema;
@@ -157,6 +159,85 @@ class RegistryAvroDeserializationSchemaTest {
                 createDeserializer(readerSchema, writerSchema, true).deserialize(message);
         assertThat(read.get(0)).isEqualTo(1);
         assertThat(read.get(1)).hasToString("GREEN");
+    }
+
+    @Test
+    void testGenericRecordReadEnumAsStringWithFieldAlias() throws IOException {
+        final Schema color = SchemaBuilder.enumeration("Color").symbols("RED", "GREEN");
+        final Schema readerSchema =
+                SchemaBuilder.record("Event")
+                        .aliases("OldEvent")
+                        .fields()
+                        .requiredInt("id")
+                        .name("color")
+                        .aliases("colour")
+                        .type()
+                        .optional()
+                        .stringType()
+                        .endRecord();
+
+        // aliases of fields apply to a writer record that the reader record names, by its name
+        // or by an alias
+        for (String writerName : new String[] {"Event", "OldEvent"}) {
+            final Schema writerSchema =
+                    SchemaBuilder.record(writerName)
+                            .fields()
+                            .name("colour")
+                            .type(color)
+                            .noDefault()
+                            .requiredInt("id")
+                            .endRecord();
+            final GenericRecord written =
+                    new GenericRecordBuilder(writerSchema)
+                            .set("colour", new GenericData.EnumSymbol(color, "GREEN"))
+                            .set("id", 1)
+                            .build();
+
+            final GenericRecord read =
+                    createDeserializer(readerSchema, writerSchema, true)
+                            .deserialize(writeRecord(written, writerSchema));
+            assertThat(read.get(0)).isEqualTo(1);
+            assertThat(read.get(1)).hasToString("GREEN");
+        }
+    }
+
+    @Test
+    void testGenericRecordReadEnumAsStringWithRecursiveWriterSchema() throws IOException {
+        final Schema writerSchema =
+                new Schema.Parser()
+                        .parse(
+                                "{\"type\": \"record\", \"name\": \"Node\", \"fields\": ["
+                                        + "{\"name\": \"color\", \"type\": {\"type\": \"enum\","
+                                        + " \"name\": \"Color\", \"symbols\": [\"RED\", \"GREEN\"]}},"
+                                        + "{\"name\": \"next\", \"type\": [\"null\", \"Node\"]}]}");
+        final Schema color = writerSchema.getField("color").schema();
+        // a table cannot declare a recursive type, it declares the levels that it reads
+        final Schema readerSchema =
+                AvroSchemaConverter.convertToSchema(
+                        DataTypes.ROW(
+                                        DataTypes.FIELD("color", DataTypes.STRING()),
+                                        DataTypes.FIELD(
+                                                "next",
+                                                DataTypes.ROW(
+                                                        DataTypes.FIELD(
+                                                                "color", DataTypes.STRING()))))
+                                .notNull()
+                                .getLogicalType());
+        // RED -> GREEN -> RED
+        GenericRecord written = null;
+        for (String symbol : new String[] {"RED", "GREEN", "RED"}) {
+            written =
+                    new GenericRecordBuilder(writerSchema)
+                            .set("color", new GenericData.EnumSymbol(color, symbol))
+                            .set("next", written)
+                            .build();
+        }
+
+        final GenericRecord read =
+                createDeserializer(readerSchema, writerSchema, true)
+                        .deserialize(writeRecord(written, writerSchema));
+        assertThat(read.get(0)).hasToString("RED");
+        assertThat(((GenericRecord) read.get(1)).get(0)).hasToString("GREEN");
     }
 
     private static RegistryAvroDeserializationSchema<GenericRecord> createDeserializer(

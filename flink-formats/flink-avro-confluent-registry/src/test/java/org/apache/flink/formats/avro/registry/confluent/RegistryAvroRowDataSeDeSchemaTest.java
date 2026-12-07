@@ -303,12 +303,13 @@ class RegistryAvroRowDataSeDeSchemaTest {
         ConfluentSchemaRegistryCoder registryCoder =
                 new ConfluentSchemaRegistryCoder(SUBJECT, client);
         return new AvroRowDataDeserializationSchema(
+                // the constructor is only open to subclasses
                 new RegistryAvroDeserializationSchema<GenericRecord>(
                         GenericRecord.class,
                         avroSchema,
                         () -> registryCoder,
                         AvroEncoding.BINARY,
-                        true),
+                        true) {},
                 AvroToRowDataConverters.createRowConverter(rowType),
                 InternalTypeInfo.of(rowType));
     }

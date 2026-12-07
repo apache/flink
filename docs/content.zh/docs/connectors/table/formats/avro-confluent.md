@@ -291,4 +291,7 @@ Format 参数
 
 除了此处列出的类型之外，Flink 还支持读取/写入可为空（nullable）的类型。 Flink 将可为空的类型映射到 Avro `union(something, null)`, 其中 `something` 是从 Flink 类型转换的 Avro 类型。
 
+Flink SQL 没有枚举类型。读取时，对应 Avro `enum` 的列需声明为 `STRING`，其值为枚举的符号（symbol）。
+写入时，`STRING` 列会被写为 Avro `string`，因为从 table schema 推断出的 writer schema 中没有枚举。如需写入 Avro `enum`，请在 `avro-confluent.schema` 选项中声明带有枚举的 schema。
+
 您可以参考 [Avro 规范](https://avro.apache.org/docs/++version++/specification/) 以获取有关 Avro 类型的更多信息。

@@ -130,11 +130,7 @@ public class ConfluentRegistryAvroDeserializationSchema<T>
             String url,
             int identityMapCapacity,
             @Nullable Map<String, ?> registryConfigs) {
-        return new ConfluentRegistryAvroDeserializationSchema<>(
-                GenericRecord.class,
-                schema,
-                new CachedSchemaCoderProvider(null, url, identityMapCapacity, registryConfigs),
-                false);
+        return forGeneric(schema, url, identityMapCapacity, registryConfigs, false);
     }
 
     /**
@@ -153,16 +149,25 @@ public class ConfluentRegistryAvroDeserializationSchema<T>
      *     enum can only be declared as a string.
      * @return deserialized record in form of {@link GenericRecord}
      */
-    public static ConfluentRegistryAvroDeserializationSchema<GenericRecord> forGeneric(
+    static ConfluentRegistryAvroDeserializationSchema<GenericRecord> forGeneric(
             Schema schema,
             String url,
+            @Nullable Map<String, ?> registryConfigs,
+            boolean readEnumAsString) {
+        return forGeneric(
+                schema, url, DEFAULT_IDENTITY_MAP_CAPACITY, registryConfigs, readEnumAsString);
+    }
+
+    private static ConfluentRegistryAvroDeserializationSchema<GenericRecord> forGeneric(
+            Schema schema,
+            String url,
+            int identityMapCapacity,
             @Nullable Map<String, ?> registryConfigs,
             boolean readEnumAsString) {
         return new ConfluentRegistryAvroDeserializationSchema<>(
                 GenericRecord.class,
                 schema,
-                new CachedSchemaCoderProvider(
-                        null, url, DEFAULT_IDENTITY_MAP_CAPACITY, registryConfigs),
+                new CachedSchemaCoderProvider(null, url, identityMapCapacity, registryConfigs),
                 readEnumAsString);
     }
 

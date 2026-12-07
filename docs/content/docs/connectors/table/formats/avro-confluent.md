@@ -298,4 +298,7 @@ See the [Apache Avro Format]({{< ref "docs/connectors/table/formats/avro" >}}#da
 
 In addition to the types listed there, Flink supports reading/writing nullable types. Flink maps nullable types to Avro `union(something, null)`, where `something` is the Avro type converted from Flink type.
 
+Flink SQL has no enum type. When reading, a column for an Avro `enum` is declared as `STRING` and holds the symbol.
+When writing, a `STRING` column is written as an Avro `string`, because the writer schema that is derived from the table schema has no enum. To write an Avro `enum` instead, declare the schema with the enum in the `avro-confluent.schema` option.
+
 You can refer to [Avro Specification](https://avro.apache.org/docs/++version++/specification/) for more information about Avro types.

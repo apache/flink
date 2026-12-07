@@ -113,7 +113,7 @@ public class RegistryAvroDeserializationSchema<T> extends AvroDeserializationSch
      *     that are derived from a table schema, where an enum can only be declared as a string.
      *     Only applicable if recordClazz is {@link GenericRecord}.
      */
-    public RegistryAvroDeserializationSchema(
+    protected RegistryAvroDeserializationSchema(
             Class<T> recordClazz,
             @Nullable Schema reader,
             SchemaCoder.SchemaCoderProvider schemaCoderProvider,
@@ -205,7 +205,7 @@ public class RegistryAvroDeserializationSchema<T> extends AvroDeserializationSch
                 final List<Schema.Field> fields = new ArrayList<>();
                 boolean resolved = false;
                 for (Schema.Field field : reader.getFields()) {
-                    final Schema.Field writerField = writer.getField(field.name());
+                    final Schema.Field writerField = writerField(reader, writer, field);
                     final Schema type =
                             writerField == null
                                     ? field.schema()
@@ -229,6 +229,31 @@ public class RegistryAvroDeserializationSchema<T> extends AvroDeserializationSch
             default:
                 return reader;
         }
+    }
+
+    /**
+     * Returns the field of the writer record that Avro reads the field of the reader record from,
+     * or null if there is none. That is the field of the same name, or a field that an alias of the
+     * reader field names. Avro only applies the aliases of fields if the reader record names the
+     * writer record, by its name or by an alias.
+     */
+    @Nullable
+    private static Schema.Field writerField(Schema reader, Schema writer, Schema.Field field) {
+        final Schema.Field sameName = writer.getField(field.name());
+        if (sameName != null) {
+            return sameName;
+        }
+        if (!reader.getFullName().equals(writer.getFullName())
+                && !reader.getAliases().contains(writer.getFullName())) {
+            return null;
+        }
+        for (String alias : field.aliases()) {
+            final Schema.Field aliased = writer.getField(alias);
+            if (aliased != null) {
+                return aliased;
+            }
+        }
+        return null;
     }
 
     /** Returns the type of a nullable schema, or null if the schema is any other union. */
