@@ -55,7 +55,7 @@ trait CommonLookupJoinRule extends CommonTemporalTableJoinRule {
       tableScan: TableScan): Boolean = {
 
     // Lookup join is a kind of implementation of temporal table join
-    if (!matches(snapshot)) {
+    if (!matches(join, snapshot)) {
       return false
     }
 

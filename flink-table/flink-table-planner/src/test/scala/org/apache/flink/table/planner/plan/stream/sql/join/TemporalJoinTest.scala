@@ -461,10 +461,10 @@ class TemporalJoinTest extends TableTestBase {
       "ON o.amount = r.rate"
     expectExceptionThrown(
       sqlQuery2,
-      "An event-time temporal join must join on the full primary key (currency) of its right " +
-        "side, but the join condition does not use 'currency'. Add an equality condition on " +
-        "'currency'. To join on columns other than the primary key, use a LATERAL SNAPSHOT " +
-        "join, which joins with all current rows that match and needs an append-only left side.",
+      "A temporal join must join on the full primary key (currency) of its right side, but the " +
+        "join condition does not use 'currency'. Add an equality condition on 'currency'. To " +
+        "join on columns other than the primary key, use a LATERAL SNAPSHOT join, which joins " +
+        "with all current rows that match and needs an append-only left side.",
       classOf[ValidationException]
     )
 
@@ -487,9 +487,9 @@ class TemporalJoinTest extends TableTestBase {
       "ON o.currency = r.currency"
     expectExceptionThrown(
       sqlQueryPartialPk,
-      "An event-time temporal join must join on the full primary key (currency, region) of its " +
-        "right side, but the join condition does not use 'region'. Add an equality condition " +
-        "on 'region'.",
+      "A temporal join must join on the full primary key (currency, region) of its right " +
+        "side, but the join condition does not use 'region'. Add an equality condition on " +
+        "'region'.",
       classOf[ValidationException]
     )
 
@@ -510,10 +510,11 @@ class TemporalJoinTest extends TableTestBase {
       "ON o.currency = r.currency"
     expectExceptionThrown(
       sqlQuery3,
-      "The right side of an event-time temporal join must have a primary key on the join key, " +
-        "but none can be derived. Declare PRIMARY KEY (currency) NOT ENFORCED on the right " +
-        "table, or deduplicate it to the last row per key with ROW_NUMBER() OVER " +
-        "(PARTITION BY currency ORDER BY rowtime DESC) = 1. To join each row with the current " +
+      "The right side of an event-time temporal join must have a primary key or unique key on " +
+        "(a subset of) the join columns, but none can be derived. Declare a PRIMARY KEY NOT " +
+        "ENFORCED on the right table, or deduplicate it to the last row per key with " +
+        "ROW_NUMBER() OVER (PARTITION BY <key> ORDER BY rowtime DESC) = 1. To join each row " +
+        "with the current " +
         "rows of the right table instead of the version valid at the row's time, use a " +
         "LATERAL SNAPSHOT join, which needs no primary key but an append-only left side.",
       classOf[ValidationException]
@@ -536,9 +537,9 @@ class TemporalJoinTest extends TableTestBase {
     assertThatExceptionOfType(classOf[ValidationException])
       .isThrownBy(() => verifyTranslationSuccess(sqlQueryProcTimeWithoutPk))
       .withMessageContaining(
-        "Processing-time temporal joins on the right table are not supported. If the left side " +
-          "is append-only and the right table has a WATERMARK, use a LATERAL SNAPSHOT join to " +
-          "join each row with the current rows of the right table.")
+        "A processing-time temporal join requires a right table whose connector supports " +
+          "lookups. To join each row with the version of the right table valid at the row's " +
+          "time, use FOR SYSTEM_TIME AS OF a column with a WATERMARK on both sides instead.")
       .withMessageNotContaining("event-time")
 
     util.addTable("""
@@ -559,8 +560,8 @@ class TemporalJoinTest extends TableTestBase {
       sqlQuery4,
       "The right side of an event-time temporal join must have a column with a WATERMARK, " +
         "which marks when each row version becomes valid, but it has none. Declare a WATERMARK " +
-        "on the right table, or keep its watermarked column unchanged in the query (a CAST " +
-        "turns it into a regular column).",
+        "on the right table and ensure the watermarked column is unchanged in the query (a " +
+        "CAST turns it into a regular column).",
       classOf[ValidationException]
     )
 
@@ -619,8 +620,9 @@ class TemporalJoinTest extends TableTestBase {
     )
 
     val noEquiJoinCondition =
-      "A temporal join needs an equality condition between a column of the left side and a " +
-        "column of the right side in its ON clause, e.g. ON l.id = r.id."
+      "A temporal join requires an equality condition between a column of the left side and a " +
+        "column of the right side in its ON clause, e.g. ON l.id = r.id. The equality " +
+        "conditions must cover a primary key or unique key of the right side."
     val sqlQueryOnTrue = "SELECT * " +
       "FROM Orders AS o JOIN " +
       "RatesHistoryWithPK FOR SYSTEM_TIME AS OF o.rowtime AS r ON TRUE"

@@ -277,9 +277,11 @@ abstract class LogicalCorrelateToJoinFromGeneralTemporalTableRule(
         snapshotTimeInputRef.getType.getSqlTypeName
           != rightTimeInputRef.get.getType.getSqlTypeName
       ) {
-        throw new ValidationException(
-          TemporalJoinErrors
-            .rowtimeTypeMismatch(snapshot.getPeriod, actualJoin.getRight.getRowType))
+        val rightTimeIndex = rightTimeInputRef.get.asInstanceOf[RexInputRef].getIndex -
+          actualJoin.getLeft.getRowType.getFieldCount
+        val rightTimeField = actualJoin.getRight.getRowType.getFieldList.get(rightTimeIndex)
+        throw new ValidationException(TemporalJoinErrors
+          .rowtimeTypeMismatch(snapshot.getPeriod, rightTimeField.getName, rightTimeField.getType))
       }
       // Deal primary key in TemporalJoinRewriteUniqueKeyRule
       TemporalJoinUtil.makeInitialRowTimeTemporalTableJoinCondCall(

@@ -81,7 +81,7 @@ public class TemporalJoinRewriteWithUniqueKeyRule
         FlinkLogicalSnapshot snapshot = call.rel(2);
         FlinkLogicalRel snapshotInput = call.rel(3);
 
-        boolean isTemporalJoin = matches(snapshot);
+        boolean isTemporalJoin = matches(join, snapshot);
         boolean canConvertToLookup = canConvertToLookupJoin(snapshot, snapshotInput);
         List<JoinRelType> supportedJoinTypes = Arrays.asList(JoinRelType.INNER, JoinRelType.LEFT);
 
@@ -177,8 +177,7 @@ public class TemporalJoinRewriteWithUniqueKeyRule
             Optional<List<RexNode>> rightPrimaryKeyInputRefs) {
 
         if (!rightPrimaryKeyInputRefs.isPresent()) {
-            throw new ValidationException(
-                    TemporalJoinErrors.rightSideWithoutPrimaryKey(join, rightJoinKeyExpressions));
+            throw new ValidationException(TemporalJoinErrors.rightSideWithoutPrimaryKey(join));
         }
 
         List<Integer> rightJoinKeyRefIndices =

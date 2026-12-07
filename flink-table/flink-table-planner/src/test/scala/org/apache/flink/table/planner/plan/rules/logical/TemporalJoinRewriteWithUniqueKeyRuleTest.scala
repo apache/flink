@@ -123,8 +123,8 @@ class TemporalJoinRewriteWithUniqueKeyRuleTest extends TableTestBase {
           "SELECT * FROM T1 JOIN T2 FOR SYSTEM_TIME AS OF T1.rowtime AS T " +
             "ON TRUE"))
       .hasMessageContaining(
-        "A temporal join needs an equality condition between a column of the left side and a " +
-          "column of the right side in its ON clause")
+        "A temporal join requires an equality condition between a column of the left side and " +
+          "a column of the right side in its ON clause")
       .isInstanceOf[ValidationException]
   }
 
@@ -148,10 +148,10 @@ class TemporalJoinRewriteWithUniqueKeyRuleTest extends TableTestBase {
           "SELECT * FROM T1 LEFT JOIN noPkTable FOR SYSTEM_TIME AS OF " +
             "T1.rowtime AS T ON T1.id = T.id"))
       .hasMessageContaining(
-        "The right side of an event-time temporal join must have a primary key on the join key, " +
-          "but none can be derived. Declare PRIMARY KEY (id) NOT ENFORCED on the right table, " +
-          "or deduplicate it to the last row per key with ROW_NUMBER() OVER " +
-          "(PARTITION BY id ORDER BY rowtime DESC) = 1.")
+        "The right side of an event-time temporal join must have a primary key or unique key " +
+          "on (a subset of) the join columns, but none can be derived. Declare a PRIMARY KEY " +
+          "NOT ENFORCED on the right table, or deduplicate it to the last row per key with " +
+          "ROW_NUMBER() OVER (PARTITION BY <key> ORDER BY rowtime DESC) = 1.")
       .isInstanceOf[ValidationException]
   }
 
@@ -171,10 +171,10 @@ class TemporalJoinRewriteWithUniqueKeyRuleTest extends TableTestBase {
           "SELECT * FROM T1 JOIN noPkView FOR SYSTEM_TIME AS OF " +
             "T1.rowtime AS T ON T1.id = T.id"))
       .hasMessageContaining(
-        "The right side of an event-time temporal join must have a primary key on the join key, " +
-          "but none can be derived. Declare PRIMARY KEY (id) NOT ENFORCED on the right table, " +
-          "or deduplicate it to the last row per key with ROW_NUMBER() OVER " +
-          "(PARTITION BY id ORDER BY rowtime DESC) = 1.")
+        "The right side of an event-time temporal join must have a primary key or unique key " +
+          "on (a subset of) the join columns, but none can be derived. Declare a PRIMARY KEY " +
+          "NOT ENFORCED on the right table, or deduplicate it to the last row per key with " +
+          "ROW_NUMBER() OVER (PARTITION BY <key> ORDER BY rowtime DESC) = 1.")
       .isInstanceOf[ValidationException]
   }
 
@@ -186,8 +186,8 @@ class TemporalJoinRewriteWithUniqueKeyRuleTest extends TableTestBase {
           "SELECT * FROM T1 JOIN DeduplicatedView FOR SYSTEM_TIME AS OF " +
             "T1.rowtime AS T ON TRUE"))
       .hasMessageContaining(
-        "A temporal join needs an equality condition between a column of the left side and a " +
-          "column of the right side in its ON clause")
+        "A temporal join requires an equality condition between a column of the left side and " +
+          "a column of the right side in its ON clause")
       .isInstanceOf[ValidationException]
   }
 }
