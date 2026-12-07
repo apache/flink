@@ -19,7 +19,9 @@
 package org.apache.flink.runtime.scheduler.adaptive;
 
 import org.apache.flink.api.common.JobStatus;
+import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.core.testutils.CompletedScheduledFuture;
+import org.apache.flink.runtime.checkpoint.UnresolvedCheckpointOutcomeException;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutorServiceAdapter;
 import org.apache.flink.runtime.executiongraph.ExecutionGraph;
@@ -42,13 +44,16 @@ import org.slf4j.LoggerFactory;
 import javax.annotation.Nullable;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -77,6 +82,56 @@ class CreatingExecutionGraphTest {
 
         executionGraphWithVertexParallelismFuture.completeExceptionally(
                 new FlinkException("Test exception"));
+    }
+
+    @Test
+    void testUnresolvedCheckpointOutcomeTransitionsToWaitingForResourcesAfterBackoff() {
+        final CompletableFuture<CreatingExecutionGraph.ExecutionGraphWithVertexParallelism>
+                executionGraphWithVertexParallelismFuture = new CompletableFuture<>();
+        final CreatingExecutionGraph creatingExecutionGraph =
+                new CreatingExecutionGraph(
+                        context,
+                        executionGraphWithVertexParallelismFuture,
+                        LOG,
+                        CreatingExecutionGraphTest::createTestingOperatorCoordinatorHandler,
+                        null);
+
+        final Duration backoffTime = Duration.ofMillis(1234L);
+        context.setHowToHandleFailure(failure -> FailureResult.canRestart(failure, backoffTime));
+        context.setExpectWaitingForResources();
+
+        executionGraphWithVertexParallelismFuture.completeExceptionally(
+                new CompletionException(
+                        new UnresolvedCheckpointOutcomeException(
+                                "Test exception", new FlinkException("Read failed."))));
+
+        assertThat(context.getDelaysOfScheduledActions(creatingExecutionGraph))
+                .containsExactly(Duration.ZERO, backoffTime);
+    }
+
+    @Test
+    void testUnresolvedCheckpointOutcomeTransitionsToFinishedIfRestartIsNotPossible() {
+        final CompletableFuture<CreatingExecutionGraph.ExecutionGraphWithVertexParallelism>
+                executionGraphWithVertexParallelismFuture = new CompletableFuture<>();
+        new CreatingExecutionGraph(
+                context,
+                executionGraphWithVertexParallelismFuture,
+                LOG,
+                CreatingExecutionGraphTest::createTestingOperatorCoordinatorHandler,
+                null);
+
+        final FlinkException restartSuppressed = new FlinkException("Recovery is suppressed.");
+        context.setHowToHandleFailure(failure -> FailureResult.canNotRestart(restartSuppressed));
+        context.setExpectFinished(
+                archivedExecutionGraph -> {
+                    assertThat(archivedExecutionGraph.getState()).isEqualTo(JobStatus.FAILED);
+                    assertThat(archivedExecutionGraph.getFailureInfo().getExceptionAsString())
+                            .contains(restartSuppressed.getMessage());
+                });
+
+        executionGraphWithVertexParallelismFuture.completeExceptionally(
+                new UnresolvedCheckpointOutcomeException(
+                        "Test exception", new FlinkException("Read failed.")));
     }
 
     @Test
@@ -181,6 +236,22 @@ class CreatingExecutionGraphTest {
                     // No-op.
                 };
 
+        private Function<Throwable, FailureResult> howToHandleFailure =
+                FailureResult::canNotRestart;
+
+        private final List<Tuple2<State, Duration>> scheduledActions = new ArrayList<>();
+
+        public void setHowToHandleFailure(Function<Throwable, FailureResult> function) {
+            this.howToHandleFailure = function;
+        }
+
+        public List<Duration> getDelaysOfScheduledActions(State expectedState) {
+            return scheduledActions.stream()
+                    .filter(scheduledAction -> scheduledAction.f0 == expectedState)
+                    .map(scheduledAction -> scheduledAction.f1)
+                    .collect(Collectors.toList());
+        }
+
         public void setExpectWaitingForResources() {
             waitingForResourcesStateValidator.expectInput((none) -> {});
         }
@@ -213,6 +284,7 @@ class CreatingExecutionGraphTest {
 
         @Override
         public ScheduledFuture<?> runIfState(State expectedState, Runnable action, Duration delay) {
+            scheduledActions.add(Tuple2.of(expectedState, delay));
             if (!hasStateTransition()) {
                 action.run();
             }
@@ -236,6 +308,11 @@ class CreatingExecutionGraphTest {
         public void goToWaitingForResources(@Nullable ExecutionGraph previousExecutionGraph) {
             waitingForResourcesStateValidator.validateInput(null);
             registerStateTransition();
+        }
+
+        @Override
+        public FailureResult howToHandleFailure(Throwable failure) {
+            return howToHandleFailure.apply(failure);
         }
 
         @Override

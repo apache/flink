@@ -1549,6 +1549,9 @@ public class AdaptiveScheduler
     private ExecutionGraph createExecutionGraphAndRestoreState(
             VertexParallelismStore adjustedParallelismStore) throws Exception {
 
+        // fail before an ExecutionGraph is created if there is no checkpoint that may be restored
+        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+
         final ExecutionStateUpdateListener combinedExecutionStateUpdateListener;
         if (executionStateMetricsRegistrars.size() == 1) {
             combinedExecutionStateUpdateListener = executionStateMetricsRegistrars.get(0);
@@ -1615,7 +1618,8 @@ public class AdaptiveScheduler
         return failureResult;
     }
 
-    private FailureResult howToHandleFailure(Throwable failure) {
+    @Override
+    public FailureResult howToHandleFailure(Throwable failure) {
         if (ExecutionFailureHandler.isUnrecoverableError(failure)) {
             return FailureResult.canNotRestart(
                     new JobException("The failure is not recoverable", failure));

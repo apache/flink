@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.scheduler.adaptive;
 
 import org.apache.flink.api.common.JobStatus;
+import org.apache.flink.runtime.checkpoint.UnresolvedCheckpointOutcomeException;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
 import org.apache.flink.runtime.execution.ExecutionState;
 import org.apache.flink.runtime.executiongraph.ExecutionGraph;
@@ -35,6 +36,7 @@ import org.apache.flink.runtime.scheduler.OperatorCoordinatorHandler;
 import org.apache.flink.runtime.scheduler.adaptive.allocator.VertexParallelism;
 import org.apache.flink.runtime.scheduler.adaptive.timeline.RescaleTimeline;
 import org.apache.flink.runtime.scheduler.adaptive.timeline.TerminatedReason;
+import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.IterableUtils;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.concurrent.FutureUtils;
@@ -52,8 +54,10 @@ import java.util.concurrent.ScheduledFuture;
 
 /**
  * State which waits for the creation of the {@link ExecutionGraph}. If the creation fails, then the
- * state transitions to {@link Finished}. If the creation succeeds, then the system tries to assign
- * the required slots. If the set of available slots has changed so that the created {@link
+ * state transitions to {@link Finished}. The exception is a creation that fails because the latest
+ * checkpoint could not be determined: it is retried through {@link WaitingForResources} as far as
+ * the restart strategy allows it. If the creation succeeds, then the system tries to assign the
+ * required slots. If the set of available slots has changed so that the created {@link
  * ExecutionGraph} cannot be executed, the state transitions back into {@link WaitingForResources}.
  * If there are enough slots for the {@link ExecutionGraph} to run, the state transitions to {@link
  * Executing}.
@@ -93,7 +97,12 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
     private void handleExecutionGraphCreation(
             @Nullable ExecutionGraphWithVertexParallelism executionGraphWithVertexParallelism,
             @Nullable Throwable throwable) {
-        if (throwable != null) {
+        if (throwable != null
+                && ExceptionUtils.findThrowable(
+                                throwable, UnresolvedCheckpointOutcomeException.class)
+                        .isPresent()) {
+            handleUnresolvedCheckpointOutcome(throwable);
+        } else if (throwable != null) {
             getLogger()
                     .info(
                             "Failed to go from {} to {} because the ExecutionGraph creation failed.",
@@ -163,6 +172,40 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
         }
     }
 
+    /**
+     * The outcome of a checkpoint may become known later, so the creation of the {@link
+     * ExecutionGraph} is retried as far as the restart strategy allows it.
+     */
+    private void handleUnresolvedCheckpointOutcome(Throwable throwable) {
+        final FailureResult failureResult = context.howToHandleFailure(throwable);
+        if (failureResult.canRestart()) {
+            getLogger()
+                    .info(
+                            "Failed to go from {} to {} because the latest checkpoint could not be determined. Retrying in {} ms.",
+                            CreatingExecutionGraph.class.getSimpleName(),
+                            Executing.class.getSimpleName(),
+                            failureResult.getBackoffTime().toMillis(),
+                            throwable);
+            context.runIfState(
+                    this,
+                    () -> context.goToWaitingForResources(previousExecutionGraph),
+                    failureResult.getBackoffTime());
+        } else {
+            getLogger()
+                    .info(
+                            "Failed to go from {} to {} because the latest checkpoint could not be determined.",
+                            CreatingExecutionGraph.class.getSimpleName(),
+                            Executing.class.getSimpleName(),
+                            throwable);
+
+            recordRescaleForException(throwable);
+
+            context.goToFinished(
+                    context.getArchivedExecutionGraph(
+                            JobStatus.FAILED, failureResult.getFailureCause()));
+        }
+    }
+
     private void recordRescaleForGraphCreation(
             ExecutionGraphWithVertexParallelism executionGraphWithVertexParallelism) {
         RescaleTimeline rescaleTimeline = context.getRescaleTimeline();
@@ -222,6 +265,14 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
          */
         AssignmentResult tryToAssignSlots(
                 ExecutionGraphWithVertexParallelism executionGraphWithVertexParallelism);
+
+        /**
+         * Asks how to handle the failure.
+         *
+         * @param failure failure describing the failure cause
+         * @return {@link FailureResult} which describes how to handle the failure
+         */
+        FailureResult howToHandleFailure(Throwable failure);
 
         /**
          * Gets the I/O executor.
