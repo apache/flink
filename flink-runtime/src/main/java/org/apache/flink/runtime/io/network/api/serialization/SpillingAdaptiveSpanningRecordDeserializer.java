@@ -30,6 +30,7 @@ import java.io.IOException;
 import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.INTERMEDIATE_RECORD_FROM_BUFFER;
 import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.LAST_RECORD_FROM_BUFFER;
 import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.PARTIAL_RECORD;
+import static org.apache.flink.util.Preconditions.checkArgument;
 
 /**
  * @param <T> The type of the record to be deserialized.
@@ -65,6 +66,7 @@ public class SpillingAdaptiveSpanningRecordDeserializer<T extends IOReadableWrit
 
     @Override
     public void setNextBuffer(Buffer buffer) throws IOException {
+        checkArgument(buffer.getReaderIndex() == 0, "Reader index of the buffer must be 0.");
         currentBuffer = buffer;
 
         int offset = buffer.getMemorySegmentOffset();
