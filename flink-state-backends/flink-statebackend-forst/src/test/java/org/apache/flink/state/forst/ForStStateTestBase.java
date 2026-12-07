@@ -108,7 +108,7 @@ public class ForStStateTestBase {
         aec.drainInflightRecords(0);
     }
 
-    protected static MockEnvironment getMockEnvironment(File tempDir) throws IOException {
+    public static MockEnvironment getMockEnvironment(File tempDir) throws IOException {
         MockEnvironment env =
                 MockEnvironment.builder()
                         .setUserCodeClassLoader(ForStStateBackendConfigTest.class.getClassLoader())
