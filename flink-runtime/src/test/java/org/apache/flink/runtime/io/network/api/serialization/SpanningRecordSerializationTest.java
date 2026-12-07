@@ -57,6 +57,7 @@ import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.
 import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.buildSingleBuffer;
 import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.createFilledBufferBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for the {@link SpillingAdaptiveSpanningRecordDeserializer}. */
 class SpanningRecordSerializationTest {
@@ -299,6 +300,61 @@ class SpanningRecordSerializationTest {
         assertThat(deserializer.hasPartialData()).isTrue();
         assertThat(deserializer.getNextRecord(new IntType())).isEqualTo(LAST_RECORD_FROM_BUFFER);
         assertThat(deserializer.hasPartialData()).isFalse();
+    }
+
+    @Test
+    void testRejectsBufferThatWasReadFrom() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        byte[] serialized = serializeInts(1, 2);
+        Buffer buffer = bufferOf(serialized);
+        buffer.setReaderIndex(serialized.length / 2);
+
+        assertThatThrownBy(() -> deserializer.setNextBuffer(buffer))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Reader index of the buffer must be 0.");
+        assertThat(buffer.isRecycled()).isFalse();
+        buffer.recycleBuffer();
+        assertThat(deserializer.hasPartialData()).isFalse();
+    }
+
+    /** A slice starts at an offset in the memory segment, with a reader index of 0. */
+    @Test
+    void testReadsSliceOfBuffer() throws Exception {
+        RecordDeserializer<IntType> deserializer = createDeserializer();
+        byte[] serialized = serializeInts(1, 2);
+        int half = serialized.length / 2;
+        Buffer buffer = bufferOf(serialized);
+
+        deserializer.setNextBuffer(buffer.readOnlySlice(half, half));
+        assertReads(deserializer, 2, LAST_RECORD_FROM_BUFFER);
+        assertThat(buffer.isRecycled()).isTrue();
+    }
+
+    private RecordDeserializer<IntType> createDeserializer() {
+        return new SpillingAdaptiveSpanningRecordDeserializer<>(
+                new String[] {tempFolder.getAbsolutePath()});
+    }
+
+    private static void assertReads(
+            RecordDeserializer<IntType> deserializer,
+            int expectedValue,
+            RecordDeserializer.DeserializationResult expectedResult)
+            throws IOException {
+        IntType record = new IntType();
+        assertThat(deserializer.getNextRecord(record)).isEqualTo(expectedResult);
+        assertThat(record).isEqualTo(new IntType(expectedValue));
+    }
+
+    private static Buffer bufferOf(byte[] bytes) {
+        return buildBuffer(bytes, 0, bytes.length);
+    }
+
+    private static byte[] serializeInts(int... values) throws IOException {
+        DataOutputSerializer output = new DataOutputSerializer(128);
+        for (int value : values) {
+            output.write(serialize(new IntType(value)));
+        }
+        return output.getCopyOfBuffer();
     }
 
     private static byte[] serialize(SerializationTestType record) throws IOException {
