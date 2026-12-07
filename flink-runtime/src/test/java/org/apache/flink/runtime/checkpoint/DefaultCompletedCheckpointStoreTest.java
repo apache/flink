@@ -23,6 +23,8 @@ import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.core.execution.RecoveryClaimMode;
 import org.apache.flink.core.execution.SavepointFormatType;
+import org.apache.flink.runtime.persistence.IntegerResourceVersion;
+import org.apache.flink.runtime.persistence.PossibleInconsistentStateException;
 import org.apache.flink.runtime.persistence.StateHandleStore;
 import org.apache.flink.runtime.persistence.TestingRetrievableStateStorageHelper;
 import org.apache.flink.runtime.persistence.TestingStateHandleStore;
@@ -34,6 +36,7 @@ import org.apache.flink.runtime.state.TestingStreamStateHandle;
 import org.apache.flink.runtime.state.testutils.TestCompletedCheckpointStorageLocation;
 import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
+import org.apache.flink.util.function.FunctionWithException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +50,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -243,6 +247,228 @@ class DefaultCompletedCheckpointStoreTest {
         // Check the old checkpoint still exists.
         assertThat(completedCheckpointStore.getAllCheckpoints()).hasSize(num);
         assertThat(completedCheckpointStore.getAllCheckpoints().get(0).getCheckpointID()).isOne();
+    }
+
+    /** The write reports an unknown outcome, but the entry is in the state handle store. */
+    @Test
+    void testAddCheckpointWithUnknownOutcomeIsCompletedIfEntryExists() throws Exception {
+        final TestingStateHandleStore<CompletedCheckpoint> stateHandleStore =
+                builder.setGetAllSupplier(() -> createStateHandles(1))
+                        .setAddFunction(
+                                (ignore, ckp) -> {
+                                    throw new PossibleInconsistentStateException();
+                                })
+                        .setExistsFunction(ignore -> IntegerResourceVersion.valueOf(0))
+                        .build();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createCompletedCheckpointStore(stateHandleStore);
+
+        final long ckpId = 100L;
+        final CompletedCheckpoint ckp =
+                CompletedCheckpointStoreTest.createCheckpoint(ckpId, new SharedStateRegistryImpl());
+        completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
+                ckp, new CheckpointsCleaner(), () -> {});
+
+        assertThat(completedCheckpointStore.getAllCheckpoints()).containsExactly(ckp);
+        assertThat(completedCheckpointStore.getLatestCheckpointId()).isEqualTo(ckpId);
+    }
+
+    /** The write reports an unknown outcome and the entry is not in the state handle store. */
+    @Test
+    void testAddCheckpointWithUnknownOutcomeFailsIfEntryDoesNotExist() throws Exception {
+        final TestingStateHandleStore<CompletedCheckpoint> stateHandleStore =
+                builder.setGetAllSupplier(() -> createStateHandles(1))
+                        .setAddFunction(
+                                (ignore, ckp) -> {
+                                    throw new PossibleInconsistentStateException();
+                                })
+                        .setExistsFunction(ignore -> IntegerResourceVersion.notExisting())
+                        .build();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createCompletedCheckpointStore(stateHandleStore);
+
+        final CompletedCheckpoint ckp =
+                CompletedCheckpointStoreTest.createCheckpoint(100L, new SharedStateRegistryImpl());
+
+        assertThatThrownBy(
+                        () ->
+                                completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
+                                        ckp, new CheckpointsCleaner(), () -> {}))
+                .isInstanceOf(PossibleInconsistentStateException.class);
+        assertThat(completedCheckpointStore.getAllCheckpoints())
+                .extracting(CompletedCheckpoint::getCheckpointID)
+                .containsExactly(1L);
+    }
+
+    /** The write reports an unknown outcome and reading the entry back fails as well. */
+    @Test
+    void testAddCheckpointWithUnknownOutcomeFailsIfEntryCannotBeRead() throws Exception {
+        final FlinkException readFailure = new FlinkException("Read failed.");
+        final CompletedCheckpointStore completedCheckpointStore =
+                createStoreWithUnknownOutcome(
+                        ignore -> {
+                            throw readFailure;
+                        });
+
+        final CompletedCheckpoint ckp =
+                CompletedCheckpointStoreTest.createCheckpoint(100L, new SharedStateRegistryImpl());
+
+        assertThatThrownBy(
+                        () ->
+                                completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
+                                        ckp, new CheckpointsCleaner(), () -> {}))
+                .isInstanceOf(PossibleInconsistentStateException.class)
+                .hasSuppressedException(readFailure);
+        assertThat(completedCheckpointStore.getAllCheckpoints())
+                .extracting(CompletedCheckpoint::getCheckpointID)
+                .containsExactly(1L);
+    }
+
+    /** Without an unknown outcome there is nothing to resolve and the store is not read. */
+    @Test
+    void testResolveWithoutUnknownOutcomeDoesNotReadTheStore() throws Exception {
+        final TestingStateHandleStore<CompletedCheckpoint> stateHandleStore =
+                builder.setGetAllSupplier(() -> createStateHandles(1))
+                        .setExistsFunction(
+                                ignore -> {
+                                    throw new FlinkException("Read failed.");
+                                })
+                        .build();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createCompletedCheckpointStore(stateHandleStore);
+
+        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getLatestCheckpointId()).isOne();
+    }
+
+    /** While the outcome is unknown, resolving fails; nothing older may be restored. */
+    @Test
+    void testResolveFailsWhileOutcomeIsUnknown() throws Exception {
+        final FlinkException readFailure = new FlinkException("Read failed.");
+        final CompletedCheckpointStore completedCheckpointStore =
+                createStoreWithUnknownOutcome(
+                        ignore -> {
+                            throw readFailure;
+                        });
+        addWithUnknownOutcome(completedCheckpointStore, 100L);
+
+        assertThatThrownBy(completedCheckpointStore::resolveCheckpointWithUnknownOutcome)
+                .isInstanceOf(UnresolvedCheckpointOutcomeException.class)
+                .hasCause(readFailure);
+        // still unresolved: the next attempt fails as well
+        assertThatThrownBy(completedCheckpointStore::resolveCheckpointWithUnknownOutcome)
+                .isInstanceOf(UnresolvedCheckpointOutcomeException.class)
+                .hasCause(readFailure);
+        assertThat(completedCheckpointStore.getLatestCheckpointId()).isOne();
+    }
+
+    /** Once the store can be read and holds the entry, the checkpoint becomes the latest one. */
+    @Test
+    void testResolveUsesCheckpointIfEntryExists() throws Exception {
+        final AtomicBoolean readable = new AtomicBoolean();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createStoreWithUnknownOutcome(
+                        ignore -> {
+                            if (!readable.get()) {
+                                throw new FlinkException("Read failed.");
+                            }
+                            return IntegerResourceVersion.valueOf(0);
+                        });
+        final long ckpId = 100L;
+        final CompletedCheckpoint ckp = addWithUnknownOutcome(completedCheckpointStore, ckpId);
+
+        readable.set(true);
+        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getLatestCheckpoint()).isSameAs(ckp);
+        // resolved: resolving again does not add it twice
+        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+        assertThat(completedCheckpointStore.getAllCheckpoints())
+                .extracting(CompletedCheckpoint::getCheckpointID)
+                .containsExactly(1L, ckpId);
+    }
+
+    /** Once the store can be read and does not hold the entry, the checkpoint is dropped. */
+    @Test
+    void testResolveDropsCheckpointIfEntryDoesNotExist() throws Exception {
+        final AtomicBoolean readable = new AtomicBoolean();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createStoreWithUnknownOutcome(
+                        ignore -> {
+                            if (!readable.get()) {
+                                throw new FlinkException("Read failed.");
+                            }
+                            return IntegerResourceVersion.notExisting();
+                        });
+        addWithUnknownOutcome(completedCheckpointStore, 100L);
+
+        readable.set(true);
+        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getAllCheckpoints())
+                .extracting(CompletedCheckpoint::getCheckpointID)
+                .containsExactly(1L);
+    }
+
+    /** A newer completed checkpoint supersedes the one with the unknown outcome. */
+    @Test
+    void testNewerCheckpointSupersedesUnknownOutcome() throws Exception {
+        final long unknownId = 100L;
+        final long newerId = 101L;
+        final TestingStateHandleStore<CompletedCheckpoint> stateHandleStore =
+                builder.setGetAllSupplier(() -> createStateHandles(1))
+                        .setAddFunction(
+                                (ignore, ckp) -> {
+                                    if (ckp.getCheckpointID() == unknownId) {
+                                        throw new PossibleInconsistentStateException();
+                                    }
+                                    return null;
+                                })
+                        .setExistsFunction(
+                                ignore -> {
+                                    throw new FlinkException("Read failed.");
+                                })
+                        .build();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createCompletedCheckpointStore(stateHandleStore);
+        addWithUnknownOutcome(completedCheckpointStore, unknownId);
+
+        completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
+                CompletedCheckpointStoreTest.createCheckpoint(
+                        newerId, new SharedStateRegistryImpl()),
+                new CheckpointsCleaner(),
+                () -> {});
+        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getLatestCheckpointId()).isEqualTo(newerId);
+    }
+
+    /** One recovered checkpoint (id 1); every write reports an unknown outcome. */
+    private CompletedCheckpointStore createStoreWithUnknownOutcome(
+            FunctionWithException<String, IntegerResourceVersion, Exception> existsFunction)
+            throws Exception {
+        return createCompletedCheckpointStore(
+                builder.setGetAllSupplier(() -> createStateHandles(1))
+                        .setAddFunction(
+                                (ignore, ckp) -> {
+                                    throw new PossibleInconsistentStateException();
+                                })
+                        .setExistsFunction(existsFunction)
+                        .build());
+    }
+
+    private CompletedCheckpoint addWithUnknownOutcome(
+            CompletedCheckpointStore completedCheckpointStore, long checkpointId) {
+        final CompletedCheckpoint ckp =
+                CompletedCheckpointStoreTest.createCheckpoint(
+                        checkpointId, new SharedStateRegistryImpl());
+        assertThatThrownBy(
+                        () ->
+                                completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
+                                        ckp, new CheckpointsCleaner(), () -> {}))
+                .isInstanceOf(PossibleInconsistentStateException.class);
+        return ckp;
     }
 
     @Test

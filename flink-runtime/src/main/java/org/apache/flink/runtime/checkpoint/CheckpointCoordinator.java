@@ -1772,6 +1772,7 @@ public class CheckpointCoordinator {
                     restoreTimestamp);
 
             // Restore from the latest checkpoint
+            completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
             CompletedCheckpoint latest = completedCheckpointStore.getLatestCheckpoint();
 
             if (latest == null) {
