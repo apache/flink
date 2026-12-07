@@ -166,6 +166,20 @@ If these cipher suites are not supported on your setup, you will see that Flink 
 
 Flink's default `security.ssl.protocol` also includes TLS 1.3 (`TLSv1.2,TLSv1.3`), and the default cipher list above includes TLS 1.3's own suites (`TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`) alongside the TLS 1.2 suites. Both endpoints negotiate the highest protocol version they have in common that also has a matching cipher suite, so deployments use TLS 1.3 automatically when possible and fall back to TLS 1.2 when a peer does not support it. No configuration change is required for this, and any `security.ssl.protocol` or `security.ssl.algorithms` values you have already customized are unaffected.
 
+### Post-quantum key exchange
+
+Connections use the hybrid post-quantum key exchange `X25519MLKEM768` when TLS 1.3 is negotiated and both endpoints offer it. This protects recorded traffic against later decryption with a quantum computer. TLS 1.2 connections always use classical key exchange. Flink does not configure key exchange groups itself, so what is offered depends on the SSL provider and its version.
+
+With the `JDK` provider, JDK 11 and 17, and JDK 21 up to 21.0.13, do not offer `X25519MLKEM768`. Connections between Flink processes on these JDKs use classical key exchange. A connection between a process whose JDK offers the group and one whose JDK does not also uses classical key exchange. On these JDKs, the `OPENSSL` provider described below can offer the group for the connections it covers.
+
+With the `OPENSSL` provider and the dynamically linked netty-tcnative library, Flink's shaded Netty offers only classical groups, even with OpenSSL 3.5 or later. To offer `X25519MLKEM768`, set the `jdk.tls.namedGroups` system property, added to any `env.java.opts.all` value you already have:
+
+```yaml
+env.java.opts.all: -Djdk.tls.namedGroups=X25519MLKEM768,x25519,secp256r1,secp384r1,secp521r1
+```
+
+This needs OpenSSL 3.5 or later. Older versions skip `X25519MLKEM768`. Keep the classical groups in the list, otherwise peers that only offer `secp256r1` or `secp384r1` cannot connect. The property applies to every TLS connection in the JVM, including the ones connectors open. `security.ssl.provider` only covers the REST endpoints and the data exchange between TaskManagers. RPC and the blob server always use the JDK provider, so their key exchange depends on the JDK alone.
+
 ### Complete List of SSL Options
 
 {{< generated/security_configuration >}}
