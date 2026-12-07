@@ -176,6 +176,9 @@ class SpanningRecordSerializationTest {
                                 setNextBufferForSerializer(serializedRecord, segmentSize))
                         .isFullBuffer()) {
                     deserializer.setNextBuffer(serializationResult.buildBuffer());
+                    numRecords -=
+                            DeserializationUtils.deserializeRecords(
+                                    serializedRecords, deserializer);
                 }
             }
             assertThat(serializedRecord.hasRemaining()).isFalse();
