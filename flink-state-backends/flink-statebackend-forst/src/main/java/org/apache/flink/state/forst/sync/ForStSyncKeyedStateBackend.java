@@ -194,8 +194,13 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
     /**
      * The read options to use when creating iterators. We ensure total order seek in case user
      * misuse, see FLINK-17800 for more details.
+     *
+     * <p>They must not change after the first map state scan, see {@link #getReadOptions()}.
      */
     private final ReadOptions readOptions;
+
+    /** Creates the iterators that are bounded by a key prefix, such as the ones of map state. */
+    private final ForStPrefixBoundedIteratorFactory prefixBoundedIteratorFactory;
 
     /**
      * The max memory size for one batch in {@link
@@ -310,6 +315,7 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
 
         this.writeOptions = optionsContainer.getWriteOptions();
         this.readOptions = optionsContainer.getReadOptions();
+        this.prefixBoundedIteratorFactory = new ForStPrefixBoundedIteratorFactory(readOptions);
         this.writeBatchSize = writeBatchSize;
         this.db = db;
         this.forstResourceGuard = forstResourceGuard;
@@ -552,6 +558,7 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
         // working on the disposed object results in SEGFAULTS.
         if (db != null) {
             IOUtils.closeQuietly(writeBatchWrapper);
+            IOUtils.closeQuietly(prefixBoundedIteratorFactory);
 
             // Metric collection occurs on a background thread. When this method returns
             // it is guaranteed that thr ForSt reference has been invalidated
@@ -643,8 +650,17 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
         return writeOptions;
     }
 
+    /**
+     * Returns the read options to use when creating iterators. They must not change after the first
+     * map state scan, and they must not carry a snapshot. See {@link
+     * ForStPrefixBoundedIteratorFactory#ForStPrefixBoundedIteratorFactory(ReadOptions)} for why.
+     */
     public ReadOptions getReadOptions() {
         return readOptions;
+    }
+
+    ForStPrefixBoundedIteratorFactory getPrefixBoundedIteratorFactory() {
+        return prefixBoundedIteratorFactory;
     }
 
     SerializedCompositeKeyBuilder<K> getSharedRocksKeyBuilder() {

@@ -31,7 +31,6 @@ import org.apache.flink.runtime.state.RegisteredKeyValueStateBackendMetaInfo;
 import org.apache.flink.runtime.state.StateSnapshotTransformer;
 import org.apache.flink.runtime.state.internal.InternalMapState;
 import org.apache.flink.state.forst.ForStDBWriteBatchWrapper;
-import org.apache.flink.state.forst.ForStOperationUtils;
 import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.StateMigrationException;
@@ -271,8 +270,8 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
         final byte[] prefixBytes = serializeCurrentKeyWithGroupAndNamespace();
 
         try (ForStIteratorWrapper iterator =
-                ForStOperationUtils.getForStIterator(
-                        backend.db, columnFamily, backend.getReadOptions())) {
+                backend.getPrefixBoundedIteratorFactory()
+                        .newIterator(backend.db, columnFamily, prefixBytes)) {
 
             iterator.seek(prefixBytes);
 
@@ -282,16 +281,16 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
 
     @Override
     public void clear() {
+        final byte[] keyPrefixBytes = serializeCurrentKeyWithGroupAndNamespace();
         try (ForStIteratorWrapper iterator =
-                        ForStOperationUtils.getForStIterator(
-                                backend.db, columnFamily, backend.getReadOptions());
+                        backend.getPrefixBoundedIteratorFactory()
+                                .newIterator(backend.db, columnFamily, keyPrefixBytes);
                 ForStDBWriteBatchWrapper rocksDBWriteBatchWrapper =
                         new ForStDBWriteBatchWrapper(
                                 backend.db,
                                 backend.getWriteOptions(),
                                 backend.getWriteBatchSize())) {
 
-            final byte[] keyPrefixBytes = serializeCurrentKeyWithGroupAndNamespace();
             iterator.seek(keyPrefixBytes);
 
             while (iterator.isValid()) {
@@ -586,8 +585,8 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
             // exception
             // occurred in the below code block.
             try (ForStIteratorWrapper iterator =
-                    ForStOperationUtils.getForStIterator(
-                            db, columnFamily, backend.getReadOptions())) {
+                    backend.getPrefixBoundedIteratorFactory()
+                            .newIterator(db, columnFamily, keyPrefixBytes)) {
 
                 /*
                  * The iteration starts from the prefix bytes at the first loading. After #nextEntry() is called,
