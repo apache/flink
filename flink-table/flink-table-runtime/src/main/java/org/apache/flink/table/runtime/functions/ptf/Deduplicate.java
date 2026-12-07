@@ -47,7 +47,7 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * upsert   any     any          {@link DeduplicateUpsertForwardFunction},
  *                               or {@link DeduplicateUpsertNormalizeFunction}
  *                               if the output needs -U or full -D
- * retract  any     any          {@link DeduplicateRetractFunction}
+ * retract  any     any          {@link DeduplicateMaterializeFunction}
  *
  * upsert: the PARTITION BY columns are an upsert key of the input, so a key has at most one row
  * retract: any other updating input, so a key can have several rows
@@ -90,7 +90,7 @@ public class Deduplicate extends BuiltInSpecializedFunction {
                     ? new DeduplicateUpsertNormalizeFunction(context)
                     : new DeduplicateUpsertForwardFunction(context);
         }
-        return new DeduplicateRetractFunction(context);
+        return new DeduplicateMaterializeFunction(context);
     }
 
     /** Returns whether the PARTITION BY columns contain an upsert key of the input. */

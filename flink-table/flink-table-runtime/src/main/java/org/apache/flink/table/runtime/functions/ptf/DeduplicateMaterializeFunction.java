@@ -48,14 +48,14 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
 
 /**
  * {@link Deduplicate} on updating input whose PARTITION BY columns contain no upsert key: a key can
- * have several live rows, held in the {@code liveRows} state as laid out by {@link
- * DeduplicateLiveRowsStateView}. The {@code current} state holds the current row, its arrival
- * position, and the arrival position of the key's last record. When the current row is retracted,
- * the next one is found among the live rows. With {@code sequence_by}, its values order the rows,
- * so no state holds arrival positions.
+ * have several live rows, so it materializes all of them in the {@code liveRows} state as laid out
+ * by {@link DeduplicateLiveRowsStateView}, which makes it the most expensive variant. The {@code
+ * current} state holds the current row, its arrival position, and the arrival position of the key's
+ * last record. When the current row is retracted, the next one is found among the live rows. With
+ * {@code sequence_by}, its values order the rows, so no state holds arrival positions.
  */
 @Internal
-public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
+public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
@@ -79,11 +79,11 @@ public class DeduplicateRetractFunction extends DeduplicateFunctionBase {
 
     private final DeduplicateLiveRowsStateView liveRowsStateView;
 
-    DeduplicateRetractFunction(final SpecializedContext context) {
+    DeduplicateMaterializeFunction(final SpecializedContext context) {
         this(context, DeduplicateLiveRowsStateView.of(context));
     }
 
-    private DeduplicateRetractFunction(
+    private DeduplicateMaterializeFunction(
             final SpecializedContext context,
             final DeduplicateLiveRowsStateView liveRowsStateView) {
         super(context, retractState(context, liveRowsStateView));

@@ -43,9 +43,9 @@ import static org.apache.flink.table.runtime.functions.ptf.DeduplicateFunctionBa
 import static org.apache.flink.table.runtime.functions.ptf.DeduplicateFunctionBase.inputRowType;
 
 /**
- * A view to the {@code liveRows} state of {@link DeduplicateRetractFunction}, which holds the rows
- * of a key that are inserted and not yet retracted. Without {@code sequence_by}, each live row also
- * holds its arrival position.
+ * A view to the {@code liveRows} state of {@link DeduplicateMaterializeFunction}, which holds the
+ * rows of a key that are inserted and not yet retracted. Without {@code sequence_by}, each live row
+ * also holds its arrival position.
  *
  * <p>If an upsert key of the input contains the PARTITION BY columns, an upsert key has at most one
  * live row, so the state maps that key to the row ({@link ByKey}). Otherwise, it maps each row to
