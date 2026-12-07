@@ -20,9 +20,7 @@ package org.apache.flink.runtime.webmonitor.handlers;
 
 import org.apache.flink.runtime.rest.messages.ConversionException;
 import org.apache.flink.runtime.rest.messages.MessagePathParameter;
-
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import org.apache.flink.runtime.rest.messages.util.FileNameUtils;
 
 /** Path parameter to identify uploaded jar files. */
 public class JarIdPathParameter extends MessagePathParameter<String> {
@@ -35,13 +33,7 @@ public class JarIdPathParameter extends MessagePathParameter<String> {
 
     @Override
     protected String convertFromString(final String value) throws ConversionException {
-        final Path path = Paths.get(value);
-        final Path fileName = path.getFileName();
-        if (value.isEmpty()
-                || fileName == null
-                || !fileName.toString().equals(value)
-                || value.equals(".")
-                || value.equals("..")) {
+        if (!FileNameUtils.isPlainFileName(value)) {
             throw new ConversionException(
                     String.format("%s must be a filename only (%s)", KEY, value));
         }
