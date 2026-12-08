@@ -32,6 +32,7 @@ public final class S3UriUtils {
 
     private static final String S3 = "s3://";
     private static final String S3A = "s3a://";
+    private static final String S3P = "s3p://";
 
     /** Extracts the S3 object key from a Flink {@link Path}. */
     public static String extractKey(Path path) {
@@ -50,7 +51,7 @@ public final class S3UriUtils {
     /**
      * Extracts the bucket name from a raw S3 URI string.
      *
-     * @throws IllegalArgumentException if the scheme is not s3:// or s3a://
+     * @throws IllegalArgumentException if the scheme is not s3://, s3a:// or s3p://
      */
     public static String extractBucketName(String s3Uri) {
         String uri = requireSupportedScheme(s3Uri);
@@ -62,7 +63,7 @@ public final class S3UriUtils {
      * Extracts the S3 object key from a raw S3 URI string, or an empty string if the URI addresses
      * a bucket only.
      *
-     * @throws IllegalArgumentException if the scheme is not s3:// or s3a://
+     * @throws IllegalArgumentException if the scheme is not s3://, s3a:// or s3p://
      */
     public static String extractKey(String s3Uri) {
         String uri = requireSupportedScheme(s3Uri);
@@ -70,10 +71,14 @@ public final class S3UriUtils {
         return keyStart == -1 ? "" : uri.substring(keyStart + 1);
     }
 
-    /** Returns whether the path uses a supported S3 scheme ({@code s3} or {@code s3a}). */
+    /**
+     * Returns whether the path uses a supported S3 scheme ({@code s3}, {@code s3a} or {@code s3p}).
+     */
     public static boolean isSupportedS3Scheme(Path path) {
         String scheme = path.toUri().getScheme();
-        return "s3".equalsIgnoreCase(scheme) || "s3a".equalsIgnoreCase(scheme);
+        return "s3".equalsIgnoreCase(scheme)
+                || "s3a".equalsIgnoreCase(scheme)
+                || "s3p".equalsIgnoreCase(scheme);
     }
 
     /** Returns whether the path addresses the local file system ({@code file} or no scheme). */
@@ -84,10 +89,15 @@ public final class S3UriUtils {
 
     private static String requireSupportedScheme(String s3Uri) {
         checkNotNull(s3Uri, "s3Uri must not be null");
-        String uri = startsWithIgnoreCase(s3Uri, S3A) ? S3 + s3Uri.substring(S3A.length()) : s3Uri;
+        String uri = s3Uri;
+        if (startsWithIgnoreCase(s3Uri, S3A)) {
+            uri = S3 + s3Uri.substring(S3A.length());
+        } else if (startsWithIgnoreCase(s3Uri, S3P)) {
+            uri = S3 + s3Uri.substring(S3P.length());
+        }
         checkArgument(
                 startsWithIgnoreCase(uri, S3),
-                "Unsupported S3 URI (expected s3:// or s3a:// scheme): %s",
+                "Unsupported S3 URI (expected s3://, s3a:// or s3p:// scheme): %s",
                 s3Uri);
         return uri;
     }

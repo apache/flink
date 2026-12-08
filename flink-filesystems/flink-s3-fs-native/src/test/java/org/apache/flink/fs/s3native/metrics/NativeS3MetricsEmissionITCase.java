@@ -25,6 +25,7 @@ import org.apache.flink.core.fs.Path;
 import org.apache.flink.core.testutils.CommonTestUtils;
 import org.apache.flink.fs.s3native.NativeS3AFileSystemFactory;
 import org.apache.flink.fs.s3native.NativeS3FileSystemFactory;
+import org.apache.flink.fs.s3native.NativeS3PFileSystemFactory;
 import org.apache.flink.metrics.Counter;
 import org.apache.flink.metrics.Histogram;
 import org.apache.flink.metrics.MetricGroup;
@@ -194,7 +195,8 @@ class NativeS3MetricsEmissionITCase {
     private static Stream<Arguments> factories() {
         return Stream.of(
                 Arguments.of(new NativeS3FileSystemFactory(), "s3"),
-                Arguments.of(new NativeS3AFileSystemFactory(), "s3a"));
+                Arguments.of(new NativeS3AFileSystemFactory(), "s3a"),
+                Arguments.of(new NativeS3PFileSystemFactory(), "s3p"));
     }
 
     private static long listObjectsSuccessCount(MetricListener listener, String expectedScheme) {
