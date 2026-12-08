@@ -76,7 +76,6 @@ class NestedProjectionUtilJoinTest {
                                 access(join, 1, "b"),
                                 access(join, 5, "f")),
                         equals(ref(join, 0), ref(join, 4)),
-                        join,
                         left,
                         right);
 
@@ -103,7 +102,6 @@ class NestedProjectionUtilJoinTest {
                 rewrite(
                         List.of(leftName, rightName),
                         equals(ref(join, 0), ref(join, 2)),
-                        join,
                         side,
                         side);
 
@@ -111,6 +109,30 @@ class NestedProjectionUtilJoinTest {
         assertThat(strings(result.rightProjects())).containsExactly("$0", "$1.name");
         assertThat(strings(result.rewrittenProjects())).containsExactly("$1", "$3");
         assertThat(result.rewrittenCondition()).hasToString("=($0, $2)");
+    }
+
+    @Test
+    void testSemiJoinConditionReadsBothInputs() {
+        // A semi or anti join outputs only its left columns, but its condition reads both inputs.
+        // Projects and condition are then expressed over the row type of both inputs, and the
+        // projects read only left columns.
+        final RelDataType side =
+                inputRow("id", intType(), "s", row("a", intType(), "b", intType()));
+        final RelDataType inputs =
+                SqlValidatorUtil.deriveJoinRowType(
+                        side, side, JoinRelType.INNER, typeFactory, null, List.of());
+
+        final JoinNestedProjectionResult result =
+                rewrite(
+                        List.of(access(inputs, 1, "a")),
+                        equals(access(inputs, 1, "b"), access(inputs, 3, "a")),
+                        side,
+                        side);
+
+        assertThat(strings(result.leftProjects())).containsExactly("$0", "$1.a", "$1.b");
+        assertThat(strings(result.rightProjects())).containsExactly("$0", "$1.a");
+        assertThat(strings(result.rewrittenProjects())).containsExactly("$1");
+        assertThat(result.rewrittenCondition()).hasToString("=($2, $4)");
     }
 
     @Test
@@ -136,7 +158,6 @@ class NestedProjectionUtilJoinTest {
                 rewrite(
                         List.of(c, access(join, 1, "z"), y),
                         equals(ref(join, 0), ref(join, 2)),
-                        join,
                         left,
                         right);
 
@@ -154,12 +175,7 @@ class NestedProjectionUtilJoinTest {
         final RelDataType join = concat(left, right);
 
         final JoinNestedProjectionResult result =
-                rewrite(
-                        List.of(access(join, 0, "x")),
-                        rexBuilder.makeLiteral(true),
-                        join,
-                        left,
-                        right);
+                rewrite(List.of(access(join, 0, "x")), rexBuilder.makeLiteral(true), left, right);
 
         // pruning the unused input is left to FlinkProjectJoinTransposeRule
         assertThat(strings(result.leftProjects())).containsExactly("$0.x");
@@ -183,12 +199,7 @@ class NestedProjectionUtilJoinTest {
         final RexNode lowerA = rexBuilder.makeFieldAccess(ref(join, 2), 0);
         final RexNode upperA = rexBuilder.makeFieldAccess(ref(join, 2), 1);
         final JoinNestedProjectionResult result =
-                rewrite(
-                        List.of(upperA, lowerA),
-                        equals(ref(join, 0), ref(join, 1)),
-                        join,
-                        left,
-                        right);
+                rewrite(List.of(upperA, lowerA), equals(ref(join, 0), ref(join, 1)), left, right);
 
         assertThat(strings(result.leftProjects())).containsExactly("$0");
         assertThat(strings(result.rightProjects())).containsExactly("$0", "$1.A", "$1.a");
@@ -212,7 +223,7 @@ class NestedProjectionUtilJoinTest {
         assertThat(leaf.getType().isNullable()).isTrue();
 
         final JoinNestedProjectionResult result =
-                rewrite(List.of(leaf), equals(ref(join, 0), ref(join, 2)), join, left, right);
+                rewrite(List.of(leaf), equals(ref(join, 0), ref(join, 2)), left, right);
 
         assertThat(result.leftProjects().get(1).getType().isNullable()).isTrue();
         assertThat(result.rewrittenProjects().get(0).getType()).isEqualTo(leaf.getType());
@@ -237,12 +248,7 @@ class NestedProjectionUtilJoinTest {
         assertThat(zip.getType().isNullable()).isTrue();
 
         final JoinNestedProjectionResult result =
-                rewrite(
-                        List.of(wholeAddr, zip),
-                        equals(ref(join, 0), ref(join, 2)),
-                        join,
-                        left,
-                        right);
+                rewrite(List.of(wholeAddr, zip), equals(ref(join, 0), ref(join, 2)), left, right);
 
         assertThat(strings(result.leftProjects())).containsExactly("$0", "$1.addr");
         assertThat(strings(result.rewrittenProjects())).containsExactly("$1", "$1.zip");
@@ -279,7 +285,6 @@ class NestedProjectionUtilJoinTest {
                 NestedProjectionUtil.rewriteForJoin(
                         List.of(leftOut, rightOut),
                         cond,
-                        join,
                         left,
                         right,
                         nullsOnLeft,
@@ -352,7 +357,6 @@ class NestedProjectionUtilJoinTest {
                 NestedProjectionUtil.rewriteForJoin(
                         List.of(addr),
                         equals(ref(left, 0), ref(right, 0)),
-                        join,
                         left,
                         right,
                         false,
@@ -386,7 +390,7 @@ class NestedProjectionUtilJoinTest {
                         rexBuilder.makeCall(
                                 SqlStdOperatorTable.GREATER_THAN, access(join, 1, "b"), sum));
 
-        final JoinNestedProjectionResult result = rewrite(List.of(sum), cond, join, left, right);
+        final JoinNestedProjectionResult result = rewrite(List.of(sum), cond, left, right);
 
         assertThat(strings(result.leftProjects())).containsExactly("$0", "$1.a", "$1.b");
         assertThat(strings(result.rightProjects())).containsExactly("$0", "$1.f");
@@ -410,8 +414,7 @@ class NestedProjectionUtilJoinTest {
                 rexBuilder.makeCall(
                         SqlStdOperatorTable.GREATER_THAN, access(join, 3, "f"), ref(join, 0));
 
-        final JoinNestedProjectionResult result =
-                rewrite(List.of(cast, upper), cond, join, left, right);
+        final JoinNestedProjectionResult result = rewrite(List.of(cast, upper), cond, left, right);
 
         assertThat(strings(result.leftProjects())).containsExactly("$0", "$1.a", "$1.n");
         assertThat(strings(result.rightProjects())).containsExactly("$0", "$1.f");
@@ -453,6 +456,26 @@ class NestedProjectionUtilJoinTest {
     }
 
     @Test
+    void testPrunableForJoinSidesWithSameSchema() {
+        // Each side reads one leaf of its `s`. The two columns `s` must not be merged into one
+        // whose leaves are all read.
+        final RelDataType side =
+                inputRow("id", intType(), "s", row("a", intType(), "b", intType()));
+        final RelDataType inputs =
+                SqlValidatorUtil.deriveJoinRowType(
+                        side, side, JoinRelType.INNER, typeFactory, null, List.of());
+
+        assertThat(
+                        NestedProjectionUtil.hasPrunableNestedLeaf(
+                                List.of(access(inputs, 1, "a"), access(inputs, 3, "b")),
+                                rexBuilder.makeLiteral(true),
+                                side,
+                                side,
+                                typeFactory))
+                .isTrue();
+    }
+
+    @Test
     void testPrunableReadsFieldsOfCondition() {
         final RelDataType row = inputRow("id", intType(), "s", row("a", intType(), "b", intType()));
         final RexNode condOnB = equals(access(row, 1, "b"), ref(row, 0));
@@ -469,13 +492,9 @@ class NestedProjectionUtilJoinTest {
     // ------------------------------------------------------------------------------------------
 
     private JoinNestedProjectionResult rewrite(
-            List<RexNode> projects,
-            RexNode condition,
-            RelDataType join,
-            RelDataType left,
-            RelDataType right) {
+            List<RexNode> projects, RexNode condition, RelDataType left, RelDataType right) {
         return NestedProjectionUtil.rewriteForJoin(
-                projects, condition, join, left, right, false, false, rexBuilder);
+                projects, condition, left, right, false, false, rexBuilder);
     }
 
     private boolean prunable(RelDataType rowType, RexNode... projects) {

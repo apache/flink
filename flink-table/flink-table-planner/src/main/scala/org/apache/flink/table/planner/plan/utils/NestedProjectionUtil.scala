@@ -22,7 +22,9 @@ import org.apache.flink.table.connector.source.abilities.SupportsProjectionPushD
 
 import org.apache.calcite.plan.RelOptUtil
 import org.apache.calcite.rel.`type`.{RelDataType, RelDataTypeFactory}
+import org.apache.calcite.rel.core.JoinRelType
 import org.apache.calcite.rex._
+import org.apache.calcite.sql.validate.SqlValidatorUtil
 
 import java.util.{ArrayList => JArrayList, LinkedHashMap => JLinkedHashMap, LinkedList => JLinkedList, List => JList}
 
@@ -202,16 +204,19 @@ object NestedProjectionUtil {
    * Prepares pushing the nested field accesses of ROW columns to projects below a join.
    *
    * `projects` are the expressions of the project above the join and `condition` is the join
-   * condition. The method finds the nested fields they access and returns one projection per join
-   * input that outputs these nested fields as flat columns. It also rewrites `projects` and
-   * `condition` to read the flat columns instead of the ROW fields. The flat columns are numbered
-   * left input first, then right input.
+   * condition. Both read the columns of the left input followed by the columns of the right input.
+   * For a SEMI or ANTI join, whose output has no right columns, `projects` read only left columns.
+   * The method finds the nested fields they access and returns one projection per join input that
+   * outputs these nested fields as flat columns. It also rewrites `projects` and `condition` to
+   * read the flat columns instead of the ROW fields. The flat columns are numbered left input
+   * first, then right input.
    *
    * ROW columns from which nested fields are accessed are replaced by the extracted fields. All
    * other top-level columns pass through as whole columns.
    *
-   * The rewritten condition is typed against the join inputs. The rewritten projects are typed
-   * against the join output, so the columns of a side that generates nulls are nullable.
+   * The flat columns of the rewritten condition have the types of the projections below the join.
+   * The rewritten projects read the join output, so the flat columns of a side that generates nulls
+   * are nullable there.
    *
    * @param generatesNullsOnLeft
    *   true if the join type is an outer join that pads the left side with nulls (RIGHT or FULL)
@@ -221,7 +226,6 @@ object NestedProjectionUtil {
   def rewriteForJoin(
       projects: JList[RexNode],
       condition: RexNode,
-      joinRowType: RelDataType,
       leftRowType: RelDataType,
       rightRowType: RelDataType,
       generatesNullsOnLeft: Boolean,
@@ -230,7 +234,8 @@ object NestedProjectionUtil {
     val exprs = new JArrayList[RexNode](projects)
     exprs.add(condition)
     val leftFieldCount = leftRowType.getFieldCount
-    // 1. Build the used-field tree over the whole join output.
+    val joinRowType = inputsRowType(leftRowType, rightRowType, rexBuilder.getTypeFactory)
+    // 1. Build the used-field tree over the columns of both inputs.
     val schema = buildWithUnusedColumns(exprs, joinRowType, rexBuilder)
 
     // 2. Partition top-level columns by side, ordered by their pos in the original join row type
@@ -465,6 +470,40 @@ object NestedProjectionUtil {
     val exprs = new JArrayList[RexNode](projects)
     exprs.add(condition)
     build(exprs, rowType).columns.values().exists(isPrunable)
+  }
+
+  /**
+   * Like [[hasPrunableNestedLeaf]], for the project above a join and the join condition, which read
+   * the columns of the left input followed by the columns of the right input.
+   */
+  def hasPrunableNestedLeaf(
+      projects: JList[RexNode],
+      condition: RexNode,
+      leftRowType: RelDataType,
+      rightRowType: RelDataType,
+      typeFactory: RelDataTypeFactory): Boolean = {
+    hasPrunableNestedLeaf(
+      projects,
+      condition,
+      inputsRowType(leftRowType, rightRowType, typeFactory))
+  }
+
+  /**
+   * The columns of both join inputs. The field names are unique, like those of a join output,
+   * because the columns are identified by name. The fields keep the types of the inputs: the
+   * nullability that an outer join adds is applied to the rewritten expressions instead.
+   */
+  private def inputsRowType(
+      leftRowType: RelDataType,
+      rightRowType: RelDataType,
+      typeFactory: RelDataTypeFactory): RelDataType = {
+    SqlValidatorUtil.deriveJoinRowType(
+      leftRowType,
+      rightRowType,
+      JoinRelType.INNER,
+      typeFactory,
+      null,
+      java.util.Collections.emptyList())
   }
 
   private def isPrunable(col: NestedColumn): Boolean = {
