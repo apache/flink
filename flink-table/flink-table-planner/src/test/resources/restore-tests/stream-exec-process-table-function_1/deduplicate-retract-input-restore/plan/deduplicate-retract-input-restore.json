@@ -129,7 +129,7 @@
       }
     },
     "inputChangelogMode" : [ "INSERT", "UPDATE_AFTER", "DELETE" ],
-    "upsertMaterializeStrategy" : "ADAPTIVE",
+    "upsertMaterializeStrategy" : "VALUE",
     "inputUpsertKey" : [ 0 ],
     "inputProperties" : [ {
       "requiredDistribution" : {

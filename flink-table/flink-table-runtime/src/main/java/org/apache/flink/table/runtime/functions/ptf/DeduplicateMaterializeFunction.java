@@ -50,9 +50,9 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  * {@link Deduplicate} on updating input whose PARTITION BY columns contain no upsert key: a key can
  * have several live rows, so it materializes all of them in the {@code liveRows} state as laid out
  * by {@link DeduplicateLiveRowsStateView}, which makes it the most expensive variant. The {@code
- * current} state holds the current row, its arrival position, and the arrival position of the key's
- * last record. When the current row is retracted, the next one is found among the live rows. With
- * {@code sequence_by}, its values order the rows, so no state holds arrival positions.
+ * current} state holds the current row and the arrival position of the key's last record. When the
+ * current row is retracted, the next one is found among the live rows. With {@code sequence_by},
+ * its values order the rows, so no state holds arrival positions.
  */
 @Internal
 public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
@@ -65,9 +65,7 @@ public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
 
     private static final int ROW = 0;
 
-    private static final int ARRIVAL_POSITION = 1;
-
-    private static final int LAST_ARRIVAL_POSITION = 2;
+    private static final int LAST_ARRIVAL_POSITION = 1;
 
     private final Keep keepMode;
 
@@ -163,29 +161,24 @@ public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
         final long arrivalPosition =
                 currentEntry == null ? 0L : currentEntry.getLong(LAST_ARRIVAL_POSITION) + 1;
         final BinaryRowData stateRow = copyForState(row);
-        final long rowArrivalPosition = liveRowsStateView.add(liveRows, stateRow, arrivalPosition);
+        liveRowsStateView.add(liveRows, stateRow, arrivalPosition);
 
         if (currentEntry == null) {
             // No live row outlives the current row, so this is the only live row.
-            current.setValue(GenericRowData.of(stateRow, rowArrivalPosition, arrivalPosition));
+            current.setValue(GenericRowData.of(stateRow, arrivalPosition));
             emitStateRow(RowKind.INSERT, stateRow);
             return;
         }
         final RowData currentRow = currentEntry.getRow(ROW, inputArity);
-        final long currentArrivalPosition = currentEntry.getLong(ARRIVAL_POSITION);
-        final boolean rowWins = wins(row, rowArrivalPosition, currentRow, currentArrivalPosition);
-        if (rowWins && !row.equals(currentRow)) {
-            current.setValue(GenericRowData.of(stateRow, rowArrivalPosition, arrivalPosition));
+        // The incoming row is the latest arrival, so it replaces the current row only with 'last'.
+        if (keepMode == Keep.LAST && !row.equals(currentRow)) {
+            current.setValue(GenericRowData.of(stateRow, arrivalPosition));
             if (isUpdateBeforeEmitted) {
                 emitStateRow(RowKind.UPDATE_BEFORE, currentRow);
             }
             emitStateRow(RowKind.UPDATE_AFTER, stateRow);
         } else {
-            current.setValue(
-                    GenericRowData.of(
-                            currentRow,
-                            rowWins ? rowArrivalPosition : currentArrivalPosition,
-                            arrivalPosition));
+            current.setValue(GenericRowData.of(currentRow, arrivalPosition));
         }
     }
 
@@ -234,10 +227,7 @@ public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
         current.setValue(
                 hasSequenceBy
                         ? GenericRowData.of(nextRow)
-                        : GenericRowData.of(
-                                nextRow,
-                                nextArrivalPosition,
-                                currentEntry.getLong(LAST_ARRIVAL_POSITION)));
+                        : GenericRowData.of(nextRow, currentEntry.getLong(LAST_ARRIVAL_POSITION)));
         if (isUpdateBeforeEmitted) {
             emitStateRow(RowKind.UPDATE_BEFORE, previous);
         }
@@ -273,7 +263,6 @@ public class DeduplicateMaterializeFunction extends DeduplicateFunctionBase {
                         ? DataTypes.ROW(DataTypes.FIELD("row", rowType.notNull()))
                         : DataTypes.ROW(
                                 DataTypes.FIELD("row", rowType.notNull()),
-                                DataTypes.FIELD("arrival_position", DataTypes.BIGINT().notNull()),
                                 DataTypes.FIELD(
                                         "last_arrival_position", DataTypes.BIGINT().notNull()));
         return internalState(

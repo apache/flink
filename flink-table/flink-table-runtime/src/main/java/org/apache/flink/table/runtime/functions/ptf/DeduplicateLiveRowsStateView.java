@@ -81,10 +81,10 @@ abstract class DeduplicateLiveRowsStateView implements Serializable {
     void open() {}
 
     /**
-     * Adds a row and returns its arrival position: the given one, or the one of an earlier copy
-     * that is still live. The arrival position is ignored with {@code sequence_by}.
+     * Adds a row with the given arrival position, or with the one of an earlier copy that is still
+     * live. The arrival position is ignored with {@code sequence_by}.
      */
-    abstract long add(
+    abstract void add(
             MapView<RowData, RowData> liveRows, BinaryRowData stateRow, long arrivalPosition)
             throws Exception;
 
@@ -130,7 +130,7 @@ abstract class DeduplicateLiveRowsStateView implements Serializable {
         }
 
         @Override
-        long add(
+        void add(
                 final MapView<RowData, RowData> liveRows,
                 final BinaryRowData stateRow,
                 final long arrivalPosition)
@@ -138,12 +138,11 @@ abstract class DeduplicateLiveRowsStateView implements Serializable {
             final RowData copies = liveRows.get(stateRow);
             if (copies == null) {
                 liveRows.put(stateRow, entry(1L, arrivalPosition));
-                return arrivalPosition;
+                return;
             }
             final long rowArrivalPosition =
                     keepsEarliestArrival ? copies.getLong(ARRIVAL_POSITION) : arrivalPosition;
             liveRows.put(stateRow, entry(copies.getLong(COUNT) + 1, rowArrivalPosition));
-            return rowArrivalPosition;
         }
 
         @Override
@@ -227,7 +226,7 @@ abstract class DeduplicateLiveRowsStateView implements Serializable {
         }
 
         @Override
-        long add(
+        void add(
                 final MapView<RowData, RowData> liveRows,
                 final BinaryRowData stateRow,
                 final long arrivalPosition)
@@ -237,7 +236,6 @@ abstract class DeduplicateLiveRowsStateView implements Serializable {
                             ? GenericRowData.of(stateRow, arrivalPosition)
                             : GenericRowData.of(stateRow);
             liveRows.put(copyForState(keyOf(stateRow)), liveRow);
-            return arrivalPosition;
         }
 
         @Override
