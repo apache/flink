@@ -1618,8 +1618,7 @@ public class AdaptiveScheduler
         return failureResult;
     }
 
-    @Override
-    public FailureResult howToHandleFailure(Throwable failure) {
+    private FailureResult howToHandleFailure(Throwable failure) {
         if (ExecutionFailureHandler.isUnrecoverableError(failure)) {
             return FailureResult.canNotRestart(
                     new JobException("The failure is not recoverable", failure));

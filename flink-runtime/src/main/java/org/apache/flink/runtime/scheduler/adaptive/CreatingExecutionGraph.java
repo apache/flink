@@ -25,6 +25,7 @@ import org.apache.flink.runtime.execution.ExecutionState;
 import org.apache.flink.runtime.executiongraph.ExecutionGraph;
 import org.apache.flink.runtime.executiongraph.ExecutionJobVertex;
 import org.apache.flink.runtime.executiongraph.ExecutionVertex;
+import org.apache.flink.runtime.failure.FailureEnricherUtils;
 import org.apache.flink.runtime.jobgraph.JobType;
 import org.apache.flink.runtime.jobgraph.jsonplan.JsonPlanGenerator;
 import org.apache.flink.runtime.metrics.groups.JobManagerJobMetricGroup;
@@ -48,6 +49,7 @@ import javax.annotation.Nullable;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledFuture;
@@ -177,7 +179,8 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
      * ExecutionGraph} is retried as far as the restart strategy allows it.
      */
     private void handleUnresolvedCheckpointOutcome(Throwable throwable) {
-        final FailureResult failureResult = context.howToHandleFailure(throwable);
+        final FailureResult failureResult =
+                context.howToHandleFailure(throwable, FailureEnricherUtils.EMPTY_FAILURE_LABELS);
         if (failureResult.canRestart()) {
             getLogger()
                     .info(
@@ -270,9 +273,11 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
          * Asks how to handle the failure.
          *
          * @param failure failure describing the failure cause
+         * @param failureLabels future of labels from error classification
          * @return {@link FailureResult} which describes how to handle the failure
          */
-        FailureResult howToHandleFailure(Throwable failure);
+        FailureResult howToHandleFailure(
+                Throwable failure, CompletableFuture<Map<String, String>> failureLabels);
 
         /**
          * Gets the I/O executor.
