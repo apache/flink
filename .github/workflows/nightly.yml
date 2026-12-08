@@ -54,6 +54,17 @@ jobs:
       s3_bucket: ${{ secrets.IT_CASE_S3_BUCKET }}
       s3_access_key: ${{ secrets.IT_CASE_S3_ACCESS_KEY }}
       s3_secret_key: ${{ secrets.IT_CASE_S3_SECRET_KEY }}
+  java25:
+    name: "Java 25"
+    uses: ./.github/workflows/template.flink-ci.yml
+    with:
+      workflow-caller-id: java25
+      environment: 'PROFILE="-Djdk25 -Pjava25-target"'
+      jdk_version: 25
+    secrets:
+      s3_bucket: ${{ secrets.IT_CASE_S3_BUCKET }}
+      s3_access_key: ${{ secrets.IT_CASE_S3_ACCESS_KEY }}
+      s3_secret_key: ${{ secrets.IT_CASE_S3_SECRET_KEY }}
   adaptive-scheduler:
     name: "AdaptiveScheduler"
     uses: ./.github/workflows/template.flink-ci.yml
