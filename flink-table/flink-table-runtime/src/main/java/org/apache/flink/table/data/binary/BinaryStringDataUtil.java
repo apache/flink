@@ -666,21 +666,15 @@ public class BinaryStringDataUtil {
             return null;
         }
         str.ensureMaterialized();
-        if (str.equals(EMPTY_UTF8)) {
+        if (str.getSizeInBytes() == 0) {
             return EMPTY_UTF8;
         }
 
         int start;
-        int end;
-        int numChars = str.numChars();
-
         if (pos > 0) {
             start = pos - 1;
-            if (start >= numChars) {
-                return EMPTY_UTF8;
-            }
         } else if (pos < 0) {
-            start = numChars + pos;
+            start = str.numChars() + pos;
             if (start < 0) {
                 return EMPTY_UTF8;
             }
@@ -688,11 +682,8 @@ public class BinaryStringDataUtil {
             start = 0;
         }
 
-        if ((numChars - start) < length) {
-            end = numChars;
-        } else {
-            end = start + length;
-        }
+        // substring stops at the end of the string, so only a negative pos needs the char count
+        final int end = (int) Math.min((long) start + length, Integer.MAX_VALUE);
         return str.substring(start, end);
     }
 

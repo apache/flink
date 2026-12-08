@@ -740,6 +740,22 @@ class BinaryStringDataTest {
             assertThat(fromString(mode, "数据砖头").substring(1, 3)).isEqualTo(fromString(mode, "据砖"));
             assertThat(fromString(mode, "数据砖头").substring(3, 5)).isEqualTo(fromString(mode, "头"));
             assertThat(fromString(mode, "ߵ梷").substring(0, 2)).isEqualTo(fromString(mode, "ߵ梷"));
+            // the ASCII prefix ends inside, after or before the substring
+            assertThat(fromString(mode, "ab数据").substring(1, 3)).isEqualTo(fromString(mode, "b数"));
+            assertThat(fromString(mode, "ab数据").substring(0, 2)).isEqualTo(fromString(mode, "ab"));
+            assertThat(fromString(mode, "ab数据").substring(3, 4)).isEqualTo(fromString(mode, "据"));
+            // a negative begin index starts at the first char
+            assertThat(fromString(mode, "hello").substring(-2, 2))
+                    .isEqualTo(fromString(mode, "he"));
+        }
+
+        @Test
+        void substringOffHeap() {
+            // no heap array, so the ASCII prefix is not skipped
+            assertThat(offHeap("hello").substring(1, 3))
+                    .isEqualTo(BinaryStringData.fromString("el"));
+            assertThat(offHeap("ab数据").substring(1, 3))
+                    .isEqualTo(BinaryStringData.fromString("b数"));
         }
 
         @ParameterizedTest(name = "{0}")
@@ -823,6 +839,11 @@ class BinaryStringDataTest {
             assertThat(substringSQL(fromString(mode, "hello"), -2, 3))
                     .isEqualTo(fromString(mode, "lo"));
             assertThat(substringSQL(fromString(mode, "hello"), -100, 3)).isEqualTo(empty);
+            // a start past the last char but within the bytes
+            assertThat(substringSQL(fromString(mode, "数据"), 3)).isEqualTo(empty);
+            // a length past the end of multi-byte chars
+            assertThat(substringSQL(fromString(mode, "数据砖头"), 3, 10))
+                    .isEqualTo(fromString(mode, "砖头"));
         }
 
         @ParameterizedTest(name = "{0}")
