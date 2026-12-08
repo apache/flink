@@ -37,7 +37,8 @@ jobs:
           - master
           - release-2.4
           - release-1.20
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v7

@@ -27,6 +27,7 @@ jobs:
   build-documentation:
     if: github.repository == 'apache/flink'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       max-parallel: 1
       matrix:
