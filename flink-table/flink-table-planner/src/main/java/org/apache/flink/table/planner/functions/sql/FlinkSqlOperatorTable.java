@@ -418,9 +418,7 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
             new SqlFunction(
                     "LPAD",
                     SqlKind.OTHER_FUNCTION,
-                    ReturnTypes.cascade(
-                            ReturnTypes.explicit(SqlTypeName.VARCHAR),
-                            SqlTypeTransforms.TO_NULLABLE),
+                    VARCHAR_FORCE_NULLABLE,
                     null,
                     OperandTypes.family(
                             SqlTypeFamily.CHARACTER,
@@ -432,9 +430,7 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
             new SqlFunction(
                     "RPAD",
                     SqlKind.OTHER_FUNCTION,
-                    ReturnTypes.cascade(
-                            ReturnTypes.explicit(SqlTypeName.VARCHAR),
-                            SqlTypeTransforms.TO_NULLABLE),
+                    VARCHAR_FORCE_NULLABLE,
                     null,
                     OperandTypes.family(
                             SqlTypeFamily.CHARACTER,
