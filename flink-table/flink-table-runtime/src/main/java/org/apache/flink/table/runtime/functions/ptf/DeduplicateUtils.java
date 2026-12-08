@@ -31,12 +31,12 @@ import org.apache.flink.table.functions.definitions.DeduplicateDefinition;
 import org.apache.flink.table.functions.definitions.DeduplicateDefinition.Keep;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.inference.utils.CallContextUtils;
+import org.apache.flink.table.utils.UpsertKeyUtils;
 
 import javax.annotation.Nullable;
 
 import java.io.Serializable;
 import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
 
 import static org.apache.flink.table.functions.definitions.DeduplicateDefinition.ARG_INPUT;
@@ -55,7 +55,7 @@ public final class DeduplicateUtils {
     }
 
     /**
-     * Returns the shortest upsert key of the input that contains all PARTITION BY columns, or null
+     * Returns the smallest upsert key of the input that contains all PARTITION BY columns, or null
      * if there is none.
      */
     static @Nullable int[] upsertKeyContainingPartitionBy(final SpecializedContext context) {
@@ -70,7 +70,7 @@ public final class DeduplicateUtils {
                                                 column ->
                                                         Arrays.stream(key)
                                                                 .anyMatch(k -> k == column)))
-                .min(Comparator.comparingInt(key -> key.length))
+                .min(UpsertKeyUtils.SMALLEST_FIRST)
                 .orElse(null);
     }
 
