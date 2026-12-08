@@ -570,10 +570,17 @@ call_github_mutate_label_api() {
   local prNumber="${4?missing pr number}"
 
   echo "${operation} label: ${labelName}"
-  curl --fail --no-progress-meter -s \
-    -H 'Content-Type: application/json' \
-    -H "Authorization: bearer $token" \
-    -X "$operation" -d "{ \"labels\":[\"${labelName}\"]}" "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/issues/${prNumber}/labels"
+  if [[ "$operation" == "DELETE" ]]; then
+    # DELETE on .../labels removes all labels of the PR, so name the label in the path.
+    curl --fail --no-progress-meter -s \
+      -H "Authorization: bearer $token" \
+      -X DELETE "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/issues/${prNumber}/labels/${labelName}"
+  else
+    curl --fail --no-progress-meter -s \
+      -H 'Content-Type: application/json' \
+      -H "Authorization: bearer $token" \
+      -X "$operation" -d "{ \"labels\":[\"${labelName}\"]}" "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/issues/${prNumber}/labels"
+  fi
 }
 
 # =============================================================================
