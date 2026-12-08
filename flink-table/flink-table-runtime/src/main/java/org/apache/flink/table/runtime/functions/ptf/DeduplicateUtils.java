@@ -25,11 +25,21 @@ import org.apache.flink.table.data.utils.ProjectedRowData;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.functions.SpecializedFunction.GeneratedComparator;
 import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
+import org.apache.flink.table.functions.TableSemantics;
 import org.apache.flink.table.functions.TableSemantics.SortDirection;
+import org.apache.flink.table.functions.definitions.DeduplicateDefinition;
 import org.apache.flink.table.functions.definitions.DeduplicateDefinition.Keep;
 import org.apache.flink.table.types.DataType;
+import org.apache.flink.table.types.inference.utils.CallContextUtils;
+import org.apache.flink.table.utils.UpsertKeyUtils;
+
+import javax.annotation.Nullable;
 
 import java.io.Serializable;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.apache.flink.table.functions.definitions.DeduplicateDefinition.ARG_INPUT;
 
 /** Record ordering of the built-in deduplication PTFs. */
 @Internal
@@ -42,6 +52,46 @@ public final class DeduplicateUtils {
      */
     public static boolean replaces(final Keep keep, final int order) {
         return keep == Keep.LAST ? order >= 0 : order < 0;
+    }
+
+    /**
+     * Returns the smallest upsert key of the input that contains all PARTITION BY columns, or null
+     * if there is none.
+     */
+    static @Nullable int[] upsertKeyContainingPartitionBy(final SpecializedContext context) {
+        final TableSemantics tableSemantics =
+                CallContextUtils.getTableSemanticsOrThrow(context.getCallContext(), ARG_INPUT);
+        final int[] partitionBy = tableSemantics.partitionByColumns();
+        return tableSemantics.upsertKeyColumns().stream()
+                .filter(
+                        key ->
+                                Arrays.stream(partitionBy)
+                                        .allMatch(
+                                                column ->
+                                                        Arrays.stream(key)
+                                                                .anyMatch(k -> k == column)))
+                .min(UpsertKeyUtils.SMALLEST_FIRST)
+                .orElse(null);
+    }
+
+    /** Returns a comparator of the {@code sequence_by} columns, or null if none are listed. */
+    static @Nullable SequenceComparator sequenceComparator(final SpecializedContext context) {
+        final TableSemantics tableSemantics =
+                CallContextUtils.getTableSemanticsOrThrow(context.getCallContext(), ARG_INPUT);
+        final int[] outputIndices = CallContextUtils.computeOutputIndices(tableSemantics);
+        final int[] sequenceIndices =
+                Arrays.stream(
+                                DeduplicateDefinition.sequenceByOutputIndices(
+                                        context.getCallContext()))
+                        .map(i -> outputIndices[i])
+                        .toArray();
+        if (sequenceIndices.length == 0) {
+            return null;
+        }
+        final List<DataType> fieldTypes = DataType.getFieldDataTypes(tableSemantics.dataType());
+        final DataType[] types =
+                Arrays.stream(sequenceIndices).mapToObj(fieldTypes::get).toArray(DataType[]::new);
+        return new SequenceComparator(context, sequenceIndices, types);
     }
 
     /**

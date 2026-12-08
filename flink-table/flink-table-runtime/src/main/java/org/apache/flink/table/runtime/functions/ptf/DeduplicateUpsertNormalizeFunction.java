@@ -19,12 +19,10 @@
 package org.apache.flink.table.runtime.functions.ptf;
 
 import org.apache.flink.annotation.Internal;
-import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.dataview.ValueView;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
-import org.apache.flink.table.data.utils.ProjectedRowData;
-import org.apache.flink.table.functions.FunctionContext;
+import org.apache.flink.table.data.binary.BinaryRowData;
 import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
 import org.apache.flink.types.ColumnList;
 import org.apache.flink.types.RowKind;
@@ -34,45 +32,51 @@ import javax.annotation.Nullable;
 import static org.apache.flink.table.functions.definitions.DeduplicateDefinition.ARG_STATE_TTL;
 
 /**
- * {@link Deduplicate} with {@code keep => 'first'} and no {@code sequence_by}: no later record can
- * replace the first one, so only whether the key has emitted is kept in the {@code emitted} state.
+ * {@link Deduplicate} on updating input whose PARTITION BY columns are an upsert key, when the
+ * output needs a -U or a full -D that the input does not carry. A key has at most one live row,
+ * which is held in the {@code currentRow} state to produce them. The input carries no -U.
  */
 @Internal
-public class DeduplicateEmitOnceFunction extends DeduplicateFunctionBase {
+public class DeduplicateUpsertNormalizeFunction extends DeduplicateFunctionBase {
 
     private static final long serialVersionUID = 1L;
 
-    private static final String EMITTED_STATE = "emitted";
+    private static final String CURRENT_ROW_STATE = "currentRow";
 
-    private transient ProjectedRowData projectedOutput;
-
-    DeduplicateEmitOnceFunction(final SpecializedContext context) {
+    DeduplicateUpsertNormalizeFunction(final SpecializedContext context) {
         super(
                 context,
-                valueState(context, EMITTED_STATE, DataTypes.BOOLEAN().notNull(), ARG_STATE_TTL));
-    }
-
-    @Override
-    public void open(final FunctionContext context) throws Exception {
-        super.open(context);
-        projectedOutput = ProjectedRowData.from(outputIndices);
+                valueState(context, CURRENT_ROW_STATE, inputRowType(context), ARG_STATE_TTL));
     }
 
     public void eval(
             final Context ctx,
-            final ValueView<Boolean> emitted,
+            final ValueView<RowData> currentRow,
             final RowData input,
             @Nullable final StringData keep,
             @Nullable final ColumnList sequenceBy,
             @Nullable final Long stateTtl)
             throws Exception {
-        if (emitted.getValue() == null) {
-            projectedOutput.replaceRow(input);
-            projectedOutput.setRowKind(RowKind.INSERT);
-            collect(projectedOutput);
-            emitted.setValue(true);
+        final RowData current = currentRow.getValue();
+        if (input.getRowKind() == RowKind.DELETE) {
+            if (current != null) {
+                currentRow.clear();
+                emitStateRow(RowKind.DELETE, current);
+            }
+            return;
+        }
+        final BinaryRowData row = toBinaryRow(input);
+        if (current == null) {
+            currentRow.setValue(copyForState(row));
+            emit(RowKind.INSERT, row);
+        } else if (!equalsStateRow(row, current)) {
+            currentRow.setValue(copyForState(row));
+            if (isUpdateBeforeEmitted) {
+                emitStateRow(RowKind.UPDATE_BEFORE, current);
+            }
+            emit(RowKind.UPDATE_AFTER, row);
         } else if (isTtlEnabled) {
-            emitted.setValue(true);
+            currentRow.setValue(current);
         }
     }
 }

@@ -21,6 +21,7 @@ package org.apache.flink.table.planner.plan.stream.sql;
 import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.Table;
 import org.apache.flink.table.api.TableConfig;
+import org.apache.flink.table.planner.utils.JavaScalaConversionUtil;
 import org.apache.flink.table.planner.utils.PlanKind;
 import org.apache.flink.table.planner.utils.TableTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.Collections;
 
 import scala.Enumeration;
 
@@ -61,6 +63,39 @@ class DeduplicateTableFunctionTest extends TableTestBase {
         verifyPlan(
                 "SELECT * FROM DEDUPLICATE("
                         + "input => TABLE user_events PARTITION BY user_id, keep => 'last')");
+    }
+
+    @Test
+    void testUpsertInputPartitionedByPrimaryKey() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE customers_cdc (customer_id STRING PRIMARY KEY NOT ENFORCED, "
+                                + "city STRING) "
+                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D')");
+        verifyPlan(
+                "SELECT * FROM DEDUPLICATE("
+                        + "input => TABLE customers_cdc PARTITION BY customer_id, keep => 'last')");
+    }
+
+    @Test
+    void testKeyOnlyDeletesReachDeleteByKeySink() {
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE customers_by_key (customer_id STRING PRIMARY KEY NOT ENFORCED, "
+                                + "city STRING NOT NULL) "
+                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D', "
+                                + "'source.produces-delete-by-key' = 'true')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE customers_by_key_sink ("
+                                + "customer_id STRING PRIMARY KEY NOT ENFORCED, city STRING NOT NULL) "
+                                + "WITH ('connector' = 'values', 'sink-insert-only' = 'false', "
+                                + "'sink.supports-delete-by-key' = 'true')");
+        util.verifyRelPlanInsert(
+                "INSERT INTO customers_by_key_sink SELECT * FROM DEDUPLICATE("
+                        + "input => TABLE customers_by_key PARTITION BY customer_id, keep => 'last')",
+                JavaScalaConversionUtil.toScala(
+                        Collections.singletonList(ExplainDetail.CHANGELOG_MODE)));
     }
 
     @Test

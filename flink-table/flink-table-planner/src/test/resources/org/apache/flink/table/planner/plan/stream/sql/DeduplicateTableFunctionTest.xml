@@ -56,6 +56,28 @@ ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), DEFAULT
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testKeyOnlyDeletesReachDeleteByKeySink">
+    <Resource name="sql">
+      <![CDATA[INSERT INTO customers_by_key_sink SELECT * FROM DEDUPLICATE(input => TABLE customers_by_key PARTITION BY customer_id, keep => 'last')]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalSink(table=[default_catalog.default_database.customers_by_key_sink], fields=[customer_id, city])
++- LogicalProject(customer_id=[$0], city=[$1])
+   +- LogicalTableFunctionScan(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city)])
+      +- LogicalProject(customer_id=[$0], city=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, customers_by_key]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Sink(table=[default_catalog.default_database.customers_by_key_sink], fields=[customer_id, city], changelogMode=[NONE])
++- ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], uid=[DEDUPLICATE], select=[customer_id,city], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city)], changelogMode=[I,UA,PD])
+   +- Exchange(distribution=[hash[customer_id]], changelogMode=[I,UA,PD])
+      +- TableSourceScan(table=[[default_catalog, default_database, customers_by_key]], fields=[customer_id, city], changelogMode=[I,UA,PD])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testOnTimeAddsRowtimeAttribute">
     <Resource name="sql">
       <![CDATA[SELECT * FROM DEDUPLICATE(input => TABLE user_events PARTITION BY user_id, on_time => DESCRIPTOR(ts))]]>
@@ -116,6 +138,26 @@ LogicalTableFunctionScan(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UT
 ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DESCRIPTOR(_UTF-16LE'lsn'), 86400000:INTERVAL DAY TO SECOND, DEFAULT(), _UTF-16LE'DEDUPLICATE')], uid=[DEDUPLICATE], select=[customer_id,city,lsn], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city, BIGINT lsn)])
 +- Exchange(distribution=[hash[customer_id]])
    +- TableSourceScan(table=[[default_catalog, default_database, customer_changes]], fields=[customer_id, city, lsn])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testUpsertInputPartitionedByPrimaryKey">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM DEDUPLICATE(input => TABLE customers_cdc PARTITION BY customer_id, keep => 'last')]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(customer_id=[$0], city=[$1])
++- LogicalTableFunctionScan(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city)])
+   +- LogicalProject(customer_id=[$0], city=[$1])
+      +- LogicalTableScan(table=[[default_catalog, default_database, customers_cdc]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[DEDUPLICATE(TABLE(#0) PARTITION BY($0), _UTF-16LE'last', DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], uid=[DEDUPLICATE], select=[customer_id,city], rowType=[RecordType(VARCHAR(2147483647) customer_id, VARCHAR(2147483647) city)], changelogMode=[I,UA,D], upsertKeys=[[customer_id]])
++- Exchange(distribution=[hash[customer_id]], changelogMode=[I,UA,D], upsertKeys=[[customer_id]])
+   +- TableSourceScan(table=[[default_catalog, default_database, customers_cdc]], fields=[customer_id, city], changelogMode=[I,UA,D], upsertKeys=[[customer_id]])
 ]]>
     </Resource>
   </TestCase>
