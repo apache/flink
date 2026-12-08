@@ -98,11 +98,11 @@ public class StateBackendBenchmarkUtils {
             case HEAP_CHANGELOG:
                 rootDir = prepareDirectory(rootDirName, baseDir);
                 return createChangelogKeyedStateBackend(
-                        createHeapKeyedStateBackend(rootDir, ttlTimeProvider));
+                        createHeapKeyedStateBackend(rootDir, ttlTimeProvider), ttlTimeProvider);
             case ROCKSDB_CHANGELOG:
                 rootDir = prepareDirectory(rootDirName, baseDir);
                 return createChangelogKeyedStateBackend(
-                        createRocksDBKeyedStateBackend(rootDir, ttlTimeProvider));
+                        createRocksDBKeyedStateBackend(rootDir, ttlTimeProvider), ttlTimeProvider);
             case BATCH_EXECUTION:
                 return createBatchExecutionStateBackend(ttlTimeProvider);
             default:
@@ -141,14 +141,16 @@ public class StateBackendBenchmarkUtils {
     }
 
     private static ChangelogKeyedStateBackend<Long> createChangelogKeyedStateBackend(
-            AbstractKeyedStateBackend<Long> delegatedKeyedStateBackend) throws IOException {
+            AbstractKeyedStateBackend<Long> delegatedKeyedStateBackend,
+            TtlTimeProvider ttlTimeProvider)
+            throws IOException {
         File cpPathFile = prepareDirectory(checkpointDirName, rootDir);
         File changelogPathFile = prepareDirectory(changelogDirName, rootDir);
         return new ChangelogKeyedStateBackend<>(
                 delegatedKeyedStateBackend,
                 "Test",
                 new ExecutionConfig(),
-                TtlTimeProvider.DEFAULT,
+                ttlTimeProvider,
                 UnregisteredMetricGroups.createUnregisteredOperatorMetricGroup(),
                 Preconditions.checkNotNull(
                                 StateChangelogStorageLoader.load(
