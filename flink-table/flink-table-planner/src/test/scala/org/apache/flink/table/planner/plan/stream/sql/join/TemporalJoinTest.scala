@@ -538,9 +538,10 @@ class TemporalJoinTest extends TableTestBase {
       .isThrownBy(() => verifyTranslationSuccess(sqlQueryProcTimeWithoutPk))
       .withMessageContaining(
         "A processing-time temporal join requires a right table whose connector supports " +
-          "lookups. To join each row with the version of the right table valid at the row's " +
-          "time, use FOR SYSTEM_TIME AS OF a column with a WATERMARK on both sides instead.")
-      .withMessageNotContaining("event-time")
+          "lookups. Alternatively, an event-time temporal join joins each row with the version " +
+          "of the right table that was valid at the row's event time, instead of the current " +
+          "version.")
+      .withMessageNotContaining("primary key")
 
     util.addTable("""
                     |CREATE TABLE versionedTableWithoutTimeAttribute (

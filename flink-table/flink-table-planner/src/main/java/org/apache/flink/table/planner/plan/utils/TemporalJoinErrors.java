@@ -43,19 +43,6 @@ public final class TemporalJoinErrors {
      */
     private static final Pattern GENERATED_COLUMN_NAME = Pattern.compile("^(EXPR\\$|\\$f)\\d+$");
 
-    private static final String TIME_ATTRIBUTE_DEFINITION =
-            "A time attribute is a column with a WATERMARK or a PROCTIME() column.";
-
-    private static final String PROCESSING_TIME_JOIN_NEEDS_LOOKUP_SOURCE =
-            "A processing-time temporal join requires a right table whose connector supports "
-                    + "lookups. To join each row with the version of the right table valid at the "
-                    + "row's time, use FOR SYSTEM_TIME AS OF a column with a WATERMARK on both "
-                    + "sides instead.";
-
-    private static final String PRIMARY_KEY_NOT_COVERED_ALTERNATIVE =
-            "To join on columns other than the primary key, use a LATERAL SNAPSHOT join, which "
-                    + "joins with all current rows that match and needs an append-only left side.";
-
     private TemporalJoinErrors() {}
 
     /** The period is not a time attribute. Lists the time attributes of the left side, if any. */
@@ -66,10 +53,11 @@ public final class TemporalJoinErrors {
                         .map(RelDataTypeField::getName)
                         .collect(Collectors.toList());
         if (leftTimeAttributes.isEmpty()) {
-            return periodIsNotTimeAttribute(period)
-                    + " If the left side is append-only and the right table has a WATERMARK, a "
-                    + "LATERAL SNAPSHOT join can join each row with the current rows of the right "
-                    + "table instead.";
+            return String.format(
+                    "%s If the left side is append-only and the right table has a WATERMARK, a "
+                            + "LATERAL SNAPSHOT join can join each row with the current rows of "
+                            + "the right table instead.",
+                    periodIsNotTimeAttribute(period));
         }
         return String.format(
                 "%s The left side has these time attributes: %s.",
@@ -88,8 +76,9 @@ public final class TemporalJoinErrors {
                                 regularType);
         return String.format(
                 "FOR SYSTEM_TIME AS OF must use a time attribute of the left side of the temporal "
-                        + "join, but %s. %s",
-                actual, TIME_ATTRIBUTE_DEFINITION);
+                        + "join, but %s. A time attribute is a column with a WATERMARK or a "
+                        + "PROCTIME() column.",
+                actual);
     }
 
     /** The period is a time attribute, but not a plain column of the left side. */
@@ -163,7 +152,10 @@ public final class TemporalJoinErrors {
     /** No primary key or unique key can be derived for the right side. */
     public static String rightSideWithoutPrimaryKey(Join join) {
         if (!TemporalTableJoinUtil.isEventTimeTemporalJoin(join.getCondition())) {
-            return PROCESSING_TIME_JOIN_NEEDS_LOOKUP_SOURCE;
+            return "A processing-time temporal join requires a right table whose connector "
+                    + "supports lookups. Alternatively, an event-time temporal join joins each row "
+                    + "with the version of the right table that was valid at the row's event time, "
+                    + "instead of the current version.";
         }
         return String.format(
                 "The right side of an event-time temporal join must have a primary key or unique "
@@ -194,21 +186,28 @@ public final class TemporalJoinErrors {
                         .filter(index -> !joinKey.contains(index))
                         .map(index -> rightFieldName(join, index))
                         .collect(Collectors.toList());
+        final String problem;
         if (primaryKeyNames.stream().anyMatch(TemporalJoinErrors::isGenerated)) {
-            return "A temporal join must join on the full primary key of its right side, but the "
-                    + "join condition does not cover it. "
-                    + PRIMARY_KEY_NOT_COVERED_ALTERNATIVE;
+            problem =
+                    "A temporal join must join on the full primary key of its right side, but the "
+                            + "join condition does not cover it.";
+        } else {
+            problem =
+                    String.format(
+                            "A temporal join must join on the full primary key (%s) of its right "
+                                    + "side, but the join condition does not use %s. Add %s on %s.",
+                            String.join(", ", primaryKeyNames),
+                            quote(missingNames),
+                            missingNames.size() == 1
+                                    ? "an equality condition"
+                                    : "equality conditions",
+                            quote(missingNames));
         }
-        final String fix =
-                missingNames.size() == 1 ? "an equality condition" : "equality conditions";
         return String.format(
-                "A temporal join must join on the full primary key (%s) of its right side, but the "
-                        + "join condition does not use %s. Add %s on %s. %s",
-                String.join(", ", primaryKeyNames),
-                quote(missingNames),
-                fix,
-                quote(missingNames),
-                PRIMARY_KEY_NOT_COVERED_ALTERNATIVE);
+                "%s To join on columns other than the primary key, use a LATERAL SNAPSHOT join, "
+                        + "which joins with all current rows that match and needs an append-only "
+                        + "left side.",
+                problem);
     }
 
     private static String rightFieldName(Join join, int joinFieldIndex) {
