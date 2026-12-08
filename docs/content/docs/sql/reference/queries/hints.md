@@ -90,7 +90,7 @@ insert into kafka_table1 /*+ OPTIONS('sink.partitioner'='round-robin') */ select
 Their effective scope is current `Query block`([What are query blocks ?](#what-are-query-blocks-)) which `Query Hints` are specified.
 Now, Flink `Query Hints` only support `Join Hints`.
 
-When join reordering is enabled ([table.optimizer.join-reorder-enabled]({{< ref "docs/dev/table/config" >}}#table-optimizer-join-reorder-enabled)), a join that carries a query hint keeps its two inputs, so the hint takes effect. The joins below it are reordered among themselves, and the joins above it treat it as one input.
+When join reordering is enabled ([table.optimizer.join-reorder-enabled]({{< ref "docs/dev/table/config" >}}#table-optimizer-join-reorder-enabled)), a join with a query hint is not reordered. It keeps the order written in the query, so the hint is applied. The other joins in the query can still be reordered. This also applies to hints that the current execution mode ignores, such as `BROADCAST` in streaming mode. To let the optimizer reorder such a join, remove its hint.
 
 ### Syntax
 The `Query Hints` syntax in Flink follows the syntax of `Query Hints` in Apache Calcite:
