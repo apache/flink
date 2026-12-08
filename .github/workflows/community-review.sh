@@ -223,7 +223,8 @@ process_target_branch_label() {
     ensure_label_exists "$token" "$target_branch_label"
     
     # Get existing labels
-    local existing_labels=$(call_github_get_labels_api "$pr_number")
+    local existing_labels
+    existing_labels=$(call_github_get_labels_api "$token" "$pr_number") || exit
     
     # Add target branch label if it doesn't exist on the PR
     if [[ ! "$existing_labels" =~ (^|[[:space:]])"$target_branch_label"($|[[:space:]]) ]]; then
@@ -334,7 +335,7 @@ process_pr_reviews() {
   fi
 
   if [[ -n "$label_to_post" ]]; then
-    existing_labels=$(call_github_get_labels_api "$pr_number")
+    existing_labels=$(call_github_get_labels_api "$token" "$pr_number") || exit
 
     if [[ ! "$existing_labels" =~ (^|[[:space:]])"$label_to_post"($|[[:space:]]) ]]; then
       call_github_mutate_label_api "$token" "$label_to_post" "POST" "$pr_number" || exit
@@ -530,18 +531,24 @@ JSONArrayLength() {
 # =============================================================================
 # Retrieves existing label names on a Flink PR
 # Arguments:
-#   $1 - pr number to fetch labels from
+#   $1 - GitHub API token for authentication
+#   $2 - pr number to fetch labels from
 # =============================================================================
 call_github_get_labels_api() {
-  local prNumber="${1?missing pr number}"
+  local token="${1?missing token}"
+  local prNumber="${2?missing pr number}"
 
+  # A failed lookup must not look like a PR without labels, or the label is added again.
   local labels
-  labels=$(curl --fail --no-progress-meter -s \
+  labels=$(curl --fail --no-progress-meter -sS --retry 3 \
     -H 'Content-Type: application/json' \
-    "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/issues/$prNumber/labels")
+    -H "Authorization: Bearer $token" \
+    "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/issues/$prNumber/labels") || return 1
 
   # extract label names as a space separated string
-  jq -r '.[].name' <<< "$labels" | tr '\n' ' '
+  local names
+  names=$(jq -r '.[].name' <<< "$labels") || return 1
+  tr '\n' ' ' <<< "$names"
 }
 
 # =============================================================================
