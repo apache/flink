@@ -137,6 +137,7 @@ jobs:
     name: "Test packaging/licensing"
     needs: compile
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     container:
       image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v3
       # --init makes the process in the container being started as an init process which will clean up any daemon processes during shutdown
