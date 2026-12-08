@@ -32,8 +32,7 @@ import java.util.LinkedHashMap;
 /**
  * {@link Deduplicate} on updating input whose PARTITION BY columns contain an upsert key: a key has
  * at most one live row, so {@code keep} and {@code sequence_by} have no effect and every change is
- * forwarded without state. A -U becomes a -D if the output has no -U, since the row may have moved
- * to another key.
+ * forwarded without state. If the output has no -U, a -U is emitted as a -D.
  */
 @Internal
 public class DeduplicateUpsertForwardFunction extends DeduplicateFunctionBase {

@@ -49,7 +49,7 @@ import static org.apache.flink.table.functions.definitions.DeduplicateDefinition
  *                               if the output needs -U or full -D
  * retract  any     any          {@link DeduplicateMaterializeFunction}
  *
- * upsert: the PARTITION BY columns are an upsert key of the input, so a key has at most one row
+ * upsert: the PARTITION BY columns contain an upsert key of the input, so a key has at most one row
  * retract: any other updating input, so a key can have several rows
  * </pre>
  */
