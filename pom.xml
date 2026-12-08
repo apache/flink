@@ -1722,6 +1722,8 @@ under the License.
 						<inputExclude>out/**</inputExclude>
 						<inputExclude>**/target/**</inputExclude>
 						<inputExclude>build-target/**</inputExclude>
+						<!-- Written by the shade plugin next to each pom, not under target/ -->
+						<inputExclude>**/dependency-reduced-pom.xml</inputExclude>
 						<inputExclude>docs/layouts/shortcodes/generated/**</inputExclude>
 						<inputExclude>docs/themes/connectors/layouts/shortcodes/generated/**</inputExclude>
 						<inputExclude>docs/static/generated/**</inputExclude>
