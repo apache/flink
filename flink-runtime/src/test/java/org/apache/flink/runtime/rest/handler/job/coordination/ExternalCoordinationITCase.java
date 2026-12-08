@@ -92,10 +92,11 @@ class ExternalCoordinationITCase {
 
         try (MiniCluster cluster = new MiniCluster(miniClusterConfiguration)) {
             cluster.start();
+            final JobVertex echo = echoVertex("echo/é+%2F?#");
             final JobVertex unassigned = echoVertex(null);
             final JobGraph job =
                     JobGraphTestUtils.streamingJobGraph(
-                            echoVertex("echo/é+%"),
+                            echo,
                             vertex("unsupported", TestingOperatorCoordinator.Provider::new),
                             vertex(
                                     COLLECT_UID,
@@ -106,11 +107,15 @@ class ExternalCoordinationITCase {
                     () -> cluster.getJobStatus(job.getJobID()).get() == JobStatus.RUNNING);
 
             final URI address = cluster.getRestAddress().get();
-            final String encodedUid = "echo%2F%C3%A9%2B%25";
+            final String encodedUid = "echo%2F%C3%A9%2B%252F%3F%23";
             final URI endpoint = endpoint(address, job.getJobID(), encodedUid);
             final HttpClient client = HttpClient.newHttpClient();
 
             assertInternalCoordination(client, address, job.getJobID());
+            assertOperatorId(
+                    client,
+                    URI.create(endpoint + "?ignored=1"),
+                    echo.getOperatorIDs().get(0).getGeneratedOperatorID());
 
             for (String json :
                     List.of(
@@ -216,6 +221,34 @@ class ExternalCoordinationITCase {
 
     @Test
     @Timeout(60)
+    void testPreservesLiteralPlusInOperatorUid() throws Exception {
+        final MiniClusterConfiguration configuration =
+                new MiniClusterConfiguration.Builder()
+                        .setNumSlotsPerTaskManager(2)
+                        .withRandomPorts()
+                        .build();
+
+        try (MiniCluster cluster = new MiniCluster(configuration)) {
+            cluster.start();
+            final JobVertex plus = echoVertex("a+b");
+            final JobVertex space = echoVertex("a b");
+            final JobGraph job = JobGraphTestUtils.streamingJobGraph(plus, space);
+            cluster.submitJob(job).get();
+            CommonTestUtils.waitUntilCondition(
+                    () -> cluster.getJobStatus(job.getJobID()).get() == JobStatus.RUNNING);
+
+            final URI address = cluster.getRestAddress().get();
+            final HttpClient client = HttpClient.newHttpClient();
+            final OperatorID plusId = plus.getOperatorIDs().get(0).getGeneratedOperatorID();
+            final OperatorID spaceId = space.getOperatorIDs().get(0).getGeneratedOperatorID();
+            assertOperatorId(client, endpoint(address, job.getJobID(), "a%2Bb"), plusId);
+            assertOperatorId(client, endpoint(address, job.getJobID(), "a%20b"), spaceId);
+            assertOperatorId(client, endpoint(address, job.getJobID(), "a+b"), plusId);
+        }
+    }
+
+    @Test
+    @Timeout(60)
     void testLargePayloadWithLocalRpc() throws Exception {
         final Configuration configuration = new Configuration();
         configuration.set(RestOptions.SERVER_MAX_CONTENT_LENGTH, MAX_CONTENT_LENGTH);
@@ -291,6 +324,15 @@ class ExternalCoordinationITCase {
         assertThat(unmatched.body()).contains("Not found: " + encodedSeparator.getRawPath());
     }
 
+    private static void assertOperatorId(HttpClient client, URI endpoint, OperatorID expected)
+            throws Exception {
+        final HttpResponse<String> response = post(client, endpoint, "\"operator id\"");
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        assertThat(response.body())
+                .as("coordinator addressed by %s", endpoint)
+                .isEqualTo("\"" + expected.toHexString() + "\"");
+    }
+
     private static JobVertex echoVertex(String uid) throws Exception {
         return vertex(uid, id -> new TestingOperatorCoordinator.Provider(id, EchoCoordinator::new));
     }
@@ -336,6 +378,10 @@ class ExternalCoordinationITCase {
                 CoordinationRequest request) {
             final String payload = ((ExternalCoordinationRequest) request).getPayload();
             switch (payload) {
+                case "\"operator id\"":
+                    return CompletableFuture.completedFuture(
+                            new ExternalCoordinationResponse(
+                                    "\"" + getContext().getOperatorId().toHexString() + "\""));
                 case "\"invalid argument\"":
                     throw new IllegalArgumentException("Invalid coordinator argument.");
                 case "\"declined\"":

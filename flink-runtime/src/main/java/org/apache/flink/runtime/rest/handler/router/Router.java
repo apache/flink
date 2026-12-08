@@ -205,12 +205,24 @@ public class Router<T> {
 
     public RouteResult<T> route(
             HttpMethod method, String path, Map<String, List<String>> queryParameters) {
+        return route(method, path, queryParameters, decodePathTokens(path));
+    }
+
+    RouteResult<T> routeRawPath(
+            HttpMethod method, String path, Map<String, List<String>> queryParameters) {
+        // A literal plus sign represents itself in a URI path.
+        return route(method, path, queryParameters, decodePathTokens(path.replace("+", "%2B")));
+    }
+
+    private RouteResult<T> route(
+            HttpMethod method,
+            String path,
+            Map<String, List<String>> queryParameters,
+            String[] tokens) {
         MethodlessRouter<T> router = routers.get(method);
         if (router == null) {
             router = anyMethodRouter;
         }
-
-        String[] tokens = decodePathTokens(path);
 
         RouteResult<T> ret = router.route(path, path, queryParameters, tokens);
         if (ret != null) {

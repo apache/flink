@@ -2445,8 +2445,7 @@ components:
       - FAILED
       - RECONCILING
       - INITIALIZING
-    ExternalCoordinationBody:
-      type: object
+    ExternalCoordinationBody: {}
     ExternalizedCheckpointInfo:
       type: object
       properties:

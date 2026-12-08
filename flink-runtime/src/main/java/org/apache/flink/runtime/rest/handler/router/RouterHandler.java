@@ -94,7 +94,7 @@ public class RouterHandler extends SimpleChannelInboundHandler<HttpRequest> {
         RouteResult<?> routeResult = null;
         if (rawPathRouter != null && rawPathRouter.allAllowedMethods().contains(method)) {
             // Split the original path to keep an encoded slash inside its parameter value.
-            routeResult = rawPathRouter.route(method, qsd.rawPath(), qsd.parameters());
+            routeResult = rawPathRouter.routeRawPath(method, qsd.rawPath(), qsd.parameters());
         }
         if (routeResult == null) {
             routeResult = router.route(method, qsd.path(), qsd.parameters());
