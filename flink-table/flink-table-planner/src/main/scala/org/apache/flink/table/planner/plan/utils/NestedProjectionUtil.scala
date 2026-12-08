@@ -214,8 +214,9 @@ object NestedProjectionUtil {
    * ROW columns from which nested fields are accessed are replaced by the extracted fields. All
    * other top-level columns pass through as whole columns.
    *
-   * The rewritten condition is typed against the join inputs. The rewritten projects are typed
-   * against the join output, so the columns of a side that generates nulls are nullable.
+   * The flat columns of the rewritten condition have the types of the projections below the join.
+   * The rewritten projects read the join output, so the flat columns of a side that generates nulls
+   * are nullable there.
    *
    * @param generatesNullsOnLeft
    *   true if the join type is an outer join that pads the left side with nulls (RIGHT or FULL)

@@ -233,6 +233,18 @@ class NestedFieldProjectionITCase extends StreamingTestBase {
     }
 
     @Test
+    void testNotInWithNullStructInSubquery() throws Exception {
+        // the NULL struct of RNull row 2 puts a NULL into the subquery, so NOT IN is never true
+        createNullStructTables();
+        final String query =
+                "SELECT LNull.id, LNull.nested.name AS name FROM LNull "
+                        + "WHERE LNull.nested.`value` NOT IN (SELECT RNull.info.zip FROM RNull)";
+
+        assertStructsNotInJoin(query, "nested", "info");
+        assertThat(collect(query)).isEmpty();
+    }
+
+    @Test
     void testNotExistsWithNullStructs() throws Exception {
         createNullStructTables();
         final String query =
