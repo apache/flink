@@ -18,8 +18,10 @@
 
 package org.apache.flink.fs.s3hadoop;
 
+import org.apache.flink.fs.s3.common.writer.PartETag;
 import org.apache.flink.testutils.logging.LoggerAuditingExtension;
 
+import com.sun.net.httpserver.HttpServer;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.hadoop.fs.s3a.S3AFileSystem;
 import org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider;
@@ -35,6 +37,8 @@ import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.http.SdkHttpRequest;
 
 import java.io.File;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -88,6 +92,39 @@ class HadoopS3AccessHelperTest {
         }
 
         assertCrc32Trailer(capturedRequest());
+    }
+
+    /**
+     * SDK v1 removed the quotes around a part's ETag, so checkpoints of the previous plugin hold
+     * them without quotes, and flink-s3-fs-native restores them as they are.
+     */
+    @Test
+    void uploadPartReturnsETagWithoutQuotes() throws Exception {
+        final File part = writeFile("hello");
+        final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext(
+                "/",
+                exchange -> {
+                    try (InputStream body = exchange.getRequestBody()) {
+                        body.readAllBytes();
+                    }
+                    exchange.getResponseHeaders()
+                            .add("ETag", "\"5d41402abc4b2a76b9719d911017c592\"");
+                    exchange.sendResponseHeaders(200, -1);
+                    exchange.close();
+                });
+        server.start();
+        try (S3AFileSystem s3a =
+                newFileSystem(
+                        "CRC32", "http://127.0.0.1:" + server.getAddress().getPort(), false)) {
+            final PartETag partETag =
+                    new HadoopS3AccessHelper(s3a)
+                            .uploadPart("key", "upload-id", 1, part, part.length());
+
+            assertThat(partETag).isEqualTo(new PartETag(1, "5d41402abc4b2a76b9719d911017c592"));
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -199,8 +236,13 @@ class HadoopS3AccessHelperTest {
 
     /** An S3A filesystem whose requests stop at {@link RequestCapture}, before the network. */
     private static S3AFileSystem newFileSystem(String checksumAlgorithm) throws Exception {
+        return newFileSystem(checksumAlgorithm, "http://127.0.0.1:1", true);
+    }
+
+    private static S3AFileSystem newFileSystem(
+            String checksumAlgorithm, String endpoint, boolean captureRequests) throws Exception {
         final Configuration conf = new Configuration(false);
-        conf.set(ENDPOINT, "http://127.0.0.1:1");
+        conf.set(ENDPOINT, endpoint);
         conf.set(AWS_REGION, "us-east-1");
         conf.setBoolean(PATH_STYLE_ACCESS, true);
         conf.set(AWS_CREDENTIALS_PROVIDER, SimpleAWSCredentialsProvider.class.getName());
@@ -210,7 +252,9 @@ class HadoopS3AccessHelperTest {
         conf.setInt(MAX_ERROR_RETRIES, 0);
         conf.setInt(RETRY_LIMIT, 0);
         conf.set(CHECKSUM_ALGORITHM, checksumAlgorithm);
-        conf.set(AUDIT_EXECUTION_INTERCEPTORS, RequestCapture.class.getName());
+        if (captureRequests) {
+            conf.set(AUDIT_EXECUTION_INTERCEPTORS, RequestCapture.class.getName());
+        }
         final S3AFileSystem s3a = new S3AFileSystem();
         s3a.initialize(new URI("s3a://bucket/"), conf);
         return s3a;

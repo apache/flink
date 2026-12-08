@@ -114,7 +114,26 @@ public class HadoopS3AccessHelper implements S3AccessHelper {
                         .newUploadPartRequestBuilder(key, uploadId, partNumber, false, length)
                         .build();
         RequestBody body = RequestBody.fromFile(inputFile);
-        return new PartETag(partNumber, writeHelper.uploadPart(request, body, null).eTag());
+        return new PartETag(
+                partNumber, removeQuotes(writeHelper.uploadPart(request, body, null).eTag()));
+    }
+
+    /**
+     * SDK v2 returns a part's ETag in quotes, as S3 sends it, while SDK v1 removed them. Removing
+     * them keeps the recoverable state as the previous plugin wrote it.
+     */
+    private static String removeQuotes(String eTag) {
+        if (eTag == null) {
+            return null;
+        }
+        String result = eTag.trim();
+        if (result.startsWith("\"")) {
+            result = result.substring(1);
+        }
+        if (result.endsWith("\"")) {
+            result = result.substring(0, result.length() - 1);
+        }
+        return result;
     }
 
     @Override
