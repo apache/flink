@@ -207,6 +207,10 @@ class BinaryStringDataTest {
         return BinaryStringData.fromAddress(new MemorySegment[] {segment}, 0, bytes.length);
     }
 
+    private static BinaryStringData bin(String str) {
+        return fromBytes(str.getBytes(UTF_8));
+    }
+
     // the UTF-8 bytes of text from offset, in a segment that has bytes before and after them
     private static BinaryStringData slice(String text, int offset, int numBytes) {
         return BinaryStringData.fromAddress(
@@ -397,6 +401,24 @@ class BinaryStringDataTest {
             assertThat(segment1.compare(segment2, 0, 0, 9)).isGreaterThan(0);
             SortUtil.putStringNormalizedKey(fromString(mode, "abcab"), segment1, 0, 9);
             assertThat(segment1.compare(segment2, 0, 0, 9)).isLessThan(0);
+        }
+
+        @Test
+        void compareToOnBinaryOnly() {
+            // exactly one word, equal
+            assertThat(bin("abcdefgh").compareTo(bin("abcdefgh"))).isZero();
+            // one word plus a tail, mismatch in the tail
+            assertThat(bin("abcdefgh1").compareTo(bin("abcdefgh2"))).isLessThan(0);
+            // mismatch in the second word
+            assertThat(bin("abcdefghijklmnoY").compareTo(bin("abcdefghijklmnoX"))).isGreaterThan(0);
+            // two equal words, the longer string is greater
+            assertThat(bin("abcdefghijklmnop").compareTo(bin("abcdefghijklmnopq"))).isLessThan(0);
+            // high bit in the first byte of a word: a signed compare would order these wrongly
+            assertThat(bin("éabcdefg").compareTo(bin("aabcdefgh"))).isGreaterThan(0);
+            assertThat(bin("abcdefgh世界ab").compareTo(bin("abcdefghabcdefgh"))).isGreaterThan(0);
+            // non-zero offset
+            assertThat(slice("xxabcdefghij", 2, 10).compareTo(bin("abcdefghik"))).isLessThan(0);
+            assertThat(bin("abcdefghik").compareTo(slice("xxabcdefghij", 2, 10))).isGreaterThan(0);
         }
 
         @Test

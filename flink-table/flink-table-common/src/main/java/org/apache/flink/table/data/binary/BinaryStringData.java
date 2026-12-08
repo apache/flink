@@ -208,29 +208,12 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         ensureMaterialized();
         other.ensureMaterialized();
         if (binarySection.segments.length == 1 && other.binarySection.segments.length == 1) {
-
-            int len = Math.min(binarySection.sizeInBytes, other.binarySection.sizeInBytes);
-            MemorySegment seg1 = binarySection.segments[0];
-            MemorySegment seg2 = other.binarySection.segments[0];
-
-            int i = 0;
-            // big-endian, so that an unsigned compare of words orders them like their bytes
-            for (; i <= len - Long.BYTES; i += Long.BYTES) {
-                long l1 = seg1.getLongBigEndian(binarySection.offset + i);
-                long l2 = seg2.getLongBigEndian(other.binarySection.offset + i);
-                if (l1 != l2) {
-                    return Long.compareUnsigned(l1, l2);
-                }
-            }
-            for (; i < len; i++) {
-                int res =
-                        (seg1.get(binarySection.offset + i) & 0xFF)
-                                - (seg2.get(other.binarySection.offset + i) & 0xFF);
-                if (res != 0) {
-                    return res;
-                }
-            }
-            return binarySection.sizeInBytes - other.binarySection.sizeInBytes;
+            return binarySection.segments[0].compare(
+                    other.binarySection.segments[0],
+                    binarySection.offset,
+                    other.binarySection.offset,
+                    binarySection.sizeInBytes,
+                    other.binarySection.sizeInBytes);
         }
 
         // if there are multi segments.
