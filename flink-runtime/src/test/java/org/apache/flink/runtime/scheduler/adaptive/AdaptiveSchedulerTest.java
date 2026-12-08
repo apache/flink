@@ -2130,7 +2130,7 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
         final CompletedCheckpointStore completedCheckpointStore =
                 new StandaloneCompletedCheckpointStore(1) {
                     @Override
-                    public void resolveCheckpointWithUnknownOutcome()
+                    public void resolveCheckpointsWithUnknownOutcome()
                             throws UnresolvedCheckpointOutcomeException {
                         if (numResolveCalls.getAndIncrement() < numUnresolvedAttempts) {
                             throw new UnresolvedCheckpointOutcomeException(
@@ -2158,7 +2158,7 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
         final CompletedCheckpointStore completedCheckpointStore =
                 new StandaloneCompletedCheckpointStore(1) {
                     @Override
-                    public void resolveCheckpointWithUnknownOutcome()
+                    public void resolveCheckpointsWithUnknownOutcome()
                             throws UnresolvedCheckpointOutcomeException {
                         throw new UnresolvedCheckpointOutcomeException(
                                 "Test exception", new FlinkException("Read failed."));

@@ -28,13 +28,13 @@ import org.apache.flink.util.Preconditions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import javax.annotation.Nullable;
-
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -82,10 +82,12 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
     private final AtomicBoolean running = new AtomicBoolean(true);
 
     /**
-     * The checkpoint whose write to the state handle store had an unknown outcome that could not be
-     * resolved yet, if any. See {@link #resolveCheckpointWithUnknownOutcome()}.
+     * The checkpoints whose write to the state handle store had an unknown outcome that could not
+     * be resolved yet, oldest first. There can be several if checkpoint failures are tolerated. See
+     * {@link #resolveCheckpointsWithUnknownOutcome()}.
      */
-    @Nullable private volatile CompletedCheckpoint checkpointWithUnknownOutcome;
+    private final Deque<CompletedCheckpoint> checkpointsWithUnknownOutcome =
+            new ConcurrentLinkedDeque<>();
 
     /**
      * Creates a {@link DefaultCompletedCheckpointStore} instance.
@@ -147,7 +149,7 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
             final Optional<Boolean> persisted = wasPersisted(path, unknownOutcome);
             if (!persisted.isPresent()) {
                 // still unknown: nothing older may be restored before this is resolved
-                checkpointWithUnknownOutcome = checkpoint;
+                checkpointsWithUnknownOutcome.addLast(checkpoint);
             }
             if (!persisted.orElse(false)) {
                 throw unknownOutcome;
@@ -160,8 +162,8 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
                     path);
         }
 
-        // a newer completed checkpoint supersedes one whose outcome is unknown
-        checkpointWithUnknownOutcome = null;
+        // a newer completed checkpoint supersedes those whose outcome is unknown
+        checkpointsWithUnknownOutcome.clear();
         completedCheckpoints.addLast(checkpoint);
 
         // Remove completed checkpoint from queue and checkpointStateHandleStore, not discard.
@@ -192,37 +194,38 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
      * checkpoint) would lose the data of the newer checkpoint once it is restored.
      */
     @Override
-    public void resolveCheckpointWithUnknownOutcome() throws UnresolvedCheckpointOutcomeException {
-        final CompletedCheckpoint checkpoint = checkpointWithUnknownOutcome;
-        if (checkpoint == null) {
-            return;
-        }
-        final String path =
-                completedCheckpointStoreUtil.checkpointIDToName(checkpoint.getCheckpointID());
-        final boolean persisted;
-        try {
-            persisted = checkpointStateHandleStore.exists(path).isExisting();
-        } catch (Exception e) {
-            throw new UnresolvedCheckpointOutcomeException(
-                    String.format(
-                            "It is unknown whether checkpoint %d was written to the state handle"
-                                    + " store, and the entry %s cannot be read. No older"
-                                    + " checkpoint can be restored until that is known.",
-                            checkpoint.getCheckpointID(), path),
-                    e);
-        }
-        checkpointWithUnknownOutcome = null;
-        if (persisted) {
-            LOG.info(
-                    "Checkpoint {}, whose write to the state handle store had an unknown outcome,"
-                            + " was written. It is used as the latest checkpoint.",
-                    checkpoint.getCheckpointID());
-            completedCheckpoints.addLast(checkpoint);
-        } else {
+    public void resolveCheckpointsWithUnknownOutcome() throws UnresolvedCheckpointOutcomeException {
+        // newest first: the newest one that was written is the latest checkpoint
+        CompletedCheckpoint checkpoint;
+        while ((checkpoint = checkpointsWithUnknownOutcome.peekLast()) != null) {
+            final String path =
+                    completedCheckpointStoreUtil.checkpointIDToName(checkpoint.getCheckpointID());
+            final boolean persisted;
+            try {
+                persisted = checkpointStateHandleStore.exists(path).isExisting();
+            } catch (Exception e) {
+                throw new UnresolvedCheckpointOutcomeException(
+                        String.format(
+                                "It is unknown whether checkpoint %d was written to the state"
+                                        + " handle store, and the entry %s cannot be read. No"
+                                        + " older checkpoint can be restored until that is known.",
+                                checkpoint.getCheckpointID(), path),
+                        e);
+            }
+            if (persisted) {
+                LOG.info(
+                        "Checkpoint {}, whose write to the state handle store had an unknown"
+                                + " outcome, was written. It is used as the latest checkpoint.",
+                        checkpoint.getCheckpointID());
+                checkpointsWithUnknownOutcome.clear();
+                completedCheckpoints.addLast(checkpoint);
+                return;
+            }
             LOG.info(
                     "Checkpoint {}, whose write to the state handle store had an unknown outcome,"
                             + " was not written.",
                     checkpoint.getCheckpointID());
+            checkpointsWithUnknownOutcome.remove(checkpoint);
         }
     }
 

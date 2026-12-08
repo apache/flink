@@ -61,14 +61,14 @@ public interface CompletedCheckpointStore {
             throws Exception;
 
     /**
-     * Resolves a checkpoint whose write to the underlying store had an unknown outcome, so that
+     * Resolves the checkpoints whose write to the underlying store had an unknown outcome, so that
      * {@link #getLatestCheckpoint()} agrees with what the underlying store holds. Must be called
      * before the latest checkpoint is restored.
      *
      * @throws UnresolvedCheckpointOutcomeException if the outcome is still unknown. No checkpoint
      *     may be restored then: an older one could be behind what the underlying store holds.
      */
-    default void resolveCheckpointWithUnknownOutcome()
+    default void resolveCheckpointsWithUnknownOutcome()
             throws UnresolvedCheckpointOutcomeException {}
 
     /**

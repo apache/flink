@@ -337,7 +337,7 @@ class DefaultCompletedCheckpointStoreTest {
         final CompletedCheckpointStore completedCheckpointStore =
                 createCompletedCheckpointStore(stateHandleStore);
 
-        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
 
         assertThat(completedCheckpointStore.getLatestCheckpointId()).isOne();
     }
@@ -353,11 +353,11 @@ class DefaultCompletedCheckpointStoreTest {
                         });
         addWithUnknownOutcome(completedCheckpointStore, 100L);
 
-        assertThatThrownBy(completedCheckpointStore::resolveCheckpointWithUnknownOutcome)
+        assertThatThrownBy(completedCheckpointStore::resolveCheckpointsWithUnknownOutcome)
                 .isInstanceOf(UnresolvedCheckpointOutcomeException.class)
                 .hasCause(readFailure);
         // still unresolved: the next attempt fails as well
-        assertThatThrownBy(completedCheckpointStore::resolveCheckpointWithUnknownOutcome)
+        assertThatThrownBy(completedCheckpointStore::resolveCheckpointsWithUnknownOutcome)
                 .isInstanceOf(UnresolvedCheckpointOutcomeException.class)
                 .hasCause(readFailure);
         assertThat(completedCheckpointStore.getLatestCheckpointId()).isOne();
@@ -379,11 +379,11 @@ class DefaultCompletedCheckpointStoreTest {
         final CompletedCheckpoint ckp = addWithUnknownOutcome(completedCheckpointStore, ckpId);
 
         readable.set(true);
-        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
 
         assertThat(completedCheckpointStore.getLatestCheckpoint()).isSameAs(ckp);
         // resolved: resolving again does not add it twice
-        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
         assertThat(completedCheckpointStore.getAllCheckpoints())
                 .extracting(CompletedCheckpoint::getCheckpointID)
                 .containsExactly(1L, ckpId);
@@ -404,11 +404,64 @@ class DefaultCompletedCheckpointStoreTest {
         addWithUnknownOutcome(completedCheckpointStore, 100L);
 
         readable.set(true);
-        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
 
         assertThat(completedCheckpointStore.getAllCheckpoints())
                 .extracting(CompletedCheckpoint::getCheckpointID)
                 .containsExactly(1L);
+    }
+
+    /**
+     * With tolerable checkpoint failures, several consecutive checkpoints can have an unknown
+     * outcome. An older one that was written must not be forgotten when a newer one was not.
+     */
+    @Test
+    void testResolveUsesOlderCheckpointIfNewerEntryDoesNotExist() throws Exception {
+        final long writtenId = 100L;
+        final long notWrittenId = 101L;
+        final AtomicBoolean readable = new AtomicBoolean();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createStoreWithUnknownOutcome(
+                        path -> {
+                            if (!readable.get()) {
+                                throw new FlinkException("Read failed.");
+                            }
+                            return path.equals(String.valueOf(writtenId))
+                                    ? IntegerResourceVersion.valueOf(0)
+                                    : IntegerResourceVersion.notExisting();
+                        });
+        addWithUnknownOutcome(completedCheckpointStore, writtenId);
+        addWithUnknownOutcome(completedCheckpointStore, notWrittenId);
+
+        readable.set(true);
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getAllCheckpoints())
+                .extracting(CompletedCheckpoint::getCheckpointID)
+                .containsExactly(1L, writtenId);
+    }
+
+    /** The newest written checkpoint is the latest one; older unknown ones are superseded. */
+    @Test
+    void testResolveUsesNewestCheckpointWhoseEntryExists() throws Exception {
+        final AtomicBoolean readable = new AtomicBoolean();
+        final CompletedCheckpointStore completedCheckpointStore =
+                createStoreWithUnknownOutcome(
+                        ignore -> {
+                            if (!readable.get()) {
+                                throw new FlinkException("Read failed.");
+                            }
+                            return IntegerResourceVersion.valueOf(0);
+                        });
+        addWithUnknownOutcome(completedCheckpointStore, 100L);
+        addWithUnknownOutcome(completedCheckpointStore, 101L);
+
+        readable.set(true);
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getAllCheckpoints())
+                .extracting(CompletedCheckpoint::getCheckpointID)
+                .containsExactly(1L, 101L);
     }
 
     /** A newer completed checkpoint supersedes the one with the unknown outcome. */
@@ -439,7 +492,7 @@ class DefaultCompletedCheckpointStoreTest {
                         newerId, new SharedStateRegistryImpl()),
                 new CheckpointsCleaner(),
                 () -> {});
-        completedCheckpointStore.resolveCheckpointWithUnknownOutcome();
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
 
         assertThat(completedCheckpointStore.getLatestCheckpointId()).isEqualTo(newerId);
     }
