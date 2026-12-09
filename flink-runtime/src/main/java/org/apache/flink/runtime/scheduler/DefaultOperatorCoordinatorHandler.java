@@ -33,10 +33,13 @@ import org.apache.flink.runtime.operators.coordination.OperatorCoordinator;
 import org.apache.flink.runtime.operators.coordination.OperatorCoordinatorHolder;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 import org.apache.flink.runtime.operators.coordination.TaskNotRunningException;
+import org.apache.flink.runtime.rest.handler.RestHandlerException;
 import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.IOUtils;
+
+import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseStatus;
 
 import java.util.Collection;
 import java.util.Map;
@@ -145,8 +148,9 @@ public class DefaultOperatorCoordinatorHandler implements OperatorCoordinatorHan
         if (coordinator instanceof CoordinationRequestHandler) {
             return ((CoordinationRequestHandler) coordinator).handleCoordinationRequest(request);
         } else {
-            throw new FlinkException(
-                    "Coordinator of operator " + operator + " cannot handle client event");
+            throw new RestHandlerException(
+                    "Coordinator of operator " + operator + " cannot handle client event",
+                    HttpResponseStatus.NOT_FOUND);
         }
     }
 
