@@ -547,8 +547,9 @@ public class PekkoRpcService implements RpcService {
     private CompletableFuture<ActorRef> resolveActorAddress(String address) {
         final ActorSelection actorSel = actorSystem.actorSelection(address);
 
-        // not the CompletionStage overload: its stages need a free common pool worker, which on
-        // JDK 25+ (JDK-8360593) may be the only one
+        // Uses the Timeout overload of resolveOne instead of the Duration one. The Duration
+        // overload returns a CompletionStage whose stages run on the common ForkJoinPool,
+        // and on JDK 25+ (JDK-8360593) that pool may have no free worker.
         return ScalaFutureUtils.toJava(
                         actorSel.resolveOne(Timeout.create(configuration.getTimeout())))
                 .exceptionally(
