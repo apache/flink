@@ -256,6 +256,6 @@ public class EvictingWindowSavepointReader<W extends Window> {
                         operator,
                         env.getConfig());
 
-        return SourceBuilder.fromFormat(env, format, outputType);
+        return SourceBuilder.fromKeyedStateFormat(env, format, outputType, stateBackend);
     }
 }

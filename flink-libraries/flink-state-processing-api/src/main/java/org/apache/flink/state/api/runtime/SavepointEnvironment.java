@@ -148,6 +148,12 @@ public class SavepointEnvironment implements Environment {
 
         // Reuse the enclosing task's real MemoryManager/IOManager/SharedResources instead of
         // fabricating our own, so they are correctly sized/shared for this slot.
+        //
+        // The enclosing operator declares its need for managed memory when the job graph is
+        // generated, so the managed memory of the slot is shared with the other operators. The
+        // state backend of this environment must only request the fraction assigned to the
+        // enclosing operator. StateBackendManagedMemory#getAssignedFraction fails if the job graph
+        // generator assigned none.
         Preconditions.checkArgument(
                 ctx instanceof StreamingRuntimeContext,
                 "SavepointEnvironment requires a real StreamingRuntimeContext, but got %s. "

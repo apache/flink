@@ -41,6 +41,7 @@ import org.apache.flink.api.java.typeutils.runtime.kryo.KryoSerializer;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.core.fs.Path;
+import org.apache.flink.core.memory.ManagedMemoryUseCase;
 import org.apache.flink.metrics.groups.UnregisteredMetricsGroup;
 import org.apache.flink.runtime.execution.Environment;
 import org.apache.flink.runtime.externalresource.ExternalResourceInfoProvider;
@@ -387,8 +388,68 @@ class StreamingRuntimeContextTest {
                 .isPositive();
     }
 
-    // ------------------------------------------------------------------------
-    //
+    @Test
+    void testManagedMemoryFractionIsTheOneOfTheOperatorNotOfTheChainHead() throws Exception {
+        // The configuration of a chained operator differs from the task configuration, which is
+        // the configuration of the head of the chain.
+        final Configuration chainHeadConfiguration = new Configuration();
+        new StreamConfig(chainHeadConfiguration)
+                .setManagedMemoryFractionOperatorOfUseCase(ManagedMemoryUseCase.OPERATOR, 0.75);
+        final Environment environment =
+                MockEnvironment.builder().setTaskConfiguration(chainHeadConfiguration).build();
+
+        final StreamConfig operatorConfig = new StreamConfig(new Configuration());
+        operatorConfig.setOperatorID(new OperatorID());
+        operatorConfig.setManagedMemoryFractionOperatorOfUseCase(
+                ManagedMemoryUseCase.OPERATOR, 0.25);
+
+        final AbstractStreamOperator<Object> operator =
+                new AbstractStreamOperator<Object>(
+                        new StreamOperatorParameters<>(
+                                new MockStreamTaskBuilder(environment).build(),
+                                operatorConfig,
+                                new CollectorOutput<>(new ArrayList<>()),
+                                TestProcessingTimeService::new,
+                                null,
+                                null)) {};
+
+        assertThat(
+                        operator.getRuntimeContext()
+                                .getManagedMemoryFractionOfSlot(ManagedMemoryUseCase.OPERATOR))
+                .isEqualTo(0.25);
+    }
+
+    @Test
+    void testManagedMemoryFractionIsTheOneOfTheOperatorNotOfTheChainHeadV2() throws Exception {
+        final Configuration chainHeadConfiguration = new Configuration();
+        new StreamConfig(chainHeadConfiguration)
+                .setManagedMemoryFractionOperatorOfUseCase(ManagedMemoryUseCase.OPERATOR, 0.75);
+
+        final StreamConfig operatorConfig = new StreamConfig(new Configuration());
+        operatorConfig.setOperatorID(new OperatorID());
+        operatorConfig.setManagedMemoryFractionOperatorOfUseCase(
+                ManagedMemoryUseCase.OPERATOR, 0.25);
+
+        try (MockEnvironment environment =
+                MockEnvironment.builder().setTaskConfiguration(chainHeadConfiguration).build()) {
+            final AbstractStreamOperatorV2<Object> operator =
+                    new AbstractStreamOperatorV2<Object>(
+                            new StreamOperatorParameters<>(
+                                    new MockStreamTaskBuilder(environment).build(),
+                                    operatorConfig,
+                                    new CollectorOutput<>(new ArrayList<>()),
+                                    TestProcessingTimeService::new,
+                                    null,
+                                    null),
+                            1) {};
+
+            assertThat(
+                            operator.getRuntimeContext()
+                                    .getManagedMemoryFractionOfSlot(ManagedMemoryUseCase.OPERATOR))
+                    .isEqualTo(0.25);
+        }
+    }
+
     // ------------------------------------------------------------------------
 
     private StreamingRuntimeContext createMapOperatorRuntimeContext() throws Exception {
