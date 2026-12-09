@@ -16,8 +16,10 @@
 # limitations under the License.
 ################################################################################
 
+from datetime import tzinfo
+
 from py4j.java_gateway import get_method
-from typing import Union, TYPE_CHECKING
+from typing import Optional, Union, TYPE_CHECKING
 
 if TYPE_CHECKING:
     import pandas
@@ -32,9 +34,10 @@ from pyflink.table.table_pipeline import TablePipeline
 from pyflink.table.table_result import TableResult
 from pyflink.table.table_schema import TableSchema
 from pyflink.table.catalog import ResolvedSchema
-from pyflink.table.types import create_arrow_schema
+from pyflink.table.types import LocalZonedTimestampType, create_arrow_schema
 from pyflink.table.udf import UserDefinedScalarFunctionWrapper, \
-    UserDefinedAggregateFunctionWrapper, UserDefinedTableFunctionWrapper
+    UserDefinedAggregateFunctionWrapper, UserDefinedTableFunctionWrapper, \
+    UserDefinedAsyncScalarFunctionWrapper
 from pyflink.table.utils import tz_convert_from_internal, to_expression_jarray
 from pyflink.table.window import OverWindow, GroupWindow
 
@@ -43,7 +46,8 @@ from pyflink.util.api_stability_decorators import Deprecated, PublicEvolving
 from pyflink.util.java_utils import to_jarray
 from pyflink.util.java_utils import to_j_explain_detail_arr
 
-__all__ = ['Table', 'GroupedTable', 'GroupWindowedTable', 'OverWindowedTable', 'WindowGroupedTable']
+__all__ = ['Table', 'PartitionedTable', 'GroupedTable', 'GroupWindowedTable', 'OverWindowedTable',
+           'WindowGroupedTable']
 
 
 @PublicEvolving()
@@ -116,10 +120,11 @@ class Table(object):
 
             >>> tab.select(tab.a)
         """
-        if name not in self.get_schema().get_field_names():
+        column_names = self.get_resolved_schema().get_column_names()
+        if name not in column_names:
             raise AttributeError(
                 "The current table has no column named '%s', available columns: [%s]"
-                % (name, ', '.join(self.get_schema().get_field_names())))
+                % (name, ', '.join(column_names)))
         return col(name)
 
     def select(self, *fields: Expression) -> 'Table':
@@ -769,7 +774,11 @@ class Table(object):
         return Table(self._j_table.dropColumns(to_expression_jarray(fields)),
                      self._t_env)
 
-    def map(self, func: Union[Expression, UserDefinedScalarFunctionWrapper]) -> 'Table':
+    def map(
+        self,
+        func: Union[Expression, UserDefinedScalarFunctionWrapper,
+                    UserDefinedAsyncScalarFunctionWrapper],
+    ) -> 'Table':
         """
         Performs a map operation with a user-defined scalar function.
 
@@ -924,7 +933,8 @@ class Table(object):
         """
         Converts the table to a pandas DataFrame. It will collect the content of the table to
         the client side and so please make sure that the content of the table could fit in memory
-        before calling this method.
+        before calling this method. Nested rows are supported, but nested TIMESTAMP_LTZ values
+        are not supported.
 
         Example:
         ::
@@ -943,27 +953,33 @@ class Table(object):
             .get(gateway.jvm.org.apache.flink.python.PythonOptions.MAX_ARROW_BATCH_SIZE)
         batches_iterator = gateway.jvm.org.apache.flink.table.runtime.arrow.ArrowUtils\
             .collectAsPandasDataFrame(self._j_table, max_arrow_batch_size)
-        if batches_iterator.hasNext():
+        schema = self.get_schema()
+        field_types = schema.get_field_data_types()
+        has_rows = batches_iterator.hasNext()
+        arrow_schema = create_arrow_schema(
+            schema.get_field_names(), field_types, allow_nested=not has_rows,
+            allow_nested_rows=True)
+        timezone: Optional[tzinfo] = None
+        if any(isinstance(field_type, LocalZonedTimestampType) for field_type in field_types):
             import pytz
-            timezone = pytz.timezone(
-                self._j_table.getTableEnvironment().getConfig().getLocalTimeZone().getId())
-            serializer = ArrowSerializer(
-                create_arrow_schema(self.get_schema().get_field_names(),
-                                    self.get_schema().get_field_data_types()),
-                self.get_schema().to_row_data_type(),
-                timezone)
+            j_timezone = self._j_table.getTableEnvironment().getConfig().getLocalTimeZone()
+            timezone_id = j_timezone.getId()
+            if timezone_id.startswith(('GMT+', 'GMT-')):
+                timezone = pytz.FixedOffset(j_timezone.normalized().getTotalSeconds() // 60)
+            else:
+                timezone = pytz.timezone(timezone_id)
+        if has_rows:
+            serializer = ArrowSerializer(arrow_schema, schema.to_row_data_type(), timezone)
             import pyarrow as pa
             table = pa.Table.from_batches(serializer.load_from_iterator(batches_iterator))
-            pdf = table.to_pandas()
-
-            schema = self.get_schema()
-            for field_name in schema.get_field_names():
-                pdf[field_name] = tz_convert_from_internal(
-                    pdf[field_name], schema.get_field_data_type(field_name), timezone)
-            return pdf
         else:
-            import pandas as pd
-            return pd.DataFrame.from_records([], columns=self.get_schema().get_field_names())
+            table = arrow_schema.empty_table()
+        pdf = table.to_pandas()
+
+        for field_name in schema.get_field_names():
+            pdf[field_name] = tz_convert_from_internal(
+                pdf[field_name], schema.get_field_data_type(field_name), timezone)
+        return pdf
 
     @Deprecated(since="2.1.0", detail="Use :func:`Table.get_resolved_schema` instead.")
     def get_schema(self) -> TableSchema:
@@ -1196,6 +1212,11 @@ class Table(object):
         INSERT-only row with a string ``op`` column indicating the original operation
         (INSERT, UPDATE_BEFORE, UPDATE_AFTER, DELETE).
 
+        By default, the input is processed with row semantics (each row independently). To
+        co-locate rows with the same key in the same parallel operator instance, partition the
+        input first via :func:`~pyflink.table.Table.partition_by` and invoke
+        :func:`~pyflink.table.PartitionedTable.to_changelog` with set semantics.
+
         The optional ``produces_full_deletes`` boolean controls how DELETE rows are
         emitted. When ``True`` (default), the planner inserts a ``ChangelogNormalize``
         operator for upsert sources that emit key-only deletes so the function emits
@@ -1235,6 +1256,23 @@ class Table(object):
         """
         return Table(self._j_table.toChangelog(to_expression_jarray(arguments)), self._t_env)
 
+    def to_append(self) -> 'Table':
+        """
+        Converts this table into an append-only table using the built-in ``TO_APPEND``
+        process table function.
+
+        Every new row and every update is appended as a new row, and deletes are dropped.
+        The output has the same columns as the input.
+
+        Example:
+        ::
+
+            >>> result = table.to_append()
+
+        :return: An append-only :class:`~pyflink.table.Table` with the input columns.
+        """
+        return Table(self._j_table.toAppend(), self._t_env)
+
     def from_changelog(self, *arguments: Expression) -> 'Table':
         """
         Converts this append-only table with an explicit operation code column into a
@@ -1248,6 +1286,11 @@ class Table(object):
         ``TableRuntimeException`` when an input row's op code is ``NULL`` or not present
         in the mapping; pass ``error_handling => 'SKIP'`` to silently drop those
         rows instead.
+
+        By default, the input is processed with row semantics (each row independently). To
+        co-locate rows with the same key in the same parallel operator instance, partition the
+        input first via :func:`~pyflink.table.Table.partition_by` and invoke
+        :func:`~pyflink.table.PartitionedTable.from_changelog` with set semantics.
 
         The output is a retract changelog. To emit an upsert changelog instead, combine
         ``PARTITION BY`` (set semantics on the table argument) with an ``op_mapping`` that
@@ -1284,6 +1327,178 @@ class Table(object):
                  proper change operation semantics.
         """
         return Table(self._j_table.fromChangelog(to_expression_jarray(arguments)), self._t_env)
+
+    def partition_by(self, *fields: Expression) -> 'PartitionedTable':
+        """
+        Partitions the table by a set of partition keys.
+
+        Currently, partitioned table objects are intended for table arguments of process table
+        functions (PTFs) that take table arguments with set semantics.
+
+        Example:
+        ::
+
+            >>> from pyflink.table.expressions import col
+            >>> table.partition_by(col("key")).to_changelog().execute()
+
+        :param fields: Expressions that define the partition keys.
+        :return: A :class:`~pyflink.table.PartitionedTable`.
+        """
+        return PartitionedTable(self._j_table.partitionBy(to_expression_jarray(fields)),
+                                self._t_env)
+
+
+@PublicEvolving()
+class PartitionedTable(object):
+    """
+    A table that has been partitioned by a set of partition keys.
+
+    Currently, partitioned table objects are intended for table arguments of process table
+    functions (PTFs) that take table arguments with set semantics.
+    """
+
+    def __init__(self, j_partitioned_table, t_env):
+        self._j_partitioned_table = j_partitioned_table
+        self._t_env = t_env
+
+    def order_by(self, *fields: Expression) -> 'PartitionedTable':
+        """
+        Sorts the partitioned table within each partition.
+
+        This is useful for process table functions that need ordered input within each set
+        scoped by the key.
+
+        Note: The first sorting column must be a time attribute column in ascending order for
+        which a watermark has been declared. The watermarked column must be forwarded without any
+        modification to ensure event-time sorting. Secondary ordering columns can differ and are
+        used for deterministic ordering within the same timestamp.
+
+        Example:
+        ::
+
+            >>> from pyflink.table.expressions import col
+            >>> # Primary ordering by watermarked timestamp, secondary by score
+            >>> result = table.partition_by(col("key")).order_by(
+            ...     col("ts").asc, col("score").desc
+            ... ).from_changelog()
+
+        :param fields: Expressions for ordering (e.g., ``col("ts").asc, col("score").desc``).
+        :return: A partitioned and ordered :class:`~pyflink.table.PartitionedTable`.
+        """
+        return PartitionedTable(self._j_partitioned_table.orderBy(to_expression_jarray(fields)),
+                                self._t_env)
+
+    def to_changelog(self, *arguments: Expression) -> 'Table':
+        """
+        Converts this partitioned dynamic table into an append-only table with an explicit
+        operation code column using the built-in ``TO_CHANGELOG`` process table function with set
+        semantics.
+
+        Each input row - regardless of its original change operation - is emitted as an
+        INSERT-only row with a string ``op`` column indicating the original operation (INSERT,
+        UPDATE_AFTER, DELETE, etc.). With set semantics, rows for the same partition key are
+        co-located in the same parallel operator instance.
+
+        For row semantics (each row processed independently), use
+        :func:`~pyflink.table.Table.to_changelog` on the unpartitioned table.
+
+        The optional ``produces_full_deletes`` boolean controls how DELETE rows are
+        emitted. When ``True`` (default), the planner inserts a ``ChangelogNormalize``
+        operator for upsert sources that emit key-only deletes so the function emits
+        fully populated DELETE rows downstream. When ``False``, the function emits
+        partial DELETE rows that preserve the partition key and null the rest.
+
+        Example:
+        ::
+
+            >>> from pyflink.table.expressions import col, descriptor, lit, map_
+            >>> # Default: adds 'op' column and supports all changelog modes
+            >>> result = table.partition_by(col("id")).to_changelog()
+            >>> # Custom op column name and mapping
+            >>> result = table.partition_by(col("id")).to_changelog(
+            ...     descriptor("op_code").as_argument("op"),
+            ...     map_("INSERT", "I", "UPDATE_AFTER", "U").as_argument("op_mapping")
+            ... )
+            >>> # Deletion flag pattern: comma-separated keys map multiple change operations to
+            >>> # the same code
+            >>> result = table.partition_by(col("id")).to_changelog(
+            ...     descriptor("deleted").as_argument("op"),
+            ...     map_("INSERT, UPDATE_AFTER", "false",
+            ...          "DELETE", "true").as_argument("op_mapping")
+            ... )
+            >>> # Opt out of full-delete semantics to emit partial DELETE rows.
+            >>> result = table.partition_by(col("id")).to_changelog(
+            ...     lit(False).as_argument("produces_full_deletes")
+            ... )
+
+        :param arguments: Optional named arguments for ``op``, ``op_mapping``, and
+                          ``produces_full_deletes``.
+        :return: An append-only :class:`~pyflink.table.Table` with output schema
+                 ``[partition_keys, op, non_partition_input_columns]``.
+        """
+        return Table(self._j_partitioned_table.toChangelog(to_expression_jarray(arguments)),
+                     self._t_env)
+
+    def from_changelog(self, *arguments: Expression) -> 'Table':
+        """
+        Converts this partitioned append-only table with an explicit operation code column into
+        a (potentially updating) dynamic table using the built-in ``FROM_CHANGELOG`` process
+        table function with set semantics.
+
+        Each input row is expected to have a string column that indicates the change operation.
+        The operation column is interpreted by the engine and removed from the output. With set
+        semantics, rows for the same partition key are co-located in the same parallel operator
+        instance, which is required when downstream operators are keyed on that column.
+
+        For row semantics (each row processed independently), use
+        :func:`~pyflink.table.Table.from_changelog` on the unpartitioned table.
+
+        Output changelog mode:
+
+        - **Retract** (default): the active ``op_mapping`` includes ``UPDATE_BEFORE`` or no
+          updates at all. The output possibly emits ``INSERT``, ``UPDATE_BEFORE``,
+          ``UPDATE_AFTER``, and ``DELETE``.
+        - **Upsert**: the ``op_mapping`` maps ``UPDATE_AFTER`` without ``UPDATE_BEFORE``. The
+          output emits ``INSERT``, ``UPDATE_AFTER``, and ``DELETE``, keyed on the partition
+          columns. An upsert mapping without ``PARTITION BY`` is rejected at validation time,
+          since upsert mode requires a key.
+
+        Example:
+        ::
+
+            >>> from pyflink.table.expressions import col, descriptor, lit, map_
+            >>> # Default: reads 'op' column with standard change operation names
+            >>> result = cdc_stream.partition_by(col("id")).from_changelog()
+            >>> # With custom op column name
+            >>> result = cdc_stream.partition_by(col("id")).from_changelog(
+            ...     descriptor("operation").as_argument("op")
+            ... )
+            >>> # With custom op_mapping
+            >>> result = cdc_stream.partition_by(col("id")).from_changelog(
+            ...     descriptor("op").as_argument("op"),
+            ...     map_("c, r", "INSERT",
+            ...          "ub", "UPDATE_BEFORE",
+            ...          "ua", "UPDATE_AFTER",
+            ...          "d", "DELETE").as_argument("op_mapping")
+            ... )
+            >>> # Silently skip rows with NULL or unmapped op codes instead of failing
+            >>> result = cdc_stream.partition_by(col("id")).from_changelog(
+            ...     lit("SKIP").as_argument("error_handling")
+            ... )
+            >>> # Reorder out-of-order CDC events per key by event time. The input must declare a
+            >>> # WATERMARK on the time attribute used in order_by(); the first order column must
+            >>> # be that time attribute in ASC order.
+            >>> result = cdc_stream.partition_by(col("id")).order_by(
+            ...     col("event_time").asc
+            ... ).from_changelog()
+
+        :param arguments: Optional named arguments for ``op``, ``op_mapping``, and
+                          ``error_handling``.
+        :return: A dynamic :class:`~pyflink.table.Table` with output schema
+                 ``[partition_keys, non_partition_non_op_input_columns]``.
+        """
+        return Table(self._j_partitioned_table.fromChangelog(to_expression_jarray(arguments)),
+                     self._t_env)
 
 
 @PublicEvolving()

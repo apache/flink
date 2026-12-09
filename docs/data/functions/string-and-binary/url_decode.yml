@@ -1,0 +1,77 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: URL_DECODE
+summary: Returns a string decoded from the application/x-www-form-urlencoded format of URL query strings.
+
+syntax:
+  sql: URL_DECODE(str)
+  java: $("str").urlDecode()
+  python: col("str").url_decode()
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The encoded text, such as the value of a query parameter.
+
+returns:
+  description: "`str` with each `+` replaced by a space, and each `%` escape, such as `%2F`, replaced by the byte that its two hexadecimal digits stand for. The bytes are read as UTF-8, and escaped bytes that aren't valid UTF-8 become the replacement character `�`. Other characters are kept as they are."
+  nulls: Returns NULL if `str` is NULL, or if it has a `%` that isn't followed by two hexadecimal digits, such as `100%`.
+  type: "`STRING`, nullable."
+
+see_also:
+  - {name: URL_ENCODE, ref: string-and-binary/url-encode}
+  - {name: PARSE_URL, ref: string-and-binary/parse-url}
+
+examples:
+  - title: Decode URL-encoded strings
+    description: "`+` decodes to a space and `%2B` to a plus sign. A NULL string returns NULL."
+    sql: |
+      SELECT str, URL_DECODE(str) AS `URL_DECODE(str)`
+      FROM (VALUES ('https%3A%2F%2Fflink.apache.org%2F'), ('a+b%2Bc'), ('caf%C3%A9'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                               | URL_DECODE(str)           |
+      |-----------------------------------|---------------------------|
+      | https%3A%2F%2Fflink.apache.org%2F | https://flink.apache.org/ |
+      | a+b%2Bc                           | a b+c                     |
+      | caf%C3%A9                         | café                      |
+      | NULL                              | NULL                      |
+
+  - title: Malformed escapes
+    description: A `%` that isn't followed by two hexadecimal digits returns NULL. An escape that isn't valid UTF-8 becomes the replacement character.
+    sql: |
+      SELECT str, URL_DECODE(str) AS `URL_DECODE(str)`
+      FROM (VALUES ('100%'), ('%zz'), ('%FF')) AS t(str);
+    result: |
+      | str  | URL_DECODE(str) |
+      |------|-----------------|
+      | 100% | NULL            |
+      | %zz  | NULL            |
+      | %FF  | �               |
+
+  - title: Encode and decode back
+    description: URL_DECODE returns the string that URL_ENCODE encoded.
+    sql: |
+      SELECT str, URL_DECODE(URL_ENCODE(str)) AS `URL_DECODE(URL_ENCODE(str))`
+      FROM (VALUES ('k=v&x=a b'), ('😀')) AS t(str);
+    result: |
+      | str       | URL_DECODE(URL_ENCODE(str)) |
+      |-----------|-----------------------------|
+      | k=v&x=a b | k=v&x=a b                   |
+      | 😀        | 😀                          |

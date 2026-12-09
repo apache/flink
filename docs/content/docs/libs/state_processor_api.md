@@ -134,7 +134,7 @@ DataStream<Tuple2<Integer, Integer>> broadcastState = savepoint.readBroadcastSta
 
 ##### Using Custom Serializers
 
-Each of the operator state readers support using custom `TypeSerializers` if one was used to define the `StateDescriptor` that wrote out the state. 
+Each of the operator state readers supports using custom `TypeSerializers` if one was used to define the `StateDescriptor` that wrote out the state. 
 
 ```java
 DataStream<Integer> listState = savepoint.readListState<>(
@@ -226,9 +226,110 @@ Along with reading registered state values, each key has access to a `Context` w
 
 **Note:** When using a `KeyedStateReaderFunction`, all state descriptors must be registered eagerly inside of open. Any attempt to call a `RuntimeContext#get*State` will result in a `RuntimeException`.
 
+##### Filtering Keys
+
+When you are only interested in state for a subset of keys, you can push a `SavepointKeyFilter` into the read instead of reading the whole keyed state and filtering afterward.
+
+Depending on its type, a filter skips unnecessary reads at two levels:
+
+* **Split pruning** — when the filter resolves to an exact set of keys (`SavepointKeyFilter.exact(...)`), Flink can determine up front which key groups own those keys and skips every other input split without ever opening it. This is the largest saving, but it only works for exact keys.
+* **Key-level filtering** — within each split, every key is tested and non-matching keys are skipped before their state is read. This applies to all filters; a range filter relies on this level alone, since it cannot prune splits.
+
+```java
+import org.apache.flink.state.api.filter.SavepointKeyFilter;
+
+// Read the state for a single key
+DataStream<KeyedState> singleKey = savepoint.readKeyedState(
+    OperatorIdentifier.forUid("my-uid"),
+    new ReaderFunction(),
+    Types.INT,
+    TypeInformation.of(KeyedState.class),
+    SavepointKeyFilter.exact(42));
+
+// Read the state for a finite set of keys
+DataStream<KeyedState> someKeys = savepoint.readKeyedState(
+    OperatorIdentifier.forUid("my-uid"),
+    new ReaderFunction(),
+    Types.INT,
+    TypeInformation.of(KeyedState.class),
+    SavepointKeyFilter.exact(Set.of(1, 2, 3)));
+
+// Read the state for a key range: 10 <= key < 100
+DataStream<KeyedState> keyRange = savepoint.readKeyedState(
+    OperatorIdentifier.forUid("my-uid"),
+    new ReaderFunction(),
+    Types.INT,
+    TypeInformation.of(KeyedState.class),
+    SavepointKeyFilter.range(10, true, 100, false));
+```
+
+`SavepointKeyFilter` provides the following factory methods:
+
+* `SavepointKeyFilter.exact(K key)` / `SavepointKeyFilter.exact(Set<K> keys)` — match a single key or a finite set of keys.
+* `SavepointKeyFilter.range(K lower, boolean lowerInclusive, K upper, boolean upperInclusive)` — match a range; `K` must implement `Comparable<K>`. Either bound may be `null` to leave that side unbounded.
+* `SavepointKeyFilter.range(K lower, boolean lowerInclusive, K upper, boolean upperInclusive, SerializableComparator<K> comparator)` — same, but with an explicit comparator for key types that do not implement `Comparable<K>`. The comparator must be serializable because the filter is shipped with the job; lambdas and method references assigned to `SerializableComparator` satisfy this automatically.
+
+When the built-in filters are not enough, you can implement the `SavepointKeyFilter<K>` interface yourself.
+For use with the DataStream API, only `test(K key)` has to be implemented; it is called for every key in each opened split and decides whether that key will be read.
+
+```java
+// Reads the state only for even keys
+public class EvenKeyFilter implements SavepointKeyFilter<Integer> {
+
+    @Override
+    public boolean test(Integer key) {
+        return key % 2 == 0;
+    }
+}
+
+DataStream<KeyedState> evenState = savepoint.readKeyedState(
+    OperatorIdentifier.forUid("my-uid"),
+    new ReaderFunction(),
+    Types.INT,
+    TypeInformation.of(KeyedState.class),
+    new EvenKeyFilter());
+```
+
+By default, a custom filter only enables key-level filtering — every split is still opened.
+If your filter resolves to a finite set of keys, additionally override `getExactKeys()` to return them; Flink then prunes the splits whose key groups cannot contain any of those keys, just like the built-in `exact(...)` filter.
+
+```java
+// Reads the state only for keys 0..max
+public class UpToKeyFilter implements SavepointKeyFilter<Integer> {
+
+    private final int max;
+
+    public UpToKeyFilter(int max) {
+        this.max = max;
+    }
+
+    @Override
+    public boolean test(Integer key) {
+        return key >= 0 && key <= max;
+    }
+
+    @Override
+    public Set<Integer> getExactKeys() {
+        // Enumerate the finite key set so Flink can prune splits up front
+        Set<Integer> keys = new HashSet<>();
+        for (int k = 0; k <= max; k++) {
+            keys.add(k);
+        }
+        return keys;
+    }
+}
+
+DataStream<KeyedState> firstKeys = savepoint.readKeyedState(
+    OperatorIdentifier.forUid("my-uid"),
+    new ReaderFunction(),
+    Types.INT,
+    TypeInformation.of(KeyedState.class),
+    new UpToKeyFilter(100));
+```
+
 #### Window State
 
-The state processor api supports reading state from a [window operator]({{< ref "docs/dev/datastream/operators/windows" >}}).
+The state processor API supports reading state from a [window operator]({{< ref "docs/dev/datastream/operators/windows" >}}).
 When reading a window state, users specify the operator id, window assigner, and aggregation type.
 
 Additionally, a `WindowReaderFunction` can be specified to enrich each read with additional information similar
@@ -314,7 +415,7 @@ SavepointReader savepoint = SavepointReader.read(env, "hdfs://checkpoint-dir", n
 
 savepoint
     .window(TumblingEventTimeWindows.of(Duration.ofMinutes(1)))
-    .aggregate("click-window", new ClickCounter(), new ClickReader(), Types.String, Types.INT, Types.INT)
+    .aggregate("click-window", new ClickCounter(), new ClickReader(), Types.STRING, Types.INT, Types.INT)
     .print();
 ```
 
@@ -362,12 +463,12 @@ public class SimpleBootstrapFunction extends StateBootstrapFunction<Integer> {
 	
     @Override
     public void initializeState(FunctionInitializationContext context) throws Exception {
-        state = context.getOperatorState().getListState(new ListStateDescriptor<>("state", Types.INT));
+        state = context.getOperatorStateStore().getListState(new ListStateDescriptor<>("state", Types.INT));
     }
 }
 
 StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
-DataStream<Integer> data = env.fromElements(1, 2, 3);
+DataStream<Integer> data = env.fromData(1, 2, 3);
 
 StateBootstrapTransformation transformation = OperatorTransformation
     .bootstrapWith(data)
@@ -383,6 +484,13 @@ public class CurrencyRate {
     public String currency;
 
     public Double rate;
+
+    public CurrencyRate() {}
+
+    public CurrencyRate(String currency, Double rate) {
+        this.currency = currency;
+        this.rate = rate;
+    }
 }
 
 public class CurrencyBootstrapFunction extends BroadcastStateBootstrapFunction<CurrencyRate> {
@@ -396,7 +504,7 @@ public class CurrencyBootstrapFunction extends BroadcastStateBootstrapFunction<C
     }
 }
 
-DataStream<CurrencyRate> currencyDataSet = env.fromCollection(
+DataStream<CurrencyRate> currencyDataSet = env.fromData(
     new CurrencyRate("USD", 1.0), new CurrencyRate("EUR", 1.3));
 
 StateBootstrapTransformation<CurrencyRate> broadcastTransformation = OperatorTransformation
@@ -434,7 +542,7 @@ public class AccountBootstrapper extends KeyedStateBootstrapFunction<Integer, Ac
  
 StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 
-DataStream<Account> accountDataSet = env.fromCollection(accounts);
+DataStream<Account> accountDataSet = env.fromData(accounts);
 
 StateBootstrapTransformation<Account> transformation = OperatorTransformation
     .bootstrapWith(accountDataSet)
@@ -465,7 +573,7 @@ public class Account {
 
 StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 
-DataStream<Account> accountDataSet = env.fromCollection(accounts);
+DataStream<Account> accountDataSet = env.fromData(accounts);
 
 StateBootstrapTransformation<Account> transformation = OperatorTransformation
     .bootstrapWith(accountDataSet)
@@ -487,7 +595,7 @@ SavepointWriter
 
 #### Changing UID (hashes)
 
-`SavepointWriter#changeOperatorIdenfifier` can be used to modify the [UIDs]({{< ref "docs/concepts/glossary" >}}#uid) or [UID hash]({{< ref "docs/concepts/glossary" >}}#uid-hash) of an operator.
+`SavepointWriter#changeOperatorIdentifier` can be used to modify the [UIDs]({{< ref "docs/concepts/glossary" >}}#uid) or [UID hash]({{< ref "docs/concepts/glossary" >}}#uid-hash) of an operator.
 
 If a `UID` was not explicitly set (and was thus auto-generated and is effectively unknown), you can assign a `UID` provided that you know the `UID hash` (e.g., by parsing the logs):
 ```java
@@ -511,7 +619,7 @@ savepointWriter
 
 ### Getting started
 
-Before you interrogate state using the table API, make sure to review our [Flink SQL]({{< ref "docs/sql/reference/overview" >}}) guidelines.
+Before you interrogate state using the Table API, make sure to review our [Flink SQL]({{< ref "docs/sql/reference/overview" >}}) guidelines.
 
 IMPORTANT NOTE: State Table API only supports keyed state.
 
@@ -555,7 +663,7 @@ public class Account {
     private Integer id;
     public Double amount;
 
-    public Integer geId() {
+    public Integer getId() {
         return id;
     }
 
@@ -606,6 +714,30 @@ CREATE TABLE state_table (
 );
 ```
 
+#### Filter Pushdown on the Key Column
+
+When a query filters on the key column (the column declared as `PRIMARY KEY`), the savepoint connector automatically pushes the predicate down into the savepoint scan.
+As with the DataStream `SavepointKeyFilter`, point and `IN` lookups prune whole key groups, while range predicates narrow the per-split key iteration, so only the relevant state is read.
+
+```SQL
+-- Point lookup: reads only the key group that contains key 42
+SELECT * FROM state_table WHERE k = 42;
+
+-- Point lookups on a finite set of keys, only key groups that contain 1, 2, or 3 are read
+SELECT * FROM state_table WHERE k IN (1, 2, 3);
+
+-- Range scan, reads all key groups but filters out irrelevant keys before state is read
+SELECT * FROM state_table WHERE k >= 10 AND k < 100;
+SELECT * FROM state_table WHERE k BETWEEN 10 AND 100;
+```
+
+The following predicates on the key column can be pushed down:
+
+* `=` and `IN` — resolve to an exact set of keys and enable key-group pruning.
+* `<`, `<=`, `>`, `>=`, and `BETWEEN` — resolve to a key range and enable key-level filtering within each split.
+* `AND` — pushed down when **all** of its operands are range predicates; the ranges are intersected into a single, tighter range. If any operand is an equality/IN predicate, the entire AND expression is not pushed down — neither split pruning nor key-level filtering applies.
+* `OR` — pushed down when **every** branch resolves to exact keys (the branches are unioned into one key set, which is equivalent to an `IN`). If any branch is a range predicate, the entire OR expression is not pushed down.
+
 ### Connector options
 
 #### General options
@@ -621,17 +753,13 @@ CREATE TABLE state_table (
 | Option                           | Required | Default | Type                                   | Description                                                                                                                                                                                                                                                                      |
 |----------------------------------|----------|---------|----------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | fields.#.state-name              | optional | (none)  | String                                 | Overrides the state name which must be used for state reading. This can be useful when the state name contains characters which are not compliant with SQL column names.                                                                                                         |
-| fields.#.state-type              | optional | (none)  | Enum Possible values: list, map, value | Defines the state type which must be used for state reading, including value, list and map. When it's not provided then it tries to infer from the SQL type (ARRAY=list, MAP=map, all others=value).                                                                             |
-| fields.#.key-class               | optional | (none)  | String                                 | Defines the format class scheme for decoding map key data (for ex. java.lang.Long). Either key-class or key-type-factory can be specified. When none of them are provided then the format class scheme tries to infer from the SQL type (only primitive types supported).        |
-| fields.#.key-type-factory        | optional | (none)  | String                                 | Defines the type information factory for decoding map key data. Either key-class or key-type-factory can be specified. When none of them are provided then the format class scheme tries to infer from the SQL type (only primitive types supported).                            |
-| fields.#.value-class             | optional | (none)  | String                                 | Defines the format class scheme for decoding value data (for ex. java.lang.Long). Either value-class or value-info-factory can be specified. When none of them are provided then the format class scheme tries to infer from the SQL type (only primitive types supported).      |
-| fields.#.value-type-factory      | optional | (none)  | String                                 | Defines the type information factory for decoding value data. Either value-class or value-type-factory can be specified. When none of them are provided then the format class scheme tries to infer from the SQL type (only primitive types supported).                          |
 
 ### Default Data Type Mapping
 
-The state SQL connector infers the data type for primitive types when `fields.#.value-class` and `fields.#.key-class`
-are not defined. The following table shows the `Flink SQL type` -> `Java type` default mapping. If the mapping is not calculated properly
-then it can be overridden with the two mentioned config parameters on a per-column basis.
+The state SQL connector automatically infers each column's data type from the savepoint's serializer
+snapshot metadata (this covers primitive, Avro, Row and POJO types). When no serializer snapshot is
+available for a column, it falls back to inferring a primitive Java type directly from the SQL type,
+using the mapping below.
 
 | Flink SQL type          | Java type                                                               |
 |-------------------------|-------------------------------------------------------------------------|
@@ -654,3 +782,167 @@ then it can be overridden with the two mentioned config parameters on a per-colu
 
 SHORTCUT: When a complex java class is defined in a column with STRING SQL type then the class instance
 `toString` method result will be the column value. This can be useful when a quick explanatory query is required.
+
+## State Catalog
+
+The `state` catalog is a read-only catalog that finds savepoints and checkpoints in one or more directories and exposes their state as tables.
+Table schemas are inferred from the snapshot, so you don't need `CREATE TABLE` statements or the job's POJO or Avro classes on the classpath.
+
+The catalog is part of `flink-state-processor-api`. For the SQL Client, copy the jar from `${FLINK_HOME}/opt/` to `${FLINK_HOME}/lib/`.
+
+```sql
+SET 'execution.runtime-mode' = 'batch';
+LOAD MODULE state;  -- needed for the metadata view
+
+CREATE CATALOG state WITH (
+  'type' = 'state',
+  'directory.my-app' = 's3://my-bucket/flink/my-app',
+  'directory.staging' = '/savepoints/staging'
+);
+```
+
+### Catalog Options
+
+| Option                  | Required | Default | Type    | Description |
+|-------------------------|----------|---------|---------|-------------|
+| type                    | required | (none)  | String  | Must be `'state'`. |
+| directory.&lt;label&gt; | required | (none)  | String  | A directory to search for savepoints and checkpoints, on any file system Flink supports. `<label>` becomes the first part of the database names. Set at least one. A directory can't be configured twice or be inside another configured directory. |
+| listing-parallelism     | optional | 10      | Integer | Maximum number of concurrent directory listings while searching for snapshots. Increase it for remote file systems such as S3. |
+| db-name.include-ts      | optional | true    | Boolean | Whether database names include the snapshot creation time, for example `my-app/2026-07-22T10:30:45Z/savepoint-acce1c-1a2b3c4d5e6f` instead of `my-app/savepoint-acce1c-1a2b3c4d5e6f`. |
+
+The directories are searched again every time databases are listed, for example on `SHOW DATABASES`, so new snapshots show up without recreating the catalog.
+
+### Catalog Layout
+
+Each directory that contains a `_metadata` file becomes a database, and each operator state becomes a table:
+
+- `state` (catalog)
+  - `my-app/2026-07-22T10:30:45Z/checkpoints/a1b2c3d4e5f6/chk-42` (database: a checkpoint)
+    - `metadata` (view: one row per operator)
+    - `uid_counter_keyed` (all keyed state of the operator with UID `counter`)
+    - `uid_counter_events_keyed_flat` (keyed `ListState` `events`, one row per element)
+    - `uid_session-window_windowed` (window state of the operator with UID `session-window`)
+    - `uid_source_offsets_list` (operator `ListState` `offsets`)
+    - ...
+  - `my-app/2026-07-23T08:00:00Z/savepoints/savepoint-acce1c-1a2b3c4d5e6f` (database: a savepoint)
+    - ...
+  - `staging/2026-07-21T12:15:00Z/savepoint-bd31a2-6f5e4d3c2b1a` (database from the second directory)
+    - ...
+
+Database names are `<label>/<creation time>/<path relative to the directory>`. The creation time is the modification time of the `_metadata` file in UTC.
+Names contain characters such as `/`, `:` and `-`, so quote them with backticks:
+
+```sql
+USE CATALOG state;
+SHOW DATABASES;
+
+USE `my-app/2026-07-22T10:30:45Z/checkpoints/a1b2c3d4e5f6/chk-42`;
+SHOW TABLES;
+
+SELECT * FROM metadata;
+SELECT * FROM `uid_counter_keyed` WHERE state_key = 42;
+```
+
+### State Type to Table Mapping
+
+`<op>` is `uid_<operator uid>`, or `id_<operator uid hash>` for operators without a UID. `<state>` is the name in the state descriptor.
+
+| State type | Table | Columns | Primary key |
+|------------|-------|---------|-------------|
+| Keyed state | `<op>_keyed` | `state_key`, then one column per state, for example `my_val_state` (`ValueState<T>` as `T`), `my_list_state` (`ListState<T>` as `ARRAY<T>`), `my_map_state` (`MapState<K, V>` as `MAP<K, V>`) | `state_key` |
+| Keyed `ListState`, flattened | `<op>_<state>_keyed_flat` | `state_key`, `list_index`, `list_value` | `state_key`, `list_index` |
+| Keyed `MapState`, flattened | `<op>_<state>_keyed_flat` | `state_key`, `map_key`, `map_value` | `state_key`, `map_key` |
+| Window state | `<op>_windowed` | `state_key`, `state_window`, then one column per state, for example `my_val_state` (`ValueState<T>` as `T`), `my_list_state` (`ListState<T>` as `ARRAY<T>`), `my_map_state` (`MapState<K, V>` as `MAP<K, V>`) | `state_key`, `state_window` |
+| Window `ListState`, flattened | `<op>_<state>_windowed_flat` | `state_key`, `state_window`, `list_index`, `list_value` | `state_key`, `state_window`, `list_index` |
+| Window `MapState`, flattened | `<op>_<state>_windowed_flat` | `state_key`, `state_window`, `map_key`, `map_value` | `state_key`, `state_window`, `map_key` |
+| Operator `ListState` | `<op>_<state>_list` | one row per element | none |
+| Operator union `ListState` | `<op>_<state>_union` | one row per element | none |
+| `BroadcastState` | `<op>_<state>_broadcast` | `map_key`, `map_value` | `map_key` |
+| Snapshot metadata | `metadata` (view) | same as [`savepoint_metadata`](#metadata) | none |
+
+### Examples
+
+**Keyed state**
+
+```java
+stream.keyBy(e -> e.id)
+    .process(new MyKeyedFunction())  // ValueState<Long> "count", ListState<Long> "events", MapState<Long, Long> "attributes"
+    .uid("counter");
+```
+
+```sql
+-- One row per key, ListState and MapState as ARRAY and MAP columns
+SELECT state_key, `count`, events, attributes FROM `uid_counter_keyed`;
+
+-- One row per list element of key 3
+SELECT state_key, list_index, list_value FROM `uid_counter_events_keyed_flat` WHERE state_key = 3;
+
+-- One row per map entry
+SELECT state_key, map_key, map_value FROM `uid_counter_attributes_keyed_flat`;
+```
+
+**Window state**
+
+```java
+stream.keyBy(t -> t.f0)
+    .window(EventTimeSessionWindows.withGap(Duration.ofSeconds(5)))
+    .reduce((a, b) -> Tuple2.of(a.f0, a.f1 + b.f1))
+    .uid("session-window");
+
+stream.keyBy(t -> t.f0)
+    .window(TumblingEventTimeWindows.of(Duration.ofSeconds(5)))
+    .process(new MyProcessWindowFunction())
+    .uid("tumbling-window");
+```
+
+```sql
+-- The reduced value of each open window
+SELECT state_key, state_window, `window-contents` FROM `uid_session-window_windowed`;
+
+-- The buffered elements of each window, one row per element
+SELECT * FROM `uid_tumbling-window_window-contents_windowed_flat` ORDER BY list_index;
+```
+
+**Operator and broadcast state**
+
+```java
+public class MyStatefulMap extends RichMapFunction<Integer, Integer> implements CheckpointedFunction {
+  @Override
+  public void initializeState(FunctionInitializationContext context) throws Exception {
+    OperatorStateStore store = context.getOperatorStateStore();
+    listState = store.getListState(new ListStateDescriptor<>("list-values", Integer.class));
+    unionState = store.getUnionListState(new ListStateDescriptor<>("union-values", MyPojo.class));  // fields: name, score
+    broadcastState = store.getBroadcastState(new MapStateDescriptor<>("broadcast-values", Integer.class, String.class));
+  }
+  ...
+}
+
+stream.map(new MyStatefulMap()).uid("operator-state-writer");
+```
+
+```sql
+SELECT * FROM `uid_operator-state-writer_list-values_list`;
+-- +-------------+
+-- | list-values |
+-- +-------------+
+-- |          10 |
+-- |          20 |
+-- |          30 |
+-- +-------------+
+
+SELECT * FROM `uid_operator-state-writer_union-values_union`;
+-- +------+-------+
+-- | name | score |
+-- +------+-------+
+-- |    a |   100 |
+-- |    b |   200 |
+-- +------+-------+
+
+SELECT * FROM `uid_operator-state-writer_broadcast-values_broadcast` ORDER BY map_key;
+-- +---------+-----------+
+-- | map_key | map_value |
+-- +---------+-----------+
+-- |       1 |       one |
+-- |       2 |       two |
+-- +---------+-----------+
+```

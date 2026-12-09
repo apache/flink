@@ -1,0 +1,104 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: SPLIT
+summary: Returns an array of the parts of a string split at a delimiter.
+
+syntax:
+  sql: SPLIT(str, delim)
+  java: $("str").split(delim)
+  python: col("str").split(delim)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to split.
+  - name: delim
+    type: A character string
+    required: true
+    description: The delimiter. It is matched as written, not as a pattern. An empty `delim` splits `str` into single characters.
+
+returns:
+  description: The parts of `str` between the occurrences of `delim`, in order. A `delim` at the start or the end of `str`, or two in a row, give an empty string in the array. Without `delim` in `str`, an array with `str` as its only element. An empty `str` returns an empty array.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`ARRAY<STRING>`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - The elements of the array start at 1, so `SPLIT(s, ',')[1]` is the first part. SPLIT_INDEX counts parts from 0 instead.
+  - An empty `delim` splits a character above U+FFFF, such as the emoji `😀`, into two elements that each come back as `?`, instead of one element.
+
+see_also:
+  - {name: SPLIT_INDEX, ref: string-and-binary/split-index}
+  - {name: STR_TO_MAP, ref: string-and-binary/str-to-map}
+
+examples:
+  - title: Split a string
+    description: A delimiter at the start or the end, or two in a row, give empty strings. An empty string gives an empty array, and a NULL string returns NULL.
+    sql: |
+      SELECT s,
+        SPLIT(s, ',') AS `SPLIT(s, ',')`,
+        CARDINALITY(SPLIT(s, ',')) AS `CARDINALITY(SPLIT(s, ','))`
+      FROM (VALUES ('a,b,c'), (',a,,b,'), ('abc'), (''), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s      | SPLIT(s, ',') | CARDINALITY(SPLIT(s, ',')) |
+      |--------|---------------|----------------------------|
+      | a,b,c  | [a, b, c]     | 3                          |
+      | ,a,,b, | [, a, , b, ]  | 5                          |
+      | abc    | [abc]         | 1                          |
+      |        | []            | 0                          |
+      | NULL   | NULL          | NULL                       |
+
+  - title: The delimiter is literal text
+    description: A `.` splits only at dots, and a delimiter can have more than one character.
+    sql: |
+      SELECT s,
+        SPLIT(s, '.') AS `SPLIT(s, '.')`,
+        SPLIT(s, '::') AS `SPLIT(s, '::')`
+      FROM (VALUES ('www.apache.org'), ('a::b::c')) AS t(s);
+    result: |
+      | s              | SPLIT(s, '.')      | SPLIT(s, '::')   |
+      |----------------|--------------------|------------------|
+      | www.apache.org | [www, apache, org] | [www.apache.org] |
+      | a::b::c        | [a::b::c]          | [a, b, c]        |
+
+  - title: Split into characters
+    description: An empty delimiter gives one element per character, but splits the emoji `😀` into two `?` elements.
+    sql: |
+      SELECT s,
+        SPLIT(s, '') AS `SPLIT(s, '')`,
+        CARDINALITY(SPLIT(s, '')) AS `CARDINALITY(SPLIT(s, ''))`
+      FROM (VALUES ('abc'), ('héllo'), ('a😀')) AS t(s);
+    result: |
+      | s     | SPLIT(s, '')    | CARDINALITY(SPLIT(s, '')) |
+      |-------|-----------------|---------------------------|
+      | abc   | [a, b, c]       | 3                         |
+      | héllo | [h, é, l, l, o] | 5                         |
+      | a😀   | [a, ?, ?]       | 3                         |
+
+  - title: One row per part
+    description: With `CROSS JOIN UNNEST`, each part becomes a row.
+    sql: |
+      SELECT id, word
+      FROM (VALUES (1, 'hello flink'), (2, 'sql')) AS t(id, s)
+      CROSS JOIN UNNEST(SPLIT(s, ' ')) AS u(word);
+    result: |
+      | id | word  |
+      |----|-------|
+      | 1  | hello |
+      | 1  | flink |
+      | 2  | sql   |

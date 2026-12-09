@@ -33,6 +33,7 @@ import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.ExplainFormat;
 import org.apache.flink.table.api.Expressions;
 import org.apache.flink.table.api.FunctionDescriptor;
+import org.apache.flink.table.api.MaterializedTable;
 import org.apache.flink.table.api.Model;
 import org.apache.flink.table.api.ModelDescriptor;
 import org.apache.flink.table.api.PlanReference;
@@ -47,6 +48,8 @@ import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.TableResult;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.config.TableConfigOptions;
+import org.apache.flink.table.api.internal.materializedtable.DefaultMaterializedTableJobSubmitter;
+import org.apache.flink.table.api.internal.materializedtable.MaterializedTableImpl;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogBaseTable;
 import org.apache.flink.table.catalog.CatalogDescriptor;
@@ -76,6 +79,9 @@ import org.apache.flink.table.delegation.ExecutorFactory;
 import org.apache.flink.table.delegation.InternalPlan;
 import org.apache.flink.table.delegation.Parser;
 import org.apache.flink.table.delegation.Planner;
+import org.apache.flink.table.delegation.materializedtable.MaterializedTableExecutor;
+import org.apache.flink.table.delegation.materializedtable.MaterializedTableExecutorFactory;
+import org.apache.flink.table.delegation.materializedtable.MaterializedTableJobSubmitter;
 import org.apache.flink.table.execution.StagingSinkJobStatusHook;
 import org.apache.flink.table.expressions.ApiExpressionUtils;
 import org.apache.flink.table.expressions.DefaultSqlFactory;
@@ -115,6 +121,8 @@ import org.apache.flink.table.operations.command.ExecutePlanOperation;
 import org.apache.flink.table.operations.ddl.AnalyzeTableOperation;
 import org.apache.flink.table.operations.ddl.CompilePlanOperation;
 import org.apache.flink.table.operations.ddl.CreateTableOperation;
+import org.apache.flink.table.operations.materializedtable.DropMaterializedTableOperation;
+import org.apache.flink.table.operations.materializedtable.MaterializedTableOperation;
 import org.apache.flink.table.operations.utils.ExecutableOperationUtils;
 import org.apache.flink.table.operations.utils.OperationTreeBuilder;
 import org.apache.flink.table.resource.ResourceManager;
@@ -131,6 +139,8 @@ import org.apache.flink.types.Row;
 import org.apache.flink.util.FlinkUserCodeClassLoaders;
 import org.apache.flink.util.MutableURLClassLoader;
 import org.apache.flink.util.Preconditions;
+
+import javax.annotation.Nullable;
 
 import java.io.IOException;
 import java.net.URL;
@@ -173,6 +183,10 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
     private final boolean isStreamingMode;
     private final ExecutableOperation.Context operationCtx;
 
+    private final MaterializedTableExecutorFactory materializedTableExecutorFactory;
+    private final @Nullable MaterializedTableJobSubmitter materializedTableJobSubmitter;
+    private @Nullable MaterializedTableExecutor materializedTableExecutor;
+
     private static final String UNSUPPORTED_QUERY_IN_EXECUTE_SQL_MSG =
             "Unsupported SQL query! executeSql() only accepts a single SQL statement of type "
                     + "CREATE TABLE, DROP TABLE, ALTER TABLE, CREATE DATABASE, DROP DATABASE, ALTER DATABASE, "
@@ -191,7 +205,9 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
             Executor executor,
             FunctionCatalog functionCatalog,
             Planner planner,
-            boolean isStreamingMode) {
+            boolean isStreamingMode,
+            MaterializedTableExecutorFactory materializedTableExecutorFactory,
+            @Nullable MaterializedTableJobSubmitter materializedTableJobSubmitter) {
         this.catalogManager = catalogManager;
         this.moduleManager = moduleManager;
         this.resourceManager = resourceManager;
@@ -239,6 +255,8 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
                         resourceManager,
                         tableConfig,
                         isStreamingMode);
+        this.materializedTableExecutorFactory = materializedTableExecutorFactory;
+        this.materializedTableJobSubmitter = materializedTableJobSubmitter;
     }
 
     public static TableEnvironmentImpl create(Configuration configuration) {
@@ -318,6 +336,12 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
                         catalogManager,
                         functionCatalog);
 
+        final MaterializedTableExecutorFactory materializedTableExecutorFactory =
+                FactoryUtil.discoverFactory(
+                        userClassLoader,
+                        MaterializedTableExecutorFactory.class,
+                        MaterializedTableExecutorFactory.DEFAULT_IDENTIFIER);
+
         return new TableEnvironmentImpl(
                 catalogManager,
                 moduleManager,
@@ -326,7 +350,9 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
                 executor,
                 functionCatalog,
                 planner,
-                settings.isStreamingMode());
+                settings.isStreamingMode(),
+                materializedTableExecutorFactory,
+                null);
     }
 
     @Override
@@ -720,6 +746,12 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
         return createModel(ContextResolvedModel.anonymous(resolvedCatalogModel));
     }
 
+    @Override
+    public MaterializedTable fromMaterializedTable(String path) {
+        Preconditions.checkNotNull(path, "Path must not be null.");
+        return MaterializedTableImpl.of(this, getObjectIdentifierFromPath(path));
+    }
+
     private Optional<SourceQueryOperation> scanInternal(UnresolvedIdentifier identifier) {
         ObjectIdentifier tableIdentifier = catalogManager.qualifyIdentifier(identifier);
 
@@ -772,6 +804,13 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
     @Override
     public String[] listMaterializedTables() {
         return catalogManager.listMaterializedTables().stream().sorted().toArray(String[]::new);
+    }
+
+    @Override
+    public String[] listMaterializedTables(String catalogName, String databaseName) {
+        return catalogManager.listMaterializedTables(catalogName, databaseName).stream()
+                .sorted()
+                .toArray(String[]::new);
     }
 
     @Override
@@ -854,6 +893,29 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
         } catch (ValidationException e) {
             return false;
         }
+    }
+
+    @Override
+    public boolean dropMaterializedTable(String path) {
+        return dropMaterializedTable(path, true);
+    }
+
+    @Override
+    public boolean dropMaterializedTable(String path, boolean ignoreIfNotExists) {
+        Preconditions.checkNotNull(path, "Path must not be null.");
+        final ObjectIdentifier identifier = getObjectIdentifierFromPath(path);
+        if (ignoreIfNotExists && !isPermanentMaterializedTable(identifier)) {
+            return false;
+        }
+        executeInternal(new DropMaterializedTableOperation(identifier, ignoreIfNotExists));
+        return true;
+    }
+
+    private boolean isPermanentMaterializedTable(ObjectIdentifier identifier) {
+        return catalogManager
+                .getUnresolvedTable(identifier)
+                .map(table -> table.getTableKind() == CatalogBaseTable.TableKind.MATERIALIZED_TABLE)
+                .orElse(false);
     }
 
     @Override
@@ -1312,8 +1374,25 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
         }
     }
 
+    private MaterializedTableExecutor getMaterializedTableExecutor() {
+        if (materializedTableExecutor == null) {
+            final MaterializedTableJobSubmitter jobSubmitter =
+                    materializedTableJobSubmitter != null
+                            ? materializedTableJobSubmitter
+                            : new DefaultMaterializedTableJobSubmitter(
+                                    operationCtx, planner, execEnv);
+            materializedTableExecutor =
+                    materializedTableExecutorFactory.createExecutor(operationCtx, jobSubmitter);
+        }
+        return materializedTableExecutor;
+    }
+
     @Override
     public TableResultInternal executeInternal(Operation operation) {
+        if (operation instanceof MaterializedTableOperation) {
+            return getMaterializedTableExecutor().execute((MaterializedTableOperation) operation);
+        }
+
         // delegate execution to Operation if it implements ExecutableOperation
         if (operation instanceof ExecutableOperation) {
             return ((ExecutableOperation) operation).execute(operationCtx);

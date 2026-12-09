@@ -19,7 +19,6 @@
 package org.apache.flink.table.planner.functions.sql;
 
 import org.apache.flink.table.api.TableException;
-import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.functions.sql.internal.SqlAuxiliaryGroupAggFunction;
 import org.apache.flink.table.planner.functions.sql.ml.SqlMLEvaluateTableFunction;
@@ -1116,13 +1115,6 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
     public static final SqlAggFunction VARIANCE = SqlStdOperatorTable.VARIANCE;
     public static final SqlAggFunction VAR_POP = SqlStdOperatorTable.VAR_POP;
     public static final SqlAggFunction VAR_SAMP = SqlStdOperatorTable.VAR_SAMP;
-    public static final SqlAggFunction INTERNAL_WELFORD_M2 =
-            SqlBasicAggFunction.create(
-                            BuiltInFunctionDefinitions.INTERNAL_WELFORD_M2.getName(),
-                            SqlKind.OTHER_FUNCTION,
-                            ReturnTypes.DOUBLE.andThen(SqlTypeTransforms.FORCE_NULLABLE),
-                            OperandTypes.NUMERIC)
-                    .withFunctionType(SqlFunctionCategory.SYSTEM);
     public static final SqlAggFunction SINGLE_VALUE = SqlStdOperatorTable.SINGLE_VALUE;
     public static final SqlAggFunction APPROX_COUNT_DISTINCT =
             SqlStdOperatorTable.APPROX_COUNT_DISTINCT;
@@ -1145,7 +1137,7 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
 
     // ARRAY OPERATORS
     public static final SqlOperator ARRAY_VALUE_CONSTRUCTOR = new SqlArrayConstructor();
-    public static final SqlOperator ELEMENT = SqlStdOperatorTable.ELEMENT;
+    public static final SqlFunction ELEMENT = SqlStdOperatorTable.ELEMENT;
 
     // MAP OPERATORS
     public static final SqlOperator MAP_VALUE_CONSTRUCTOR = new SqlMapConstructor();
@@ -1275,20 +1267,6 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
     public static final SqlPostfixOperator IS_NOT_JSON_SCALAR =
             SqlStdOperatorTable.IS_NOT_JSON_SCALAR;
 
-    // VARIANT FUNCTIONS
-    public static final SqlFunction TRY_PARSE_JSON =
-            new SqlFunction(
-                    "TRY_PARSE_JSON",
-                    SqlKind.OTHER_FUNCTION,
-                    ReturnTypes.cascade(
-                            ReturnTypes.explicit(SqlTypeName.VARIANT),
-                            SqlTypeTransforms.FORCE_NULLABLE),
-                    null,
-                    OperandTypes.or(
-                            OperandTypes.family(SqlTypeFamily.STRING),
-                            OperandTypes.family(SqlTypeFamily.STRING, SqlTypeFamily.BOOLEAN)),
-                    SqlFunctionCategory.SYSTEM);
-
     // WINDOW TABLE FUNCTIONS
     // use the definitions in Flink, because we have different return types
     // and special check on the time attribute.
@@ -1312,4 +1290,97 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
                     .operandTypeChecker(OperandTypes.NILADIC)
                     .notDeterministic()
                     .build();
+
+    // --------------------------------------------------------------------------------------------
+    // VERSIONED OPERATORS
+    // --------------------------------------------------------------------------------------------
+
+    /**
+     * Returns a placeholder instead of NULL for a missing element of a NOT NULL type, such as -1
+     * for {@code ARRAY<INT NOT NULL>}. The placeholder is the value that generated code holds for a
+     * NULL of the element type, see {@code CodeGenUtils#primitiveDefaultValue}.
+     */
+    public static final BuiltInSqlOperator ITEM_V1 =
+            BuiltInSqlOperator.newBuilder(ITEM).version(1).internal().build();
+
+    /** Returns NULL for a missing element. */
+    private static final BuiltInSqlOperator ITEM_V2 =
+            BuiltInSqlOperator.newBuilder(ITEM).version(2).build();
+
+    /**
+     * Returns a placeholder instead of NULL for a NULL or empty array of a NOT NULL element type,
+     * see {@link #ITEM_V1}.
+     */
+    public static final BuiltInSqlFunction ELEMENT_V1 =
+            BuiltInSqlFunction.newBuilder(ELEMENT).version(1).internal().build();
+
+    /** Returns NULL for a NULL or empty array. */
+    private static final BuiltInSqlFunction ELEMENT_V2 =
+            BuiltInSqlFunction.newBuilder(ELEMENT).version(2).build();
+
+    /**
+     * Returns a placeholder instead of NULL for a field of a NOT NULL type in a NULL row, see
+     * {@link #ITEM_V1}.
+     */
+    public static final BuiltInSqlOperator DOT_V1 =
+            BuiltInSqlOperator.newBuilder(DOT).version(1).internal().build();
+
+    /** Returns NULL for a field of a NULL row. */
+    private static final BuiltInSqlOperator DOT_V2 =
+            BuiltInSqlOperator.newBuilder(DOT).version(2).build();
+
+    /**
+     * Maps operators that are not a {@link VersionedSqlOperator} to the {@link
+     * VersionedSqlOperator} that defines their latest version in a compiled plan.
+     *
+     * <p>Use it for operators that cannot be replaced by a {@link BuiltInSqlFunction}, for example
+     * because Calcite references them directly in the parser or {@code RexBuilder}. When the
+     * runtime behavior of such an operator {@code OP} changes from version 1 to 2:
+     *
+     * <ul>
+     *   <li>Add a public constant {@code OP_V1} built with {@code
+     *       BuiltInSqlOperator.newBuilder(OP).version(1).internal().build()}. Its name {@code
+     *       $OP$1} registers it in this table for restoring compiled plans. It is internal to not
+     *       expose it when listing functions.
+     *   <li>Add a private constant {@code OP_V2} built with {@code
+     *       BuiltInSqlOperator.newBuilder(OP).version(2).build()}. It is private to not register
+     *       it, the planner keeps using {@code OP}.
+     *   <li>Add the entry {@code OP -> OP_V2}. Compiled plans then contain {@code $OP$2} for {@code
+     *       OP}. {@code OP_V1} needs no entry, it is versioned itself and restores {@code $OP$1} by
+     *       name.
+     *   <li>Match on both {@code OP} and {@code OP_V1} wherever the operator is compared by
+     *       identity, such as during code generation.
+     * </ul>
+     *
+     * <p>If {@code OP} is a {@link SqlFunction}, use {@code BuiltInSqlFunction.newBuilder(OP)}
+     * instead of {@code BuiltInSqlOperator.newBuilder(OP)}. This keeps the versions a {@link
+     * SqlFunction}, which is required to look them up with function syntax.
+     *
+     * <p>In summary:
+     *
+     * <pre>{@code
+     * FlinkSqlOperatorTable {
+     *   // used during planning, compiled as $OP$2
+     *   public static final SqlOperator OP = SqlStdOperatorTable.OP;
+     *
+     *   // registered as $OP$1 but not listed, restored from older compiled plans
+     *   public static final BuiltInSqlOperator OP_V1 =
+     *       BuiltInSqlOperator.newBuilder(OP).version(1).internal().build();
+     *
+     *   // not registered, only defines the version of OP
+     *   private static final BuiltInSqlOperator OP_V2 =
+     *       BuiltInSqlOperator.newBuilder(OP).version(2).build();
+     *
+     *   public static final Map<SqlOperator, VersionedSqlOperator> VERSIONED_OPERATORS =
+     *       Map.of(OP, OP_V2);
+     * }
+     *
+     * ExprCodeGenerator {
+     *   case OP => // latest behavior
+     *   case OP_V1 => // behavior of version 1
+     * }
+     * }</pre>
+     */
+    public static final Map<SqlOperator, VersionedSqlOperator> VERSIONED_OPERATORS =
+            Map.of(ITEM, ITEM_V2, ELEMENT, ELEMENT_V2, DOT, DOT_V2);
 }

@@ -38,6 +38,7 @@ import org.apache.flink.table.catalog.exceptions.TableAlreadyExistException;
 import org.apache.flink.table.catalog.exceptions.TableNotExistException;
 import org.apache.flink.table.delegation.Parser;
 import org.apache.flink.table.operations.Operation;
+import org.apache.flink.table.operations.QueryOperation;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
 import org.apache.flink.table.planner.catalog.CatalogManagerCalciteSchema;
 import org.apache.flink.table.planner.delegation.ParserImpl;
@@ -53,6 +54,7 @@ import org.junit.jupiter.api.BeforeEach;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -61,7 +63,7 @@ import static org.apache.calcite.jdbc.CalciteSchemaBuilder.asRootSchema;
 /** Test base for testing convert sql statement to operation. */
 class SqlNodeToOperationConversionTestBase {
     private final boolean isStreamingMode = false;
-    private final TableConfig tableConfig = TableConfig.getDefault();
+    protected final TableConfig tableConfig = TableConfig.getDefault();
     protected final Catalog catalog = new GenericInMemoryCatalog("MockCatalog", "default");
     protected final CatalogManager catalogManager =
             CatalogManagerMocks.preparedCatalogManager()
@@ -131,14 +133,18 @@ class SqlNodeToOperationConversionTestBase {
 
     protected Operation parse(String sql, FlinkPlannerImpl planner, CalciteParser parser) {
         SqlNode node = parser.parse(sql);
-        return SqlNodeToOperationConversion.convert(planner, catalogManager, node).get();
+        return SqlNodeToOperationConversion.convert(planner, catalogManager, node, sql).get();
     }
 
     protected Operation parse(String sql) {
         FlinkPlannerImpl planner = getPlannerBySqlDialect(SqlDialect.DEFAULT);
         final CalciteParser parser = getParserBySqlDialect(SqlDialect.DEFAULT);
         SqlNode node = parser.parse(sql);
-        return SqlNodeToOperationConversion.convert(planner, catalogManager, node).get();
+        return SqlNodeToOperationConversion.convert(planner, catalogManager, node, sql).get();
+    }
+
+    protected List<String> outputColumnNames(String expandedQuery) {
+        return ((QueryOperation) parse(expandedQuery)).getResolvedSchema().getColumnNames();
     }
 
     protected FlinkPlannerImpl getPlannerBySqlDialect(SqlDialect sqlDialect) {

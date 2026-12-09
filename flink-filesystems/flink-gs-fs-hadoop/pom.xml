@@ -23,7 +23,7 @@ under the License.
 	<parent>
 		<groupId>org.apache.flink</groupId>
 		<artifactId>flink-filesystems</artifactId>
-		<version>2.4-SNAPSHOT</version>
+		<version>2.5-SNAPSHOT</version>
 	</parent>
 
 	<artifactId>flink-gs-fs-hadoop</artifactId>
@@ -65,6 +65,14 @@ under the License.
 			<groupId>org.apache.flink</groupId>
 			<artifactId>flink-architecture-tests-test</artifactId>
 			<scope>test</scope>
+		</dependency>
+
+		<dependency>
+			<groupId>org.apache.flink</groupId>
+			<artifactId>flink-hadoop-fs</artifactId>
+			<version>${project.version}</version>
+			<scope>test</scope>
+			<type>test-jar</type>
 		</dependency>
 
 		<dependency>
@@ -241,6 +249,13 @@ under the License.
 							</relocations>
 							<filters>
 								<filter>
+									<!-- The parts of netty-tcnative's licenses that apply are in this module's licenses directory. -->
+									<artifact>io.grpc:grpc-netty-shaded</artifact>
+									<excludes>
+										<exclude>META-INF/license/**</exclude>
+									</excludes>
+								</filter>
+								<filter>
 									<artifact>*</artifact>
 									<excludes>
 										<exclude>properties.dtd</exclude>
@@ -252,6 +267,15 @@ under the License.
 									</excludes>
 								</filter>
 							</filters>
+							<transformers combine.children="append">
+								<!-- Bundled flink-fs-hadoop-shaded carries relocated multi-release (jackson) classes;
+								     mark the resulting jar as multi-release so the JVM honours META-INF/versions entries. -->
+								<transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+									<manifestEntries>
+										<Multi-Release>true</Multi-Release>
+									</manifestEntries>
+								</transformer>
+							</transformers>
 						</configuration>
 					</execution>
 				</executions>

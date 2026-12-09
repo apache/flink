@@ -54,8 +54,6 @@ import org.apache.flink.runtime.memory.SharedResources;
 import org.apache.flink.runtime.metrics.groups.TaskMetricGroup;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
 import org.apache.flink.runtime.operators.testutils.MockInputSplitProvider;
-import org.apache.flink.runtime.query.KvStateRegistry;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.CheckpointStorageAccess;
 import org.apache.flink.runtime.state.TaskStateManager;
 import org.apache.flink.runtime.taskexecutor.GlobalAggregateManager;
@@ -90,7 +88,7 @@ public class StreamMockEnvironment implements Environment {
 
     private final JobInfo jobInfo;
 
-    private final TaskInfo taskInfo;
+    private TaskInfo taskInfo;
 
     private final MemoryManager memManager;
 
@@ -108,13 +106,14 @@ public class StreamMockEnvironment implements Environment {
 
     private List<ResultPartitionWriter> outputs;
 
+    /** Consumer parallelism of all outputs, equal to the parallelism of this task by default. */
+    private int writerConsumerParallelism;
+
     private final ExecutionAttemptID executionAttemptID;
 
     private final BroadcastVariableManager bcVarManager = new BroadcastVariableManager();
 
     private final AccumulatorRegistry accumulatorRegistry;
-
-    private final TaskKvStateRegistry kvStateRegistry;
 
     private final int bufferSize;
 
@@ -193,6 +192,7 @@ public class StreamMockEnvironment implements Environment {
         this.taskConfiguration = taskConfig;
         this.inputs = new LinkedList<>();
         this.outputs = new LinkedList<ResultPartitionWriter>();
+        this.writerConsumerParallelism = taskInfo.getNumberOfParallelSubtasks();
         this.memManager =
                 MemoryManagerBuilder.newBuilder().setMemorySize(offHeapMemorySize).build();
         this.sharedResources = new SharedResources();
@@ -205,10 +205,6 @@ public class StreamMockEnvironment implements Environment {
         this.executionConfig = executionConfig;
         this.accumulatorRegistry = new AccumulatorRegistry(jobID, getExecutionId());
 
-        KvStateRegistry registry = new KvStateRegistry();
-        this.kvStateRegistry =
-                registry.createTaskRegistry(
-                        jobID, executionAttemptID.getExecutionVertexId().getJobVertexId());
         this.collectNetworkEvents = collectNetworkEvents;
         this.channelStateExecutorFactory = new ChannelStateWriteRequestExecutorFactory(jobID);
     }
@@ -325,6 +321,27 @@ public class StreamMockEnvironment implements Environment {
     }
 
     @Override
+    public int getWriterConsumerParallelism(int index) {
+        return writerConsumerParallelism;
+    }
+
+    public void setWriterConsumerParallelism(int writerConsumerParallelism) {
+        this.writerConsumerParallelism = writerConsumerParallelism;
+    }
+
+    public void setNumberOfParallelSubtasks(int numberOfParallelSubtasks) {
+        this.taskInfo =
+                new TaskInfoImpl(
+                        taskInfo.getTaskName(),
+                        Math.max(
+                                taskInfo.getMaxNumberOfParallelSubtasks(),
+                                numberOfParallelSubtasks),
+                        taskInfo.getIndexOfThisSubtask(),
+                        numberOfParallelSubtasks,
+                        taskInfo.getAttemptNumber());
+    }
+
+    @Override
     public ResultPartitionWriter[] getAllWriters() {
         return outputs.toArray(new ResultPartitionWriter[outputs.size()]);
     }
@@ -372,11 +389,6 @@ public class StreamMockEnvironment implements Environment {
     @Override
     public AccumulatorRegistry getAccumulatorRegistry() {
         return accumulatorRegistry;
-    }
-
-    @Override
-    public TaskKvStateRegistry getTaskKvStateRegistry() {
-        return kvStateRegistry;
     }
 
     @Override

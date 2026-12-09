@@ -23,8 +23,6 @@ import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.CatalogMaterializedTable;
 import org.apache.flink.table.catalog.Column;
-import org.apache.flink.table.catalog.Interval;
-import org.apache.flink.table.catalog.Interval.TimeUnit;
 import org.apache.flink.table.catalog.ObjectPath;
 import org.apache.flink.table.catalog.StartMode;
 import org.apache.flink.table.catalog.StartMode.StartModeKind;
@@ -37,6 +35,7 @@ import org.apache.flink.table.catalog.exceptions.TableNotExistException;
 import org.apache.flink.table.operations.Operation;
 import org.apache.flink.table.operations.materializedtable.CreateMaterializedTableOperation;
 import org.apache.flink.table.operations.materializedtable.FullAlterMaterializedTableOperation;
+import org.apache.flink.table.operations.materializedtable.MaterializedTableChangeHandler;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +43,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -52,6 +53,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SqlNodeToOperationSqlCreateOrAlterMaterializedTableConverterTest
@@ -92,11 +94,111 @@ class SqlNodeToOperationSqlCreateOrAlterMaterializedTableConverterTest
                         TableChange.add(Column.physical("f", DataTypes.INT())),
                         TableChange.dropConstraint("ct1"),
                         TableChange.modifyDefinitionQuery(
-                                "SELECT `a`, `b`, `c`, `d`, `a` AS `a1`, 3 AS `f`\nFROM `t1`",
+                                "SELECT a, b, c, d, a as `a1`, 3 as f FROM t1",
                                 "SELECT `t1`.`a`, `t1`.`b`, `t1`.`c`, `t1`.`d`, `t1`.`a` AS `a1`, 3 AS `f`\n"
                                         + "FROM `builtin`.`default`.`t1` AS `t1`"),
                         TableChange.reset("connector"),
                         TableChange.reset("format"));
+    }
+
+    /**
+     * A new column inserted ahead of existing ones shifts them right, so the positional sink would
+     * write {@code mid} into {@code b}'s slot. {@code validateChanges} rejects this at the first
+     * displaced column: a materialized table may only append columns.
+     */
+    @Test
+    void testAlterMaterializedTableAsQueryRejectsInsertBeforeExistingColumns() {
+        final String sql =
+                "CREATE OR ALTER MATERIALIZED TABLE mt AS SELECT a, 42 AS mid, b, c, d FROM t1";
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation) parse(sql);
+
+        assertThatThrownBy(op::validateChanges)
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("Column mismatch at position 2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "CREATE OR ALTER MATERIALIZED TABLE mt AS SELECT a, 42 AS x, c, b, d FROM t1",
+                "CREATE OR ALTER MATERIALIZED TABLE mt (a BIGINT NOT NULL, x INT, c INT, b STRING, d STRING)"
+                        + " AS SELECT a, 42 AS x, c, b, d FROM t1"
+            })
+    void testInsertPlusReorderBuildsQueryOrder(String sql) {
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation) parse(sql);
+
+        assertThat(persistedColumnsAfter(op)).containsExactly("a", "x", "c", "b", "d");
+        assertThatThrownBy(op::validateChanges)
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("Column mismatch at position 2");
+    }
+
+    @Test
+    void testColumnListStartingWithComputedColumnOnlyAppends() {
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation)
+                        parse(
+                                "CREATE OR ALTER MATERIALIZED TABLE mt (comp AS c * 2)"
+                                        + " AS SELECT a, b, c, d, 1 AS e FROM t1");
+
+        assertThatNoException().isThrownBy(op::validateChanges);
+        assertThat(persistedColumnsAfter(op)).containsExactly("a", "b", "c", "d", "e");
+    }
+
+    /** A bare column list naming the columns in their existing order changes nothing. */
+    @Test
+    void testAlterMaterializedTableColumnListMatchingOrderIsNoOp() {
+        final String sql = "CREATE OR ALTER MATERIALIZED TABLE mt (a, b, c, d) AS SELECT * FROM t1";
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation) parse(sql);
+
+        assertThatNoException().isThrownBy(op::validateChanges);
+        assertThat(op.getNewTable().getUnresolvedSchema().getColumns())
+                .map(Schema.UnresolvedColumn::getName)
+                .containsExactly("a", "b", "c", "d");
+    }
+
+    @Test
+    void testNamesOnlyReorderOnAlterIsRejected() {
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation)
+                        parse(
+                                "CREATE OR ALTER MATERIALIZED TABLE mt (b, a, c, d) AS SELECT * FROM t1");
+
+        assertThat(persistedColumnsAfter(op)).containsExactly("b", "a", "c", "d");
+        assertThatThrownBy(op::validateChanges)
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("Column mismatch at position 1");
+    }
+
+    @Test
+    void testRerunOfNamesOnlyReorderDdlChangesNothing()
+            throws TableAlreadyExistException, DatabaseNotExistException {
+        createMaterializedTableInCatalog(
+                "CREATE MATERIALIZED TABLE mt2 (b, a, c, d) AS SELECT * FROM t1", "mt2");
+
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation)
+                        parse(
+                                "CREATE OR ALTER MATERIALIZED TABLE mt2 (b, a, c, d) AS SELECT * FROM t1");
+
+        assertThat(op.getTableChanges()).isEmpty();
+    }
+
+    @Test
+    void testNamesOnlyListThatOnlyAppendsStoresQueryInTableOrder() {
+        final FullAlterMaterializedTableOperation op =
+                (FullAlterMaterializedTableOperation)
+                        parse(
+                                "CREATE OR ALTER MATERIALIZED TABLE mt (a, b, c, d, e)"
+                                        + " AS SELECT 1 AS e, a, b, c, d FROM t1");
+
+        assertThatNoException().isThrownBy(op::validateChanges);
+        final String expandedQuery = modifiedDefinitionQuery(op.getTableChanges());
+        assertThat(outputColumnNames(expandedQuery)).containsExactly("a", "b", "c", "d", "e");
+        assertThat(op.getNewTable().getExpandedQuery()).isEqualTo(expandedQuery);
     }
 
     @Test
@@ -112,7 +214,7 @@ class SqlNodeToOperationSqlCreateOrAlterMaterializedTableConverterTest
                         // No explicit schema, so nullable will be used
                         TableChange.add(Column.physical("a1", DataTypes.BIGINT())),
                         TableChange.modifyDefinitionQuery(
-                                "SELECT `a`, `b`, `c`, `d`, `a` AS `a1`\nFROM `t1`",
+                                "SELECT a, b, c, d, a as `a1` FROM t1",
                                 "SELECT `t1`.`a`, `t1`.`b`, `t1`.`c`, `t1`.`d`, `t1`.`a` AS `a1`\n"
                                         + "FROM `builtin`.`default`.`t1` AS `t1`"),
                         TableChange.reset("connector"),
@@ -201,7 +303,7 @@ class SqlNodeToOperationSqlCreateOrAlterMaterializedTableConverterTest
                         TableChange.add(Column.physical("e", DataTypes.VARCHAR(Integer.MAX_VALUE))),
                         TableChange.add(Column.physical("f", DataTypes.VARCHAR(Integer.MAX_VALUE))),
                         TableChange.modifyDefinitionQuery(
-                                "SELECT `a`, `b`, `c`, `d`, `d` AS `e`, CAST('123' AS STRING) AS `f`\nFROM `t1`",
+                                "SELECT a, b, c, d, d as e, cast('123' as string) as f FROM t1",
                                 "SELECT `t1`.`a`, `t1`.`b`, `t1`.`c`, `t1`.`d`, `t1`.`d` AS `e`, CAST('123' AS STRING) AS `f`\n"
                                         + "FROM `builtin`.`default`.`t1` AS `t1`"),
                         TableChange.set("format", "json2"),
@@ -590,9 +692,7 @@ class SqlNodeToOperationSqlCreateOrAlterMaterializedTableConverterTest
             assertThat(op.getTableChanges()).isEmpty();
         } else {
             assertThat(op.getTableChanges())
-                    .contains(
-                            TableChange.modifyStartMode(
-                                    StartMode.of(StartModeKind.FROM_BEGINNING)));
+                    .contains(TableChange.modifyStartMode(StartMode.fromBeginning()));
         }
     }
 
@@ -623,26 +723,51 @@ class SqlNodeToOperationSqlCreateOrAlterMaterializedTableConverterTest
 
     private static Collection<Arguments> startModeAlterCases() {
         return List.of(
+                Arguments.of("RESUME_OR_FROM_BEGINNING", StartMode.resumeOrFromBeginning()),
+                Arguments.of("FROM_NOW", StartMode.fromNow()),
+                Arguments.of("FROM_NOW(INTERVAL '2' HOUR)", StartMode.fromNow(Duration.ofHours(2))),
+                Arguments.of("FROM_NOW(INTERVAL '2' DAY)", StartMode.fromNow(Duration.ofHours(48))),
                 Arguments.of(
-                        "RESUME_OR_FROM_BEGINNING",
-                        StartMode.of(StartModeKind.RESUME_OR_FROM_BEGINNING)),
-                Arguments.of("FROM_NOW", StartMode.of(StartModeKind.FROM_NOW)),
-                Arguments.of(
-                        "FROM_NOW(INTERVAL '2' HOUR)",
-                        StartMode.of(StartModeKind.FROM_NOW, Interval.of(2, TimeUnit.HOUR))),
-                Arguments.of(
-                        "FROM_NOW",
-                        StartMode.of(StartModeKind.FROM_NOW),
                         "FROM_TIMESTAMP(TIMESTAMP '1234-12-10 11:22:33')",
-                        StartMode.of(
-                                StartModeKind.FROM_TIMESTAMP,
-                                Instant.parse("1234-12-10T11:22:33Z"))),
-                Arguments.of("RESUME_OR_FROM_NOW", StartMode.of(StartModeKind.RESUME_OR_FROM_NOW)),
+                        StartMode.fromTimestamp(Instant.parse("1234-12-10T11:22:33Z"))),
+                Arguments.of(
+                        "FROM_TIMESTAMP(TIMESTAMP '2025-01-15 10:00:00.123')",
+                        StartMode.fromTimestamp(Instant.parse("2025-01-15T10:00:00.123456789Z"))),
+                Arguments.of("RESUME_OR_FROM_NOW", StartMode.resumeOrFromNow()),
+                Arguments.of(
+                        "RESUME_OR_FROM_NOW(INTERVAL '90' MINUTE)",
+                        StartMode.resumeOrFromNow(Duration.ofMinutes(90))),
+                Arguments.of(
+                        "RESUME_OR_FROM_NOW(INTERVAL '90' SECOND)",
+                        StartMode.resumeOrFromNow(Duration.ofSeconds(90))),
                 Arguments.of(
                         "RESUME_OR_FROM_TIMESTAMP(TIMESTAMP '2025-01-15 10:00:00')",
-                        StartMode.of(
-                                StartModeKind.RESUME_OR_FROM_TIMESTAMP,
-                                Instant.parse("2025-01-15T10:00:00Z"))));
+                        StartMode.resumeOrFromTimestamp(Instant.parse("2025-01-15T10:00:00Z"))));
+    }
+
+    private static List<String> persistedColumnsAfter(FullAlterMaterializedTableOperation op) {
+        return MaterializedTableChangeHandler.getHandlerWithChanges(
+                        op.getOldTable(), op.getTableChanges())
+                .retrieveSchema()
+                .getColumns()
+                .stream()
+                .filter(
+                        column ->
+                                column instanceof Schema.UnresolvedPhysicalColumn
+                                        || (column instanceof Schema.UnresolvedMetadataColumn
+                                                && !((Schema.UnresolvedMetadataColumn) column)
+                                                        .isVirtual()))
+                .map(Schema.UnresolvedColumn::getName)
+                .collect(Collectors.toList());
+    }
+
+    private static String modifiedDefinitionQuery(List<TableChange> changes) {
+        return changes.stream()
+                .filter(TableChange.ModifyDefinitionQuery.class::isInstance)
+                .map(TableChange.ModifyDefinitionQuery.class::cast)
+                .map(TableChange.ModifyDefinitionQuery::getDefinitionQuery)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No ModifyDefinitionQuery change"));
     }
 
     private void createMaterializedTableInCatalog(String sql, String materializedTableName)

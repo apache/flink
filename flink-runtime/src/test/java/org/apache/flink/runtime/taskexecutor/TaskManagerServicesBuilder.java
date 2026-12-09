@@ -25,7 +25,6 @@ import org.apache.flink.runtime.io.disk.iomanager.IOManager;
 import org.apache.flink.runtime.io.network.TaskEventDispatcher;
 import org.apache.flink.runtime.memory.MemoryManager;
 import org.apache.flink.runtime.memory.SharedResources;
-import org.apache.flink.runtime.query.KvStateRegistry;
 import org.apache.flink.runtime.registration.RetryingRegistrationConfiguration;
 import org.apache.flink.runtime.shuffle.ShuffleEnvironment;
 import org.apache.flink.runtime.state.TaskExecutorChannelStateExecutorFactoryManager;
@@ -42,6 +41,7 @@ import org.apache.flink.runtime.taskmanager.UnresolvedTaskManagerLocation;
 import org.apache.flink.runtime.util.NoOpGroupCache;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static org.mockito.Mockito.mock;
@@ -54,7 +54,6 @@ public class TaskManagerServicesBuilder {
 
     private IOManager ioManager;
     private ShuffleEnvironment<?, ?> shuffleEnvironment;
-    private KvStateService kvStateService;
     private BroadcastVariableManager broadcastVariableManager;
     private TaskSlotTable<Task> taskSlotTable;
     private JobTable jobTable;
@@ -68,12 +67,12 @@ public class TaskManagerServicesBuilder {
     private SharedResources sharedResources;
     private long managedMemorySize;
     private SlotAllocationSnapshotPersistenceService slotAllocationSnapshotPersistenceService;
+    private ExecutorService ioExecutor;
 
     public TaskManagerServicesBuilder() {
         unresolvedTaskManagerLocation = new LocalUnresolvedTaskManagerLocation();
         ioManager = mock(IOManager.class);
         shuffleEnvironment = mock(ShuffleEnvironment.class);
-        kvStateService = new KvStateService(new KvStateRegistry(), null, null);
         broadcastVariableManager = new BroadcastVariableManager();
         taskEventDispatcher = new TaskEventDispatcher();
         taskSlotTable =
@@ -111,11 +110,6 @@ public class TaskManagerServicesBuilder {
     public TaskManagerServicesBuilder setShuffleEnvironment(
             ShuffleEnvironment<?, ?> shuffleEnvironment) {
         this.shuffleEnvironment = shuffleEnvironment;
-        return this;
-    }
-
-    public TaskManagerServicesBuilder setKvStateService(KvStateService kvStateService) {
-        this.kvStateService = kvStateService;
         return this;
     }
 
@@ -181,13 +175,17 @@ public class TaskManagerServicesBuilder {
         return this;
     }
 
+    public TaskManagerServicesBuilder setIoExecutor(ExecutorService ioExecutor) {
+        this.ioExecutor = ioExecutor;
+        return this;
+    }
+
     public TaskManagerServices build() {
         return new TaskManagerServices(
                 unresolvedTaskManagerLocation,
                 managedMemorySize,
                 ioManager,
                 shuffleEnvironment,
-                kvStateService,
                 broadcastVariableManager,
                 taskSlotTable,
                 jobTable,
@@ -197,7 +195,7 @@ public class TaskManagerServicesBuilder {
                 taskChangelogStoragesManager,
                 taskChannelStateExecutorFactoryManager,
                 taskEventDispatcher,
-                Executors.newSingleThreadScheduledExecutor(),
+                ioExecutor != null ? ioExecutor : Executors.newSingleThreadScheduledExecutor(),
                 libraryCacheManager,
                 slotAllocationSnapshotPersistenceService,
                 sharedResources,

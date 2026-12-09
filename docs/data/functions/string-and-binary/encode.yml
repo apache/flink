@@ -1,0 +1,99 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: ENCODE
+summary: Returns the bytes of a string in a given charset.
+
+syntax:
+  sql: ENCODE(str, charset)
+  java: $("str").encode(charset)
+  python: col("str").encode(charset)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The text to encode.
+  - name: charset
+    type: A character string
+    required: true
+    description: The name of a charset, such as `'UTF-8'`. Case doesn't matter.
+
+returns:
+  description: The bytes of `str` in `charset`. A character that `charset` can't represent becomes `?`, the byte `x'3F'`, such as `é` in `'US-ASCII'`.
+  nulls: Returns NULL if `str` or `charset` is NULL.
+  type: "`BYTES`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - "`charset` can name any charset that the Java runtime supports, also by an alias such as `'UTF8'`. `'US-ASCII'`, `'ISO-8859-1'`, `'UTF-8'`, `'UTF-16BE'`, `'UTF-16LE'` and `'UTF-16'` are always available. A name that the Java runtime doesn't support fails the job, also when it is a literal."
+  - "`'UTF-16'` writes a big-endian byte order mark `x'FEFF'` first. `'UTF-16BE'` and `'UTF-16LE'` write none."
+
+see_also:
+  - {name: DECODE, ref: string-and-binary/decode}
+  - {name: TO_BASE64, ref: string-and-binary/to-base64}
+  - {name: HEX, ref: string-and-binary/hex}
+
+examples:
+  - title: Encode strings in three charsets
+    description: "`é` takes two bytes in UTF-8 and one in ISO-8859-1. Each of these characters takes two bytes in UTF-16BE."
+    sql: |
+      SELECT str,
+        ENCODE(str, 'UTF-8') AS `ENCODE(str, 'UTF-8')`,
+        ENCODE(str, 'ISO-8859-1') AS `ENCODE(str, 'ISO-8859-1')`,
+        ENCODE(str, 'UTF-16BE') AS `ENCODE(str, 'UTF-16BE')`
+      FROM (VALUES ('Flink'), ('é')) AS t(str);
+    result: |
+      | str   | ENCODE(str, 'UTF-8') | ENCODE(str, 'ISO-8859-1') | ENCODE(str, 'UTF-16BE') |
+      |-------|----------------------|---------------------------|-------------------------|
+      | Flink | x'466c696e6b'        | x'466c696e6b'             | x'0046006c0069006e006b' |
+      | é     | x'c3a9'              | x'e9'                     | x'00e9'                 |
+
+  - title: Characters that the charset can't represent
+    description: US-ASCII has no `é` and no `😀`, so each becomes one `?`.
+    sql: |
+      SELECT str, ENCODE(str, 'US-ASCII') AS `ENCODE(str, 'US-ASCII')`
+      FROM (VALUES ('café'), ('😀')) AS t(str);
+    result: |
+      | str  | ENCODE(str, 'US-ASCII') |
+      |------|-------------------------|
+      | café | x'6361663f'             |
+      | 😀   | x'3f'                   |
+
+  - title: A byte order mark
+    description: "`'UTF-16'` writes a byte order mark before the bytes that `'UTF-16BE'` writes."
+    sql: |
+      SELECT str,
+        ENCODE(str, 'UTF-16') AS `ENCODE(str, 'UTF-16')`,
+        ENCODE(str, 'UTF-16BE') AS `ENCODE(str, 'UTF-16BE')`
+      FROM (VALUES ('a'), ('é')) AS t(str);
+    result: |
+      | str | ENCODE(str, 'UTF-16') | ENCODE(str, 'UTF-16BE') |
+      |-----|-----------------------|-------------------------|
+      | a   | x'feff0061'           | x'0061'                 |
+      | é   | x'feff00e9'           | x'00e9'                 |
+
+  - title: NULL arguments
+    description: A NULL argument returns NULL.
+    sql: |
+      SELECT str, charset, ENCODE(str, charset) AS `ENCODE(str, charset)`
+      FROM (VALUES (CAST(NULL AS STRING), 'UTF-8'), ('a', CAST(NULL AS STRING))) AS t(str, charset);
+    result: |
+      | str  | charset | ENCODE(str, charset) |
+      |------|---------|----------------------|
+      | NULL | UTF-8   | NULL                 |
+      | a    | NULL    | NULL                 |

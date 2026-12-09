@@ -242,7 +242,6 @@ public class StateBackendTestUtils {
             AbstractKeyedStateBackend<K> delegatedKeyedStateBackend =
                     delegatedStataBackend.createKeyedStateBackend(parameters);
             return new AbstractKeyedStateBackend<K>(
-                    parameters.getKvStateRegistry(),
                     parameters.getKeySerializer(),
                     parameters.getEnv().getUserCodeClassLoader().asClassLoader(),
                     parameters.getEnv().getExecutionConfig(),
@@ -280,6 +279,12 @@ public class StateBackendTestUtils {
                 @Override
                 public <N> Stream<K> getKeys(List<String> states, N namespace) {
                     return delegatedKeyedStateBackend.getKeys(states, namespace);
+                }
+
+                @Override
+                public <N> Stream<Tuple2<K, Integer>> getKeysAndKeyGroups(
+                        List<String> states, N namespace) {
+                    return delegatedKeyedStateBackend.getKeysAndKeyGroups(states, namespace);
                 }
 
                 @Override

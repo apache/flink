@@ -199,18 +199,21 @@ public class SSLUtils {
             Configuration config, boolean internal)
             throws KeyStoreException, IOException, NoSuchAlgorithmException, CertificateException {
 
+        final ConfigOption<String> truststoreOption =
+                internal
+                        ? SecurityOptions.SSL_INTERNAL_TRUSTSTORE
+                        : SecurityOptions.SSL_REST_TRUSTSTORE;
+        final ConfigOption<String> truststorePasswordOption =
+                internal
+                        ? SecurityOptions.SSL_INTERNAL_TRUSTSTORE_PASSWORD
+                        : SecurityOptions.SSL_REST_TRUSTSTORE_PASSWORD;
+
         String trustStoreFilePath =
-                config.get(
-                        internal
-                                ? SecurityOptions.SSL_INTERNAL_TRUSTSTORE
-                                : SecurityOptions.SSL_REST_TRUSTSTORE,
-                        config.get(SecurityOptions.SSL_TRUSTSTORE));
+                config.get(truststoreOption, config.get(SecurityOptions.SSL_TRUSTSTORE));
 
         String trustStorePassword =
                 config.get(
-                        internal
-                                ? SecurityOptions.SSL_INTERNAL_TRUSTSTORE_PASSWORD
-                                : SecurityOptions.SSL_REST_TRUSTSTORE_PASSWORD,
+                        truststorePasswordOption,
                         config.get(SecurityOptions.SSL_TRUSTSTORE_PASSWORD));
         // do not use getAndCheckOption here as there is no fallback option and a default is
         // specified
@@ -225,18 +228,12 @@ public class SSLUtils {
             return Optional.empty();
         } else if (trustStoreFilePath == null) {
             throw new IllegalConfigurationException(
-                    "The config option "
-                            + SecurityOptions.SSL_INTERNAL_TRUSTSTORE.key()
-                            + " or "
-                            + SecurityOptions.SSL_TRUSTSTORE.key()
-                            + " is missing.");
+                    "The config option %s or %s is missing.",
+                    truststoreOption.key(), SecurityOptions.SSL_TRUSTSTORE.key());
         } else if (trustStorePassword == null) {
             throw new IllegalConfigurationException(
-                    "The config option "
-                            + SecurityOptions.SSL_INTERNAL_TRUSTSTORE_PASSWORD.key()
-                            + " or "
-                            + SecurityOptions.SSL_TRUSTSTORE_PASSWORD
-                            + " is missing.");
+                    "The config option %s or %s is missing.",
+                    truststorePasswordOption.key(), SecurityOptions.SSL_TRUSTSTORE_PASSWORD.key());
         }
 
         KeyStore trustStore = KeyStore.getInstance(truststoreType);
@@ -377,6 +374,13 @@ public class SSLUtils {
                 .clientAuth(clientAuth)
                 .sessionCacheSize(sessionCacheSize)
                 .sessionTimeout(sessionTimeoutMs / 1000)
+                // Internal SSL uses one shared, mutually-trusted certificate across every node
+                // (see docs/deployment/security/security-ssl.md), so it must not be required to
+                // also match each peer's hostname. Explicitly disabled because Netty enables
+                // endpoint identification by default from 4.2 onward (both JDK and OpenSSL
+                // providers), which would otherwise break every connection whose resolved
+                // hostname isn't covered by the shared certificate.
+                .endpointIdentificationAlgorithm(null)
                 .build();
     }
 
@@ -437,15 +441,23 @@ public class SSLUtils {
 
         if (clientMode || clientAuth != ClientAuth.NONE) {
             Optional<TrustManagerFactory> tmf = getTrustManagerFactory(config, false);
-            tmf.map(
-                    // Use specific ciphers and protocols if SSL is configured with self-signed
-                    // certificates (user-supplied truststore)
-                    tm ->
-                            sslContextBuilder
-                                    .trustManager(tm)
-                                    .protocols(sslProtocols)
-                                    .ciphers(ciphers)
-                                    .clientAuth(clientAuth));
+            if (tmf.isPresent()) {
+                // Use specific ciphers and protocols if SSL is configured with self-signed
+                // certificates (user-supplied truststore)
+                sslContextBuilder.trustManager(tmf.get()).protocols(sslProtocols).ciphers(ciphers);
+            } else if (!clientMode) {
+                // Only a client may fall back to the default truststore of the JDK. A server cannot
+                // verify the client certificates without a truststore, and must not skip the
+                // authentication silently.
+                throw new IllegalConfigurationException(
+                        "Mutual authentication is enabled for the REST endpoints (%s), but no "
+                                + "truststore is configured to verify the client certificates. "
+                                + "The config option %s or %s is missing.",
+                        SecurityOptions.SSL_REST_AUTHENTICATION_ENABLED.key(),
+                        SecurityOptions.SSL_REST_TRUSTSTORE.key(),
+                        SecurityOptions.SSL_TRUSTSTORE.key());
+            }
+            sslContextBuilder.clientAuth(clientAuth);
         }
 
         return sslContextBuilder.sslProvider(provider).build();

@@ -20,10 +20,17 @@ package org.apache.flink.table.runtime.functions;
 
 import org.apache.flink.annotation.PublicEvolving;
 import org.apache.flink.table.annotation.ArgumentTrait;
+import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.TableRuntimeException;
+import org.apache.flink.table.api.dataview.ListView;
+import org.apache.flink.table.api.dataview.MapView;
+import org.apache.flink.table.api.dataview.ValueView;
 import org.apache.flink.table.catalog.DataTypeFactory;
+import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.conversion.DataStructureConverter;
 import org.apache.flink.table.data.conversion.DataStructureConverters;
+import org.apache.flink.table.functions.ChangelogFunction;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.functions.ProcessTableFunction;
@@ -31,6 +38,7 @@ import org.apache.flink.table.functions.TableSemantics;
 import org.apache.flink.table.types.AbstractDataType;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.FieldsDataType;
+import org.apache.flink.table.types.extraction.ExtractionUtils;
 import org.apache.flink.table.types.inference.StateTypeStrategy;
 import org.apache.flink.table.types.inference.StaticArgument;
 import org.apache.flink.table.types.inference.StaticArgumentTrait;
@@ -42,17 +50,27 @@ import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.MapType;
 import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.table.types.logical.StructuredType;
+import org.apache.flink.table.types.logical.utils.LogicalTypeChecks;
 import org.apache.flink.table.types.utils.TypeConversions;
+import org.apache.flink.table.utils.DateTimeUtils;
+import org.apache.flink.types.ColumnList;
 import org.apache.flink.types.Row;
 import org.apache.flink.types.RowKind;
 import org.apache.flink.util.Collector;
+
+import org.apache.commons.lang3.ClassUtils;
+
+import javax.annotation.Nullable;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,6 +79,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.apache.flink.util.Preconditions.checkNotNull;
@@ -77,7 +96,10 @@ import static org.apache.flink.util.Preconditions.checkState;
  * <pre>{@code
  * ProcessTableFunctionTestHarness<Row> harness =
  *     ProcessTableFunctionTestHarness.ofClass(MyPTF.class)
- *         .withTableArgument("input", DataTypes.of("ROW<id INT, name STRING>"))
+ *         .withTableArgument(
+ *             TableArgument.forName("input")
+ *                 .type(DataTypes.of("ROW<id INT, name STRING>"))
+ *                 .build())
  *         .withScalarArgument("threshold", 100)
  *         .build();
  *
@@ -85,6 +107,7 @@ import static org.apache.flink.util.Preconditions.checkState;
  * harness.processElement(Row.of(2, "Bob"));
  *
  * List<Row> output = harness.getOutput();
+ * List<Row> functionOutput = harness.getFunctionOutput();
  * }</pre>
  */
 @PublicEvolving
@@ -105,13 +128,15 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
 
     private final ProcessTableFunction<OUT> function;
     private final FunctionContext functionContext;
-    private final List<OUT> output;
+    private final List<OUT> functionOutput;
+    private final List<Row> output;
     private boolean isOpen;
     private final HarnessCollector collector;
     private final TestHarnessStateManager stateManager;
 
     private final String defaultTableArgument;
-    private final Method evalMethod;
+    private final ResolvedMethod<ProcessTableFunction.Context> eval;
+    @Nullable private final ResolvedMethod<ProcessTableFunction.OnTimerContext> onTimer;
     private final List<ArgumentInfo> arguments;
 
     private final Map<String, ArgumentInfo> argumentsByName;
@@ -121,22 +146,67 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
     private final Map<String, TableArgumentConverters> argumentConverters;
     private final DataStructureConverter<Object, Object> harnessOutputConverter;
 
+    private final OutputKind outputKind;
+    @Nullable private final DataStructureConverter<Object, Object> compositeOutputToInternal;
+    @Nullable private final DataStructureConverter<Object, Object> compositeOutputToRow;
+
+    private final TestHarnessTimerManager timerManager;
+    @Nullable private final String onTimeColumnName;
+
+    @Nullable private final Class<?> rowtimeConversionClass;
+
+    private final ChangelogMode outputChangelogMode;
+
+    @Nullable private InvocationContext currentInvocation;
+
     private ProcessTableFunctionTestHarness(
             ProcessTableFunction<OUT> function,
             FunctionContext functionContext,
-            Method evalMethod,
+            ResolvedMethod<ProcessTableFunction.Context> eval,
+            @Nullable ResolvedMethod<ProcessTableFunction.OnTimerContext> onTimer,
             List<ArgumentInfo> arguments,
             Map<String, TableArgumentConverters> argumentConverters,
             DataStructureConverter<Object, Object> harnessOutputConverter,
-            TestHarnessStateManager stateManager)
+            DataType ptfOutputType,
+            TestHarnessStateManager stateManager,
+            TestHarnessTimerManager timerManager,
+            @Nullable String onTimeColumnName,
+            ChangelogMode outputChangelogMode)
             throws Exception {
         this.function = function;
         this.functionContext = functionContext;
-        this.evalMethod = evalMethod;
+        this.eval = eval;
+        this.onTimer = onTimer;
         this.arguments = arguments;
         this.argumentConverters = argumentConverters;
         this.harnessOutputConverter = harnessOutputConverter;
+        if (!LogicalTypeChecks.isCompositeType(ptfOutputType.getLogicalType())) {
+            this.outputKind = OutputKind.ATOMIC;
+        } else if (ptfOutputType.getLogicalType() instanceof RowType) {
+            this.outputKind = OutputKind.ROW;
+        } else {
+            this.outputKind = OutputKind.STRUCTURED;
+        }
+        if (this.outputKind != OutputKind.ATOMIC) {
+            ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+            DataType rowOutputType =
+                    ptfOutputType.getLogicalType() instanceof StructuredType
+                            ? toRowDataType((StructuredType) ptfOutputType.getLogicalType())
+                            : ptfOutputType;
+            this.compositeOutputToInternal = DataStructureConverters.getConverter(ptfOutputType);
+            this.compositeOutputToRow = DataStructureConverters.getConverter(rowOutputType);
+
+            this.compositeOutputToInternal.open(classLoader);
+            this.compositeOutputToRow.open(classLoader);
+        } else {
+            this.compositeOutputToInternal = null;
+            this.compositeOutputToRow = null;
+        }
         this.stateManager = stateManager;
+        this.timerManager = timerManager;
+        this.onTimeColumnName = onTimeColumnName;
+        this.outputChangelogMode = outputChangelogMode;
+        this.functionOutput = new ArrayList<>();
         this.output = new ArrayList<>();
         this.collector = new HarnessCollector();
         this.isOpen = false;
@@ -158,6 +228,8 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             this.defaultTableArgument = null;
             this.isSingleTableFunction = false;
         }
+
+        this.rowtimeConversionClass = resolveRowtimeConversionClass(tableArguments);
 
         openFunction();
     }
@@ -256,20 +328,37 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         Object[] args = arguments.stream().map(arg -> ((ScalarArgumentInfo) arg).value).toArray();
 
         try {
-            evalMethod.invoke(function, args);
+            currentInvocation = InvocationContext.forScalarOnlyEval();
+            eval.invoke(function, new TestContext(new HashMap<>()), args);
         } catch (InvocationTargetException e) {
             handleEvalInvocationException(
                     "Exception occurred during scalar-only PTF eval() invocation.\n", args, e);
+        } finally {
+            currentInvocation = null;
         }
     }
 
-    /** Returns all collected output rows. */
-    public List<OUT> getOutput() {
+    /**
+     * Returns the collected output as full rows: atomic output wrapped into an {@code EXPR$0}
+     * column or structured output flattened into its attributes, with additional columns (partition
+     * keys, rowtime, etc.) prepended or appended as configured.
+     */
+    public List<Row> getOutput() {
         return List.copyOf(output);
+    }
+
+    /**
+     * Returns the collected output as values collected by the PTF, typed as its declared output.
+     * See {@link #getOutput()} for the full row the runtime would emit, including those additional
+     * columns.
+     */
+    public List<OUT> getFunctionOutput() {
+        return List.copyOf(functionOutput);
     }
 
     /** Clears all collected output. */
     public void clearOutput() {
+        functionOutput.clear();
         output.clear();
     }
 
@@ -303,38 +392,424 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         stateManager.clearStateForKey(stateName, partitionKey);
     }
 
+    // -------------------------------------------------------------------------
+    // Watermark & Timer API
+    // -------------------------------------------------------------------------
+
+    /**
+     * Sets the watermark for all tables to the given {@link LocalDateTime} and fires eligible
+     * timers.
+     */
+    public void setWatermark(LocalDateTime watermark) throws Exception {
+        checkNotNull(watermark, "watermark must not be null");
+        setWatermarkMillis(DateTimeUtils.toTimestampMillis(watermark));
+    }
+
+    /** Sets the watermark for all tables to the given {@link Instant} and fires eligible timers. */
+    public void setWatermark(Instant watermark) throws Exception {
+        checkNotNull(watermark, "watermark must not be null");
+        setWatermarkMillis(watermark.toEpochMilli());
+    }
+
+    /**
+     * Sets the watermark for a specific table. Fires eligible timers if this advances the global
+     * watermark (the minimum across all tables).
+     */
+    public void setWatermarkForTable(String tableArgument, LocalDateTime watermark)
+            throws Exception {
+        checkNotNull(watermark, "watermark must not be null");
+        setWatermarkForTableMillis(tableArgument, DateTimeUtils.toTimestampMillis(watermark));
+    }
+
+    /**
+     * Sets the watermark for a specific table. Fires eligible timers if this advances the global
+     * watermark (the minimum across all tables).
+     */
+    public void setWatermarkForTable(String tableArgument, Instant watermark) throws Exception {
+        checkNotNull(watermark, "watermark must not be null");
+        setWatermarkForTableMillis(tableArgument, watermark.toEpochMilli());
+    }
+
+    /** Returns all timers (both pending and fired), sorted by timestamp then name. */
+    public List<Timer> getAllTimers() {
+        return Stream.concat(
+                        timerManager.getPendingTimers().stream(),
+                        timerManager.getFiredTimers().stream())
+                .sorted()
+                .collect(Collectors.toList());
+    }
+
+    /** Returns all timers (both pending and fired) for the given partition key. */
+    public List<Timer> getAllTimers(Row partitionKey) {
+        return getAllTimers().stream()
+                .filter(t -> partitionKey.equals(t.getKey()))
+                .collect(Collectors.toList());
+    }
+
+    /** Returns all pending (not yet fired) timers, sorted by timestamp then name. */
+    public List<Timer> getPendingTimers() {
+        return timerManager.getPendingTimers();
+    }
+
+    /** Returns all pending timers for the given partition key. */
+    public List<Timer> getPendingTimers(Row partitionKey) {
+        return timerManager.getPendingTimers().stream()
+                .filter(t -> partitionKey.equals(t.getKey()))
+                .collect(Collectors.toList());
+    }
+
+    /** Returns all pending timers with the given name. */
+    public List<Timer> getPendingTimers(String timerName) {
+        return timerManager.getPendingTimers().stream()
+                .filter(t -> timerName.equals(t.getName()))
+                .collect(Collectors.toList());
+    }
+
+    /** Returns all timers that have fired, in the order they fired. */
+    public List<Timer> getFiredTimers() {
+        return timerManager.getFiredTimers();
+    }
+
+    /** Returns all fired timers for the given partition key. */
+    public List<Timer> getFiredTimers(Row partitionKey) {
+        return timerManager.getFiredTimers().stream()
+                .filter(t -> partitionKey.equals(t.getKey()))
+                .collect(Collectors.toList());
+    }
+
+    /** Returns all fired timers with the given name. */
+    public List<Timer> getFiredTimers(String timerName) {
+        return timerManager.getFiredTimers().stream()
+                .filter(t -> timerName.equals(t.getName()))
+                .collect(Collectors.toList());
+    }
+
+    /** Clears the fired timer history. */
+    public void clearFiredTimers() {
+        timerManager.clearFiredTimers();
+    }
+
+    private void setWatermarkMillis(long millis) throws Exception {
+        checkState(isOpen, "Harness is not open");
+        for (TableArgumentInfo tableArg : ArgumentInfo.filterTableArguments(arguments)) {
+            timerManager.setTableWatermark(tableArg.name, millis);
+        }
+        timerManager.updateGlobalWatermarkAndFireTimers(this::fireTimer);
+    }
+
+    private void setWatermarkForTableMillis(String tableArgument, long millis) throws Exception {
+        checkState(isOpen, "Harness is not open");
+        checkNotNull(tableArgument, "tableArgument must not be null");
+        checkArgument(
+                argumentsByName.get(tableArgument) instanceof TableArgumentInfo,
+                "Unknown or non-table argument: %s",
+                tableArgument);
+        timerManager.setTableWatermark(tableArgument, millis);
+        timerManager.updateGlobalWatermarkAndFireTimers(this::fireTimer);
+    }
+
+    private void fireTimer(Timer timer) throws Exception {
+        if (onTimer == null) {
+            throw new IllegalStateException(
+                    "Timer fired but no valid onTimer() method is defined in "
+                            + function.getClass().getSimpleName());
+        }
+
+        currentInvocation = InvocationContext.forTimer(timer);
+
+        Map<String, Object> stateMap = stateManager.loadStateForKey(timer.partitionKey);
+
+        List<StateArgumentInfo> stateArgs = ArgumentInfo.filterStateArguments(arguments);
+        Object[] methodArgs = new Object[stateArgs.size()];
+        for (int i = 0; i < stateArgs.size(); i++) {
+            methodArgs[i] = stateMap.get(stateArgs.get(i).name);
+        }
+
+        try {
+            onTimer.invoke(function, new TestOnTimerContext(stateMap), methodArgs);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) {
+                throw (Exception) cause;
+            }
+            throw new RuntimeException("onTimer() invocation failed", e);
+        } finally {
+            currentInvocation = null;
+        }
+
+        stateManager.updateStateForKey(timer.partitionKey, stateMap);
+    }
+
+    // -------------------------------------------------------------------------
+    // Context implementations
+    // -------------------------------------------------------------------------
+
+    private class TestContext implements ProcessTableFunction.Context {
+        final Map<String, Object> stateMap;
+
+        TestContext(Map<String, Object> stateMap) {
+            this.stateMap = stateMap;
+        }
+
+        @Override
+        public <TimeType> ProcessTableFunction.TimeContext<TimeType> timeContext(
+                Class<TimeType> conversionClass) {
+            return new TestTimeContext<>(conversionClass);
+        }
+
+        @Override
+        public TableSemantics tableSemanticsFor(String argName) {
+            List<String> tableArgNames =
+                    ArgumentInfo.filterTableArguments(arguments).stream()
+                            .map(t -> t.name)
+                            .collect(Collectors.toList());
+            ArgumentInfo argInfo = argumentsByName.get(argName);
+            if (argInfo == null || !(argInfo instanceof TableArgumentInfo)) {
+                throw new IllegalArgumentException(
+                        String.format(
+                                "Argument '%s' is not a table argument. Available table arguments: %s",
+                                argName, tableArgNames));
+            }
+            return TestHarnessTableSemantics.forRuntime((TableArgumentInfo) argInfo);
+        }
+
+        @Override
+        public void clearState(String stateName) {
+            stateMap.remove(stateName);
+        }
+
+        @Override
+        public void clearAllState() {
+            stateMap.clear();
+        }
+
+        @Override
+        public void clearAllTimers() {
+            timerManager.clearAll(currentInvocation.partitionKey);
+        }
+
+        @Override
+        public void clearAll() {
+            stateMap.clear();
+            timerManager.clearAll(currentInvocation.partitionKey);
+        }
+
+        @Override
+        public ChangelogMode getChangelogMode() {
+            return outputChangelogMode;
+        }
+    }
+
+    private class TestTimeContext<TimeType> implements ProcessTableFunction.TimeContext<TimeType> {
+        private final Class<TimeType> conversionClass;
+
+        TestTimeContext(Class<TimeType> conversionClass) {
+            if (!Set.of(
+                            Long.class,
+                            long.class,
+                            Instant.class,
+                            LocalDateTime.class,
+                            java.sql.Timestamp.class)
+                    .contains(conversionClass)) {
+                throw new IllegalArgumentException(
+                        "Unsupported time type: " + conversionClass.getName());
+            }
+            this.conversionClass = conversionClass;
+        }
+
+        @Override
+        public TimeType time() {
+            InvocationContext ctx = currentInvocation;
+            if (ctx.isTimerInvocation()) {
+                return fromMillis(ctx.firingTimer.timestamp);
+            }
+            if (ctx.isEvalInvocation() && onTimeColumnName != null) {
+                ArgumentInfo argInfo = argumentsByName.get(ctx.tableArgumentName);
+                if (argInfo instanceof TableArgumentInfo) {
+                    TableArgumentInfo tableArg = (TableArgumentInfo) argInfo;
+                    if (!getFieldNames(tableArg.dataType).contains(onTimeColumnName)) {
+                        return null;
+                    }
+                }
+                Object timeValue = ctx.row.getField(onTimeColumnName);
+                if (timeValue == null) {
+                    return null;
+                }
+                return fromMillis(toMillis(timeValue));
+            }
+            return null;
+        }
+
+        @Override
+        public TimeType tableWatermark() {
+            InvocationContext ctx = currentInvocation;
+            if (!ctx.isEvalInvocation()) {
+                return null;
+            }
+            Long wm = timerManager.getWatermarkForTable(ctx.tableArgumentName);
+            return wm != null ? fromMillis(wm) : null;
+        }
+
+        @Override
+        public TimeType currentWatermark() {
+            Long wm = timerManager.getGlobalWatermark();
+            return wm != null ? fromMillis(wm) : null;
+        }
+
+        @Override
+        public void registerOnTime(String name, TimeType time) {
+            checkTimersEnabled();
+            checkNotNull(name, "Timer name must not be null");
+            checkNotNull(time, "Timer timestamp must not be null");
+            timerManager.register(currentInvocation.partitionKey, toMillis(time), name);
+        }
+
+        @Override
+        public void registerOnTime(TimeType time) {
+            checkTimersEnabled();
+            checkNotNull(time, "Timer timestamp must not be null");
+            timerManager.register(currentInvocation.partitionKey, toMillis(time), null);
+        }
+
+        @Override
+        public void clearTimer(String name) {
+            checkNotNull(name, "Timer name must not be null");
+            timerManager.clearByName(currentInvocation.partitionKey, name);
+        }
+
+        @Override
+        public void clearTimer(TimeType time) {
+            checkNotNull(time, "Timer timestamp must not be null");
+            timerManager.clearByTimestamp(currentInvocation.partitionKey, toMillis(time));
+        }
+
+        @Override
+        public void clearAllTimers() {
+            timerManager.clearAll(currentInvocation.partitionKey);
+        }
+
+        private void checkTimersEnabled() {
+            boolean enabled =
+                    ArgumentInfo.filterTableArguments(arguments).stream()
+                            .anyMatch(
+                                    t ->
+                                            t.isSetSemantic()
+                                                    && t.prependStrategy()
+                                                            != OutputPrependStrategy.ALL_COLUMNS);
+            if (!enabled) {
+                throw new TableRuntimeException(
+                        "Timers are not supported in the current PTF declaration. "
+                                + "Note that only PTFs that take set semantic tables support timers. "
+                                + "Also timers are not available for advanced traits such as "
+                                + "supporting pass-through columns or updates.");
+            }
+        }
+
+        private TimeType fromMillis(long millis) {
+            return convertFromMillis(millis, conversionClass);
+        }
+
+        private long toMillis(Object time) {
+            if (time instanceof Long) {
+                return (Long) time;
+            } else if (time instanceof Instant) {
+                return ((Instant) time).toEpochMilli();
+            } else if (time instanceof LocalDateTime) {
+                return DateTimeUtils.toTimestampMillis((LocalDateTime) time);
+            } else if (time instanceof java.sql.Timestamp) {
+                return DateTimeUtils.toInternal((java.sql.Timestamp) time);
+            }
+            throw new IllegalArgumentException(
+                    "Unsupported time type: " + time.getClass().getSimpleName());
+        }
+    }
+
+    private class TestOnTimerContext extends TestContext
+            implements ProcessTableFunction.OnTimerContext {
+
+        TestOnTimerContext(Map<String, Object> stateMap) {
+            super(stateMap);
+        }
+
+        @Override
+        public String currentTimer() {
+            if (currentInvocation.isTimerInvocation()) {
+                return currentInvocation.firingTimer.getName();
+            }
+            return null;
+        }
+    }
+
+    @Nullable
+    private Class<?> resolveRowtimeConversionClass(List<TableArgumentInfo> tableArguments) {
+        if (onTimeColumnName == null) {
+            return null;
+        }
+        for (TableArgumentInfo tableArg : tableArguments) {
+            List<String> fieldNames = getFieldNames(tableArg.dataType);
+            int idx = fieldNames.indexOf(onTimeColumnName);
+            if (idx >= 0) {
+                return DataType.getFields(tableArg.dataType)
+                        .get(idx)
+                        .getDataType()
+                        .getConversionClass();
+            }
+        }
+        throw new IllegalStateException(
+                "Could not resolve rowtime conversion class for column: " + onTimeColumnName);
+    }
+
+    private Object rowtimeFromMillis(long millis) {
+        return convertFromMillis(millis, rowtimeConversionClass);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T convertFromMillis(long millis, Class<T> targetClass) {
+        if (targetClass == Long.class || targetClass == long.class) {
+            return (T) Long.valueOf(millis);
+        } else if (targetClass == Instant.class) {
+            return (T) Instant.ofEpochMilli(millis);
+        } else if (targetClass == LocalDateTime.class) {
+            return (T) DateTimeUtils.toLocalDateTime(millis);
+        } else if (targetClass == java.sql.Timestamp.class) {
+            return (T) DateTimeUtils.toSQLTimestamp(millis);
+        }
+        throw new IllegalArgumentException("Unsupported time type: " + targetClass);
+    }
+
     private void invokeEval(TableArgumentInfo activeTableArg, Row activeRow) throws Exception {
+        activeRow = PtfChangelogRowRules.prepareInputRow(activeTableArg, activeRow);
+
         TableArgumentConverters converters = argumentConverters.get(activeTableArg.name);
 
         RowData rowData = (RowData) converters.toNamedRow.toInternal(activeRow);
         Row namedRow = (Row) converters.toNamedRow.toExternal(rowData);
         Object evalArgument = converters.toEvalArgument.toExternal(rowData);
 
-        collector.setContext(activeTableArg, namedRow);
-
         Row partitionKey = extractPartitionKey(activeTableArg, namedRow);
+        currentInvocation = InvocationContext.forEval(partitionKey, namedRow, activeTableArg.name);
+
         Map<String, Object> stateMap = stateManager.loadStateForKey(partitionKey);
 
-        Object[] args = new Object[arguments.size()];
+        Object[] methodArgs = new Object[arguments.size()];
         int i = 0;
-
         for (ArgumentInfo arg : arguments) {
             if (arg instanceof StateArgumentInfo) {
-                args[i++] = stateMap.get(arg.name);
+                methodArgs[i++] = stateMap.get(arg.name);
             } else if (arg instanceof TableArgumentInfo) {
                 TableArgumentInfo tableArg = (TableArgumentInfo) arg;
                 if (tableArg.name.equals(activeTableArg.name)) {
-                    args[i++] = evalArgument;
+                    methodArgs[i++] = evalArgument;
                 } else {
-                    args[i++] = null;
+                    methodArgs[i++] = null;
                 }
             } else if (arg instanceof ScalarArgumentInfo) {
-                args[i++] = ((ScalarArgumentInfo) arg).value;
+                methodArgs[i++] = ((ScalarArgumentInfo) arg).value;
             }
         }
 
         try {
-            evalMethod.invoke(function, args);
+            eval.invoke(function, new TestContext(stateMap), methodArgs);
             stateManager.updateStateForKey(partitionKey, stateMap);
         } catch (InvocationTargetException e) {
             String partitionInfo =
@@ -348,7 +823,9 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                     String.format(
                             "Exception occurred during PTF eval() while processing table argument '%s'%s.\n",
                             activeTableArg.name, partitionInfo);
-            handleEvalInvocationException(contextMessage, args, e);
+            handleEvalInvocationException(contextMessage, methodArgs, e);
+        } finally {
+            currentInvocation = null;
         }
     }
 
@@ -364,69 +841,91 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
 
     /** Collector implementation that stores output in the harness. */
     private class HarnessCollector implements Collector<OUT> {
-        private ArgumentInfo activeTableArg;
-        private Row activeRow;
-
-        void setContext(ArgumentInfo tableArg, Row row) {
-            this.activeTableArg = tableArg;
-            this.activeRow = row;
-        }
 
         @Override
+        @SuppressWarnings("unchecked")
         public void collect(OUT record) {
-            OUT finalRecord;
+            Row ptfRow = toPtfOutputRow(record);
 
-            if (activeTableArg == null || !(activeTableArg instanceof TableArgumentInfo)) {
-                finalRecord = record;
-            } else {
-                TableArgumentInfo tableArg = (TableArgumentInfo) activeTableArg;
-                switch (tableArg.prependStrategy) {
-                    case ALL_COLUMNS:
-                        finalRecord = prependAllColumns(record);
-                        break;
-                    case PARTITION_KEYS:
-                        finalRecord = prependPartitionKeys(record);
-                        break;
-                    case NONE:
-                        finalRecord = record;
-                        break;
-                    default:
-                        throw new IllegalStateException(
-                                "Unknown prepend strategy: " + tableArg.prependStrategy);
+            PtfChangelogRowRules.validateOutputRowKind(outputChangelogMode, ptfRow.getKind());
+
+            functionOutput.add(outputKind == OutputKind.ROW ? (OUT) ptfRow : record);
+
+            Row finalRecord;
+            OutputPrependStrategy strategy = resolvePrependStrategy();
+            switch (strategy) {
+                case ALL_COLUMNS:
+                    finalRecord = prependAllColumns(ptfRow);
+                    break;
+                case PARTITION_KEYS:
+                    finalRecord = prependPartitionKeys(ptfRow);
+                    break;
+                case NONE:
+                    finalRecord = ptfRow;
+                    break;
+                default:
+                    throw new IllegalStateException("Unknown prepend strategy: " + strategy);
+            }
+
+            if (onTimeColumnName != null) {
+                finalRecord = appendRowtime(finalRecord);
+            }
+
+            // Round-trip through the converter so output carries the field structure of the
+            // derived output schema.
+            output.add(applyOutputConverter(finalRecord));
+        }
+
+        private Row toPtfOutputRow(Object record) {
+            if (outputKind == OutputKind.ATOMIC) {
+                return Row.of(record);
+            }
+            Object internal = compositeOutputToInternal.toInternalOrNull(record);
+            return (Row) compositeOutputToRow.toExternalOrNull(internal);
+        }
+
+        private OutputPrependStrategy resolvePrependStrategy() {
+            InvocationContext ctx = currentInvocation;
+            if (ctx == null) {
+                return OutputPrependStrategy.NONE;
+            }
+            if (ctx.isTimerInvocation()) {
+                return OutputPrependStrategy.PARTITION_KEYS;
+            }
+            if (ctx.isEvalInvocation()) {
+                ArgumentInfo argInfo = argumentsByName.get(ctx.tableArgumentName);
+                if (argInfo instanceof TableArgumentInfo) {
+                    return ((TableArgumentInfo) argInfo).prependStrategy();
                 }
             }
-
-            // After prepending, round-trip through converter to ensure output has proper
-            // field structure from derived output schema
-            OUT structuredRecord = applyOutputConverter(finalRecord);
-            output.add(structuredRecord);
+            return OutputPrependStrategy.NONE;
         }
 
-        @SuppressWarnings("unchecked")
-        private OUT applyOutputConverter(OUT record) {
-            if (record instanceof Row) {
-                Object internal = harnessOutputConverter.toInternalOrNull(record);
-                Object external = harnessOutputConverter.toExternalOrNull(internal);
-                return (OUT) external;
-            }
-            return record;
+        private Row applyOutputConverter(Row record) {
+            Object internal = harnessOutputConverter.toInternalOrNull(record);
+            return (Row) harnessOutputConverter.toExternalOrNull(internal);
         }
 
-        @SuppressWarnings("unchecked")
-        private OUT prependPartitionKeys(OUT ptfOutput) {
-            if (!(ptfOutput instanceof Row)) {
-                throw new IllegalStateException(
-                        "Cannot prepend partition keys to non-Row output type: "
-                                + ptfOutput.getClass());
-            }
+        private Row appendRowtime(Row ptfOutput) {
+            return appendField(ptfOutput, resolveRowtimeValue());
+        }
 
-            Row ptfRow = (Row) ptfOutput;
+        private Object resolveRowtimeValue() {
+            InvocationContext ctx = currentInvocation;
+            if (ctx.isTimerInvocation()) {
+                return rowtimeFromMillis(ctx.firingTimer.timestamp);
+            }
+            return ctx.row.getField(onTimeColumnName);
+        }
+
+        private Row prependPartitionKeys(Row ptfRow) {
+            Row partitionKey = currentInvocation.partitionKey;
 
             int totalPartitionKeyCount = 0;
             for (ArgumentInfo arg : arguments) {
                 if (arg instanceof TableArgumentInfo) {
                     TableArgumentInfo tableArg = (TableArgumentInfo) arg;
-                    if (tableArg.isSetSemantic && tableArg.partitionColumnNames != null) {
+                    if (tableArg.isPartitioned()) {
                         totalPartitionKeyCount += tableArg.partitionColumnNames.length;
                     }
                 }
@@ -437,21 +936,13 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
 
             Row result = new Row(ptfRow.getKind(), totalArity);
 
-            TableArgumentInfo activeTableInfo = (TableArgumentInfo) activeTableArg;
-            Object[] partitionKeyValues = new Object[activeTableInfo.partitionColumnNames.length];
-            for (int i = 0; i < activeTableInfo.partitionColumnNames.length; i++) {
-                String columnName = activeTableInfo.partitionColumnNames[i];
-                int columnIndex = getFieldIndex(activeTableInfo.dataType, columnName);
-                partitionKeyValues[i] = activeRow.getField(columnIndex);
-            }
-
             int resultIndex = 0;
             for (ArgumentInfo arg : arguments) {
                 if (arg instanceof TableArgumentInfo) {
                     TableArgumentInfo tableArg = (TableArgumentInfo) arg;
-                    if (tableArg.isSetSemantic && tableArg.partitionColumnNames != null) {
+                    if (tableArg.isPartitioned()) {
                         for (int i = 0; i < tableArg.partitionColumnNames.length; i++) {
-                            result.setField(resultIndex++, partitionKeyValues[i]);
+                            result.setField(resultIndex++, partitionKey.getField(i));
                         }
                     }
                 }
@@ -461,73 +952,181 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                 result.setField(resultIndex++, ptfRow.getField(i));
             }
 
-            return (OUT) result;
+            return result;
         }
 
-        /** Helper to get field index by name from a DataType. */
-        private int getFieldIndex(DataType dataType, String fieldName) {
-            List<String> fieldNames = getFieldNames(dataType);
-            int index = fieldNames.indexOf(fieldName);
-            if (index < 0) {
-                throw new IllegalStateException(
-                        String.format("Field '%s' not found in type %s", fieldName, dataType));
-            }
-            return index;
-        }
-
-        @SuppressWarnings("unchecked")
-        private OUT prependAllColumns(OUT ptfOutput) {
-            if (!(ptfOutput instanceof Row)) {
-                throw new IllegalStateException(
-                        "Cannot prepend columns to non-Row output type: " + ptfOutput.getClass());
-            }
-
-            Row ptfRow = (Row) ptfOutput;
-            int inputArity = activeRow.getArity();
+        private Row prependAllColumns(Row ptfRow) {
+            Row inputRow = currentInvocation.row;
+            int inputArity = inputRow.getArity();
             int ptfOutputArity = ptfRow.getArity();
             int totalArity = inputArity + ptfOutputArity;
 
             Row result = new Row(ptfRow.getKind(), totalArity);
 
             for (int i = 0; i < inputArity; i++) {
-                result.setField(i, activeRow.getField(i));
+                result.setField(i, inputRow.getField(i));
             }
 
             for (int i = 0; i < ptfOutputArity; i++) {
                 result.setField(inputArity + i, ptfRow.getField(i));
             }
 
-            return (OUT) result;
+            return result;
         }
 
         @Override
         public void close() {}
     }
 
-    /** Extracts field names from RowType or StructuredType. */
-    private static List<String> getFieldNames(DataType dataType) {
-        LogicalType logicalType = dataType.getLogicalType();
-        List<String> fieldNames = new ArrayList<>();
+    private static Row appendField(Row row, Object value) {
+        Row result = new Row(row.getKind(), row.getArity() + 1);
+        for (int i = 0; i < row.getArity(); i++) {
+            result.setField(i, row.getField(i));
+        }
+        result.setField(row.getArity(), value);
+        return result;
+    }
 
+    /** Extracts field names from RowType or StructuredType. */
+    static List<String> getFieldNames(DataType dataType) {
+        LogicalType logicalType = dataType.getLogicalType();
         if (logicalType instanceof RowType) {
-            RowType rowType = (RowType) logicalType;
-            for (RowType.RowField field : rowType.getFields()) {
-                fieldNames.add(field.getName());
-            }
+            return ((RowType) logicalType)
+                    .getFields().stream()
+                            .map(RowType.RowField::getName)
+                            .collect(Collectors.toList());
         } else if (logicalType instanceof StructuredType) {
-            StructuredType structuredType = (StructuredType) logicalType;
-            for (StructuredType.StructuredAttribute attr : structuredType.getAttributes()) {
-                fieldNames.add(attr.getName());
-            }
-        } else {
-            throw new IllegalStateException(
-                    String.format(
-                            "Unsupported data type: %s. "
-                                    + "Only Row and structured types are supported.",
-                            dataType));
+            return ((StructuredType) logicalType)
+                    .getAttributes().stream()
+                            .map(StructuredType.StructuredAttribute::getName)
+                            .collect(Collectors.toList());
+        }
+        throw new IllegalStateException(
+                String.format(
+                        "Unsupported data type: %s. "
+                                + "Only Row and structured types are supported.",
+                        dataType));
+    }
+
+    /**
+     * Builds a {@link RowType} {@link DataType} whose fields mirror a structured type's attributes.
+     */
+    private static DataType toRowDataType(StructuredType structuredType) {
+        List<RowType.RowField> rowFields =
+                structuredType.getAttributes().stream()
+                        .map(attr -> new RowType.RowField(attr.getName(), attr.getType()))
+                        .collect(Collectors.toList());
+        return TypeConversions.fromLogicalToDataType(
+                new RowType(structuredType.isNullable(), rowFields));
+    }
+
+    /**
+     * Configuration for a single named table argument.
+     *
+     * @see ProcessTableFunctionTestHarness.Builder#withTableArgument(TableArgument)
+     */
+    @PublicEvolving
+    public static final class TableArgument {
+        private final String name;
+        @Nullable private final AbstractDataType<?> type;
+        @Nullable private final String[] partitionColumns;
+        @Nullable private final ChangelogMode changelogMode;
+        private final List<String[]> upsertKeys;
+
+        private TableArgument(Builder builder) {
+            this.name = builder.name;
+            this.type = builder.type;
+            this.partitionColumns = builder.partitionColumns;
+            this.changelogMode = builder.changelogMode;
+            this.upsertKeys = List.copyOf(builder.upsertKeys);
         }
 
-        return fieldNames;
+        public static Builder forName(String argumentName) {
+            return new Builder(argumentName);
+        }
+
+        /** Builder for {@link TableArgument}. */
+        public static final class Builder {
+            private final String name;
+            @Nullable private AbstractDataType<?> type;
+            @Nullable private String[] partitionColumns;
+            @Nullable private ChangelogMode changelogMode;
+            private final List<String[]> upsertKeys = new ArrayList<>();
+
+            private Builder(String argumentName) {
+                this.name = checkNotNull(argumentName, "argumentName must not be null");
+            }
+
+            /**
+             * Configures the schema of this table argument.
+             *
+             * <p>Use this for dynamic tables that receive elements during the test. Elements are
+             * provided via {@link ProcessTableFunctionTestHarness#processElement(Row)} or {@link
+             * ProcessTableFunctionTestHarness#processElementForTable(String, Row)}.
+             *
+             * <p>Omit for structured type arguments whose type can be inferred from the PTF's
+             * eval() signature.
+             *
+             * @param dataType The schema/structure of the table
+             */
+            public Builder type(AbstractDataType<?> dataType) {
+                this.type = checkNotNull(dataType, "dataType must not be null");
+                return this;
+            }
+
+            /**
+             * Specifies partition columns for a set semantic table.
+             *
+             * @param columnNames The partition column names
+             */
+            public Builder partitionBy(String... columnNames) {
+                checkNotNull(columnNames, "columnNames must not be null");
+                checkArgument(columnNames.length > 0, "Must specify at least one column");
+                this.partitionColumns = columnNames;
+                return this;
+            }
+
+            /**
+             * Configures the changelog mode this table argument's input carries, as reported by
+             * {@link TableSemantics#changelogMode()}.
+             *
+             * <p>Defaults to {@link ChangelogMode#insertOnly()}. An argument that doesn't declare
+             * {@code ArgumentTrait.SUPPORT_UPDATES} only accepts {@link
+             * ChangelogMode#insertOnly()}.
+             *
+             * @param mode the changelog mode this argument's input carries
+             */
+            public Builder changelogMode(ChangelogMode mode) {
+                this.changelogMode = checkNotNull(mode, "mode must not be null");
+                return this;
+            }
+
+            /**
+             * Declares a candidate upsert key for this table argument, i.e. a set of columns that
+             * uniquely identifies a row in the argument's changelog.
+             *
+             * <p>Call this multiple times to declare more than one candidate key. Each call adds a
+             * further candidate. This mirrors {@link TableSemantics#upsertKeyColumns()}, which
+             * reports a list of candidate keys derived from the input's metadata.
+             *
+             * <p>Required when using upsert input modes ({@link ChangelogMode#upsert(boolean)})
+             * with a {@code SET_SEMANTIC_TABLE} argument: the argument's partition columns must
+             * equal one declared candidate exactly. If they equal none, the harness throws an
+             * exception.
+             *
+             * @param columnNames the columns forming one candidate upsert key
+             */
+            public Builder upsertKey(String... columnNames) {
+                checkNotNull(columnNames, "columnNames must not be null");
+                checkArgument(columnNames.length > 0, "Must specify at least one column");
+                this.upsertKeys.add(columnNames.clone());
+                return this;
+            }
+
+            public TableArgument build() {
+                return new TableArgument(this);
+            }
+        }
     }
 
     /**
@@ -540,9 +1139,9 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         private final Class<? extends ProcessTableFunction<OUT>> functionClass;
 
         private final Map<String, ScalarArgumentConfiguration> scalarArgs = new HashMap<>();
-        private final Map<String, TableArgumentConfiguration> tableArgs = new HashMap<>();
-        private final Map<String, PartitionConfiguration> partitionConfigs = new HashMap<>();
+        private final Map<String, TableArgument> tableArgs = new HashMap<>();
         private final Map<String, StateArgumentConfiguration> stateArgs = new HashMap<>();
+        @Nullable private String onTimeColumnName = null;
 
         private Builder(Class<? extends ProcessTableFunction<OUT>> functionClass) {
             this.functionClass = checkNotNull(functionClass, "functionClass must not be null");
@@ -559,40 +1158,17 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         // ---------------------------------------------------------------------
 
         /**
-         * Configures a table argument with its schema (named argument).
+         * Configures a table argument.
          *
-         * <p>Use this for dynamic tables that receive elements during the test. Elements are
-         * provided via {@link #processElement(Row)} or {@link #processElementForTable(String,
-         * Row)}.
-         *
-         * @param argumentName The table argument name
-         * @param dataType The schema/structure of the table
+         * @param tableArgument The table argument configuration, built via {@link
+         *     TableArgument#forName(String)}
          */
-        public Builder<OUT> withTableArgument(String argumentName, AbstractDataType<?> dataType) {
-            checkNotNull(argumentName, "argumentName must not be null");
-            checkNotNull(dataType, "dataType must not be null");
+        public Builder<OUT> withTableArgument(TableArgument tableArgument) {
+            checkNotNull(tableArgument, "tableArgument must not be null");
 
-            validateArgumentNotYetConfigured(argumentName);
+            validateArgumentNotYetConfigured(tableArgument.name);
 
-            tableArgs.put(argumentName, new TableArgumentConfiguration(dataType));
-            return this;
-        }
-
-        /**
-         * Configures a table argument without an explicit schema.
-         *
-         * <p>Use this for structured type arguments where the type can be inferred from the PTF's
-         * eval() signature. For Row arguments, use {@link #withTableArgument(String,
-         * AbstractDataType)} with an explicit schema.
-         *
-         * @param argumentName The table argument name
-         */
-        public Builder<OUT> withTableArgument(String argumentName) {
-            checkNotNull(argumentName, "argumentName must not be null");
-
-            validateArgumentNotYetConfigured(argumentName);
-
-            tableArgs.put(argumentName, new TableArgumentConfiguration(null));
+            tableArgs.put(tableArgument.name, tableArgument);
             return this;
         }
 
@@ -630,28 +1206,17 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         }
 
         // ---------------------------------------------------------------------
-        // Partitioning
+        // Timer & Watermark Configuration
         // ---------------------------------------------------------------------
 
         /**
-         * Specifies partition columns for a set semantic table.
+         * Configures the on-time column name for the function.
          *
-         * @param argumentName The table argument name
-         * @param columnNames The partition column names
-         * @return This builder
+         * @param columnName The column that carries event time
          */
-        public Builder<OUT> withPartitionBy(String argumentName, String... columnNames) {
-            checkNotNull(argumentName, "argumentName must not be null");
-            checkNotNull(columnNames, "columnNames must not be null");
-            checkArgument(columnNames.length > 0, "Must specify at least one column");
-
-            if (partitionConfigs.containsKey(argumentName)) {
-                throw new IllegalArgumentException(
-                        "Partition config already exists for: " + argumentName);
-            }
-
-            PartitionConfiguration config = new PartitionConfiguration(columnNames);
-            partitionConfigs.put(argumentName, config);
+        public Builder<OUT> withOnTimeColumn(String columnName) {
+            checkNotNull(columnName, "columnName must not be null");
+            this.onTimeColumnName = columnName;
             return this;
         }
 
@@ -683,11 +1248,27 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
 
             FunctionContext functionContext = new FunctionContext(null, classLoader, null);
 
-            Method evalMethod = findEvalMethod();
+            ResolvedMethod<ProcessTableFunction.Context> eval =
+                    ResolvedMethod.of(
+                            findEvalMethod(functionClass), ProcessTableFunction.Context.class);
+            Method onTimerMethod = findOnTimerMethod(functionClass, arguments);
+            ResolvedMethod<ProcessTableFunction.OnTimerContext> onTimer =
+                    onTimerMethod != null
+                            ? ResolvedMethod.of(
+                                    onTimerMethod, ProcessTableFunction.OnTimerContext.class)
+                            : null;
 
-            validateEvalMethodSupported(evalMethod, arguments);
+            validateEvalMethodSupported(eval, arguments);
             validatePartitionConsistency(arguments);
             validateInitialStateKeys(arguments);
+
+            List<TableArgumentInfo> tableArgInfos = ArgumentInfo.filterTableArguments(arguments);
+            // Before output type inference, which fails less clearly on a missing column.
+            validateOnTimeColumnExists(tableArgInfos);
+
+            PtfChangelogModeValidator changelogValidator =
+                    new PtfChangelogModeValidator(tableArgInfos, onTimeColumnName);
+            changelogValidator.validateConfiguration();
 
             Map<String, TableArgumentConverters> argumentConverters = new HashMap<>();
             Map<String, StateConverter> stateConverters = new HashMap<>();
@@ -709,27 +1290,54 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                 }
             }
 
-            // Extract table arguments for output type derivation
-            // SystemTypeInference needs table semantics for pass-through column deduplication
-            List<TableArgumentInfo> tableArgs = ArgumentInfo.filterTableArguments(arguments);
-
-            // Derive output schema using SystemTypeInference
+            // The system inference yields the full operator output row (partition keys,
+            // pass-through columns, and rowtime); harnessOutputConverter stamps those field names.
             DataType derivedOutputType =
-                    deriveOutputTypeFromSystemInference(
-                            function, dataTypeFactory, systemTypeInference, tableArgs);
+                    deriveOutputType(
+                            function,
+                            dataTypeFactory,
+                            systemTypeInference,
+                            arguments,
+                            tableArgInfos);
 
-            // Create output converter for PTF emissions
             DataStructureConverter<Object, Object> harnessOutputConverter =
                     createPTFOutputConverter(derivedOutputType);
+
+            // The base inference yields the PTF's own emit type, which decides how a collected
+            // value is materialized into a Row: atomic is wrapped, composite is flattened.
+            DataType ptfOutputType =
+                    deriveOutputType(
+                            function, dataTypeFactory, baseTypeInference, arguments, tableArgInfos);
+
+            TestHarnessTimerManager timerManager = new TestHarnessTimerManager();
+
+            ChangelogMode effectiveOutputChangelogMode =
+                    resolveOutputChangelogMode(function, arguments);
+            changelogValidator.validateResolvedOutputMode(effectiveOutputChangelogMode);
 
             return new ProcessTableFunctionTestHarness<>(
                     function,
                     functionContext,
-                    evalMethod,
+                    eval,
+                    onTimer,
                     arguments,
                     argumentConverters,
                     harnessOutputConverter,
-                    stateManager);
+                    ptfOutputType,
+                    stateManager,
+                    timerManager,
+                    onTimeColumnName,
+                    effectiveOutputChangelogMode);
+        }
+
+        private ChangelogMode resolveOutputChangelogMode(
+                ProcessTableFunction<OUT> function, List<ArgumentInfo> arguments) {
+            if (function instanceof ChangelogFunction) {
+                return new PtfChangelogModeResolver((ChangelogFunction) function, arguments)
+                        .resolve();
+            } else {
+                return ChangelogMode.insertOnly();
+            }
         }
 
         /**
@@ -774,13 +1382,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                                         .isPresent();
 
                 if (isStructuredType) {
-                    StructuredType structuredType = (StructuredType) logicalType;
-                    List<RowType.RowField> rowFields = new ArrayList<>();
-                    for (StructuredType.StructuredAttribute attr : structuredType.getAttributes()) {
-                        rowFields.add(new RowType.RowField(attr.getName(), attr.getType()));
-                    }
-                    RowType rowType = new RowType(logicalType.isNullable(), rowFields);
-                    DataType rowDataType = TypeConversions.fromLogicalToDataType(rowType);
+                    DataType rowDataType = toRowDataType((StructuredType) logicalType);
 
                     DataStructureConverter<Object, Object> toNamedRow =
                             DataStructureConverters.getConverter(rowDataType);
@@ -803,7 +1405,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             }
         }
 
-        private Method findEvalMethod() throws NoSuchMethodException {
+        private static Method findEvalMethod(Class<?> functionClass) throws NoSuchMethodException {
             Method[] methods = functionClass.getMethods();
             Method evalMethod = null;
             int evalMethodCount = 0;
@@ -823,61 +1425,91 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                         "Multiple eval() methods found in "
                                 + functionClass.getSimpleName()
                                 + ". ProcessTableFunction must have exactly one eval() method.");
-            } else {
-                return evalMethod;
             }
+
+            return evalMethod;
         }
 
-        /**
-         * Validates that the eval() method doesn't use unsupported features. Temporary, until
-         * context is supported.
-         */
-        private void validateEvalMethodSupported(Method evalMethod, List<ArgumentInfo> arguments) {
-            Parameter[] parameters = evalMethod.getParameters();
+        @Nullable
+        private static Method findOnTimerMethod(
+                Class<?> functionClass, List<ArgumentInfo> arguments) {
+            List<Method> candidates = ExtractionUtils.collectMethods(functionClass, "onTimer");
+            if (candidates.isEmpty()) {
+                return null;
+            }
 
-            for (int i = 0; i < parameters.length; i++) {
-                Parameter param = parameters[i];
-                Class<?> paramType = param.getType();
+            Class<?>[] stateClasses =
+                    ArgumentInfo.filterStateArguments(arguments).stream()
+                            .map(s -> s.dataType.getConversionClass())
+                            .toArray(Class<?>[]::new);
 
-                if (ProcessTableFunction.Context.class.isAssignableFrom(paramType)) {
-                    throw new IllegalStateException(
-                            String.format(
-                                    "ProcessTableFunctionTestHarness does not yet support Context parameters. "
-                                            + "Found Context parameter at position %d in eval() method. ",
-                                    i));
+            // Try with OnTimerContext first, then without — mirrors the code generator
+            Class<?>[] withContext = new Class<?>[stateClasses.length + 1];
+            withContext[0] = ProcessTableFunction.OnTimerContext.class;
+            System.arraycopy(stateClasses, 0, withContext, 1, stateClasses.length);
+
+            for (Class<?>[] signature : new Class<?>[][] {withContext, stateClasses}) {
+                Optional<Method> match =
+                        candidates.stream()
+                                .filter(
+                                        m ->
+                                                ExtractionUtils.isInvokable(
+                                                        ExtractionUtils.Autoboxing.JVM,
+                                                        m,
+                                                        signature))
+                                .findFirst();
+                if (match.isPresent()) {
+                    return match.get();
                 }
             }
 
-            if (parameters.length != arguments.size()) {
+            throw new IllegalStateException(
+                    String.format(
+                            "Found %d onTimer() method(s) in %s but none match the expected "
+                                    + "signature: optional OnTimerContext followed by state entries %s.",
+                            candidates.size(),
+                            functionClass.getSimpleName(),
+                            Arrays.toString(stateClasses)));
+        }
+
+        private void validateEvalMethodSupported(
+                ResolvedMethod<?> eval, List<ArgumentInfo> arguments) {
+            Parameter[] parameters = eval.method.getParameters();
+
+            int expectedParamCount = arguments.size() + (eval.takesContext ? 1 : 0);
+            if (parameters.length != expectedParamCount) {
                 long stateCount = ArgumentInfo.filterStateArguments(arguments).size();
                 long nonStateCount = arguments.size() - stateCount;
                 throw new IllegalStateException(
                         String.format(
                                 "Parameter count mismatch: eval() has %d parameters but expected %d "
-                                        + "(%d state + %d table/scalar arguments). "
+                                        + "(%d state + %d table/scalar arguments%s). "
                                         + "eval() signature: %s. "
                                         + "This may indicate missing @ArgumentHint or @StateHint annotations.",
                                 parameters.length,
-                                arguments.size(),
+                                expectedParamCount,
                                 stateCount,
                                 nonStateCount,
-                                evalMethod));
+                                eval.takesContext ? " + Context" : "",
+                                eval.method));
             }
 
+            int argOffset = eval.takesContext ? 1 : 0;
             for (int i = 0; i < arguments.size(); i++) {
-                Parameter param = parameters[i];
+                Parameter param = parameters[i + argOffset];
                 Class<?> paramType = param.getType();
                 ArgumentInfo arg = arguments.get(i);
 
                 if (arg instanceof ScalarArgumentInfo) {
                     Object value = ((ScalarArgumentInfo) arg).value;
-                    if (value != null && !paramType.isAssignableFrom(value.getClass())) {
+                    Class<?> expectedType = ClassUtils.primitiveToWrapper(paramType);
+                    if (value != null && !expectedType.isAssignableFrom(value.getClass())) {
                         throw new IllegalStateException(
                                 String.format(
                                         "Type mismatch for scalar argument '%s' at position %d: "
                                                 + "eval() parameter expects %s but provided value is %s",
                                         arg.name,
-                                        i,
+                                        i + argOffset,
                                         paramType.getName(),
                                         value.getClass().getName()));
                     }
@@ -895,7 +1527,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             for (ArgumentInfo arg : arguments) {
                 if (arg instanceof TableArgumentInfo) {
                     TableArgumentInfo tableArg = (TableArgumentInfo) arg;
-                    if (tableArg.isSetSemantic && tableArg.partitionColumnNames != null) {
+                    if (tableArg.isPartitioned()) {
                         partitionedTables.add(tableArg);
                     }
                 }
@@ -960,7 +1592,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                     arguments.stream()
                             .filter(arg -> arg instanceof TableArgumentInfo)
                             .map(arg -> (TableArgumentInfo) arg)
-                            .filter(t -> t.isSetSemantic && t.partitionColumnNames != null)
+                            .filter(t -> t.isPartitioned())
                             .findFirst();
 
             if (partitionedTable.isEmpty()) {
@@ -1041,7 +1673,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                     arguments.stream()
                             .filter(arg -> arg instanceof TableArgumentInfo)
                             .map(arg -> (TableArgumentInfo) arg)
-                            .filter(t -> t.isSetSemantic && t.partitionColumnNames != null)
+                            .filter(t -> t.isPartitioned())
                             .findFirst();
 
             if (partitionedTable.isEmpty()) {
@@ -1126,9 +1758,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             Map<Integer, TableSemantics> tableSemanticsMap = new HashMap<>();
             for (int i = 0; i < tableArgs.size(); i++) {
                 TableArgumentInfo tArg = tableArgs.get(i);
-                int[] partitionIndices = getPartitionColumnIndices(tArg);
-                tableSemanticsMap.put(
-                        i, new TestHarnessTableSemantics(tArg.dataType, partitionIndices));
+                tableSemanticsMap.put(i, TestHarnessTableSemantics.forTypeInference(tArg));
             }
 
             TestHarnessCallContext callContext = new TestHarnessCallContext();
@@ -1144,10 +1774,8 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
 
                 Optional<DataType> dataTypeOpt = strategy.inferType(callContext);
                 if (dataTypeOpt.isEmpty()) {
-                    throw new IllegalStateException(
-                            String.format(
-                                    "Could not infer data type for state parameter '%s'",
-                                    stateName));
+                    // state entry is not used by this call
+                    continue;
                 }
                 DataType stateDataType = dataTypeOpt.get();
 
@@ -1163,42 +1791,49 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             return allArguments;
         }
 
-        /** Creates appropriate StateConverter for the given state data type. */
-        private StateConverter createStateConverter(DataType stateDataType, ClassLoader classLoader)
-                throws Exception {
-            LogicalType logicalType = stateDataType.getLogicalType();
+        /** Creates the appropriate {@link StateConverter} for the given state data type. */
+        private StateConverter createStateConverter(
+                DataType stateDataType, ClassLoader classLoader) {
+            final Class<?> conversionClass = stateDataType.getConversionClass();
 
-            if (logicalType instanceof ArrayType) {
-                ArrayType arrayType = (ArrayType) logicalType;
-                DataType elementType = stateDataType.getChildren().get(0);
-                DataStructureConverter<Object, Object> elementConverter =
-                        DataStructureConverters.getConverter(elementType);
-                elementConverter.open(classLoader);
-                return new ListViewStateConverter(arrayType, elementConverter);
-            } else if (logicalType instanceof MapType) {
-                MapType mapType = (MapType) logicalType;
-                DataType keyType = stateDataType.getChildren().get(0);
-                DataType valueType = stateDataType.getChildren().get(1);
-                DataStructureConverter<Object, Object> keyConverter =
-                        DataStructureConverters.getConverter(keyType);
-                DataStructureConverter<Object, Object> valueConverter =
-                        DataStructureConverters.getConverter(valueType);
-                keyConverter.open(classLoader);
-                valueConverter.open(classLoader);
-                return new MapViewStateConverter(mapType, keyConverter, valueConverter);
-            } else if (logicalType instanceof RowType) {
-                RowType rowType = (RowType) logicalType;
-                DataStructureConverter<Object, Object> converter =
-                        DataStructureConverters.getConverter(stateDataType);
-                converter.open(classLoader);
-                return new RowStateConverter(converter, rowType);
-            } else {
-                DataStructureConverter<Object, Object> converter =
-                        DataStructureConverters.getConverter(stateDataType);
-                converter.open(classLoader);
-                Class<?> stateClass = stateDataType.getConversionClass();
-                return new StructuredTypeStateConverter(converter, stateClass);
+            // Data views expose their element / key-value / value type as the single child of the
+            // structured view type. Dispatch on the view class explicitly so that a composite value
+            // type (e.g. a ValueView<Row>) is not misrouted to a plain value state converter.
+            if (ListView.class.isAssignableFrom(conversionClass)) {
+                final DataType arrayType = stateDataType.getChildren().get(0);
+                final DataType elementType = arrayType.getChildren().get(0);
+                return new ListViewStateConverter(
+                        (ArrayType) arrayType.getLogicalType(),
+                        openConverter(elementType, classLoader));
+            } else if (MapView.class.isAssignableFrom(conversionClass)) {
+                final DataType mapType = stateDataType.getChildren().get(0);
+                final DataType keyType = mapType.getChildren().get(0);
+                final DataType valueType = mapType.getChildren().get(1);
+                return new MapViewStateConverter(
+                        (MapType) mapType.getLogicalType(),
+                        openConverter(keyType, classLoader),
+                        openConverter(valueType, classLoader));
+            } else if (ValueView.class.isAssignableFrom(conversionClass)) {
+                final DataType valueType = stateDataType.getChildren().get(0);
+                return new ValueViewStateConverter(openConverter(valueType, classLoader));
             }
+
+            // Eager value state is represented as a Row or POJO directly.
+            final LogicalType logicalType = stateDataType.getLogicalType();
+            if (logicalType instanceof RowType) {
+                return new RowStateConverter(
+                        (RowType) logicalType, openConverter(stateDataType, classLoader));
+            }
+            return new StructuredTypeStateConverter(
+                    conversionClass, openConverter(stateDataType, classLoader));
+        }
+
+        private static DataStructureConverter<Object, Object> openConverter(
+                DataType dataType, ClassLoader classLoader) {
+            final DataStructureConverter<Object, Object> converter =
+                    DataStructureConverters.getConverter(dataType);
+            converter.open(classLoader);
+            return converter;
         }
 
         /** Checks if an argument name is a system-reserved argument. */
@@ -1229,14 +1864,12 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             } else {
                 // For table arguments, check both annotation and builder config
                 Optional<DataType> annotationTypeOpt = staticArg.getDataType();
-                TableArgumentConfiguration config = tableArgs.get(name);
+                TableArgument tableArg = tableArgs.get(name);
 
-                if (annotationTypeOpt.isPresent()
-                        && config != null
-                        && config.explicitType != null) {
+                if (annotationTypeOpt.isPresent() && tableArg != null && tableArg.type != null) {
                     // Both specified - validate they match
                     DataTypeFactory factory = createDataTypeFactory();
-                    DataType builderType = factory.createDataType(config.explicitType);
+                    DataType builderType = factory.createDataType(tableArg.type);
                     DataType annotationType = annotationTypeOpt.get();
 
                     if (!annotationType.equals(builderType)) {
@@ -1251,9 +1884,9 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                     dataType = annotationType;
                 } else if (annotationTypeOpt.isPresent()) {
                     dataType = annotationTypeOpt.get();
-                } else if (config != null && config.explicitType != null) {
+                } else if (tableArg != null && tableArg.type != null) {
                     DataTypeFactory factory = createDataTypeFactory();
-                    dataType = factory.createDataType(config.explicitType);
+                    dataType = factory.createDataType(tableArg.type);
                 } else {
                     // Try to infer from Java parameter class (for structured types)
                     Optional<Class<?>> conversionClassOpt = staticArg.getConversionClass();
@@ -1264,31 +1897,30 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                         throw new IllegalStateException(
                                 String.format(
                                         "Table argument '%s' requires explicit type configuration. "
-                                                + "Use .withTableArgument(\"%s\", DataTypes.of(\"ROW<...>\")) "
+                                                + "Use .withTableArgument(TableArgument.forName(\"%s\")"
+                                                + ".type(DataTypes.of(\"ROW<...>\")).build()) "
                                                 + "to explicitly declare it.",
                                         name, name));
                     }
                 }
             }
 
-            String[] partitionColumnNames = null;
             if (primaryTrait == ArgumentTrait.SET_SEMANTIC_TABLE) {
                 boolean hasOptionalPartitionBy =
                         staticArg.getTraits().contains(StaticArgumentTrait.OPTIONAL_PARTITION_BY);
-                partitionColumnNames =
-                        extractAndValidatePartitionColumns(name, dataType, hasOptionalPartitionBy);
+                validatePartitionColumns(name, dataType, hasOptionalPartitionBy);
             }
-
-            boolean hasPassColumnsThrough =
-                    staticArg.getTraits().contains(StaticArgumentTrait.PASS_COLUMNS_THROUGH);
 
             if (primaryTrait == ArgumentTrait.SCALAR) {
                 ScalarArgumentConfiguration config = scalarArgs.get(name);
                 Object value = config != null ? config.value : null;
                 return new ScalarArgumentInfo(name, dataType, value);
             } else {
+                // A table argument typed by the PTF's annotation needs no builder configuration.
+                TableArgument tableArg =
+                        tableArgs.getOrDefault(name, TableArgument.forName(name).build());
                 return new TableArgumentInfo(
-                        name, dataType, primaryTrait, partitionColumnNames, hasPassColumnsThrough);
+                        tableArg, dataType, staticArg.getTraits(), onTimeColumnName);
             }
         }
 
@@ -1305,23 +1937,24 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             return ArgumentTrait.SCALAR;
         }
 
-        private String[] extractAndValidatePartitionColumns(
+        private void validatePartitionColumns(
                 String name, DataType dataType, boolean isOptionalPartitionBy) {
-            PartitionConfiguration config = partitionConfigs.get(name);
-            if (config == null) {
+            TableArgument tableArg = tableArgs.get(name);
+            if (tableArg == null || tableArg.partitionColumns == null) {
                 if (isOptionalPartitionBy) {
-                    return null;
+                    return;
                 }
                 throw new IllegalStateException(
                         String.format(
                                 "No partition configuration found for SET_SEMANTIC_TABLE argument '%s'. "
-                                        + "Use withPartitionBy(\"%s\", ...) to configure partitioning.",
+                                        + "Use TableArgument.forName(\"%s\").partitionBy(...) to "
+                                        + "configure partitioning.",
                                 name, name));
             }
 
             List<String> fieldNames = getFieldNames(dataType);
 
-            for (String columnName : config.columnNames) {
+            for (String columnName : tableArg.partitionColumns) {
                 if (!fieldNames.contains(columnName)) {
                     throw new IllegalArgumentException(
                             "Partition column '"
@@ -1331,7 +1964,6 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
                                     + fieldNames);
                 }
             }
-            return config.columnNames;
         }
 
         /** Validates scalar argument values are configured and no unknown arguments exist. */
@@ -1372,6 +2004,23 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             }
         }
 
+        private void validateOnTimeColumnExists(List<TableArgumentInfo> tableArgInfos) {
+            if (onTimeColumnName == null) {
+                return;
+            }
+            boolean foundInAnyTable =
+                    tableArgInfos.stream()
+                            .anyMatch(t -> getFieldNames(t.dataType).contains(onTimeColumnName));
+            checkArgument(
+                    foundInAnyTable,
+                    "withOnTimeColumn references column '%s' which does not exist in any "
+                            + "table argument. Available table arguments and their columns: %s",
+                    onTimeColumnName,
+                    tableArgInfos.stream()
+                            .collect(
+                                    Collectors.toMap(t -> t.name, t -> getFieldNames(t.dataType))));
+        }
+
         private ProcessTableFunction<OUT> instantiateFunction() throws IllegalArgumentException {
             try {
                 return functionClass.getDeclaredConstructor().newInstance();
@@ -1385,26 +2034,73 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         }
 
         /**
-         * Derives the output schema using SystemTypeInference, including field name deduplication.
+         * Derives an output schema by invoking the given {@link TypeInference}'s output strategy.
+         *
+         * <p>Passing the {@link SystemTypeInference} yields the full operator output (prepended
+         * partition/pass-through columns, the wrapped or flattened function output, and the rowtime
+         * column). Passing the base inference yields the PTF's own declared output type.
+         *
+         * <p>The staticArgs list may include both user-declared arguments and system-injected
+         * arguments (on_time, uid). The CallContext we build mirrors this list positionally — each
+         * index maps to a staticArg. User args get their resolved DataType; system args get
+         * placeholder types (DESCRIPTOR for on_time, STRING for uid). Table semantics are attached
+         * at the positions of table arguments so SystemTypeInference can perform pass-through
+         * column deduplication. The base inference has no system args, so those branches are simply
+         * unused.
          */
-        private DataType deriveOutputTypeFromSystemInference(
+        private DataType deriveOutputType(
                 ProcessTableFunction<OUT> function,
                 DataTypeFactory dataTypeFactory,
-                TypeInference systemTypeInference,
-                List<TableArgumentInfo> arguments) {
+                TypeInference typeInference,
+                List<ArgumentInfo> allArguments,
+                List<TableArgumentInfo> tableArguments) {
 
-            List<DataType> argumentDataTypes = new ArrayList<>();
-            for (TableArgumentInfo arg : arguments) {
-                argumentDataTypes.add(arg.dataType);
+            List<StaticArgument> staticArgs =
+                    typeInference
+                            .getStaticArguments()
+                            .orElseThrow(
+                                    () ->
+                                            new IllegalStateException(
+                                                    "TypeInference has no static arguments"));
+
+            Map<String, TableArgumentInfo> tableArgsByName = new HashMap<>();
+            for (TableArgumentInfo tableArg : tableArguments) {
+                tableArgsByName.put(tableArg.name, tableArg);
+            }
+            Map<String, ArgumentInfo> allArgsByName = new HashMap<>();
+            for (ArgumentInfo arg : allArguments) {
+                if (arg.name != null) {
+                    allArgsByName.put(arg.name, arg);
+                }
             }
 
+            List<DataType> argumentDataTypes = new ArrayList<>();
             Map<Integer, TableSemantics> tableSemanticsMap = new HashMap<>();
-            for (int i = 0; i < arguments.size(); i++) {
-                TableArgumentInfo arg = arguments.get(i);
-                int[] partitionIndices = getPartitionColumnIndices(arg);
-                TableSemantics semantics =
-                        new TestHarnessTableSemantics(arg.dataType, partitionIndices);
-                tableSemanticsMap.put(i, semantics);
+            int onTimePos = -1;
+
+            for (int i = 0; i < staticArgs.size(); i++) {
+                StaticArgument staticArg = staticArgs.get(i);
+                String argName = staticArg.getName();
+
+                if (SystemTypeInference.PROCESS_TABLE_FUNCTION_ARG_ON_TIME.equals(argName)) {
+                    argumentDataTypes.add(DataTypes.DESCRIPTOR());
+                    onTimePos = i;
+                } else if (SystemTypeInference.PROCESS_TABLE_FUNCTION_ARG_UID.equals(argName)) {
+                    argumentDataTypes.add(DataTypes.STRING());
+                } else {
+                    ArgumentInfo argInfo = allArgsByName.get(argName);
+                    if (argInfo != null) {
+                        argumentDataTypes.add(argInfo.dataType);
+                    } else {
+                        argumentDataTypes.add(DataTypes.NULL());
+                    }
+
+                    TableArgumentInfo tableArg = tableArgsByName.get(argName);
+                    if (tableArg != null) {
+                        tableSemanticsMap.put(
+                                i, TestHarnessTableSemantics.forTypeInference(tableArg));
+                    }
+                }
             }
 
             TestHarnessCallContext callContext = new TestHarnessCallContext();
@@ -1414,41 +2110,20 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
             callContext.tableSemantics = tableSemanticsMap;
             callContext.name = function.getClass().getSimpleName();
 
-            TypeStrategy outputStrategy = systemTypeInference.getOutputTypeStrategy();
+            if (onTimePos >= 0 && onTimeColumnName != null) {
+                callContext.argumentValues.put(
+                        onTimePos, ColumnList.of(Collections.singletonList(onTimeColumnName)));
+            }
+
+            TypeStrategy outputStrategy = typeInference.getOutputTypeStrategy();
             Optional<DataType> outputTypeOpt = outputStrategy.inferType(callContext);
 
             if (outputTypeOpt.isEmpty()) {
                 throw new IllegalStateException(
-                        "Failed to derive output type from SystemTypeInference for "
-                                + function.getClass().getSimpleName());
+                        "Failed to derive output type for " + function.getClass().getSimpleName());
             }
 
             return outputTypeOpt.get();
-        }
-
-        private int[] getPartitionColumnIndices(TableArgumentInfo arg) {
-            if (arg.partitionColumnNames == null || arg.partitionColumnNames.length == 0) {
-                return new int[0];
-            }
-
-            List<String> fieldNames = getFieldNames(arg.dataType);
-
-            int[] indices = new int[arg.partitionColumnNames.length];
-            for (int i = 0; i < arg.partitionColumnNames.length; i++) {
-                String colName = arg.partitionColumnNames[i];
-                int index = fieldNames.indexOf(colName);
-                if (index < 0) {
-                    throw new IllegalStateException(
-                            "Partition column '"
-                                    + colName
-                                    + "' not found in table argument. "
-                                    + "Available fields: "
-                                    + fieldNames);
-                }
-                indices[i] = index;
-            }
-
-            return indices;
         }
     }
 
@@ -1458,17 +2133,24 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         ALL_COLUMNS
     }
 
+    private enum OutputKind {
+        ATOMIC,
+        ROW,
+        STRUCTURED
+    }
+
     private void handleEvalInvocationException(
-            String contextMessage, Object[] args, InvocationTargetException e) throws Exception {
+            String contextMessage, Object[] methodArgs, InvocationTargetException e)
+            throws Exception {
         Throwable cause = e.getCause();
         StringBuilder details = new StringBuilder();
         details.append(contextMessage);
         details.append("Expected parameter types: ");
-        details.append(Arrays.toString(evalMethod.getParameterTypes()));
+        details.append(Arrays.toString(eval.method.getParameterTypes()));
         details.append("\nActual arguments:\n");
         for (int i = 0; i < arguments.size(); i++) {
             ArgumentInfo arg = arguments.get(i);
-            Object value = args[i];
+            Object value = methodArgs[i];
             details.append(
                     String.format(
                             "  [%d] %s: %s (type: %s)\n",
@@ -1493,7 +2175,7 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
      * <p>Represents validated argument information combining PTF signature, type inference results,
      * and builder configuration.
      */
-    private abstract static class ArgumentInfo {
+    abstract static class ArgumentInfo {
         final String name;
         final DataType dataType;
 
@@ -1534,32 +2216,89 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         }
     }
 
-    /** Table argument with partitioning and output prepending strategy. */
-    private static class TableArgumentInfo extends ArgumentInfo {
-        final String[] partitionColumnNames;
-        final boolean isSetSemantic;
-        final OutputPrependStrategy prependStrategy;
+    /** Resolved metadata for a table argument. */
+    static class TableArgumentInfo extends ArgumentInfo {
+        @Nullable final String[] partitionColumnNames;
+        final Set<StaticArgumentTrait> traits;
+        @Nullable final ChangelogMode changelogMode;
+        final List<String[]> upsertKeys;
+        final int timeColumnIndex;
 
         TableArgumentInfo(
-                String name,
+                TableArgument tableArg,
                 DataType dataType,
-                ArgumentTrait primaryTrait,
-                String[] partitionColumnNames,
-                boolean hasPassColumnsThrough) {
-            super(name, dataType);
-            this.partitionColumnNames = partitionColumnNames;
-            this.isSetSemantic = (primaryTrait == ArgumentTrait.SET_SEMANTIC_TABLE);
-            this.prependStrategy =
-                    hasPassColumnsThrough
-                            ? OutputPrependStrategy.ALL_COLUMNS
-                            : (this.isSetSemantic && partitionColumnNames != null)
-                                    ? OutputPrependStrategy.PARTITION_KEYS
-                                    : OutputPrependStrategy.NONE;
+                Set<StaticArgumentTrait> traits,
+                @Nullable String onTimeColumnName) {
+            super(tableArg.name, dataType);
+            this.traits = traits;
+            // Only set semantics partition, so a row-semantic argument ignores partitionBy.
+            this.partitionColumnNames =
+                    traits.contains(StaticArgumentTrait.SET_SEMANTIC_TABLE)
+                            ? tableArg.partitionColumns
+                            : null;
+            this.changelogMode = tableArg.changelogMode;
+            this.upsertKeys = tableArg.upsertKeys;
+            this.timeColumnIndex =
+                    onTimeColumnName == null
+                            ? -1
+                            : getFieldNames(dataType).indexOf(onTimeColumnName);
+        }
+
+        boolean is(StaticArgumentTrait trait) {
+            return traits.contains(trait);
+        }
+
+        ChangelogMode effectiveChangelogMode() {
+            return changelogMode != null ? changelogMode : ChangelogMode.insertOnly();
+        }
+
+        boolean isSetSemantic() {
+            return is(StaticArgumentTrait.SET_SEMANTIC_TABLE);
+        }
+
+        boolean isPartitioned() {
+            return isSetSemantic() && partitionColumnNames != null;
+        }
+
+        int[] partitionColumnIndices() {
+            return partitionColumnNames == null ? new int[0] : columnIndices(partitionColumnNames);
+        }
+
+        List<int[]> upsertKeyIndices() {
+            return upsertKeys.stream().map(this::columnIndices).collect(Collectors.toList());
+        }
+
+        private int[] columnIndices(String[] columnNames) {
+            List<String> fieldNames = getFieldNames(dataType);
+            int[] indices = new int[columnNames.length];
+            for (int i = 0; i < columnNames.length; i++) {
+                String colName = columnNames[i];
+                int index = fieldNames.indexOf(colName);
+                if (index < 0) {
+                    throw new IllegalStateException(
+                            String.format(
+                                    "Column '%s' not found in table argument '%s'. "
+                                            + "Available fields: %s",
+                                    colName, name, fieldNames));
+                }
+                indices[i] = index;
+            }
+            return indices;
+        }
+
+        OutputPrependStrategy prependStrategy() {
+            if (is(StaticArgumentTrait.PASS_COLUMNS_THROUGH)) {
+                return OutputPrependStrategy.ALL_COLUMNS;
+            } else if (isPartitioned()) {
+                return OutputPrependStrategy.PARTITION_KEYS;
+            } else {
+                return OutputPrependStrategy.NONE;
+            }
         }
     }
 
     /** Scalar (constant) argument. */
-    private static class ScalarArgumentInfo extends ArgumentInfo {
+    static class ScalarArgumentInfo extends ArgumentInfo {
         final Object value;
 
         ScalarArgumentInfo(String name, DataType dataType, Object value) {
@@ -1568,27 +2307,11 @@ public class ProcessTableFunctionTestHarness<OUT> implements AutoCloseable {
         }
     }
 
-    private static class TableArgumentConfiguration {
-        final AbstractDataType<?> explicitType;
-
-        TableArgumentConfiguration(AbstractDataType<?> explicitType) {
-            this.explicitType = explicitType;
-        }
-    }
-
     private static class ScalarArgumentConfiguration {
         final Object value;
 
         ScalarArgumentConfiguration(Object value) {
             this.value = value;
-        }
-    }
-
-    private static class PartitionConfiguration {
-        final String[] columnNames;
-
-        PartitionConfiguration(String[] columnNames) {
-            this.columnNames = columnNames;
         }
     }
 

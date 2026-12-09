@@ -19,11 +19,16 @@ parameters:
 jobs:
   - job: ${{parameters.stage_name}}_binary
     pool:
-      vmImage: 'ubuntu-24.04'
+      vmImage: 'ubuntu-26.04'
     container: flink-build-container
     workspace:
       clean: all
     steps:
+      # free up disk space on the hosted agent; the full dist build plus the
+      # Maven cache does not fit in the ~16 GB the image leaves free
+      - script: ./tools/ci/free_disk_space.sh
+        target: host
+        displayName: Free up disk space
       - task: Cache@2
         displayName: Cache Maven local repo
         inputs:
@@ -59,8 +64,10 @@ jobs:
             upload_to_s3 ./tools/releasing/release
         env:
           ARTIFACTS_S3_BUCKET: $(ARTIFACTS_S3_BUCKET)
-          ARTIFACTS_AWS_ACCESS_KEY_ID: $(ARTIFACTS_AWS_ACCESS_KEY_ID)
-          ARTIFACTS_AWS_SECRET_ACCESS_KEY: $(ARTIFACTS_AWS_SECRET_ACCESS_KEY)
+          # Mapped to the names the AWS CLI reads natively, so credentials never
+          # appear on a command line (and thus never in the `set -x` trace).
+          AWS_ACCESS_KEY_ID: $(ARTIFACTS_AWS_ACCESS_KEY_ID)
+          AWS_SECRET_ACCESS_KEY: $(ARTIFACTS_AWS_SECRET_ACCESS_KEY)
       # Activate this to publish the binary release as a pipeline artifact on Azure
       #- task: PublishPipelineArtifact@1
       #  displayName: Upload snapshot binary release
@@ -69,12 +76,17 @@ jobs:
       #    artifact: nightly-release
   - job: ${{parameters.stage_name}}_maven
     pool:
-      vmImage: 'ubuntu-24.04'
+      vmImage: 'ubuntu-26.04'
     container: flink-build-container
     timeoutInMinutes: 240
     workspace:
       clean: all
     steps:
+      # free up disk space on the hosted agent; the snapshot deploy build plus
+      # the Maven cache does not fit in the ~16 GB the image leaves free
+      - script: ./tools/ci/free_disk_space.sh
+        target: host
+        displayName: Free up disk space
       - task: Cache@2
         displayName: Cache Maven local repo
         inputs:
@@ -93,6 +105,9 @@ jobs:
           script: |
             source ./tools/ci/maven-utils.sh
             run_mvn -version
+            # deploy_staging_jars.sh otherwise falls back to the mvn on PATH. Not run_mvn,
+            # since this job builds its own settings file below.
+            export MVN="$MAVEN_WRAPPER"
 
             cd tools
             cat << EOF > deploy-settings.xml

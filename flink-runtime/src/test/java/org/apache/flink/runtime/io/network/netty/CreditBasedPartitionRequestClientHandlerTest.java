@@ -54,6 +54,7 @@ import org.apache.flink.runtime.io.network.util.TestBufferFactory;
 import org.apache.flink.shaded.netty4.io.netty.buffer.ByteBuf;
 import org.apache.flink.shaded.netty4.io.netty.buffer.UnpooledByteBufAllocator;
 import org.apache.flink.shaded.netty4.io.netty.channel.Channel;
+import org.apache.flink.shaded.netty4.io.netty.channel.ChannelHandler;
 import org.apache.flink.shaded.netty4.io.netty.channel.ChannelHandlerContext;
 import org.apache.flink.shaded.netty4.io.netty.channel.ChannelInboundHandlerAdapter;
 import org.apache.flink.shaded.netty4.io.netty.channel.embedded.EmbeddedChannel;
@@ -68,7 +69,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.util.ArrayDeque;
+import java.net.SocketAddress;
 import java.util.stream.Stream;
 
 import static org.apache.flink.runtime.io.network.netty.PartitionRequestQueueTest.blockChannel;
@@ -98,15 +99,15 @@ class CreditBasedPartitionRequestClientHandlerTest {
 
     private static Stream<Arguments> bufferDescriptorsWithCompression() {
         return Stream.of(
-                Arguments.of(false, 1, "LZ4"),
-                Arguments.of(false, 1, "LZO"),
-                Arguments.of(false, 1, "ZSTD"),
-                Arguments.of(true, 1, "LZ4"),
-                Arguments.of(true, 1, "LZO"),
-                Arguments.of(true, 1, "ZSTD"),
-                Arguments.of(true, 3, "LZ4"),
-                Arguments.of(true, 3, "LZO"),
-                Arguments.of(true, 3, "ZSTD"));
+                Arguments.of(false, 1, "LZ4", 0L),
+                Arguments.of(false, 1, "LZO", 0L),
+                Arguments.of(false, 1, "ZSTD", 0L),
+                Arguments.of(true, 1, "LZ4", 0L),
+                Arguments.of(true, 1, "LZO", 0L),
+                Arguments.of(true, 1, "ZSTD", 0L),
+                Arguments.of(true, 3, "LZ4", 44L),
+                Arguments.of(true, 3, "LZO", 52L),
+                Arguments.of(true, 3, "ZSTD", 62L));
     }
 
     /**
@@ -237,7 +238,8 @@ class CreditBasedPartitionRequestClientHandlerTest {
     void testReceiveCompressedBuffer(
             final boolean isFullyFilled,
             final int numOfPartialBuffers,
-            final String compressionCodec)
+            final String compressionCodec,
+            final long expectedTotalQueueSizeInBytesOfInputChannel)
             throws Exception {
         int bufferSize = 1024;
         BufferCompressor compressor =
@@ -275,6 +277,8 @@ class CreditBasedPartitionRequestClientHandlerTest {
             handler.channelRead(null, bufferResponse);
 
             Buffer receivedBuffer = inputChannel.getNextReceivedBuffer();
+            assertThat(inputChannel.unsynchronizedGetSizeOfQueuedBuffers())
+                    .isEqualTo(expectedTotalQueueSizeInBytesOfInputChannel);
             assertThat(receivedBuffer).isNotNull();
             assertThat(receivedBuffer.isCompressed()).isTrue();
             receivedBuffer.recycleBuffer();
@@ -727,6 +731,69 @@ class CreditBasedPartitionRequestClientHandlerTest {
     }
 
     @Test
+    void testChannelInactiveErrorContainsLocalAndRemoteAddress() {
+        final InetSocketAddress localAddress = new InetSocketAddress("127.0.0.1", 12345);
+        final InetSocketAddress remoteAddress = new InetSocketAddress("127.0.0.2", 54321);
+        final CreditBasedPartitionRequestClientHandler handler =
+                new CreditBasedPartitionRequestClientHandler();
+        handler.setConnectionId(new ConnectionID(ResourceID.generate(), remoteAddress, 0));
+        final EmbeddedChannel channel =
+                createEmbeddedChannelWithAddresses(localAddress, remoteAddress, handler);
+
+        channel.close();
+
+        assertThatThrownBy(handler::checkError)
+                .isInstanceOf(RemoteTransportException.class)
+                .hasMessageContaining("Connection unexpectedly closed by remote task manager")
+                .hasMessageContaining(remoteAddress.toString())
+                .hasMessageContaining("local address: '" + localAddress + "'");
+    }
+
+    @Test
+    void testConnectionResetErrorContainsLocalAndRemoteAddress() {
+        final InetSocketAddress localAddress = new InetSocketAddress("127.0.0.1", 12345);
+        final InetSocketAddress remoteAddress = new InetSocketAddress("127.0.0.2", 54321);
+        final CreditBasedPartitionRequestClientHandler handler =
+                new CreditBasedPartitionRequestClientHandler();
+        handler.setConnectionId(new ConnectionID(ResourceID.generate(), remoteAddress, 0));
+        final EmbeddedChannel channel =
+                createEmbeddedChannelWithAddresses(
+                        localAddress,
+                        remoteAddress,
+                        new ChannelInboundHandlerAdapter() {
+                            @Override
+                            public void channelRead(ChannelHandlerContext ctx, Object msg)
+                                    throws Exception {
+                                throw new IOException("Connection reset by peer");
+                            }
+                        },
+                        handler);
+
+        channel.writeInbound(1);
+
+        assertThatThrownBy(handler::checkError)
+                .isInstanceOf(RemoteTransportException.class)
+                .hasMessageContaining("Lost connection to task manager")
+                .hasMessageContaining(remoteAddress.toString())
+                .hasMessageContaining("local address: '" + localAddress + "'");
+    }
+
+    private static EmbeddedChannel createEmbeddedChannelWithAddresses(
+            SocketAddress localAddress, SocketAddress remoteAddress, ChannelHandler... handlers) {
+        return new EmbeddedChannel(handlers) {
+            @Override
+            protected SocketAddress localAddress0() {
+                return localAddress;
+            }
+
+            @Override
+            protected SocketAddress remoteAddress0() {
+                return remoteAddress;
+            }
+        };
+    }
+
+    @Test
     void testAnnounceBufferSize() throws Exception {
         final CreditBasedPartitionRequestClientHandler handler =
                 new CreditBasedPartitionRequestClientHandler();
@@ -953,7 +1020,7 @@ class CreditBasedPartitionRequestClientHandlerTest {
                     new SimpleCounter(),
                     new SimpleCounter(),
                     ChannelStateWriter.NO_OP,
-                    new ArrayDeque<>());
+                    false);
             this.expectedMessage = expectedMessage;
         }
 

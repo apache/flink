@@ -43,6 +43,7 @@ import org.apache.flink.table.types.logical.RowType;
 
 import org.apache.calcite.plan.RelOptRule;
 import org.apache.calcite.plan.RelOptRuleCall;
+import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.rel.logical.LogicalProject;
 import org.apache.calcite.rel.logical.LogicalTableScan;
@@ -113,8 +114,7 @@ public class PushProjectIntoTableSourceScanRule
         // The source supports metadata and wants them to be projected even if projection push-down
         // (for physical columns) is not supported.
         if (supportsMetadata(source)) {
-            if (Arrays.stream(sourceTable.abilitySpecs())
-                    .anyMatch(spec -> spec instanceof ReadingMetadataSpec)) {
+            if (hasReadingMetadataSpec(sourceTable)) {
                 return false;
             }
 
@@ -196,15 +196,20 @@ public class PushProjectIntoTableSourceScanRule
         }
     }
 
-    private boolean supportsProjectionPushDown(DynamicTableSource tableSource) {
+    private static boolean supportsProjectionPushDown(DynamicTableSource tableSource) {
         return tableSource instanceof SupportsProjectionPushDown;
     }
 
-    private boolean supportsMetadata(DynamicTableSource tableSource) {
+    private static boolean hasReadingMetadataSpec(TableSourceTable source) {
+        return Arrays.stream(source.abilitySpecs())
+                .anyMatch(spec -> spec instanceof ReadingMetadataSpec);
+    }
+
+    private static boolean supportsMetadata(DynamicTableSource tableSource) {
         return tableSource instanceof SupportsReadingMetadata;
     }
 
-    private boolean supportsNestedProjection(DynamicTableSource tableSource) {
+    private static boolean supportsNestedProjection(DynamicTableSource tableSource) {
         return supportsProjectionPushDown(tableSource)
                 && ((SupportsProjectionPushDown) tableSource).supportsNestedProjection();
     }
@@ -348,7 +353,10 @@ public class PushProjectIntoTableSourceScanRule
                             .map(col -> col.getMetadataKey().orElse(col.getName()))
                             .collect(Collectors.toList());
 
-            abilitySpecs.add(new ReadingMetadataSpec(projectedMetadataKeys, newProducedType));
+            // An earlier ReadingMetadataSpec must be narrowed even if no metadata is projected.
+            if (!projectedMetadataKeys.isEmpty() || hasReadingMetadataSpec(source)) {
+                abilitySpecs.add(new ReadingMetadataSpec(projectedMetadataKeys, newProducedType));
+            }
         }
 
         return newProducedType;
@@ -364,7 +372,10 @@ public class PushProjectIntoTableSourceScanRule
             // columns.
             newProjects =
                     NestedProjectionUtil.rewrite(
-                            newProjects, projectedSchema, call.builder().getRexBuilder());
+                            newProjects,
+                            projectedSchema,
+                            call.builder().getRexBuilder(),
+                            RelOptUtil.getFieldTypeList(source.getRowType()));
         } else if (supportsMetadata(source.tableSource())) {
             // supportsMetadataProjection only.
             // Note: why not reuse the NestedProjectionUtil to rewrite metadata projection? because

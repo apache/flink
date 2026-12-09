@@ -25,6 +25,7 @@ import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.CatalogTable;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.catalog.TableDistribution;
+import org.apache.flink.table.operations.ExplainOperation;
 import org.apache.flink.table.operations.Operation;
 import org.apache.flink.table.operations.ReplaceTableAsOperation;
 import org.apache.flink.table.operations.ddl.CreateTableOperation;
@@ -103,6 +104,28 @@ class SqlRTASNodeToOperationConverterTest extends SqlNodeToOperationConversionTe
                 .hasMessageContaining(
                         "The number of columns in the column list "
                                 + "must match the number of columns in the source schema.");
+    }
+
+    @Test
+    void testReplaceTableAsWithRepeatedColumnNames() {
+        assertThatThrownBy(
+                        () ->
+                                parseAndConvert(
+                                        "REPLACE TABLE replace_table (b, b) as SELECT b, a FROM t1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A column named 'b' already exists in the schema.");
+        assertThatThrownBy(
+                        () ->
+                                parseAndConvert(
+                                        "REPLACE TABLE replace_table (a bigint, a double) as SELECT * FROM t1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A column named 'a' already exists in the schema.");
+        assertThatThrownBy(
+                        () ->
+                                parseAndConvert(
+                                        "REPLACE TABLE replace_table (e int, e bigint) as SELECT * FROM t1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A column named 'e' already exists in the schema.");
     }
 
     @Test
@@ -278,6 +301,15 @@ class SqlRTASNodeToOperationConverterTest extends SqlNodeToOperationConversionTe
                         .build();
 
         testCommonReplaceTableAs(sql, tableName, null, tableSchema, null, Collections.emptyList());
+    }
+
+    @Test
+    void testExplainReplaceTableAs() {
+        final Operation operation = parse("EXPLAIN REPLACE TABLE myTable123 AS SELECT 123");
+
+        assertThat(operation).isInstanceOf(ExplainOperation.class);
+        assertThat(((ExplainOperation) operation).getChild())
+                .isInstanceOf(ReplaceTableAsOperation.class);
     }
 
     private void testCommonReplaceTableAs(

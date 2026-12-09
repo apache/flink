@@ -18,9 +18,13 @@
 
 package org.apache.flink.table.planner.calcite;
 
+import org.apache.flink.table.annotation.ArgumentHint;
+import org.apache.flink.table.annotation.DataTypeHint;
+import org.apache.flink.table.annotation.FunctionHint;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.functions.ScalarFunction;
 import org.apache.flink.table.planner.utils.PlannerMocks;
 
 import org.junit.jupiter.api.Test;
@@ -137,5 +141,87 @@ class FlinkCalciteSqlValidatorTest {
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining(
                         "UPSERT INTO statement is not supported. Please use INSERT INTO instead.");
+    }
+
+    @Test
+    void testMixedPositionalAndNamedArguments() {
+        plannerMocks
+                .getFunctionCatalog()
+                .registerTemporarySystemFunction("myFunc", new NamedArgsScalarFunction(), false);
+
+        assertDoesNotThrow(() -> plannerMocks.getParser().parse("SELECT myFunc(1, 2) FROM t1"));
+        assertDoesNotThrow(
+                () -> plannerMocks.getParser().parse("SELECT myFunc(in1 => 1, in2 => 2) FROM t1"));
+        assertThatThrownBy(
+                        () -> plannerMocks.getParser().parse("SELECT myFunc(1, in2 => 2) FROM t1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("Cannot mix positional and named arguments");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SELECT a, ARRAY_AGG(b ORDER BY b) FROM t2 GROUP BY a",
+                "SELECT a, ARRAY_AGG(DISTINCT b ORDER BY b) FROM t2 GROUP BY a",
+                "SELECT a, ARRAY_AGG(b RESPECT NULLS ORDER BY b) FROM t2 GROUP BY a",
+                "SELECT * FROM (SELECT a, ARRAY_AGG(b ORDER BY b) AS bs FROM t2 GROUP BY a)"
+            })
+    void testArrayAggWithOrderBy(String sql) {
+        assertThatThrownBy(() -> plannerMocks.getParser().parse(sql))
+                .isInstanceOf(ValidationException.class)
+                .hasRootCauseMessage(
+                        "ARRAY_AGG with ORDER BY is not supported. "
+                                + "Remove the ORDER BY clause from the ARRAY_AGG call.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SELECT a, ARRAY_AGG(b) FROM t2 GROUP BY a",
+                "SELECT a, ARRAY_AGG(DISTINCT b) FROM t2 GROUP BY a",
+                "SELECT a, ARRAY_AGG(b RESPECT NULLS) FROM t2 GROUP BY a"
+            })
+    void testArrayAggWithoutOrderBy(String sql) {
+        assertDoesNotThrow(() -> plannerMocks.getParser().parse(sql));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SELECT a, JSON_ARRAYAGG(b ORDER BY b) FROM t2 GROUP BY a",
+                "SELECT a, JSON_ARRAYAGG(b ORDER BY b NULL ON NULL) FROM t2 GROUP BY a",
+                "SELECT a, JSON_ARRAYAGG(b) WITHIN GROUP (ORDER BY b) FROM t2 GROUP BY a",
+                "SELECT a, JSON_ARRAYAGG(b ABSENT ON NULL) WITHIN GROUP (ORDER BY b) FROM t2 GROUP BY a",
+                "SELECT * FROM (SELECT a, JSON_ARRAYAGG(b ORDER BY b) AS bs FROM t2 GROUP BY a)"
+            })
+    void testJsonArrayAggWithOrderBy(String sql) {
+        assertThatThrownBy(() -> plannerMocks.getParser().parse(sql))
+                .isInstanceOf(ValidationException.class)
+                .hasRootCauseMessage(
+                        "JSON_ARRAYAGG with ORDER BY is not supported. "
+                                + "Remove the ORDER BY or WITHIN GROUP clause from the JSON_ARRAYAGG call.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "SELECT a, JSON_ARRAYAGG(b) FROM t2 GROUP BY a",
+                "SELECT a, JSON_ARRAYAGG(b NULL ON NULL) FROM t2 GROUP BY a"
+            })
+    void testJsonArrayAggWithoutOrderBy(String sql) {
+        assertDoesNotThrow(() -> plannerMocks.getParser().parse(sql));
+    }
+
+    /** Scalar function with named arguments for the mixed-argument validation test. */
+    public static class NamedArgsScalarFunction extends ScalarFunction {
+        @FunctionHint(
+                output = @DataTypeHint("INT"),
+                arguments = {
+                    @ArgumentHint(name = "in1", type = @DataTypeHint("INT")),
+                    @ArgumentHint(name = "in2", type = @DataTypeHint("INT"))
+                })
+        public Integer eval(Integer in1, Integer in2) {
+            return null;
+        }
     }
 }

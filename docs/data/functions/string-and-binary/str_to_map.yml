@@ -1,0 +1,119 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: STR_TO_MAP
+summary: Returns a map from a string of key-value pairs, split at two delimiters.
+
+syntax:
+  sql: STR_TO_MAP(str [, pair_delim, key_value_delim])
+  java: |
+    $("str").strToMap()
+    $("str").strToMap(pairDelim, keyValueDelim)
+  python: |
+    col("str").str_to_map()
+    col("str").str_to_map(pair_delim, key_value_delim)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The text of the key-value pairs.
+  - name: pair_delim
+    type: A character string
+    required: false
+    default: "`','`"
+    description: A Java regular expression that separates the pairs. Pass it together with `key_value_delim`.
+  - name: key_value_delim
+    type: A character string
+    required: false
+    default: "`'='`"
+    description: A Java regular expression that separates a key from its value. Only its first match in a pair counts, so the value can contain it.
+
+returns:
+  description: A map with an entry for each pair. A pair without `key_value_delim` gets a NULL value. Keys and values keep their spaces. If a key occurs more than once, its last value wins. An empty `str` gives an empty map.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`MAP<STRING, STRING>`, nullable."
+
+notes:
+  - Both delimiters are regular expressions. An unescaped `'|'` matches the empty string and splits between every character, and `'.'` matches every character. A backslash is a regular character in a SQL string literal, so write `'\|'` for a literal `|`.
+  - A delimiter that isn't a valid regular expression, such as `'('`, fails the job, also when it is a literal.
+  - The map doesn't keep the order of the pairs. Look a value up by its key, such as `STR_TO_MAP(str)['b']`.
+
+see_also:
+  - {name: SPLIT, ref: string-and-binary/split}
+  - {name: SPLIT_INDEX, ref: string-and-binary/split-index}
+  - {name: PARSE_URL, ref: string-and-binary/parse-url}
+
+examples:
+  - title: Split with the default delimiters
+    description: The pairs are separated by `,` and the keys from the values by `=`. The second column looks up the value of `b`.
+    sql: |
+      SELECT str, STR_TO_MAP(str) AS `STR_TO_MAP(str)`, STR_TO_MAP(str)['b'] AS `STR_TO_MAP(str)['b']`
+      FROM (VALUES ('a=1,b=2'), ('b=3')) AS t(str);
+    result: |
+      | str     | STR_TO_MAP(str) | STR_TO_MAP(str)['b'] |
+      |---------|-----------------|----------------------|
+      | a=1,b=2 | {a=1, b=2}      | 2                    |
+      | b=3     | {b=3}           | 3                    |
+
+  - title: Choose the delimiters
+    description: Pass both delimiters, here `;` between the pairs and `:` between key and value.
+    sql: |
+      SELECT str, STR_TO_MAP(str, ';', ':') AS `STR_TO_MAP(str, ';', ':')`
+      FROM (VALUES ('host:a.com;port:80'), ('user:ann')) AS t(str);
+    result: |
+      | str                | STR_TO_MAP(str, ';', ':') |
+      |--------------------|---------------------------|
+      | host:a.com;port:80 | {host=a.com, port=80}     |
+      | user:ann           | {user=ann}                |
+
+  - title: Delimiters are regular expressions
+    description: A `|` needs a backslash. With only that, the spaces of the second string stay in its keys and values, and a pattern with `\s*` removes them too.
+    sql: |
+      SELECT str,
+        STR_TO_MAP(str, '\|', '=') AS `STR_TO_MAP(str, '\|', '=')`,
+        STR_TO_MAP(str, '\s*\|\s*', '\s*=\s*') AS `STR_TO_MAP(str, '\s*\|\s*', '\s*=\s*')`
+      FROM (VALUES ('a=1|b=2'), ('a = 1 | b = 2')) AS t(str);
+    result: |
+      | str            | STR_TO_MAP(str, '\\|', '=') | STR_TO_MAP(str, '\s*\\|\s*', '\s*=\s*') |
+      |----------------|-----------------------------|-----------------------------------------|
+      | a=1\|b=2       | {a=1, b=2}                  | {a=1, b=2}                              |
+      | a = 1 \| b = 2 | { b = 2, a = 1 }            | {a=1, b=2}                              |
+
+  - title: Repeated keys and missing values
+    description: The last value of a repeated key wins. A pair without `=` gets a NULL value, and a value can hold `=` again.
+    sql: |
+      SELECT str, STR_TO_MAP(str) AS `STR_TO_MAP(str)`
+      FROM (VALUES ('a=1,a=2'), ('a=1,b'), ('a=1=2')) AS t(str);
+    result: |
+      | str     | STR_TO_MAP(str) |
+      |---------|-----------------|
+      | a=1,a=2 | {a=2}           |
+      | a=1,b   | {a=1, b=NULL}   |
+      | a=1=2   | {a=1=2}         |
+
+  - title: Empty and NULL strings
+    description: An empty string gives an empty map, and a NULL string returns NULL.
+    sql: |
+      SELECT str, STR_TO_MAP(str) AS `STR_TO_MAP(str)`
+      FROM (VALUES (''), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str  | STR_TO_MAP(str) |
+      |------|-----------------|
+      |      | {}              |
+      | NULL | NULL            |

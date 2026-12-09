@@ -19,18 +19,22 @@ package org.apache.flink.table.planner.plan.utils
 
 import org.apache.flink.api.common.typeinfo.Types
 import org.apache.flink.table.api._
-import org.apache.flink.table.catalog.{CatalogManager, FunctionCatalog}
+import org.apache.flink.table.catalog.{CatalogManager, ContextResolvedFunction, FunctionCatalog}
+import org.apache.flink.table.expressions.{CallExpression, Expression}
 import org.apache.flink.table.expressions.ApiExpressionUtils.{unresolvedCall, unresolvedRef, valueLiteral}
-import org.apache.flink.table.expressions.Expression
-import org.apache.flink.table.functions.{AggregateFunctionDefinition, FunctionIdentifier}
-import org.apache.flink.table.functions.BuiltInFunctionDefinitions.{EQUALS, GREATER_THAN, LESS_THAN, LESS_THAN_OR_EQUAL}
+import org.apache.flink.table.functions.{AggregateFunctionDefinition, BuiltInFunctionDefinition, FunctionDefinition, FunctionIdentifier, FunctionKind}
+import org.apache.flink.table.functions.BuiltInFunctionDefinitions.{AT, EQUALS, GREATER_THAN, LESS_THAN, LESS_THAN_OR_EQUAL, UPPER}
 import org.apache.flink.table.module.ModuleManager
 import org.apache.flink.table.planner.calcite.FlinkRexBuilder
 import org.apache.flink.table.planner.expressions.utils.Func1
-import org.apache.flink.table.planner.functions.sql.FlinkSqlOperatorTable
+import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction
+import org.apache.flink.table.planner.functions.sql.{BuiltInSqlFunction, BuiltInSqlOperator, FlinkSqlOperatorTable}
 import org.apache.flink.table.planner.functions.utils.ScalarSqlFunction
-import org.apache.flink.table.planner.utils.{DateTimeTestUtil, IntSumAggFunction}
+import org.apache.flink.table.planner.utils.{DateTimeTestUtil, IntSumAggFunction, PlannerMocks}
 import org.apache.flink.table.resource.ResourceManager
+import org.apache.flink.table.runtime.types.LogicalTypeDataTypeConverter
+import org.apache.flink.table.types.inference.TypeStrategies
+import org.apache.flink.table.types.logical.IntType
 import org.apache.flink.table.utils.CatalogManagerMocks
 
 import org.apache.calcite.avatica.util.ByteString
@@ -38,7 +42,7 @@ import org.apache.calcite.rel.`type`.RelDataType
 import org.apache.calcite.rex.{RexBuilder, RexNode}
 import org.apache.calcite.sql.`type`.SqlTypeName
 import org.apache.calcite.sql.SqlPostfixOperator
-import org.apache.calcite.sql.fun.{SqlStdOperatorTable, SqlTrimFunction}
+import org.apache.calcite.sql.fun.{SqlLibraryOperators, SqlStdOperatorTable, SqlTrimFunction}
 import org.apache.calcite.util.{DateString, TimestampString, TimeString}
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -499,6 +503,70 @@ class RexNodeExtractorTest extends RexNodeTestBase {
   }
 
   @Test
+  def testExtractItem(): Unit = {
+    val fieldNames = List("arr", "map", "variant", "row").asJava
+    val fieldTypes = List(
+      DataTypes.ARRAY(DataTypes.INT()),
+      DataTypes.MAP(DataTypes.STRING(), DataTypes.INT()),
+      DataTypes.VARIANT(),
+      DataTypes.ROW(DataTypes.FIELD("f", DataTypes.INT()))
+    )
+      .map(LogicalTypeDataTypeConverter.fromDataTypeToLogicalType)
+      .map(typeFactory.createFieldTypeFromLogicalType)
+    val Seq(arr, map, variant, row) =
+      fieldTypes.zipWithIndex.map { case (t, i) => rexBuilder.makeInputRef(t, i) }
+    val three = rexBuilder.makeExactLiteral(BigDecimal.valueOf(3))
+    val intType = typeFactory.createFieldTypeFromLogicalType(new IntType())
+
+    // arr[1] = 3
+    val onArray = rexBuilder.makeCall(
+      SqlStdOperatorTable.EQUALS,
+      rexBuilder.makeCall(
+        SqlStdOperatorTable.ITEM,
+        arr,
+        rexBuilder.makeExactLiteral(BigDecimal.ONE)),
+      three)
+    // map['k'] = 3
+    val onMap = rexBuilder.makeCall(
+      SqlStdOperatorTable.EQUALS,
+      rexBuilder.makeCall(SqlStdOperatorTable.ITEM, map, rexBuilder.makeLiteral("k")),
+      three)
+    // CAST(variant['k'] AS INT) = 3
+    val onVariant = rexBuilder.makeCall(
+      SqlStdOperatorTable.EQUALS,
+      rexBuilder.makeCast(
+        intType,
+        rexBuilder.makeCall(SqlStdOperatorTable.ITEM, variant, rexBuilder.makeLiteral("k"))),
+      three)
+    // arr[OFFSET(0)] = 3, a 0-based variant of ITEM that AT does not cover
+    val onOffset = rexBuilder.makeCall(
+      SqlStdOperatorTable.EQUALS,
+      rexBuilder.makeCall(
+        SqlLibraryOperators.OFFSET,
+        arr,
+        rexBuilder.makeExactLiteral(BigDecimal.ZERO)),
+      three)
+    // row['f'] = 3, which AT does not support
+    val onRow = rexBuilder.makeCall(
+      SqlStdOperatorTable.EQUALS,
+      rexBuilder.makeCall(SqlStdOperatorTable.ITEM, row, rexBuilder.makeLiteral("f")),
+      three)
+
+    val (convertedExpressions, unconvertedRexNodes) = extractConjunctiveConditions(
+      rexBuilder.makeCall(SqlStdOperatorTable.AND, onArray, onMap, onVariant, onOffset, onRow),
+      fieldNames,
+      rexBuilder,
+      functionCatalog)
+
+    assertThat(convertedExpressions.map(_.toString))
+      .containsExactly(
+        "equals(at(arr, 1), 3)",
+        "equals(at(map, 'k'), 3)",
+        "equals(cast(at(variant, 'k'), INT), 3)")
+    assertThat(unconvertedRexNodes).containsExactly(onOffset, onRow)
+  }
+
+  @Test
   def testExtractWithTrim(): Unit = {
     // name
     val t0 = rexBuilder.makeInputRef(allFieldTypes.get(0), 0)
@@ -743,6 +811,74 @@ class RexNodeExtractorTest extends RexNodeTestBase {
     assertThat(convertedExpressions).hasSize(1)
     assertThat(convertedExpressions.head.toString).isEqualTo(expr)
     assertThat(unconvertedRexNodes).isEmpty()
+  }
+
+  @Test
+  def testVersionedCopyOfOperator(): Unit = {
+    val itemV1 =
+      BuiltInSqlOperator.newBuilder(SqlStdOperatorTable.ITEM).version(1).internal().build()
+    val array = rexBuilder.makeInputRef(
+      typeFactory.createArrayType(typeFactory.createSqlType(SqlTypeName.INTEGER), -1),
+      0)
+
+    assertThat(
+      convertedDefinition(
+        rexBuilder.makeCall(itemV1, array, rexBuilder.makeExactLiteral(BigDecimal.ONE))))
+      .isSameAs(AT)
+  }
+
+  @Test
+  def testVersionedCopyOfFunction(): Unit = {
+    val upperV1 =
+      BuiltInSqlFunction.newBuilder(SqlStdOperatorTable.UPPER).version(1).internal().build()
+
+    assertThat(convertedDefinition(rexBuilder.makeCall(upperV1, stringRef()))).isSameAs(UPPER)
+  }
+
+  @Test
+  def testVersionedName(): Unit = {
+    val upperV1 = BuiltInSqlFunction
+      .newBuilder()
+      .name("$UPPER$1")
+      .internal()
+      .returnType(SqlStdOperatorTable.UPPER.getReturnTypeInference)
+      .operandTypeChecker(SqlStdOperatorTable.UPPER.getOperandTypeChecker)
+      .build()
+
+    assertThat(convertedDefinition(rexBuilder.makeCall(upperV1, stringRef()))).isSameAs(UPPER)
+  }
+
+  @Test
+  def testVersionedFunctionDefinition(): Unit = {
+    val upperV1 = BuiltInFunctionDefinition
+      .newBuilder()
+      .name("$UPPER$1")
+      .kind(FunctionKind.SCALAR)
+      .outputTypeStrategy(TypeStrategies.argument(0))
+      .runtimeProvided()
+      .internal()
+      .build()
+    val function = BridgingSqlFunction.of(
+      PlannerMocks.create().getPlannerContext.getFlinkContext,
+      typeFactory,
+      ContextResolvedFunction.permanent(FunctionIdentifier.of(upperV1.getName), upperV1))
+
+    assertThat(convertedDefinition(rexBuilder.makeCall(function, stringRef()))).isSameAs(UPPER)
+  }
+
+  private def stringRef(): RexNode = {
+    rexBuilder.makeInputRef(typeFactory.createSqlType(SqlTypeName.VARCHAR), 1)
+  }
+
+  private def convertedDefinition(call: RexNode): FunctionDefinition = {
+    val converter = new RexNodeToExpressionConverter(
+      rexBuilder,
+      Array("arr", "str"),
+      functionCatalog,
+      catalogManager)
+    val converted = call.accept(converter)
+    assertThat(converted.isDefined).isTrue
+    converted.get.asInstanceOf[CallExpression].getFunctionDefinition
   }
 
   private def assertExpressionArrayEquals(

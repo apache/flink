@@ -19,16 +19,25 @@
 package org.apache.flink.runtime.minicluster;
 
 import org.apache.flink.api.common.JobSubmissionResult;
+import org.apache.flink.configuration.ClusterOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.JobManagerOptions;
 import org.apache.flink.configuration.ResourceManagerOptions;
+import org.apache.flink.core.plugin.PluginManager;
+import org.apache.flink.core.plugin.TestingPluginManager;
+import org.apache.flink.core.security.token.DelegationTokenProvider;
+import org.apache.flink.core.security.token.DelegationTokenReceiver;
 import org.apache.flink.core.testutils.FlinkAssertions;
+import org.apache.flink.metrics.MetricGroup;
 import org.apache.flink.runtime.client.JobExecutionException;
+import org.apache.flink.runtime.execution.Environment;
+import org.apache.flink.runtime.highavailability.HighAvailabilityServices;
 import org.apache.flink.runtime.io.network.partition.ResultPartitionType;
 import org.apache.flink.runtime.jobgraph.DistributionPattern;
 import org.apache.flink.runtime.jobgraph.JobGraph;
 import org.apache.flink.runtime.jobgraph.JobGraphTestUtils;
 import org.apache.flink.runtime.jobgraph.JobVertex;
+import org.apache.flink.runtime.jobgraph.tasks.AbstractInvokable;
 import org.apache.flink.runtime.jobmanager.Tasks.AgnosticBinaryReceiver;
 import org.apache.flink.runtime.jobmanager.Tasks.AgnosticReceiver;
 import org.apache.flink.runtime.jobmanager.Tasks.AgnosticTertiaryReceiver;
@@ -41,25 +50,184 @@ import org.apache.flink.runtime.jobmanager.scheduler.SlotSharingGroup;
 import org.apache.flink.runtime.jobmaster.JobResult;
 import org.apache.flink.runtime.jobmaster.TestingAbstractInvokables.Receiver;
 import org.apache.flink.runtime.jobmaster.TestingAbstractInvokables.Sender;
+import org.apache.flink.runtime.metrics.MetricRegistryImpl;
+import org.apache.flink.runtime.metrics.groups.AbstractMetricGroup;
+import org.apache.flink.runtime.rpc.RpcService;
+import org.apache.flink.runtime.rpc.RpcSystem;
+import org.apache.flink.runtime.security.token.DelegationTokenContainer;
+import org.apache.flink.runtime.security.token.DelegationTokenManager;
+import org.apache.flink.runtime.security.token.MockDelegationTokenProvider;
+import org.apache.flink.runtime.security.token.MockDelegationTokenReceiver;
+import org.apache.flink.runtime.security.token.MockTokenService;
+import org.apache.flink.runtime.security.token.NoOpDelegationTokenManager;
 import org.apache.flink.runtime.testtasks.BlockingNoOpInvokable;
 import org.apache.flink.runtime.testtasks.NoOpInvokable;
 import org.apache.flink.runtime.testtasks.WaitingNoOpInvokable;
 import org.apache.flink.streaming.util.RestartStrategyUtils;
+import org.apache.flink.util.AutoCloseableAsync;
+import org.apache.flink.util.concurrent.FutureUtils;
+import org.apache.flink.util.concurrent.ScheduledExecutor;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.annotation.Nullable;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
+import static org.apache.flink.configuration.ConfigurationUtils.getBooleanConfigOption;
+import static org.apache.flink.core.security.token.DelegationTokenProvider.CONFIG_PREFIX;
 import static org.apache.flink.runtime.util.JobVertexConnectionUtils.connectNewDataSetAsInput;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Integration test cases for the {@link MiniCluster}. */
 class MiniClusterITCase {
+
+    @Test
+    @Timeout(60)
+    void startObtainsDelegationTokensOnlyOnce() throws Exception {
+        final MockDelegationTokenProvider provider =
+                new MockDelegationTokenProvider(new MockTokenService());
+        final Map<Class<?>, Iterator<?>> plugins = new HashMap<>();
+        plugins.put(DelegationTokenProvider.class, Collections.singletonList(provider).iterator());
+        plugins.put(
+                DelegationTokenReceiver.class,
+                Collections.singletonList(new MockDelegationTokenReceiver()).iterator());
+        final Configuration config = new Configuration();
+        config.set(getBooleanConfigOption(CONFIG_PREFIX + ".throw.enabled"), false);
+        final MiniClusterConfiguration cfg =
+                new MiniClusterConfiguration.Builder()
+                        .withRandomPorts()
+                        .setConfiguration(config)
+                        .setPluginManager(new TestingPluginManager(plugins))
+                        .build();
+
+        try (final MiniCluster miniCluster = new MiniCluster(cfg)) {
+            miniCluster.start();
+            // The job needs the ResourceManager, whose leader session must not obtain tokens again.
+            miniCluster.executeJobBlocking(getSimpleJob(1));
+
+            assertThat(provider.obtainCalls()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void closeAsyncShutsDownEverythingEvenIfTheDelegationTokenManagerFailsToStop()
+            throws Exception {
+        final MiniClusterWithManagerFailingToStop miniCluster =
+                new MiniClusterWithManagerFailingToStop();
+        miniCluster.start();
+
+        assertThat(miniCluster.closeAsync())
+                .as("termination of a mini cluster whose delegation token manager fails to stop")
+                .failsWithin(Duration.ofSeconds(30))
+                .withThrowableOfType(ExecutionException.class)
+                .withCauseInstanceOf(IllegalStateException.class)
+                .withMessageContaining(STOP_FAILURE_MESSAGE);
+        assertThat(miniCluster.ioExecutor.isTerminated())
+                .as("io executor, the last service which a mini cluster shuts down")
+                .isTrue();
+    }
+
+    @Test
+    @Timeout(60)
+    void startReportsItsFailureEvenIfTheDelegationTokenManagerFailsToStop(
+            @TempDir Path workingDirectoryBase) throws Exception {
+        final IllegalStateException startFailure = new IllegalStateException("HA services failed");
+        // A mini cluster which fails to start does not release what it started, so the test does.
+        final List<AutoCloseableAsync> startedServices = new CopyOnWriteArrayList<>();
+        final Configuration configuration = new Configuration();
+        configuration.set(ClusterOptions.PROCESS_WORKING_DIR_BASE, workingDirectoryBase.toString());
+        final MiniClusterWithManagerFailingToStop miniCluster =
+                new MiniClusterWithManagerFailingToStop(configuration) {
+                    @Override
+                    protected MetricRegistryImpl createMetricRegistry(
+                            Configuration configuration, long maximumMessageSizeInBytes) {
+                        final MetricRegistryImpl metricRegistry =
+                                super.createMetricRegistry(
+                                        configuration, maximumMessageSizeInBytes);
+                        startedServices.add(metricRegistry);
+                        return metricRegistry;
+                    }
+
+                    @Override
+                    protected RpcService createLocalRpcService(
+                            Configuration configuration, RpcSystem rpcSystem) throws Exception {
+                        final RpcService rpcService =
+                                super.createLocalRpcService(configuration, rpcSystem);
+                        startedServices.add(rpcService);
+                        return rpcService;
+                    }
+
+                    @Override
+                    protected HighAvailabilityServices createHighAvailabilityServices(
+                            Configuration configuration, Executor executor) {
+                        throw startFailure;
+                    }
+                };
+
+        try {
+            assertThatThrownBy(miniCluster::start)
+                    .isSameAs(startFailure)
+                    .hasSuppressedException(new IllegalStateException(STOP_FAILURE_MESSAGE));
+        } finally {
+            miniCluster.ioExecutor.shutdownNow();
+            FutureUtils.completeAll(
+                            startedServices.stream()
+                                    .map(AutoCloseableAsync::closeAsync)
+                                    .collect(Collectors.toList()))
+                    .get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    @Timeout(60)
+    void closeAsyncDoesNotFailALeaderSessionWhichStartsWhileTheClusterIsClosed() throws Exception {
+        final MiniClusterWithGatedAttach miniCluster = new MiniClusterWithGatedAttach();
+        miniCluster.start();
+        assertThat(miniCluster.attachReached.await(30, TimeUnit.SECONDS))
+                .as("the leader session reached the delegation token manager")
+                .isTrue();
+
+        // The leader session is still starting, as it is when a test closes the cluster right
+        // after it started it. A session attaches to the manager, so the manager must still be
+        // running when the session gets there.
+        final CompletableFuture<Void> termination = miniCluster.closeAsync();
+        miniCluster.attachMayProceed.countDown();
+
+        assertThat(miniCluster.attachFinished.await(30, TimeUnit.SECONDS))
+                .as("the attach of the leader session finished")
+                .isTrue();
+        assertThat(miniCluster.attachFailure.get())
+                .as("failure of the attach of a leader session which starts while closing")
+                .isNull();
+        assertThat(termination)
+                .as("termination of a mini cluster closed while a leader session starts")
+                .succeedsWithin(Duration.ofSeconds(30));
+    }
 
     @Test
     void runJobWithSingleRpcService() throws Exception {
@@ -187,6 +355,51 @@ class MiniClusterITCase {
                             cause ->
                                     assertThat(cause)
                                             .isInstanceOf(NoResourceAvailableException.class));
+        }
+    }
+
+    @Test
+    void slowMetricTeardownStarvesTheNextJob() throws Exception {
+        final Configuration config = new Configuration();
+        final Duration timeout = Duration.ofSeconds(4);
+        config.set(JobManagerOptions.SLOT_REQUEST_TIMEOUT, timeout);
+        config.set(JobManagerOptions.SCHEDULER_SUBMISSION_RESOURCE_WAIT_TIMEOUT, timeout);
+        config.set(ResourceManagerOptions.REQUIREMENTS_CHECK_DELAY, Duration.ofMillis(20));
+        config.set(
+                ResourceManagerOptions.STANDALONE_CLUSTER_STARTUP_PERIOD_TIME,
+                Duration.ofMillis(1L));
+
+        final MiniClusterConfiguration cfg =
+                new MiniClusterConfiguration.Builder()
+                        .withRandomPorts()
+                        .setNumTaskManagers(1)
+                        .setNumSlotsPerTaskManager(1)
+                        .setConfiguration(config)
+                        .build();
+
+        // Job A grabs the single slot.
+        final JobVertex slow = new JobVertex("slow-metric-teardown");
+        slow.setParallelism(1);
+        slow.setInvokableClass(SlowMetricTeardownInvokable.class);
+        final JobGraph jobA = JobGraphTestUtils.streamingJobGraph(slow);
+
+        // Job B just needs the slot once A releases it.
+        final JobVertex worker = new JobVertex("worker");
+        worker.setParallelism(1);
+        worker.setInvokableClass(NoOpInvokable.class);
+        final JobGraph jobB = JobGraphTestUtils.streamingJobGraph(worker);
+
+        SlowMetricTeardownInvokable.slotHeld = new CountDownLatch(1);
+
+        try (final MiniCluster miniCluster = new MiniCluster(cfg)) {
+            miniCluster.start();
+
+            miniCluster.submitJob(jobA).get();
+            // Wait until A holds the slot and is entering its teardown.
+            SlowMetricTeardownInvokable.slotHeld.await();
+
+            // Passes only if A releases its slot before the timeout.
+            assertThatCode(() -> miniCluster.executeJobBlocking(jobB)).doesNotThrowAnyException();
         }
     }
 
@@ -775,6 +988,132 @@ class MiniClusterITCase {
         @Override
         public void initializeOnMaster(InitializeOnMasterContext context) {
             throw new OutOfMemoryError("Java heap space");
+        }
+    }
+
+    public static class SlowMetricTeardownInvokable extends AbstractInvokable {
+
+        public static final int NUM_GROUPS = 50_000;
+
+        /** Counted down once the slot is held and the (slow) teardown is about to start. */
+        public static volatile CountDownLatch slotHeld = new CountDownLatch(1);
+
+        public SlowMetricTeardownInvokable(Environment environment) {
+            super(environment);
+        }
+
+        @Override
+        public void invoke() throws Exception {
+            final MetricGroup parent = getEnvironment().getMetricGroup().addGroup("splits");
+            final List<AbstractMetricGroup<?>> kids = new ArrayList<>(NUM_GROUPS);
+            for (int i = 0; i < NUM_GROUPS; i++) {
+                kids.add((AbstractMetricGroup<?>) parent.addGroup("s" + i));
+            }
+            slotHeld.countDown();
+            // per-split teardown: each close() -> parent.removeChildGroup.
+            for (AbstractMetricGroup<?> kid : kids) {
+                kid.close();
+            }
+        }
+    }
+
+    private static final String STOP_FAILURE_MESSAGE = "cannot stop";
+
+    /** A mini cluster whose delegation token manager throws when it is stopped. */
+    private static class MiniClusterWithManagerFailingToStop extends MiniCluster {
+
+        private volatile ExecutorService ioExecutor;
+
+        MiniClusterWithManagerFailingToStop() {
+            this(new Configuration());
+        }
+
+        MiniClusterWithManagerFailingToStop(Configuration configuration) {
+            super(
+                    new MiniClusterConfiguration.Builder()
+                            .withRandomPorts()
+                            .setConfiguration(configuration)
+                            .build());
+        }
+
+        @Override
+        protected DelegationTokenManager createDelegationTokenManager(
+                Configuration configuration,
+                @Nullable PluginManager pluginManager,
+                ScheduledExecutor scheduledExecutor,
+                ExecutorService ioExecutor) {
+            this.ioExecutor = ioExecutor;
+            return new NoOpDelegationTokenManager() {
+                @Override
+                public void stop() {
+                    throw new IllegalStateException(STOP_FAILURE_MESSAGE);
+                }
+            };
+        }
+    }
+
+    /**
+     * A mini cluster which holds the attach of the ResourceManager to its delegation token manager
+     * until it is told to go on. The manager is the real one, so it fails the attach if it is
+     * stopped.
+     */
+    private static class MiniClusterWithGatedAttach extends MiniCluster {
+
+        private final CountDownLatch attachReached = new CountDownLatch(1);
+        private final CountDownLatch attachMayProceed = new CountDownLatch(1);
+        private final CountDownLatch attachFinished = new CountDownLatch(1);
+        private final AtomicReference<Throwable> attachFailure = new AtomicReference<>();
+
+        MiniClusterWithGatedAttach() {
+            super(new MiniClusterConfiguration.Builder().withRandomPorts().build());
+        }
+
+        @Override
+        protected DelegationTokenManager createDelegationTokenManager(
+                Configuration configuration,
+                @Nullable PluginManager pluginManager,
+                ScheduledExecutor scheduledExecutor,
+                ExecutorService ioExecutor)
+                throws IOException {
+            final DelegationTokenManager manager =
+                    super.createDelegationTokenManager(
+                            configuration, pluginManager, scheduledExecutor, ioExecutor);
+            return new DelegationTokenManager() {
+                @Override
+                public void obtainDelegationTokens(DelegationTokenContainer container)
+                        throws Exception {
+                    manager.obtainDelegationTokens(container);
+                }
+
+                @Override
+                public void start() throws Exception {
+                    manager.start();
+                }
+
+                @Override
+                public void attachListener(Listener listener) throws Exception {
+                    attachReached.countDown();
+                    try {
+                        attachMayProceed.await();
+                        manager.attachListener(listener);
+                    } catch (Throwable t) {
+                        attachFailure.set(t);
+                        throw t;
+                    } finally {
+                        attachFinished.countDown();
+                    }
+                }
+
+                @Override
+                public void detachListener(Listener listener) {
+                    manager.detachListener(listener);
+                }
+
+                @Override
+                public void stop() {
+                    manager.stop();
+                }
+            };
         }
     }
 }

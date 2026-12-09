@@ -25,7 +25,7 @@ under the License.
 	<parent>
 		<groupId>org.apache.flink</groupId>
 		<artifactId>flink-parent</artifactId>
-		<version>2.4-SNAPSHOT</version>
+		<version>2.5-SNAPSHOT</version>
 	</parent>
 
 	<artifactId>flink-runtime</artifactId>
@@ -100,12 +100,6 @@ under the License.
 			<artifactId>flink-test-utils-connector</artifactId>
 			<version>${project.version}</version>
 			<scope>test</scope>
-		</dependency>
-
-		<dependency>
-			<groupId>org.apache.flink</groupId>
-			<artifactId>flink-queryable-state-client-java</artifactId>
-			<version>${project.version}</version>
 		</dependency>
 
 		<!-- The Hadoop FS support has only an optional dependency on Hadoop and
@@ -249,7 +243,7 @@ under the License.
 		<dependency>
 			<groupId>io.airlift</groupId>
 			<artifactId>aircompressor</artifactId>
-			<version>0.27</version>
+			<version>2.0.3</version>
 			<optional>${flink.markBundledAsOptional}</optional>
 		</dependency>
 
@@ -298,7 +292,6 @@ under the License.
 		<dependency>
 			<groupId>com.squareup.okhttp3</groupId>
 			<artifactId>okhttp</artifactId>
-			<version>3.7.0</version>
 			<scope>test</scope>
 		</dependency>
 
@@ -356,6 +349,14 @@ under the License.
 					<skipPoms>false</skipPoms>
 					<failOnNoGitDirectory>false</failOnNoGitDirectory>
 					<failOnUnableToExtractRepoInfo>false</failOnUnableToExtractRepoInfo>
+					<!-- Only the properties used in .flink-runtime.version.properties;
+						skipping the others avoids e.g. the remote fetch -->
+					<includeOnlyProperties>
+						<includeOnlyProperty>^git.commit.id$</includeOnlyProperty>
+						<includeOnlyProperty>^git.commit.id.abbrev$</includeOnlyProperty>
+						<includeOnlyProperty>^git.commit.time$</includeOnlyProperty>
+						<includeOnlyProperty>^git.build.time$</includeOnlyProperty>
+					</includeOnlyProperties>
 					<gitDescribe>
 						<!-- Don't generate the describe property -->
 						<!-- It is useless due to the way Flink does branches and tags -->

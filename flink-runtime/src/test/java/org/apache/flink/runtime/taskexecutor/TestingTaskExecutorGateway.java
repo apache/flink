@@ -21,6 +21,7 @@ package org.apache.flink.runtime.taskexecutor;
 import org.apache.flink.api.common.ApplicationID;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.java.tuple.Tuple7;
+import org.apache.flink.configuration.ThreadDumpMode;
 import org.apache.flink.runtime.blob.TransientBlobKey;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.clusterframework.types.AllocationID;
@@ -133,6 +134,9 @@ public class TestingTaskExecutorGateway implements TaskExecutorGateway {
     private final TriFunction<ExecutionAttemptID, Long, Long, CompletableFuture<Acknowledge>>
             confirmCheckpointFunction;
 
+    private final BiFunction<ResourceManagerId, byte[], CompletableFuture<Acknowledge>>
+            updateDelegationTokensFunction;
+
     TestingTaskExecutorGateway(
             String address,
             String hostname,
@@ -180,7 +184,9 @@ public class TestingTaskExecutorGateway implements TaskExecutorGateway {
                             CompletableFuture<Acknowledge>>
                     triggerCheckpointFunction,
             TriFunction<ExecutionAttemptID, Long, Long, CompletableFuture<Acknowledge>>
-                    confirmCheckpointFunction) {
+                    confirmCheckpointFunction,
+            BiFunction<ResourceManagerId, byte[], CompletableFuture<Acknowledge>>
+                    updateDelegationTokensFunction) {
 
         this.address = Preconditions.checkNotNull(address);
         this.hostname = Preconditions.checkNotNull(hostname);
@@ -206,6 +212,7 @@ public class TestingTaskExecutorGateway implements TaskExecutorGateway {
         this.requestThreadInfoSamplesSupplier = requestThreadInfoSamplesSupplier;
         this.triggerCheckpointFunction = triggerCheckpointFunction;
         this.confirmCheckpointFunction = confirmCheckpointFunction;
+        this.updateDelegationTokensFunction = updateDelegationTokensFunction;
     }
 
     @Override
@@ -371,14 +378,15 @@ public class TestingTaskExecutorGateway implements TaskExecutorGateway {
     }
 
     @Override
-    public CompletableFuture<ThreadDumpInfo> requestThreadDump(Duration timeout) {
+    public CompletableFuture<ThreadDumpInfo> requestThreadDump(
+            ThreadDumpMode mode, Duration timeout) {
         return requestThreadDumpSupplier.get();
     }
 
     @Override
     public CompletableFuture<Acknowledge> updateDelegationTokens(
             ResourceManagerId resourceManagerId, byte[] tokens) {
-        return CompletableFuture.completedFuture(Acknowledge.get());
+        return updateDelegationTokensFunction.apply(resourceManagerId, tokens);
     }
 
     @Override

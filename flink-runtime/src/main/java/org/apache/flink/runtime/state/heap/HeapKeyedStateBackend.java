@@ -29,7 +29,6 @@ import org.apache.flink.api.common.typeutils.TypeSerializerSchemaCompatibility;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.HeapPriorityQueuesManager;
@@ -144,7 +143,6 @@ public class HeapKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
     private final HeapPriorityQueuesManager priorityQueuesManager;
 
     public HeapKeyedStateBackend(
-            TaskKvStateRegistry kvStateRegistry,
             TypeSerializer<K> keySerializer,
             ClassLoader userCodeClassLoader,
             ExecutionConfig executionConfig,
@@ -162,7 +160,6 @@ public class HeapKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
             StateTableFactory<K> stateTableFactory,
             InternalKeyContext<K> keyContext) {
         super(
-                kvStateRegistry,
                 keySerializer,
                 userCodeClassLoader,
                 executionConfig,
@@ -390,6 +387,54 @@ public class HeapKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
                                         return true;
                                     })
                             .map(StateEntry::getKey);
+            keyStreams.add(keyStream);
+        }
+        return keyStreams.stream().reduce(Stream.empty(), Stream::concat);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public <N> Stream<Tuple2<K, Integer>> getKeysAndKeyGroups(List<String> states, N namespace) {
+        final List<StateTable<K, N, ?>> tables =
+                states.stream()
+                        .filter(registeredKVStates::containsKey)
+                        .map(s -> (StateTable<K, N, ?>) registeredKVStates.get(s))
+                        .collect(Collectors.toList());
+        final List<Stream<Tuple2<K, Integer>>> keyStreams = new ArrayList<>();
+        for (int i = 0; i < tables.size(); i++) {
+            int finalI = i;
+            Stream<Tuple2<K, Integer>> keyStream =
+                    tables.get(i)
+                            .getEntriesWithKeyGroup()
+                            .filter(
+                                    entryAndKeyGroup -> {
+                                        StateEntry<K, N, ?> entry = entryAndKeyGroup.f0;
+                                        if (!entry.getNamespace().equals(namespace)) {
+                                            return false;
+                                        }
+                                        // Deduplicate keys across tables. The entry is looked up in
+                                        // its own key-group instead of one recomputed from the
+                                        // key's hashCode(), since a substituted key (e.g. one
+                                        // deserialized without its original class) may not
+                                        // reproduce it faithfully.
+                                        int keyGroup = entryAndKeyGroup.f1;
+                                        for (int j = 0; j < finalI; ++j) {
+                                            if (tables.get(j)
+                                                            .getMapForKeyGroup(keyGroup)
+                                                            .get(
+                                                                    entry.getKey(),
+                                                                    entry.getNamespace())
+                                                    != null) {
+                                                return false;
+                                            }
+                                        }
+                                        return true;
+                                    })
+                            .map(
+                                    entryAndKeyGroup ->
+                                            Tuple2.of(
+                                                    entryAndKeyGroup.f0.getKey(),
+                                                    entryAndKeyGroup.f1));
             keyStreams.add(keyStream);
         }
         return keyStreams.stream().reduce(Stream.empty(), Stream::concat);

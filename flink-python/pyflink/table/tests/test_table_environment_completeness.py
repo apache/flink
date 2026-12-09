@@ -44,7 +44,8 @@ class TableEnvironmentAPICompletenessTests(PythonAPICompletenessTestCase, PyFlin
             "from",
             "registerFunction",
             "fromCall",
-            "fromModel",
+            "dropMaterializedTable",
+            "fromMaterializedTable",
         }
 
 

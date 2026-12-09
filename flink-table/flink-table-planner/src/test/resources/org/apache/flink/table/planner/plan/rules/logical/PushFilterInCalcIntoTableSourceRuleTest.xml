@@ -212,7 +212,7 @@ LogicalProject(name=[$0], id=[$1], amount=[$2], price=[$3])
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, MyTable, filter=[and(>(amount, 2), <(amount, 10))]]], fields=[name, id, amount, price])
+FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, MyTable, filter=[AND(>(amount, 2), <(amount, 10))]]], fields=[name, id, amount, price])
 ]]>
     </Resource>
   </TestCase>
@@ -231,7 +231,7 @@ LogicalProject(name=[$0], id=[$1], amount=[$2], virtualField=[$3], price=[$4])
     <Resource name="optimized rel plan">
       <![CDATA[
 FlinkLogicalCalc(select=[name, id, amount, +(amount, 1) AS virtualField, price])
-+- FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, VirtualTable, filter=[and(>(amount, 2), <(amount, 10))]]], fields=[name, id, amount, price])
++- FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, VirtualTable, filter=[AND(>(amount, 2), <(amount, 10))]]], fields=[name, id, amount, price])
 ]]>
     </Resource>
   </TestCase>
@@ -248,7 +248,7 @@ LogicalProject(a=[$0], b=[$1])
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, MTable, filter=[and(=(LOWER(a), _UTF-16LE'foo':VARCHAR(2147483647) CHARACTER SET "UTF-16LE"), =(UPPER(b), _UTF-16LE'bar':VARCHAR(2147483647) CHARACTER SET "UTF-16LE"))]]], fields=[a, b])
+FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, MTable, filter=[AND(=(LOWER(a), _UTF-16LE'foo':VARCHAR(2147483647) CHARACTER SET "UTF-16LE"), =(UPPER(b), _UTF-16LE'bar':VARCHAR(2147483647) CHARACTER SET "UTF-16LE"))]]], fields=[a, b])
 ]]>
     </Resource>
   </TestCase>
@@ -323,6 +323,66 @@ LogicalProject(name=[$0], id=[$1], amount=[$2], virtualField=[$3], price=[$4])
       <![CDATA[
 FlinkLogicalCalc(select=[name, id, amount, +(amount, 1) AS virtualField, price], where=[>(price, 10)])
 +- FlinkLogicalTableSourceScan(table=[[default_catalog, default_database, VirtualTable, filter=[>(amount, 2)]]], fields=[name, id, amount, price])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testPredicateKindsOnNestedFieldNamedLikeMetadataColumn">
+    <Resource name="sql">
+      <![CDATA[SELECT k, r_k FROM TNested WHERE k = 0 AND r_k > 5]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(k=[$2], r_k=[$1])
++- LogicalFilter(condition=[AND(=($2, 0), >($1, 5))])
+   +- LogicalWatermarkAssigner(rowtime=[ts], watermark=[-($3, 1000:INTERVAL SECOND)])
+      +- LogicalProject(r=[$0], r_k=[$1], k=[$0.k], ts=[$0.t])
+         +- LogicalTableScan(table=[[default_catalog, default_database, TNested, metadata=[m0]]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[CAST(0 AS INTEGER) AS k, r_k_$0 AS r_k])
++- TableSourceScan(table=[[default_catalog, default_database, TNested, project=[r_k, r_t], metadata=[m0], watermark=[-(r_t, 1000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic], filter=[=(r_k, 0)], metadataFilter=[>(m0, 5)]]], fields=[r_k, r_t, r_k_$0])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testPredicateKindsOnWatermarkedTable[virtual=false]">
+    <Resource name="sql">
+      <![CDATA[SELECT a, m1 FROM T WHERE a > 1 AND m1 > 0 AND m1 > a AND (a < 5 OR m1 > 3)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], m1=[$3])
++- LogicalFilter(condition=[AND(>($0, 1), >($3, 0), >($3, $0), OR(<($0, 5), >($3, 3)))])
+   +- LogicalWatermarkAssigner(rowtime=[ts], watermark=[-($2, 1000:INTERVAL SECOND)])
+      +- LogicalProject(a=[$0], b=[$1], ts=[$2], m1=[$3])
+         +- LogicalTableScan(table=[[default_catalog, default_database, T, metadata=[m1]]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a, m1], where=[AND(>(m1, a), OR(<(a, 5), >(m1, 3)))])
++- TableSourceScan(table=[[default_catalog, default_database, T, project=[a, ts], metadata=[m1], watermark=[-(ts, 1000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic], filter=[>(a, 1)], metadataFilter=[>(m1, 0)]]], fields=[a, ts, m1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testPredicateKindsOnWatermarkedTable[virtual=true]">
+    <Resource name="sql">
+      <![CDATA[SELECT a, m1 FROM T WHERE a > 1 AND m1 > 0 AND m1 > a AND (a < 5 OR m1 > 3)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], m1=[$3])
++- LogicalFilter(condition=[AND(>($0, 1), >($3, 0), >($3, $0), OR(<($0, 5), >($3, 3)))])
+   +- LogicalWatermarkAssigner(rowtime=[ts], watermark=[-($2, 1000:INTERVAL SECOND)])
+      +- LogicalProject(a=[$0], b=[$1], ts=[$2], m1=[$3])
+         +- LogicalTableScan(table=[[default_catalog, default_database, T, metadata=[m1]]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a, m1], where=[AND(>(m1, a), OR(<(a, 5), >(m1, 3)))])
++- TableSourceScan(table=[[default_catalog, default_database, T, project=[a, ts], metadata=[m1], watermark=[-(ts, 1000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic], filter=[>(a, 1)], metadataFilter=[>(m1, 0)]]], fields=[a, ts, m1])
 ]]>
     </Resource>
   </TestCase>

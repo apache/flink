@@ -32,11 +32,14 @@ import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonCreator;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonIgnore;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonInclude;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonProperty;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonTypeName;
 
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
+
+import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,12 +61,13 @@ public final class FilterPushDownSpec extends SourceAbilitySpecBase {
     public static final String FIELD_NAME_PREDICATES = "predicates";
 
     @JsonProperty(FIELD_NAME_PREDICATES)
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
     private final List<RexNode> predicates;
 
     /**
      * A flag which indicates all predicates are retained in the outer Filter operator.
      *
-     * <p>This flog is only used for optimization phase, and should not be serialized.
+     * <p>This flag is only used for optimization phase, and should not be serialized.
      */
     @JsonIgnore private final boolean allPredicatesRetained;
 
@@ -73,8 +77,9 @@ public final class FilterPushDownSpec extends SourceAbilitySpecBase {
     }
 
     @JsonCreator
-    public FilterPushDownSpec(@JsonProperty(FIELD_NAME_PREDICATES) List<RexNode> predicates) {
-        this(predicates, true);
+    public FilterPushDownSpec(
+            @Nullable @JsonProperty(FIELD_NAME_PREDICATES) List<RexNode> predicates) {
+        this(predicates == null ? List.of() : predicates, true);
     }
 
     @JsonIgnore
@@ -111,8 +116,9 @@ public final class FilterPushDownSpec extends SourceAbilitySpecBase {
     }
 
     /**
-     * Converts {@link RexNode} predicates to {@link ResolvedExpression}s using the given row type.
-     * Shared between physical and metadata filter push-down paths.
+     * Converts {@link RexNode} predicates to {@link ResolvedExpression}s, preserving 1:1 input
+     * order so callers can correlate by position. Shared between physical and metadata filter
+     * push-down paths.
      */
     static List<ResolvedExpression> resolvePredicates(
             List<RexNode> predicates,
@@ -137,9 +143,9 @@ public final class FilterPushDownSpec extends SourceAbilitySpecBase {
                                         throw new TableException(
                                                 String.format(
                                                         "%s can not be converted to Expression, please make sure %s can accept %s.",
-                                                        p.toString(),
+                                                        p,
                                                         tableSource.getClass().getSimpleName(),
-                                                        p.toString()));
+                                                        p));
                                     }
                                 })
                         .collect(Collectors.toList());
@@ -160,7 +166,15 @@ public final class FilterPushDownSpec extends SourceAbilitySpecBase {
                                             "SQL expression parsing is not supported at this location.");
                                 })
                         .build();
-        return resolver.resolve(filters);
+        List<ResolvedExpression> resolved = resolver.resolve(filters);
+        if (resolved.size() != predicates.size()) {
+            throw new TableException(
+                    String.format(
+                            "Internal error: ExpressionResolver returned %d resolved expressions "
+                                    + "for %d input predicates.",
+                            resolved.size(), predicates.size()));
+        }
+        return resolved;
     }
 
     @Override
@@ -182,7 +196,7 @@ public final class FilterPushDownSpec extends SourceAbilitySpecBase {
         return String.format(
                 "filter=[%s]",
                 expressionStrs.stream()
-                        .reduce((l, r) -> String.format("and(%s, %s)", l, r))
+                        .reduce((l, r) -> String.format("AND(%s, %s)", l, r))
                         .orElse(""));
     }
 

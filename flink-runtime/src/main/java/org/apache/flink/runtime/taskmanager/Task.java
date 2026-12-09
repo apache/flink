@@ -76,12 +76,10 @@ import org.apache.flink.runtime.memory.SharedResources;
 import org.apache.flink.runtime.metrics.groups.TaskMetricGroup;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 import org.apache.flink.runtime.operators.coordination.TaskNotRunningException;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.shuffle.ShuffleEnvironment;
 import org.apache.flink.runtime.shuffle.ShuffleIOOwnerContext;
 import org.apache.flink.runtime.state.TaskStateManager;
 import org.apache.flink.runtime.taskexecutor.GlobalAggregateManager;
-import org.apache.flink.runtime.taskexecutor.KvStateService;
 import org.apache.flink.runtime.taskexecutor.PartitionProducerStateChecker;
 import org.apache.flink.runtime.taskexecutor.slot.TaskSlotPayload;
 import org.apache.flink.types.Either;
@@ -230,6 +228,9 @@ public class Task
 
     private final ResultPartitionWriter[] partitionWriters;
 
+    /** Consumer parallelism of each partition in {@link #partitionWriters}, in the same order. */
+    private final int[] partitionConsumerParallelisms;
+
     private final IndexedInputGate[] inputGates;
 
     /** Connection to the task manager. */
@@ -254,9 +255,6 @@ public class Task
 
     /** The cache for user-defined files that the invokable requires. */
     private final FileCache fileCache;
-
-    /** The service for kvState registration of this task. */
-    private final KvStateService kvStateService;
 
     /** The registry of this task which enables live reporting of accumulators. */
     private final AccumulatorRegistry accumulatorRegistry;
@@ -330,7 +328,6 @@ public class Task
             SharedResources sharedResources,
             IOManager ioManager,
             ShuffleEnvironment<?, ?> shuffleEnvironment,
-            KvStateService kvStateService,
             BroadcastVariableManager bcVarManager,
             TaskEventDispatcher taskEventDispatcher,
             ExternalResourceInfoProvider externalResourceInfoProvider,
@@ -397,7 +394,6 @@ public class Task
 
         this.classLoaderHandle = Preconditions.checkNotNull(classLoaderHandle);
         this.fileCache = Preconditions.checkNotNull(fileCache);
-        this.kvStateService = Preconditions.checkNotNull(kvStateService);
         this.taskManagerConfig = Preconditions.checkNotNull(taskManagerConfig);
 
         this.metrics = metricGroup;
@@ -423,6 +419,10 @@ public class Task
                         .toArray(new ResultPartitionWriter[] {});
 
         this.partitionWriters = resultPartitionWriters;
+        this.partitionConsumerParallelisms =
+                resultPartitionDeploymentDescriptors.stream()
+                        .mapToInt(ResultPartitionDeploymentDescriptor::getConsumerParallelism)
+                        .toArray();
 
         // consumed intermediate result partitions
         final IndexedInputGate[] gates =
@@ -705,9 +705,6 @@ public class Task
             //  call the user code initialization methods
             // ----------------------------------------------------------------
 
-            TaskKvStateRegistry kvStateRegistry =
-                    kvStateService.createKvStateTaskRegistry(jobId, getJobVertexId());
-
             Environment env =
                     new RuntimeEnvironment(
                             jobId,
@@ -727,10 +724,10 @@ public class Task
                             taskStateManager,
                             aggregateManager,
                             accumulatorRegistry,
-                            kvStateRegistry,
                             inputSplitProvider,
                             distributedCacheEntries,
                             partitionWriters,
+                            partitionConsumerParallelisms,
                             inputGates,
                             taskEventDispatcher,
                             checkpointResponder,
@@ -1879,20 +1876,23 @@ public class Task
         }
     }
 
-    public static void logTaskThreadStackTrace(
-            Thread thread, String taskName, long timeoutMs, String action) {
+    public static StringBuilder getTaskThreadStackTrace(Thread thread) {
         StackTraceElement[] stack = thread.getStackTrace();
         StringBuilder stackTraceStr = new StringBuilder();
         for (StackTraceElement e : stack) {
             stackTraceStr.append(e).append('\n');
         }
+        return stackTraceStr;
+    }
 
+    public static void logTaskThreadStackTrace(
+            Thread thread, String taskName, long timeoutMs, String action) {
         LOG.warn(
                 "Task '{}' did not react to cancelling signal - {}; it is stuck for {} seconds in method:\n {}",
                 taskName,
                 action,
                 timeoutMs / 1000,
-                stackTraceStr);
+                getTaskThreadStackTrace(thread));
     }
 
     /** Various operation of notify checkpoint. */

@@ -1,0 +1,86 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: MAKE_VALID_UTF8
+summary: Returns the text that a binary string encodes in UTF-8, with each invalid sequence replaced by `�`.
+
+syntax:
+  sql: MAKE_VALID_UTF8(binary_str)
+  java: $("binaryStr").makeValidUtf8()
+  python: col("binary_str").make_valid_utf8
+
+arguments:
+  - name: binary_str
+    type: A binary string
+    required: true
+    description: The bytes to decode.
+
+returns:
+  description: The text that `binary_str` encodes in UTF-8, with each invalid sequence replaced by the replacement character `�`, U+FFFD. Well-formed UTF-8 comes back unchanged.
+  nulls: Returns NULL if `binary_str` is NULL.
+  type: "`STRING`, NOT NULL if `binary_str` is NOT NULL."
+
+notes:
+  - Unlike a cast to a string, which fails the job on bytes that aren't valid UTF-8, MAKE_VALID_UTF8 doesn't fail on any content.
+
+see_also:
+  - {name: IS_VALID_UTF8, ref: string-and-binary/is-valid-utf8}
+  - {name: DECODE, ref: string-and-binary/decode}
+  - {name: CAST, ref: cast/cast}
+
+examples:
+  - title: Repair bytes
+    description: The byte `x'80'` can't start a sequence, so it becomes `�`. A NULL binary string returns NULL.
+    sql: |
+      SELECT b, MAKE_VALID_UTF8(b) AS `MAKE_VALID_UTF8(b)`
+      FROM (VALUES (x'48656C6C6F'), (x'C3A9'), (x'4142804344'), (CAST(NULL AS BYTES))) AS t(b);
+    result: |
+      | b             | MAKE_VALID_UTF8(b) |
+      |---------------|--------------------|
+      | x'48656c6c6f' | Hello              |
+      | x'c3a9'       | é                  |
+      | x'4142804344' | AB�CD              |
+      | NULL          | NULL               |
+
+  - title: The number of replacement characters
+    description: The truncated sequence gives one `�`, the two stray bytes and the overlong encoding give two each.
+    sql: |
+      SELECT b,
+        MAKE_VALID_UTF8(b) AS `MAKE_VALID_UTF8(b)`,
+        CHAR_LENGTH(MAKE_VALID_UTF8(b)) AS `CHAR_LENGTH(MAKE_VALID_UTF8(b))`
+      FROM (VALUES (x'E282'), (x'8080'), (x'C0AF')) AS t(b);
+    result: |
+      | b       | MAKE_VALID_UTF8(b) | CHAR_LENGTH(MAKE_VALID_UTF8(b)) |
+      |---------|--------------------|---------------------------------|
+      | x'e282' | �                  | 1                               |
+      | x'8080' | ��                 | 2                               |
+      | x'c0af' | ��                 | 2                               |
+
+  - title: Compared with DECODE and TRY_CAST
+    description: DECODE with `'UTF-8'` returns the same text. TRY_CAST returns NULL for bytes that aren't valid UTF-8.
+    sql: |
+      SELECT b,
+        MAKE_VALID_UTF8(b) AS `MAKE_VALID_UTF8(b)`,
+        DECODE(b, 'UTF-8') AS `DECODE(b, 'UTF-8')`,
+        TRY_CAST(b AS STRING) AS `TRY_CAST(b AS STRING)`
+      FROM (VALUES (x'48656C6C6F'), (x'48FF6C6F')) AS t(b);
+    result: |
+      | b             | MAKE_VALID_UTF8(b) | DECODE(b, 'UTF-8') | TRY_CAST(b AS STRING) |
+      |---------------|--------------------|--------------------|-----------------------|
+      | x'48656c6c6f' | Hello              | Hello              | Hello                 |
+      | x'48ff6c6f'   | H�lo               | H�lo               | NULL                  |

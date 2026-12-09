@@ -20,7 +20,6 @@ package org.apache.flink.table.planner.plan.rules.logical;
 
 import org.apache.flink.table.connector.source.abilities.SupportsFilterPushDown;
 import org.apache.flink.table.connector.source.abilities.SupportsReadingMetadata;
-import org.apache.flink.table.connector.source.abilities.SupportsReadingMetadata.MetadataFilterResult;
 import org.apache.flink.table.planner.plan.schema.TableSourceTable;
 import org.apache.flink.table.planner.plan.utils.FlinkRexUtil;
 
@@ -29,9 +28,6 @@ import org.apache.calcite.rel.core.Filter;
 import org.apache.calcite.rel.logical.LogicalTableScan;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.tools.RelBuilder;
-
-import java.util.ArrayList;
-import java.util.List;
 
 import scala.Tuple2;
 
@@ -95,74 +91,25 @@ public class PushFilterIntoTableSourceScanRule extends PushFilterIntoSourceScanR
             return;
         }
 
-        boolean supportsPhysicalFilter = canPushdownFilter(tableSourceTable);
-        boolean supportsMetadataFilter = canPushdownMetadataFilter(tableSourceTable);
-        int physicalColumnCount = getPhysicalColumnCount(tableSourceTable);
-
-        // Classify predicates: only separate metadata predicates when the source
-        // actually supports metadata filter push-down. Otherwise, all predicates
-        // go through the physical path to preserve the FilterPushDownSpec guard
-        // that prevents rule re-firing and maintains scan reuse invariants.
-        List<RexNode> physicalPredicates = new ArrayList<>();
-        List<RexNode> metadataPredicates = new ArrayList<>();
-        for (RexNode predicate : convertiblePredicates) {
-            if (supportsMetadataFilter
-                    && referencesOnlyMetadataColumns(predicate, physicalColumnCount)) {
-                metadataPredicates.add(predicate);
-            } else {
-                physicalPredicates.add(predicate);
-            }
-        }
-
-        List<RexNode> allRemainingRexNodes = new ArrayList<>();
-        TableSourceTable currentTable = tableSourceTable;
-
-        if (!physicalPredicates.isEmpty() && supportsPhysicalFilter) {
-            Tuple2<SupportsFilterPushDown.Result, TableSourceTable> physicalResult =
-                    resolveFiltersAndCreateTableSourceTable(
-                            physicalPredicates.toArray(new RexNode[0]),
-                            currentTable,
-                            scan,
-                            relBuilder);
-            currentTable = physicalResult._2;
-            List<RexNode> physicalRemaining =
-                    convertExpressionToRexNode(physicalResult._1.getRemainingFilters(), relBuilder);
-            allRemainingRexNodes.addAll(physicalRemaining);
-        } else {
-            allRemainingRexNodes.addAll(physicalPredicates);
-        }
-
-        if (!metadataPredicates.isEmpty()) {
-            Tuple2<MetadataFilterResult, TableSourceTable> metadataResult =
-                    resolveMetadataFiltersAndCreateTableSourceTable(
-                            metadataPredicates.toArray(new RexNode[0]),
-                            currentTable,
-                            scan,
-                            relBuilder);
-            currentTable = metadataResult._2;
-            // Remaining (rejected) metadata predicates stay as a LogicalFilter above
-            // the scan so they are still evaluated at runtime. We use the original
-            // RexNodes (suffix) because the remaining ResolvedExpressions use metadata
-            // key names, not SQL aliases needed by the Filter's row type. The
-            // validation in resolveMetadataFiltersAndCreateTableSourceTable ensures
-            // the partition invariant (accepted prefix + remaining suffix = input).
-            int acceptedCount = metadataResult._1.getAcceptedFilters().size();
-            for (int i = acceptedCount; i < metadataPredicates.size(); i++) {
-                allRemainingRexNodes.add(metadataPredicates.get(i));
-            }
-        }
-
-        for (RexNode unconverted : unconvertedPredicates) {
-            allRemainingRexNodes.add(unconverted);
+        FilterPushDownResult pushDownResult =
+                classifyAndPushFilters(
+                        convertiblePredicates,
+                        unconvertedPredicates,
+                        tableSourceTable,
+                        scan,
+                        relBuilder);
+        if (pushDownResult == null) {
+            return;
         }
 
         LogicalTableScan newScan =
-                LogicalTableScan.create(scan.getCluster(), currentTable, scan.getHints());
+                LogicalTableScan.create(
+                        scan.getCluster(), pushDownResult.newTableSourceTable, scan.getHints());
 
-        if (allRemainingRexNodes.isEmpty()) {
+        if (pushDownResult.remainingRexNodes.isEmpty()) {
             call.transformTo(newScan);
         } else {
-            RexNode remainingCondition = relBuilder.and(allRemainingRexNodes);
+            RexNode remainingCondition = relBuilder.and(pushDownResult.remainingRexNodes);
             RexNode simplifiedRemainingCondition =
                     FlinkRexUtil.simplify(
                             relBuilder.getRexBuilder(),

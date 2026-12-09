@@ -158,6 +158,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -307,6 +308,16 @@ public final class TestValuesTableFactory
     public static void registerLocalRawResultsObserver(
             String tableName, BiConsumer<Integer, List<Row>> observer) {
         TestValuesRuntimeFunctions.registerLocalRawResultsObserver(tableName, observer);
+    }
+
+    /**
+     * Returns a future that completes once source {@code tableName} has emitted at least {@code
+     * targetCount} rows (cumulative across all subtasks). Useful for triggering a savepoint at a
+     * controlled point when the operator under test produces no output yet. For now only wired for
+     * the watermark-push-down {@code NewSource} runtime used by restore tests.
+     */
+    public static CompletableFuture<Void> awaitSourceEmitted(String tableName, int targetCount) {
+        return TestValuesRuntimeFunctions.awaitSourceEmitted(tableName, targetCount);
     }
 
     public static List<Watermark> getWatermarkOutput(String tableName) {
@@ -716,7 +727,9 @@ public final class TestValuesTableFactory
                                     partitions,
                                     readableMetadata,
                                     null,
-                                    enableAggregatePushDown);
+                                    enableAggregatePushDown,
+                                    sleepAfterElements,
+                                    sleepTimeMillis);
                     source.setEnableMetadataFilterPushDown(enableMetadataFilterPushDown);
                     return source;
                 } else {
@@ -1277,22 +1290,21 @@ public final class TestValuesTableFactory
             return Result.of(acceptedFilters, remainingFilters);
         }
 
-        private Function<String, Comparable<?>> getValueGetter(Row row) {
+        private Function<String, Object> getValueGetter(Row row) {
             final List<String> fieldNames = DataTypeUtils.flattenToNames(producedDataType);
             return fieldName -> {
                 int idx = fieldNames.indexOf(fieldName);
-                return (Comparable<?>) row.getField(idx);
+                return row.getField(idx);
             };
         }
 
-        private Function<int[], Comparable<?>> getNestedValueGetter(Row row) {
+        private Function<int[], Object> getNestedValueGetter(Row row) {
             return fieldIndices -> {
                 Object current = row;
                 for (int i = 0; i < fieldIndices.length - 1; i++) {
                     current = ((Row) current).getField(fieldIndices[i]);
                 }
-                return (Comparable<?>)
-                        ((Row) current).getField(fieldIndices[fieldIndices.length - 1]);
+                return ((Row) current).getField(fieldIndices[fieldIndices.length - 1]);
             };
         }
 
@@ -1501,6 +1513,9 @@ public final class TestValuesTableFactory
             for (int i = 0; i < projectedPhysicalFields.length; i++) {
                 Object field = row;
                 for (int dim : projectedPhysicalFields[i]) {
+                    if (field == null) {
+                        break;
+                    }
                     field = ((Row) field).getField(dim);
                 }
                 newValues[i] = field;
@@ -1750,6 +1765,8 @@ public final class TestValuesTableFactory
             extends TestValuesScanTableSource
             implements SupportsWatermarkPushDown, SupportsSourceWatermark {
         private final String tableName;
+        private final int sleepAfterElements;
+        private final long sleepTimeMillis;
 
         private WatermarkStrategy<RowData> watermarkStrategy = WatermarkStrategy.noWatermarks();
 
@@ -1771,7 +1788,9 @@ public final class TestValuesTableFactory
                 List<Map<String, String>> allPartitions,
                 Map<String, DataType> readableMetadata,
                 @Nullable int[] projectedMetadataFields,
-                boolean enableAggregatePushDown) {
+                boolean enableAggregatePushDown,
+                int sleepAfterElements,
+                long sleepTimeMillis) {
             super(
                     producedDataType,
                     changelogMode,
@@ -1792,6 +1811,8 @@ public final class TestValuesTableFactory
                     projectedMetadataFields,
                     enableAggregatePushDown);
             this.tableName = tableName;
+            this.sleepAfterElements = sleepAfterElements;
+            this.sleepTimeMillis = sleepTimeMillis;
         }
 
         @Override
@@ -1817,7 +1838,13 @@ public final class TestValuesTableFactory
             try {
                 return SourceFunctionProvider.of(
                         new TestValuesRuntimeFunctions.FromElementSourceFunctionWithWatermark(
-                                tableName, serializer, values, watermarkStrategy, terminating),
+                                tableName,
+                                serializer,
+                                values,
+                                watermarkStrategy,
+                                terminating,
+                                sleepAfterElements,
+                                sleepTimeMillis),
                         false);
             } catch (IOException e) {
                 throw new TableException("Fail to init source function", e);
@@ -1845,8 +1872,11 @@ public final class TestValuesTableFactory
                             allPartitions,
                             readableMetadata,
                             projectedMetadataFields,
-                            enableAggregatePushDown);
+                            enableAggregatePushDown,
+                            sleepAfterElements,
+                            sleepTimeMillis);
             newSource.watermarkStrategy = watermarkStrategy;
+            newSource.setEnableMetadataFilterPushDown(enableMetadataFilterPushDown);
             return newSource;
         }
     }

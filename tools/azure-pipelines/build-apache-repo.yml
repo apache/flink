@@ -39,7 +39,10 @@ resources:
   # Container with SSL to have the same environment everywhere.
   # see https://github.com/apache/flink-connector-shared-utils/tree/ci_utils
   - container: flink-build-container
-    image: chesnay/flink-ci:java_8_11_17_21_maven_386_jammy
+    image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v3
+    # the testcontainers based tests need the host Docker daemon, which the agent does
+    # not map into job containers by default
+    mapDockerSocket: true
 
 variables:
   MAVEN_CACHE_FOLDER: $(Pipeline.Workspace)/.m2/repository
@@ -68,16 +71,17 @@ stages:
           test_pool_definition:
             name: Default
           e2e_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          environment: PROFILE="-Dflink.hadoop.version=2.10.2 -Djdk17 -Pjava17-target"
+            vmImage: 'ubuntu-26.04'
+          environment: PROFILE="-Djdk17 -Pjava17-target"
           run_end_to_end: false
           container: flink-build-container
           jdk: 17
       - job: docs_404_check # run on a MSFT provided machine
         pool:
-          vmImage: 'ubuntu-24.04'
+          vmImage: 'ubuntu-26.04'
         steps:
           # Skip docs check if this is a pull request that doesn't contain a documentation change
+          - template: checkout-single-branch.yml
           - task: GoTool@0
             inputs:
               version: '1.18.1'
@@ -110,34 +114,12 @@ stages:
           jdk: 11
       - template: jobs-template.yml
         parameters:
-          stage_name: cron_azure
-          test_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          e2e_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          environment: PROFILE="-Dflink.hadoop.version=2.10.2 -Djdk17 -Pjava17-target"
-          run_end_to_end: true
-          container: flink-build-container
-          jdk: 17
-      - template: jobs-template.yml
-        parameters:
-          stage_name: cron_hadoop313
-          test_pool_definition:
-            name: Default
-          e2e_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          environment: PROFILE="-Dflink.hadoop.version=3.2.3 -Phadoop3-tests,hive3 -Djdk17 -Pjava17-target"
-          run_end_to_end: true
-          container: flink-build-container
-          jdk: 17
-      - template: jobs-template.yml
-        parameters:
           stage_name: cron_jdk11
           test_pool_definition:
             name: Default
           e2e_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          environment: PROFILE="-Dflink.hadoop.version=2.10.2 -Djdk11 -Pjava11-target"
+            vmImage: 'ubuntu-26.04'
+          environment: PROFILE="-Djdk11 -Pjava11-target"
           run_end_to_end: true
           container: flink-build-container
           jdk: 11
@@ -147,8 +129,8 @@ stages:
           test_pool_definition:
             name: Default
           e2e_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          environment: PROFILE="-Dflink.hadoop.version=2.10.2 -Djdk21 -Pjava21-target"
+            vmImage: 'ubuntu-26.04'
+          environment: PROFILE="-Djdk21 -Pjava21-target"
           run_end_to_end: true
           container: flink-build-container
           jdk: 21
@@ -158,15 +140,16 @@ stages:
           test_pool_definition:
             name: Default
           e2e_pool_definition:
-            vmImage: 'ubuntu-24.04'
-          environment: PROFILE="-Dflink.hadoop.version=2.10.2 -Penable-adaptive-scheduler -Djdk17 -Pjava17-target"
+            vmImage: 'ubuntu-26.04'
+          environment: PROFILE="-Penable-adaptive-scheduler -Djdk17 -Pjava17-target"
           run_end_to_end: true
           container: flink-build-container
           jdk: 17
       - job: docs_404_check # run on a MSFT provided machine
         pool:
-          vmImage: 'ubuntu-24.04'
+          vmImage: 'ubuntu-26.04'
         steps:
+          - template: checkout-single-branch.yml
           - task: GoTool@0
             inputs:
               version: '1.18.1'
@@ -174,5 +157,5 @@ stages:
       - template: build-python-wheels.yml
         parameters:
           stage_name: cron_python_wheels
-          environment: PROFILE="-Dflink.hadoop.version=2.10.2 -Djdk17 -Pjava17-target"
+          environment: PROFILE="-Djdk17 -Pjava17-target"
           container: flink-build-container
