@@ -169,6 +169,8 @@ class PekkoUtils {
                 .add("          parallelism-factor = " + parallelismFactor)
                 .add("          parallelism-min = " + minNumThreads)
                 .add("          parallelism-max = " + maxNumThreads)
+                // avoids ForkJoinPool starvation on JDK 25+ (JDK-8360593), see
+                // https://github.com/apache/pekko/blob/v1.7.1/actor/src/main/resources/reference.conf#L497-L507
                 .add("          minimum-runnable = -1")
                 .add("      }")
                 .add("    }")
@@ -405,6 +407,8 @@ class PekkoUtils {
                 .add("          parallelism-factor = " + parallelismFactor)
                 .add("          parallelism-min = " + minNumThreads)
                 .add("          parallelism-max = " + maxNumThreads)
+                // avoids ForkJoinPool starvation on JDK 25+ (JDK-8360593), see
+                // https://github.com/apache/pekko/blob/v1.7.1/actor/src/main/resources/reference.conf#L497-L507
                 .add("          minimum-runnable = -1")
                 .add("      }")
                 .add("    }")
