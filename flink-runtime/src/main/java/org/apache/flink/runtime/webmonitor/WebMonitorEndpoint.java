@@ -87,6 +87,7 @@ import org.apache.flink.runtime.rest.handler.job.checkpoints.CheckpointStatsCach
 import org.apache.flink.runtime.rest.handler.job.checkpoints.CheckpointingStatisticsHandler;
 import org.apache.flink.runtime.rest.handler.job.checkpoints.TaskCheckpointStatisticDetailsHandler;
 import org.apache.flink.runtime.rest.handler.job.coordination.ClientCoordinationHandler;
+import org.apache.flink.runtime.rest.handler.job.coordination.ExternalCoordinationHandler;
 import org.apache.flink.runtime.rest.handler.job.metrics.AggregatingJobsMetricsHandler;
 import org.apache.flink.runtime.rest.handler.job.metrics.AggregatingSubtasksMetricsHandler;
 import org.apache.flink.runtime.rest.handler.job.metrics.AggregatingTaskManagersMetricsHandler;
@@ -168,6 +169,7 @@ import org.apache.flink.runtime.rest.messages.job.SubtaskCurrentAttemptDetailsHe
 import org.apache.flink.runtime.rest.messages.job.SubtaskExecutionAttemptAccumulatorsHeaders;
 import org.apache.flink.runtime.rest.messages.job.SubtaskExecutionAttemptDetailsHeaders;
 import org.apache.flink.runtime.rest.messages.job.coordination.ClientCoordinationHeaders;
+import org.apache.flink.runtime.rest.messages.job.coordination.ExternalCoordinationHeaders;
 import org.apache.flink.runtime.rest.messages.job.rescales.JobRescaleConfigHeaders;
 import org.apache.flink.runtime.rest.messages.job.rescales.JobRescaleDetailsHeaders;
 import org.apache.flink.runtime.rest.messages.job.rescales.JobRescalesHistoryHeaders;
@@ -777,6 +779,9 @@ public class WebMonitorEndpoint<T extends RestfulGateway> extends RestServerEndp
                         responseHeaders,
                         ClientCoordinationHeaders.getInstance());
 
+        final ExternalCoordinationHandler externalCoordinationHandler =
+                new ExternalCoordinationHandler(leaderRetriever, timeout, responseHeaders);
+
         final ShutdownHandler shutdownHandler =
                 new ShutdownHandler(
                         leaderRetriever, timeout, responseHeaders, ShutdownHeaders.getInstance());
@@ -986,6 +991,8 @@ public class WebMonitorEndpoint<T extends RestfulGateway> extends RestServerEndp
         handlers.add(
                 Tuple2.of(
                         clientCoordinationHandler.getMessageHeaders(), clientCoordinationHandler));
+        handlers.add(
+                Tuple2.of(ExternalCoordinationHeaders.getInstance(), externalCoordinationHandler));
 
         // TODO: Remove once the Yarn proxy can forward all REST verbs
         handlers.add(
