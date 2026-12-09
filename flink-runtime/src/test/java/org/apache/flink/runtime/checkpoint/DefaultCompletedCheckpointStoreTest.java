@@ -294,7 +294,8 @@ class DefaultCompletedCheckpointStoreTest {
                         () ->
                                 completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
                                         ckp, new CheckpointsCleaner(), () -> {}))
-                .isInstanceOf(PossibleInconsistentStateException.class);
+                .isInstanceOf(CheckpointNotPersistedException.class)
+                .hasCauseInstanceOf(PossibleInconsistentStateException.class);
         assertThat(completedCheckpointStore.getAllCheckpoints())
                 .extracting(CompletedCheckpoint::getCheckpointID)
                 .containsExactly(1L);

@@ -130,6 +130,8 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
      * @throws PossibleInconsistentStateException if adding the checkpoint failed and leaving the
      *     system in a possibly inconsistent state, i.e. it's uncertain whether the checkpoint
      *     metadata was fully written to the underlying systems or not.
+     * @throws CheckpointNotPersistedException if adding the checkpoint reported an unknown outcome
+     *     and the checkpoint is not in the underlying systems.
      */
     @Override
     public CompletedCheckpoint addCheckpointAndSubsumeOldestOne(
@@ -151,9 +153,15 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
             if (!persisted.isPresent()) {
                 // still unknown: nothing older may be restored before this is resolved
                 checkpointsWithUnknownOutcome.put(checkpoint.getCheckpointID(), checkpoint);
-            }
-            if (!persisted.orElse(false)) {
                 throw unknownOutcome;
+            }
+            if (!persisted.get()) {
+                throw new CheckpointNotPersistedException(
+                        String.format(
+                                "The write of checkpoint %d to the state handle store reported an"
+                                        + " unknown outcome, and the entry %s does not exist.",
+                                checkpoint.getCheckpointID(), path),
+                        unknownOutcome);
             }
             LOG.info(
                     "The write of checkpoint {} to the state handle store reported an unknown"

@@ -193,21 +193,39 @@ class CheckpointCoordinatorFailureTest {
 
     @Test
     void testCleanupForGenericFailure() throws Exception {
-        testStoringFailureHandling(new FlinkRuntimeException("Expected exception"), 1);
+        testStoringFailureHandling(new FlinkRuntimeException("Expected exception"), 1, true);
     }
 
     @Test
     void testCleanupOmissionForPossibleInconsistentStateException() throws Exception {
-        testStoringFailureHandling(new PossibleInconsistentStateException(), 0);
+        testStoringFailureHandling(new PossibleInconsistentStateException(), 0, false);
     }
 
-    private void testStoringFailureHandling(Exception failure, int expectedCleanupCalls)
-            throws Exception {
+    /** The store found that a write with an unknown outcome did not write the checkpoint. */
+    @Test
+    void testCleanupForCheckpointNotPersistedException() throws Exception {
+        testStoringFailureHandling(
+                new CheckpointNotPersistedException(
+                        "Expected exception", new PossibleInconsistentStateException()),
+                1,
+                true);
+    }
+
+    /**
+     * @param expectAbort whether the tasks are told that the checkpoint was aborted. They are not
+     *     while it is unknown whether the checkpoint was stored, because it can still be restored.
+     */
+    private void testStoringFailureHandling(
+            Exception failure, int expectedCleanupCalls, boolean expectAbort) throws Exception {
         final JobVertexID jobVertexID1 = new JobVertexID();
+
+        final CheckpointCoordinatorTestingUtils.CheckpointRecorderTaskManagerGateway gateway =
+                new CheckpointCoordinatorTestingUtils.CheckpointRecorderTaskManagerGateway();
 
         final ExecutionGraph graph =
                 new CheckpointCoordinatorTestingUtils.CheckpointExecutionGraphBuilder()
                         .addJobVertex(jobVertexID1)
+                        .setTaskManagerGateway(gateway)
                         .build(EXECUTOR_RESOURCE.getExecutor());
 
         final ExecutionVertex vertex = graph.getJobVertex(jobVertexID1).getTaskVertices()[0];
@@ -286,6 +304,14 @@ class CheckpointCoordinatorFailureTest {
         assertStatsMetrics(vertex.getJobvertexId(), 0, expectedReportedMetrics, actualStats);
 
         assertThat(cleanupCallCount.get()).isEqualTo(expectedCleanupCalls);
+
+        manuallyTriggeredScheduledExecutor.triggerAll();
+        assertThat(gateway.getNotifiedAbortedCheckpoints(attemptId))
+                .extracting(checkpoint -> checkpoint.checkpointId)
+                .isEqualTo(
+                        expectAbort
+                                ? Collections.singletonList(checkpointIDCounter.getLast())
+                                : Collections.emptyList());
     }
 
     private static final class FailingCompletedCheckpointStore
