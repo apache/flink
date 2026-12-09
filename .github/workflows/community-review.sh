@@ -253,7 +253,7 @@ process_backport_title() {
   local title="${4?missing title}"
   local body="${5?missing description}"
   local version="${target_branch#release-}"
-  local backport='(^|[^[:alnum:]])(backport|bp|cherry-?pick)'
+  local backport='(^|[^[:alnum:]])(backport|bp|cherry[- ]?pick)'
   # #123, .../pull/123 or a commit hash
   local reference='(^|[[:space:](])#[0-9]+|/pull/[0-9]+|(^|[^[:alnum:]])[0-9a-f]{7,40}($|[^[:alnum:]])'
 
