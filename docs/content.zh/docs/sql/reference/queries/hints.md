@@ -84,6 +84,8 @@ insert into kafka_table1 /*+ OPTIONS('sink.partitioner'='round-robin') */ select
 查询提示（`Query Hints`）用于为优化器修改执行计划提供建议，该修改只能在当前查询提示所在的查询块中生效（`Query block`, [什么是查询块](#什么是查询块)）。
 目前，Flink 查询提示只支持联接提示（`Join Hints`）。
 
+启用联接重排序（[table.optimizer.join-reorder-enabled]({{< ref "docs/dev/table/config" >}}#table-optimizer-join-reorder-enabled)）时，带有查询提示的联接不会被重排序。它保持查询中写明的顺序，因此提示会生效。查询中的其他联接仍可以被重排序。当前执行模式忽略的提示（例如流模式下的 `BROADCAST`）也是如此。如果希望优化器重排序该联接，请移除它的提示。
+
 ### 语法
 Flink 中的查询提示语法与 Apache Calcite 的语法一致：
 ```sql

@@ -21,6 +21,7 @@ package org.apache.flink.table.planner.plan.hints.stream;
 import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.api.config.OptimizerConfigOptions;
 import org.apache.flink.table.planner.utils.PlanKind;
 import org.apache.flink.table.planner.utils.StreamTableTestUtil;
 import org.apache.flink.table.planner.utils.TableTestBase;
@@ -62,6 +63,15 @@ class StateTtlHintTest extends TableTestBase {
                         "CREATE TABLE T3 (\n"
                                 + "  a3 BIGINT,\n"
                                 + "  b3 VARCHAR\n"
+                                + ") WITH (\n"
+                                + " 'connector' = 'values'\n"
+                                + ")");
+
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE T4 (\n"
+                                + "  a4 BIGINT,\n"
+                                + "  b4 VARCHAR\n"
                                 + ") WITH (\n"
                                 + " 'connector' = 'values'\n"
                                 + ")");
@@ -118,6 +128,19 @@ class StateTtlHintTest extends TableTestBase {
     void testJoinStateTtlHintWithCascadeJoin() {
         String sql =
                 "select /*+ STATE_TTL('T2' = '2d', 'T3' = '3d', 'T1' = '1d') */* from T1, T2, T3 where T1.a1 = T2.a2 and T2.b2 = T3.b3";
+        verify(sql);
+    }
+
+    @Test
+    void testJoinStateTtlHintWithJoinReorder() {
+        util.tableEnv()
+                .getConfig()
+                .set(OptimizerConfigOptions.TABLE_OPTIMIZER_JOIN_REORDER_ENABLED, true);
+        // T4 has no join condition with T1 or T2, so reordering above the hinted join must avoid
+        // joining T4 next.
+        String sql =
+                "select /*+ STATE_TTL('T2' = '2d') */* from T1, T2, T4, T3"
+                        + " where T1.a1 = T2.a2 and T2.b2 = T3.b3 and T3.a3 = T4.a4";
         verify(sql);
     }
 
