@@ -313,6 +313,19 @@ DataStream<KeyedState> firstKeys = savepoint.readKeyedState(
     new UpToKeyFilter(100));
 ```
 
+#### 托管内存 Managed memory
+
+当状态后端使用托管内存（例如 RocksDB）时，读取和写入 keyed state 会与同一作业中的其他算子共享 task slot 的托管内存。一个 slot 中的所有 RocksDB 实例共用同一块托管内存，读取和写入如何获得其中的一部分，取决于作业自身的状态保存在哪里：
+
+- 在流作业中，如果作业自身的状态后端是同一类型（例如 RocksDB），读取会与作业的 keyed state 共用这块内存。这块内存的大小由 [`taskmanager.memory.managed.consumer-weights`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-managed-consumer-weights) 中 `STATE_BACKEND` 的权重决定。
+- 否则（例如在批作业中），读取和写入会以固定的权重 `128mb` 获得属于自己的一部分，与批作业中排序或哈希算子的默认权重相同。与其他使用托管内存的算子的权重一样，它只是一个提示：它决定读取或写入相对于其他算子可以获得 slot 中多大比例的托管内存，而不是实际使用的内存大小。
+
+读取和写入在创建时做出这一决定，因此请在创建它们之前设置作业的执行模式和状态后端，否则它们可能会因为没有分配到托管内存而报错失败。在 `AUTOMATIC` 执行模式下，它们会获得属于自己的一部分。
+
+读取和写入 operator state 或 broadcast state 不需要托管内存，使用不需要托管内存的状态后端（例如 `hashmap`）时也不需要。如果 slot 中没有其他算子使用托管内存，则读取或写入会获得全部托管内存。
+
+**注意：** 即使 RocksDB 被配置为不使用托管内存（`state.backend.rocksdb.memory.managed: false` 或 `state.backend.rocksdb.memory.fixed-per-slot`），它仍会报告自己使用托管内存。这种情况下，slot 中会为读取或写入规划一部分托管内存，但这部分内存始终不会被使用。
+
 ### 窗口状态 Window State
 
 State Processor API 支持读取[窗口算子]({{< ref "docs/dev/datastream/operators/windows" >}})的状态，当读取窗口状态时，需要指定算子 id，窗口分配器和聚合类型。
