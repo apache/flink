@@ -120,7 +120,7 @@ public abstract class AbstractHistoryServerHandler<Entry>
         this.archiveFetcher = archiveFetcher;
         this.applicationArchiveFetcher = applicationArchiveFetcher;
         this.rootPath = checkNotNull(rootPath).getCanonicalFile();
-        this.webUiDir = new File(this.rootPath, WEB_UI_DIR);
+        this.webUIDir = new File(this.rootPath, WEB_UI_DIR);
     }
 
     // -------------------------------------------------------------------------
