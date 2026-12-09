@@ -25,7 +25,6 @@ import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.table.types.logical.utils.LogicalTypeUtils;
 import org.apache.flink.util.Preconditions;
 
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.node.ContainerNode;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.dataformat.csv.CsvMapper;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.dataformat.csv.CsvSchema;
@@ -38,15 +37,11 @@ public class PythonCsvUtils {
             CsvSchema schema, DataType dataType) {
         Preconditions.checkArgument(dataType.getLogicalType() instanceof RowType);
 
-        return new CsvReaderFormat<>(
+        return CsvFileFormatFactory.createCsvReaderFormat(
                 CsvMapper::new,
                 ignored -> schema,
-                JsonNode.class,
-                new CsvToRowDataConverters(false)
-                        .createRowConverter(
-                                LogicalTypeUtils.toRowType(dataType.getLogicalType()), true),
-                InternalTypeInfo.of(dataType.getLogicalType()),
-                false);
+                LogicalTypeUtils.toRowType(dataType.getLogicalType()),
+                InternalTypeInfo.of(dataType.getLogicalType()));
     }
 
     /**
