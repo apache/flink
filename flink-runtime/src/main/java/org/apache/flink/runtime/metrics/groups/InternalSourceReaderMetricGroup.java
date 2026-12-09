@@ -94,6 +94,11 @@ public class InternalSourceReaderMetricGroup extends ProxyMetricGroup<MetricGrou
     }
 
     @Override
+    public void setCurrentRateLimitGauge(Gauge<Double> currentRateLimitGauge) {
+        gauge(MetricNames.CURRENT_RATE_LIMIT_METRIC, currentRateLimitGauge);
+    }
+
+    @Override
     public OperatorIOMetricGroup getIOMetricGroup() {
         return operatorIOMetricGroup;
     }

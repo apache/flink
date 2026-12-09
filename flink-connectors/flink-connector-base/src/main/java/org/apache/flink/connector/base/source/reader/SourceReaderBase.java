@@ -19,7 +19,6 @@
 package org.apache.flink.connector.base.source.reader;
 
 import org.apache.flink.annotation.PublicEvolving;
-import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.eventtime.Watermark;
 import org.apache.flink.api.connector.source.ReaderOutput;
 import org.apache.flink.api.connector.source.SourceEvent;
@@ -124,12 +123,6 @@ public abstract class SourceReaderBase<E, T, SplitT extends SourceSplit, SplitSt
     private boolean warnedAboutStaticRateLimiter;
 
     /**
-     * Name of the gauge reporting the rate limit (records per second) currently applied to this
-     * subtask. Only registered when a rate limiter is configured; NaN if the rate is unknown.
-     */
-    @VisibleForTesting static final String CURRENT_RATE_LIMIT_METRIC = "currentRateLimit";
-
-    /**
      * The primary constructor for the source reader.
      *
      * <p>The reader will use a handover queue sized as configured via {@link
@@ -179,7 +172,7 @@ public abstract class SourceReaderBase<E, T, SplitT extends SourceSplit, SplitSt
                 "Rate limiting of SourceReader is {}",
                 rateLimitingEnabled ? "enabled" : "disabled");
         if (rateLimitingEnabled) {
-            context.metricGroup().gauge(CURRENT_RATE_LIMIT_METRIC, this::getTargetRate);
+            context.metricGroup().setCurrentRateLimitGauge(this::getTargetRate);
         }
         rateLimitPermissionFuture = CompletableFuture.completedFuture(null);
     }
