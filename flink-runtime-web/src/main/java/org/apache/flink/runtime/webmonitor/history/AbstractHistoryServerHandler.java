@@ -98,7 +98,7 @@ public abstract class AbstractHistoryServerHandler<Entry>
     protected final File rootPath;
 
     /** Directory under {@link #rootPath} in which classloader-fetched web UI assets are cached. */
-    protected final File webUiDir;
+    protected final File webUIDir;
 
     protected final ArchiveStorage<Entry> archiveStorage;
 
