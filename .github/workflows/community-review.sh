@@ -58,6 +58,8 @@ main() {
           edges {
             node {
               number
+              title
+              body
               isDraft
               baseRef {
                 name
@@ -162,7 +164,11 @@ process_each_pr() {
     # Add target branch as label 
     local target_branch=$(jq --argjson number "$pr_number" -r '.[] | select(.node.number==$number) | .node.baseRef.name' <<< "$pullRequests")  
     process_target_branch_label "$token" "$pr_number" "$target_branch"
-    
+
+    local title=$(jq --argjson number "$pr_number" -r '.[] | select(.node.number==$number) | .node.title' <<< "$pullRequests")
+    local body=$(jq --argjson number "$pr_number" -r '.[] | select(.node.number==$number) | .node.body' <<< "$pullRequests")
+    process_backport_title "$token" "$pr_number" "$target_branch" "$title" "$body"
+
     # Add review orientated labels
     local has_timeline_items=$(jq --argjson number "$pr_number" -r '.[] | select(.node.number==$number) | (.node.timelineItems.nodes | type != "array" or length > 0)' <<< "$pullRequests")
     # Only process reviews if there are timeline items
@@ -227,6 +233,35 @@ process_target_branch_label() {
       echo "$line">>$file_name
     fi
   fi
+}
+
+# =============================================================================
+# Prefixes the title of a PR against a release branch with [BP-<version>], if its description
+# says it's a backport and refers to the original PR or commit, unless the title already
+# mentions BP-<version> or Backport in any case.
+# Arguments:
+#   $1 - GitHub API token for authentication
+#   $2 - PR number
+#   $3 - Target branch name
+#   $4 - PR title
+#   $5 - PR description
+# =============================================================================
+process_backport_title() {
+  local token="${1?missing token}"
+  local pr_number="${2?missing pr number}"
+  local target_branch="${3?missing target branch}"
+  local title="${4?missing title}"
+  local body="${5?missing description}"
+  local version="${target_branch#release-}"
+  local backport='(^|[^[:alnum:]])(backport|bp|cherry[- ]?pick)'
+  # #123, .../pull/123 or a commit hash
+  local reference='(^|[[:space:](])#[0-9]+|/pull/[0-9]+|(^|[^[:alnum:]])[0-9a-f]{7,40}($|[^[:alnum:]])'
+
+  [[ "$target_branch" == release-* && ! "${title,,}" =~ bp-$version|backport ]] || return 0
+  [[ "${body,,}" =~ $backport && "${body,,}" =~ $reference ]] || return 0
+  GH_TOKEN="$token" gh api -X PATCH "repos/$REPO_OWNER/$REPO_NAME/pulls/$pr_number" \
+    -f title="[BP-$version]$title" > /dev/null || exit
+  printf "Set title of PR %s to [BP-%s]%s\n" "$pr_number" "$version" "$title"
 }
 
 # =============================================================================
