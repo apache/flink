@@ -189,7 +189,7 @@ public abstract class AbstractHistoryServerHandler<Entry>
 
             respondWithResource(ctx, routedRequest.getRequest(), requestPath, resource);
         } else {
-            File destFile = new File(webUiDir, requestPath);
+            File destFile = new File(webUIDir, requestPath);
             if (!destFile.exists()) {
                 // fall back to rootPath directly, e.g. for a request with an explicit
                 // ".json" extension that bypasses loadResource() above and targets a
