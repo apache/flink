@@ -156,27 +156,8 @@ class PekkoUtils {
 
     public static Config getForkJoinExecutorConfig(
             RpcSystem.ForkJoinExecutorConfiguration configuration) {
-        final double parallelismFactor = configuration.getParallelismFactor();
-        final int minNumThreads = configuration.getMinParallelism();
-        final int maxNumThreads = configuration.getMaxParallelism();
-
-        return new ConfigBuilder()
-                .add("pekko {")
-                .add("  actor {")
-                .add("    default-dispatcher {")
-                .add("      executor = fork-join-executor")
-                .add("      fork-join-executor {")
-                .add("          parallelism-factor = " + parallelismFactor)
-                .add("          parallelism-min = " + minNumThreads)
-                .add("          parallelism-max = " + maxNumThreads)
-                // avoids ForkJoinPool starvation on JDK 25+ (JDK-8360593), see
-                // https://github.com/apache/pekko/blob/v1.7.1/actor/src/main/resources/reference.conf#L497-L507
-                .add("          minimum-runnable = -1")
-                .add("      }")
-                .add("    }")
-                .add("  }")
-                .add("}")
-                .build();
+        return addForkJoinExecutorConfig(
+                new ConfigBuilder(), "pekko.actor.default-dispatcher", configuration);
     }
 
     /**
@@ -395,23 +376,23 @@ class PekkoUtils {
 
     private static Config addRemoteForkJoinExecutorConfig(
             ConfigBuilder builder, RpcSystem.ForkJoinExecutorConfiguration configuration) {
-        final double parallelismFactor = configuration.getParallelismFactor();
-        final int minNumThreads = configuration.getMinParallelism();
-        final int maxNumThreads = configuration.getMaxParallelism();
+        return addForkJoinExecutorConfig(
+                builder, "pekko.remote.default-remote-dispatcher", configuration);
+    }
 
-        return builder.add("pekko {")
-                .add("  remote {")
-                .add("    default-remote-dispatcher {")
-                .add("      executor = fork-join-executor")
-                .add("      fork-join-executor {")
-                .add("          parallelism-factor = " + parallelismFactor)
-                .add("          parallelism-min = " + minNumThreads)
-                .add("          parallelism-max = " + maxNumThreads)
+    private static Config addForkJoinExecutorConfig(
+            ConfigBuilder builder,
+            String dispatcherPath,
+            RpcSystem.ForkJoinExecutorConfiguration configuration) {
+        return builder.add(dispatcherPath + " {")
+                .add("  executor = fork-join-executor")
+                .add("  fork-join-executor {")
+                .add("    parallelism-factor = " + configuration.getParallelismFactor())
+                .add("    parallelism-min = " + configuration.getMinParallelism())
+                .add("    parallelism-max = " + configuration.getMaxParallelism())
                 // avoids ForkJoinPool starvation on JDK 25+ (JDK-8360593), see
                 // https://github.com/apache/pekko/blob/v1.7.1/actor/src/main/resources/reference.conf#L497-L507
-                .add("          minimum-runnable = -1")
-                .add("      }")
-                .add("    }")
+                .add("    minimum-runnable = -1")
                 .add("  }")
                 .add("}")
                 .build();
