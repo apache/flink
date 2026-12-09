@@ -202,12 +202,6 @@ public static class OverloadedProcedure implements Procedure {
 ```scala
 import org.apache.flink.table.annotation.DataTypeHint
 import org.apache.flink.table.annotation.InputGroup
-import org.apache.flink.table.functions.ScalarFunction
-import org.apache.flink.types.Row
-import scala.annotation.varargs
-
-import org.apache.flink.table.annotation.DataTypeHint
-import org.apache.flink.table.annotation.InputGroup
 import org.apache.flink.table.procedure.ProcedureContext
 import org.apache.flink.table.procedures.Procedure
 import org.apache.flink.types.Row
@@ -262,7 +256,7 @@ import org.apache.flink.types.Row;
 
 // 为存储过程类的所有 call 方法指定同一个返回类型
 @ProcedureHint(output = @DataTypeHint("ROW<s STRING, i INT>"))
-public static class OverloadedFunction implements Procedure {
+public static class HintedProcedure implements Procedure {
 
   public Row[] call(ProcedureContext context, int a, int b) {
     return new Row[] {Row.of("Sum", a + b)};
@@ -312,7 +306,7 @@ import scala.annotation.varargs
 
 // 为存储过程类的所有 call 方法指定同一个返回类型
 @ProcedureHint(output = new DataTypeHint("ROW<s STRING, i INT>"))
-class OverloadedFunction extends Procedure {
+class HintedProcedure extends Procedure {
 
   def call(context: ProcedureContext, a: Int, b: Int): Array[Row] = {
     Array(Row.of("Sum", Int.box(a + b)))
@@ -623,6 +617,8 @@ import java.util.Set;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.table.api.EnvironmentSettings;
+import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogDescriptor;
 import org.apache.flink.table.catalog.GenericInMemoryCatalog;
@@ -700,7 +696,7 @@ public static class CatalogWithBuiltInProcedureFactory implements CatalogFactory
   }
 }
 
-TableEnvironment tEnv = TableEnvironment.create(...);
+TableEnvironment tEnv = TableEnvironment.create(EnvironmentSettings.inStreamingMode());
 // 注册这个 Catalog
 tEnv.createCatalog(
     "my_catalog",

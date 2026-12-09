@@ -258,7 +258,7 @@ import org.apache.flink.types.Row;
 // procedure with overloaded call methods
 // but globally defined output type
 @ProcedureHint(output = @DataTypeHint("ROW<s STRING, i INT>"))
-public static class OverloadedFunction implements Procedure {
+public static class HintedProcedure implements Procedure {
 
   public Row[] call(ProcedureContext context, int a, int b) {
     return new Row[] {Row.of("Sum", a + b)};
@@ -311,7 +311,7 @@ import scala.annotation.varargs
 // procedure with overloaded call methods
 // but globally defined output type
 @ProcedureHint(output = new DataTypeHint("ROW<s STRING, i INT>"))
-class OverloadedFunction extends Procedure {
+class HintedProcedure extends Procedure {
 
   def call(context: ProcedureContext, a: Int, b: Int): Array[Row] = {
     Array(Row.of("Sum", Int.box(a + b)))
@@ -625,6 +625,8 @@ import java.util.Set;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.table.api.EnvironmentSettings;
+import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogDescriptor;
 import org.apache.flink.table.catalog.GenericInMemoryCatalog;
@@ -702,7 +704,7 @@ public static class CatalogWithBuiltInProcedureFactory implements CatalogFactory
   }
 }
 
-TableEnvironment tEnv = TableEnvironment.create(...);
+TableEnvironment tEnv = TableEnvironment.create(EnvironmentSettings.inStreamingMode());
 // register the catalog
 tEnv.createCatalog(
     "my_catalog",
