@@ -200,12 +200,15 @@ class CreateTableLikeTest {
                 createFlinkParser("CREATE TABLE t (\n" + "   a STRING\n" + ")\n" + "LIKE b ()");
         assertThatThrownBy(parser::parseStmt)
                 .isInstanceOf(SqlParseException.class)
-                .hasMessageStartingWith(
-                        "Encountered \")\" at line 4, column 9.\n"
-                                + "Was expecting one of:\n"
-                                + "    \"EXCLUDING\" ...\n"
-                                + "    \"INCLUDING\" ...\n"
-                                + "    \"OVERWRITING\" ...");
+                .satisfies(
+                        error ->
+                                assertThat(error.getMessage().replace("\r\n", "\n"))
+                                        .startsWith(
+                                                "Encountered \")\" at line 4, column 9.\n"
+                                                        + "Was expecting one of:\n"
+                                                        + "    \"EXCLUDING\" ...\n"
+                                                        + "    \"INCLUDING\" ...\n"
+                                                        + "    \"OVERWRITING\" ..."));
     }
 
     @Test
@@ -221,16 +224,19 @@ class CreateTableLikeTest {
 
         assertThatThrownBy(parser::parseStmt)
                 .isInstanceOf(SqlParseException.class)
-                .hasMessageStartingWith(
-                        "Encountered \"(\" at line 4, column 6.\n"
-                                + "Was expecting one of:\n"
-                                + "    <BRACKET_QUOTED_IDENTIFIER> ...\n"
-                                + "    <QUOTED_IDENTIFIER> ...\n"
-                                + "    <BACK_QUOTED_IDENTIFIER> ...\n"
-                                + "    <BIG_QUERY_BACK_QUOTED_IDENTIFIER> ...\n"
-                                + "    <HYPHENATED_IDENTIFIER> ...\n"
-                                + "    <IDENTIFIER> ...\n"
-                                + "    <UNICODE_QUOTED_IDENTIFIER> ...\n");
+                .satisfies(
+                        error ->
+                                assertThat(error.getMessage().replace("\r\n", "\n"))
+                                        .startsWith(
+                                                "Encountered \"(\" at line 4, column 6.\n"
+                                                        + "Was expecting one of:\n"
+                                                        + "    <BRACKET_QUOTED_IDENTIFIER> ...\n"
+                                                        + "    <QUOTED_IDENTIFIER> ...\n"
+                                                        + "    <BACK_QUOTED_IDENTIFIER> ...\n"
+                                                        + "    <BIG_QUERY_BACK_QUOTED_IDENTIFIER> ...\n"
+                                                        + "    <HYPHENATED_IDENTIFIER> ...\n"
+                                                        + "    <IDENTIFIER> ...\n"
+                                                        + "    <UNICODE_QUOTED_IDENTIFIER> ...\n"));
     }
 
     public static SqlTableLikeOption option(

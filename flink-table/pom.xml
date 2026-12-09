@@ -78,8 +78,21 @@ under the License.
 		</dependencies>
 	</dependencyManagement>
 
+	<repositories>
+		<repository>
+			<id>apache.snapshots</id>
+			<url>https://repository.apache.org/content/repositories/snapshots/</url>
+			<releases>
+				<enabled>false</enabled>
+			</releases>
+			<snapshots>
+				<enabled>true</enabled>
+			</snapshots>
+		</repository>
+	</repositories>
+
 	<properties>
-		<calcite.version>1.41.0</calcite.version>
+		<calcite.version>1.43.0-SNAPSHOT</calcite.version>
 		<janino.version>3.1.12</janino.version>
 		<guava.version>33.4.0-jre</guava.version>
 		<quartz.version>2.5.2</quartz.version>

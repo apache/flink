@@ -36,7 +36,7 @@ import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.util.Pair;
 import org.apache.calcite.util.Util;
-import org.checkerframework.checker.nullness.qual.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.nio.charset.Charset;
@@ -191,7 +191,7 @@ public abstract class RelDataTypeFactoryImpl implements RelDataTypeFactory {
     }
 
     @Override
-    public final RelDataType createStructType(
+    public RelDataType createStructType(
             final List<? extends Map.Entry<String, RelDataType>> fieldList) {
         return createStructType(fieldList, false);
     }
@@ -257,17 +257,29 @@ public abstract class RelDataTypeFactoryImpl implements RelDataTypeFactory {
     protected @Nullable RelDataType leastRestrictiveArrayMultisetType(
             final List<RelDataType> types, SqlTypeName sqlTypeName) {
         assert sqlTypeName == SqlTypeName.ARRAY || sqlTypeName == SqlTypeName.MULTISET;
+        // Filter out NULL types; they only affect nullability, not the component type.
+        // E.g., leastRestrictive(ARRAY<CHAR(3)>, ARRAY<CHAR(1)>, NULL) should yield
+        // ARRAY<CHAR(3)> nullable, not fail.
+        final List<RelDataType> nonNullTypes = new ArrayList<>();
         boolean isNullable = false;
         for (RelDataType type : types) {
+            if (type.getSqlTypeName() == SqlTypeName.NULL) {
+                isNullable = true;
+                continue;
+            }
             if (type.getComponentType() == null) {
                 return null;
             }
+            nonNullTypes.add(type);
             isNullable |= type.isNullable();
+        }
+        if (nonNullTypes.isEmpty()) {
+            return null;
         }
         final RelDataType type =
                 leastRestrictive(
                         Util.transform(
-                                types,
+                                nonNullTypes,
                                 t ->
                                         t instanceof ArraySqlType
                                                 ? ((ArraySqlType) t).getComponentType()
@@ -285,20 +297,33 @@ public abstract class RelDataTypeFactoryImpl implements RelDataTypeFactory {
     protected @Nullable RelDataType leastRestrictiveMapType(
             final List<RelDataType> types, SqlTypeName sqlTypeName) {
         assert sqlTypeName == SqlTypeName.MAP;
+        // Filter out NULL types; they only affect nullability, not key/value types.
+        // E.g., leastRestrictive(MAP<CHAR(10),CHAR(10)>, MAP<CHAR(1),CHAR(1)>, NULL)
+        // should yield MAP<CHAR(10),CHAR(10)> nullable, not fail.
+        final List<RelDataType> nonNullTypes = new ArrayList<>();
         boolean isNullable = false;
         for (RelDataType type : types) {
+            if (type.getSqlTypeName() == SqlTypeName.NULL) {
+                isNullable = true;
+                continue;
+            }
             if (!(type instanceof MapSqlType)) {
                 return null;
             }
+            nonNullTypes.add(type);
             isNullable |= type.isNullable();
         }
+        if (nonNullTypes.isEmpty()) {
+            return null;
+        }
         final RelDataType keyType =
-                leastRestrictive(Util.transform(types, t -> ((MapSqlType) t).getKeyType()));
+                leastRestrictive(Util.transform(nonNullTypes, t -> ((MapSqlType) t).getKeyType()));
         if (keyType == null) {
             return null;
         }
         final RelDataType valueType =
-                leastRestrictive(Util.transform(types, t -> ((MapSqlType) t).getValueType()));
+                leastRestrictive(
+                        Util.transform(nonNullTypes, t -> ((MapSqlType) t).getValueType()));
         if (valueType == null) {
             return null;
         }
@@ -381,7 +406,12 @@ public abstract class RelDataTypeFactoryImpl implements RelDataTypeFactory {
     public RelDataType createTypeWithNullability(final RelDataType type, final boolean nullable) {
         requireNonNull(type, "type");
         RelDataType newType;
-        if (type.isNullable() == nullable) {
+        if (type instanceof SingleColumnAliasRelDataType) {
+            final SingleColumnAliasRelDataType aliasType = (SingleColumnAliasRelDataType) type;
+            return new SingleColumnAliasRelDataType(
+                    createTypeWithNullability(aliasType.getOriginal(), nullable),
+                    createTypeWithNullability(aliasType.getAlias(), nullable));
+        } else if (type.isNullable() == nullable) {
             newType = type;
         } else if (type instanceof RelRecordType) {
             // REVIEW: angel 18-Aug-2005 dtbug 336 workaround
@@ -632,7 +662,6 @@ public abstract class RelDataTypeFactoryImpl implements RelDataTypeFactory {
             this(clazz, nullable, null, null);
         }
 
-        @SuppressWarnings("argument.type.incompatible")
         public JavaType(
                 Class clazz,
                 boolean nullable,

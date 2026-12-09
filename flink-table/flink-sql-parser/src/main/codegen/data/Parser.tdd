@@ -226,7 +226,6 @@
     "FROM_TIMESTAMP"
     "FUNCTIONS"
     "FRESHNESS"
-    "GEOGRAPHY"
     "HASH"
     "IF"
     "JSON_EXECUTION_PLAN"
@@ -785,4 +784,6 @@
   includeAdditionalDeclarations: false
   includeParsingStringLiteralAsArrayLiteral: false
   includeIntervalWithoutQualifier: false
+  includeDistinctOn: true
+  includeSelectListTrailingComma: false
 }

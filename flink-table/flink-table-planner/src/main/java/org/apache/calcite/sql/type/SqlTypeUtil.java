@@ -47,8 +47,7 @@ import org.apache.calcite.util.NumberUtil;
 import org.apache.calcite.util.Pair;
 import org.apache.calcite.util.Util;
 import org.apiguardian.api.API;
-import org.checkerframework.checker.nullness.qual.EnsuresNonNullIf;
-import org.checkerframework.checker.nullness.qual.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -468,16 +467,11 @@ public abstract class SqlTypeUtil {
     }
 
     /** Returns whether a type is some kind of INTERVAL. */
-    @SuppressWarnings("contracts.conditional.postcondition.not.satisfied")
-    @EnsuresNonNullIf(expression = "#1.getIntervalQualifier()", result = true)
     public static boolean isInterval(RelDataType type) {
         return SqlTypeFamily.DATETIME_INTERVAL.contains(type);
     }
 
     /** Returns whether a type is in SqlTypeFamily.Character. */
-    @SuppressWarnings("contracts.conditional.postcondition.not.satisfied")
-    @EnsuresNonNullIf(expression = "#1.getCharset()", result = true)
-    @EnsuresNonNullIf(expression = "#1.getCollation()", result = true)
     public static boolean inCharFamily(RelDataType type) {
         return type.getFamily() == SqlTypeFamily.CHARACTER;
     }
@@ -996,6 +990,30 @@ public abstract class SqlTypeUtil {
                     getComponentTypeOrThrow(toType), getComponentTypeOrThrow(fromType));
         }
 
+        if (containsGeography(toType) || containsGeography(fromType)) {
+            final SqlTypeName typeName = toType.getSqlTypeName();
+            if (typeName != fromType.getSqlTypeName()) {
+                return false;
+            }
+            if (typeName == SqlTypeName.MULTISET) {
+                return canAssignFrom(
+                        getComponentTypeOrThrow(toType), getComponentTypeOrThrow(fromType));
+            }
+            if (typeName == SqlTypeName.MAP) {
+                return canAssignFrom(
+                                requireNonNull(toType.getKeyType()),
+                                requireNonNull(fromType.getKeyType()))
+                        && canAssignFrom(
+                                requireNonNull(toType.getValueType()),
+                                requireNonNull(fromType.getValueType()));
+            }
+            if (typeName == SqlTypeName.ROW) {
+                return toType.getFieldCount() == fromType.getFieldCount()
+                        && Pair.zip(toType.getFieldList(), fromType.getFieldList()).stream()
+                                .allMatch(p -> canAssignFrom(p.left.getType(), p.right.getType()));
+            }
+        }
+
         if (areCharacterSetsMismatched(toType, fromType)) {
             return false;
         }
@@ -1079,11 +1097,50 @@ public abstract class SqlTypeUtil {
         if (toTypeName == SqlTypeName.UNKNOWN) {
             return true;
         }
+        if (toTypeName == SqlTypeName.GEOGRAPHY || fromTypeName == SqlTypeName.GEOGRAPHY) {
+            return toTypeName == fromTypeName
+                    || fromTypeName == SqlTypeName.NULL
+                    || fromTypeName == SqlTypeName.UNKNOWN;
+        }
         if (toType.getSqlTypeName() == SqlTypeName.UUID) {
             return fromType.getSqlTypeName() == SqlTypeName.NULL
                     || fromType.getSqlTypeName() == SqlTypeName.UUID
                     || fromType.getFamily() == SqlTypeFamily.CHARACTER
                     || fromType.getFamily() == SqlTypeFamily.BINARY;
+        } else if (toType.getSqlTypeName() == SqlTypeName.ARRAY) {
+            if (fromType.getSqlTypeName() == SqlTypeName.ARRAY
+                    || fromType.getSqlTypeName() == SqlTypeName.MULTISET) {
+                return canCastFrom(
+                        requireNonNull(toType.getComponentType(), "componentType"),
+                        requireNonNull(fromType.getComponentType(), "componentType"),
+                        typeMappingRule);
+            } else if ((fromType.getFamily() == SqlTypeFamily.CHARACTER
+                            && !containsGeography(toType))
+                    || fromType.getSqlTypeName() == SqlTypeName.NULL
+                    || fromType.getSqlTypeName() == SqlTypeName.UNKNOWN) {
+                // Cast from NULL, UNKNOWN, or string to array is legal
+                return true;
+            }
+            return false;
+        } else if (toType.getSqlTypeName() == SqlTypeName.MAP) {
+            if (fromType.getSqlTypeName() == SqlTypeName.MAP) {
+                // It is not clear whether this is sufficient, but it is clearly necessary
+                return canCastFrom(
+                                requireNonNull(toType.getKeyType(), "keyType"),
+                                requireNonNull(fromType.getKeyType(), "keyType"),
+                                typeMappingRule)
+                        && canCastFrom(
+                                requireNonNull(toType.getValueType(), "valueType"),
+                                requireNonNull(fromType.getValueType(), "valueType"),
+                                typeMappingRule);
+            } else if ((fromType.getFamily() == SqlTypeFamily.CHARACTER
+                            && !containsGeography(toType))
+                    || fromType.getSqlTypeName() == SqlTypeName.NULL
+                    || fromType.getSqlTypeName() == SqlTypeName.UNKNOWN) {
+                // Cast from NULL, UNKNOWN, or string to map is legal
+                return true;
+            }
+            return false;
         }
         if (toType.isStruct() || fromType.isStruct()) {
             if (toTypeName == SqlTypeName.DISTINCT) {
@@ -1098,7 +1155,9 @@ public abstract class SqlTypeUtil {
                         toType, fromType.getFieldList().get(0).getType(), typeMappingRule);
             } else if (toTypeName == SqlTypeName.ROW) {
                 if (fromTypeName != SqlTypeName.ROW) {
-                    return fromTypeName == SqlTypeName.NULL;
+                    // UNKNOWN can arise e.g. as the element type inferred for the
+                    // no-argument array constructor ARRAY()
+                    return fromTypeName == SqlTypeName.NULL || fromTypeName == SqlTypeName.UNKNOWN;
                 }
                 int n = toType.getFieldCount();
                 if (fromType.getFieldCount() != n) {
@@ -1150,6 +1209,20 @@ public abstract class SqlTypeUtil {
             return false;
         }
         return typeMappingRule.canApplyFrom(toTypeName, fromTypeName);
+    }
+
+    /** Returns whether a type is GEOGRAPHY or contains a GEOGRAPHY leaf. */
+    public static boolean containsGeography(RelDataType type) {
+        final RelDataType componentType = type.getComponentType();
+        final RelDataType keyType = type.getKeyType();
+        final RelDataType valueType = type.getValueType();
+        return type.getSqlTypeName() == SqlTypeName.GEOGRAPHY
+                || componentType != null && containsGeography(componentType)
+                || keyType != null && containsGeography(keyType)
+                || valueType != null && containsGeography(valueType)
+                || type.isStruct()
+                        && type.getFieldList().stream()
+                                .anyMatch(field -> containsGeography(field.getType()));
     }
 
     /**
@@ -1217,32 +1290,10 @@ public abstract class SqlTypeUtil {
             if (field.getType().isStruct()) {
                 nested = true;
                 flattenFields(typeFactory, field.getType(), list, null);
-            } else if (field.getType().getComponentType() != null) {
-                nested = true;
-
-                // TODO jvs 14-Feb-2005:  generalize to any kind of
-                // collection type
-                RelDataType flattenedCollectionType =
-                        typeFactory.createMultisetType(
-                                flattenRecordType(
-                                        typeFactory,
-                                        getComponentTypeOrThrow(field.getType()),
-                                        null),
-                                -1);
-                if (field.getType() instanceof ArraySqlType) {
-                    flattenedCollectionType =
-                            typeFactory.createArrayType(
-                                    flattenRecordType(
-                                            typeFactory,
-                                            getComponentTypeOrThrow(field.getType()),
-                                            null),
-                                    -1);
-                }
-                field =
-                        new RelDataTypeFieldImpl(
-                                field.getName(), field.getIndex(), flattenedCollectionType);
-                list.add(field);
             } else {
+                // Collection fields are kept as they are, including their element
+                // types: flattening never rewrites the collection values, so a
+                // flattened element type would not describe them.
                 list.add(field);
             }
         }
@@ -1271,6 +1322,7 @@ public abstract class SqlTypeUtil {
                 || isNull(type)
                 || type.getSqlTypeName() == SqlTypeName.UNKNOWN
                 || type.getSqlTypeName() == SqlTypeName.GEOMETRY
+                || type.getSqlTypeName() == SqlTypeName.GEOGRAPHY
                 || SqlTypeUtil.isInterval(type)) {
             int precision =
                     typeName.allowsPrec()
@@ -1345,7 +1397,10 @@ public abstract class SqlTypeUtil {
      */
     public static SqlDataTypeSpec convertTypeToSpec(RelDataType type) {
         // TODO jvs 28-Dec-2004:  collation
-        String charSetName = inCharFamily(type) ? type.getCharset().name() : null;
+        String charSetName =
+                inCharFamily(type)
+                        ? requireNonNull(type.getCharset(), () -> "charset for type " + type).name()
+                        : null;
         return convertTypeToSpec(
                 type,
                 charSetName,
@@ -1998,7 +2053,6 @@ public abstract class SqlTypeUtil {
                 || SqlTypeUtil.isBoolean(type)
                 || typeName == SqlTypeName.UUID
                 || typeName == SqlTypeName.VARIANT;
-        // FLINK MODIFICATION END
     }
 
     /** Returns a DECIMAL type with the maximum precision for the current type system. */
@@ -2100,5 +2154,254 @@ public abstract class SqlTypeUtil {
             return ((MeasureSqlType) type).types.get(0);
         }
         return type;
+    }
+
+    private static void appendPrecisionScale(RelDataType type, StringBuilder builder) {
+        builder.append("(")
+                .append(type.getPrecision())
+                .append(", ")
+                .append(type.getScale())
+                .append(")");
+    }
+
+    private static void appendPrecision(RelDataType type, StringBuilder builder, boolean omitZero) {
+        if (type.getPrecision() != RelDataType.PRECISION_NOT_SPECIFIED) {
+            if (omitZero && type.getPrecision() == 0) {
+                return;
+            }
+            builder.append("(").append(type.getPrecision()).append(")");
+        }
+    }
+
+    /** How to display type nullability. */
+    public enum NullabilityDisplay {
+        /** Display NULL if type is nullable. */
+        DisplayNullability,
+        /** Display NOT NULL if type is not nullable. */
+        DisplayNonNullability,
+        /** Do not display nullability information at all. */
+        DoNotDisplay
+    }
+
+    /** Produce a string which describes the {@code type} using Calcite's SQL syntax for types. */
+    public static String asSqlType(RelDataType type, NullabilityDisplay nullDisplay) {
+        StringBuilder builder = new StringBuilder();
+        switch (type.getSqlTypeName()) {
+            case BOOLEAN:
+                builder.append("BOOLEAN");
+                break;
+            case TINYINT:
+                builder.append("TINYINT");
+                break;
+            case SMALLINT:
+                builder.append("SMALLINT");
+                break;
+            case INTEGER:
+                builder.append("INTEGER");
+                break;
+            case BIGINT:
+                builder.append("BIGINT");
+                break;
+            case UTINYINT:
+                builder.append("TINYINT UNSIGNED");
+                break;
+            case USMALLINT:
+                builder.append("SMALLINT UNSIGNED");
+                break;
+            case UINTEGER:
+                builder.append("INTEGER UNSIGNED");
+                break;
+            case UBIGINT:
+                builder.append("BIGINT UNSIGNED");
+                break;
+            case DECIMAL:
+                builder.append("DECIMAL");
+                appendPrecisionScale(type, builder);
+                break;
+            case FLOAT:
+                builder.append("FLOAT");
+                break;
+            case REAL:
+                builder.append("REAL");
+                break;
+            case DOUBLE:
+                builder.append("DOUBLE");
+                break;
+            case DATE:
+                builder.append("DATE");
+                break;
+            case TIME:
+                builder.append("TIME");
+                appendPrecision(type, builder, false);
+                break;
+            case TIME_WITH_LOCAL_TIME_ZONE:
+                builder.append("TIME WITH LOCAL TIME ZONE");
+                appendPrecision(type, builder, false);
+                break;
+            case TIME_TZ:
+                builder.append("TIME WITH TIME ZONE");
+                appendPrecision(type, builder, false);
+                break;
+            case TIMESTAMP:
+                builder.append("TIMESTAMP");
+                appendPrecision(type, builder, false);
+                break;
+            case TIMESTAMP_WITH_LOCAL_TIME_ZONE:
+                builder.append("TIMESTAMP WITH LOCAL TIME ZONE");
+                appendPrecision(type, builder, false);
+                break;
+            case TIMESTAMP_TZ:
+                builder.append("TIMESTAMP WITH TIME ZONE");
+                appendPrecision(type, builder, false);
+                break;
+            case INTERVAL_YEAR:
+            case INTERVAL_YEAR_MONTH:
+            case INTERVAL_MONTH:
+            case INTERVAL_DAY:
+            case INTERVAL_DAY_HOUR:
+            case INTERVAL_DAY_MINUTE:
+            case INTERVAL_DAY_SECOND:
+            case INTERVAL_HOUR:
+            case INTERVAL_HOUR_MINUTE:
+            case INTERVAL_HOUR_SECOND:
+            case INTERVAL_MINUTE:
+            case INTERVAL_MINUTE_SECOND:
+            case INTERVAL_SECOND:
+                builder.append("INTERVAL ");
+                builder.append(type.getIntervalQualifier());
+                break;
+            case CHAR:
+                builder.append("CHAR");
+                appendPrecision(type, builder, false);
+                break;
+            case VARCHAR:
+                builder.append("VARCHAR");
+                appendPrecision(type, builder, false);
+                break;
+            case BINARY:
+                builder.append("BINARY");
+                appendPrecision(type, builder, false);
+                break;
+            case VARBINARY:
+                builder.append("VARBINARY");
+                appendPrecision(type, builder, false);
+                break;
+            case NULL:
+                // No suffix needed
+                return "NULL";
+            case UNKNOWN:
+                return "UNKNOWN";
+            case ANY:
+                return "ANY";
+            case MULTISET:
+                {
+                    String elementType =
+                            asSqlType(
+                                    requireNonNull(type.getComponentType(), "componentType"),
+                                    NullabilityDisplay.DoNotDisplay);
+                    builder.append(elementType);
+                    builder.append(" MULTISET");
+                    break;
+                }
+            case ARRAY:
+                {
+                    String elementType =
+                            asSqlType(
+                                    requireNonNull(type.getComponentType(), "componentType"),
+                                    NullabilityDisplay.DoNotDisplay);
+                    builder.append(elementType);
+                    builder.append(" ARRAY");
+                    break;
+                }
+            case MAP:
+                builder.append("MAP<");
+                String keyType =
+                        asSqlType(
+                                requireNonNull(type.getKeyType(), "keyType"),
+                                NullabilityDisplay.DoNotDisplay);
+                String valueType =
+                        asSqlType(
+                                requireNonNull(type.getValueType(), "valueType"),
+                                NullabilityDisplay.DoNotDisplay);
+                builder.append(keyType).append(", ").append(valueType).append(">");
+                break;
+            case ROW:
+                {
+                    builder.append("ROW(");
+                    boolean first = true;
+                    for (RelDataTypeField field : type.getFieldList()) {
+                        if (!first) {
+                            builder.append(", ");
+                        }
+                        first = false;
+                        String fieldType =
+                                asSqlType(field.getType(), NullabilityDisplay.DisplayNullability);
+                        builder.append(fieldType).append(" ").append(field.getName());
+                    }
+                    builder.append(")");
+                    break;
+                }
+            case GEOMETRY:
+                break;
+            case GEOGRAPHY:
+                builder.append("GEOGRAPHY");
+                break;
+            case MEASURE:
+                builder.append("MEASURE");
+                break;
+            case FUNCTION:
+                {
+                    FunctionSqlType function = (FunctionSqlType) type;
+                    builder.append("FUNCTION(");
+                    // Parameter is expected to always have a ROW type
+                    boolean first = true;
+                    for (RelDataTypeField field : function.getParameterTypes().getFieldList()) {
+                        if (!first) {
+                            builder.append(", ");
+                        }
+                        first = false;
+                        String fieldType =
+                                asSqlType(field.getType(), NullabilityDisplay.DoNotDisplay);
+                        builder.append(fieldType);
+                    }
+                    builder.append(") -> ");
+                    String result =
+                            asSqlType(function.getReturnType(), NullabilityDisplay.DoNotDisplay);
+                    builder.append(result);
+                    break;
+                }
+            case CURSOR:
+                return "CURSOR";
+            case COLUMN_LIST:
+                return "COLUMN_LIST";
+            case SYMBOL:
+            case DISTINCT:
+            case STRUCTURED:
+            case OTHER:
+            case DYNAMIC_STAR:
+            case SARG:
+                return "";
+            case UUID:
+                builder.append("UUID");
+                break;
+            case VARIANT:
+                builder.append("VARIANT");
+                break;
+        }
+        switch (nullDisplay) {
+            case DoNotDisplay:
+                break;
+            case DisplayNonNullability:
+                if (!type.isNullable()) {
+                    builder.append(" NOT NULL");
+                }
+                break;
+            case DisplayNullability:
+                if (type.isNullable()) {
+                    builder.append(" NULL");
+                }
+                break;
+        }
+        return builder.toString();
     }
 }
