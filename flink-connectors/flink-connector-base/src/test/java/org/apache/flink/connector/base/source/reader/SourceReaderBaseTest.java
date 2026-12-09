@@ -48,6 +48,7 @@ import org.apache.flink.core.testutils.CommonTestUtils;
 import org.apache.flink.metrics.Gauge;
 import org.apache.flink.metrics.testutils.MetricListener;
 import org.apache.flink.runtime.event.WatermarkEvent;
+import org.apache.flink.runtime.metrics.MetricNames;
 import org.apache.flink.runtime.metrics.groups.InternalSourceReaderMetricGroup;
 import org.apache.flink.runtime.source.event.AddSplitEvent;
 import org.apache.flink.streaming.api.operators.SourceOperator;
@@ -305,7 +306,7 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
 
         final Gauge<Double> gauge =
                 metricListener
-                        .getGauge(SourceReaderBase.CURRENT_RATE_LIMIT_METRIC)
+                        .getGauge(MetricNames.CURRENT_RATE_LIMIT_METRIC)
                         .map(g -> (Gauge<Double>) (Gauge<?>) g)
                         .orElseThrow(AssertionError::new);
         assertThat(gauge.getValue()).isNaN();
@@ -327,7 +328,7 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                 null,
                 readerContext);
 
-        assertThat(metricListener.getGauge(SourceReaderBase.CURRENT_RATE_LIMIT_METRIC)).isEmpty();
+        assertThat(metricListener.getGauge(MetricNames.CURRENT_RATE_LIMIT_METRIC)).isEmpty();
     }
 
     @Test

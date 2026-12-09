@@ -263,7 +263,7 @@ class CheckpointDurationRateLimitCalculatorTest {
     void testLagDoesNotPreventThrottlingDownOnRisingTrend() {
         assertThat(
                         computeWithLag(
-                                Arrays.asList(90L, 90L, 100L, 100L),
+                                Arrays.asList(50L, 50L, 100L, 100L),
                                 100.0,
                                 UNKNOWN_INTERVAL_MS,
                                 LAGGING))

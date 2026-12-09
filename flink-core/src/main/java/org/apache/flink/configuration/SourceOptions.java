@@ -50,7 +50,7 @@ public class SourceOptions {
     public static final ConfigOption<Double> SOURCE_DYNAMIC_RATE_LIMIT_MAX_RECORDS_PER_SECOND =
             key("source.dynamic-rate-limit.max-records-per-second")
                     .doubleType()
-                    .defaultValue(Double.MAX_VALUE)
+                    .defaultValue(5_000_000.0)
                     .withDescription(
                             "The upper bound (records per second, across all subtasks) of the "
                                     + "dynamic rate limit. The computed target rate never "
