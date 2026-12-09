@@ -84,7 +84,7 @@ stages:
           - template: checkout-single-branch.yml
           - task: GoTool@0
             inputs:
-              version: '1.18.1'
+              version: '1.27.5'
           - bash: |
               source ./tools/azure-pipelines/build_properties.sh
               pr_contains_docs_changes
@@ -152,7 +152,7 @@ stages:
           - template: checkout-single-branch.yml
           - task: GoTool@0
             inputs:
-              version: '1.18.1'
+              version: '1.27.5'
           - script: ./tools/ci/docs.sh
       - template: build-python-wheels.yml
         parameters:
