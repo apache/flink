@@ -85,6 +85,7 @@ import org.apache.flink.runtime.messages.Acknowledge;
 import org.apache.flink.runtime.messages.checkpoint.DeclineCheckpoint;
 import org.apache.flink.runtime.metrics.MetricNames;
 import org.apache.flink.runtime.metrics.MetricRegistry;
+import org.apache.flink.runtime.metrics.groups.JobManagerJobMetricGroup;
 import org.apache.flink.runtime.metrics.groups.JobManagerMetricGroup;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
 import org.apache.flink.runtime.metrics.util.TestingMetricRegistry;
@@ -136,6 +137,7 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -2139,9 +2141,12 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
                     }
                 };
 
+        final List<Event> eventCollector = new CopyOnWriteArrayList<>();
         final DeclarativeSlotPool declarativeSlotPool =
                 createSchedulerWithCheckpointStore(
-                        completedCheckpointStore, new TestRestartBackoffTimeStrategy(true, 1L));
+                        completedCheckpointStore,
+                        new TestRestartBackoffTimeStrategy(true, 1L),
+                        createTestMetricGroup(eventCollector));
         final SubmissionBufferingTaskManagerGateway taskManagerGateway =
                 createSubmissionBufferingTaskManagerGateway(PARALLELISM, scheduler);
 
@@ -2151,6 +2156,15 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
         // the job is deployed once the outcome is resolved
         awaitJobReachingParallelism(taskManagerGateway, scheduler, PARALLELISM);
         assertThat(numResolveCalls).hasValueGreaterThan(numUnresolvedAttempts);
+
+        // every failed attempt is reported as a job failure that is restarted
+        assertThat(eventCollector)
+                .filteredOn(event -> event.getName().equals("JobFailureEvent"))
+                .hasSize(numUnresolvedAttempts)
+                .allSatisfy(
+                        event ->
+                                assertThat(event.getAttributes())
+                                        .containsEntry("canRestart", String.valueOf(true)));
     }
 
     @Test
@@ -2167,7 +2181,9 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
 
         final DeclarativeSlotPool declarativeSlotPool =
                 createSchedulerWithCheckpointStore(
-                        completedCheckpointStore, NoRestartBackoffTimeStrategy.INSTANCE);
+                        completedCheckpointStore,
+                        NoRestartBackoffTimeStrategy.INSTANCE,
+                        UnregisteredMetricGroups.createUnregisteredJobManagerJobMetricGroup());
         final SubmissionBufferingTaskManagerGateway taskManagerGateway =
                 createSubmissionBufferingTaskManagerGateway(PARALLELISM, scheduler);
 
@@ -2182,7 +2198,8 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
 
     private DeclarativeSlotPool createSchedulerWithCheckpointStore(
             CompletedCheckpointStore completedCheckpointStore,
-            RestartBackoffTimeStrategy restartBackoffTimeStrategy)
+            RestartBackoffTimeStrategy restartBackoffTimeStrategy,
+            JobManagerJobMetricGroup jobManagerJobMetricGroup)
             throws Exception {
         final JobGraph jobGraph = createJobGraph();
         jobGraph.setSnapshotSettings(
@@ -2203,6 +2220,7 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
                                         completedCheckpointStore,
                                         new StandaloneCheckpointIDCounter()))
                         .setRestartBackoffTimeStrategy(restartBackoffTimeStrategy)
+                        .setJobManagerJobMetricGroup(jobManagerJobMetricGroup)
                         .build();
         return declarativeSlotPool;
     }
