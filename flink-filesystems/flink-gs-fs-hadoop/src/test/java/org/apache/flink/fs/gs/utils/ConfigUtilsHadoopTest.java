@@ -224,6 +224,7 @@ class ConfigUtilsHadoopTest {
                                         put(
                                                 "google.cloud.auth.service.account.json.keyfile",
                                                 "/opt/file.json");
+                                        put("fs.gs.auth.type", "SERVICE_ACCOUNT_JSON_KEYFILE");
                                     }
                                 }),
                     },
