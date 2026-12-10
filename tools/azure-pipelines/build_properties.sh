@@ -48,12 +48,6 @@ function github_num_commits() {
 # Single source of truth for paths that don't affect the build; a PR touching only these skips CI. Override via the IGNORE_PATHS env var.
 : "${IGNORE_PATHS:=docs/**
 **/*.md
-.idea/**
-.asf.yaml
-.editorconfig
-.git-blame-ignore-revs
-.gitignore
-.gitattributes
 .github/**}"
 
 # Returns 0 if the PR only touches ignored paths (IGNORE_PATHS, newline-separated gitignore-style
