@@ -1,0 +1,216 @@
+<?xml version="1.0" ?>
+<!--
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements.  See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to you under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<Root>
+  <TestCase name="testAsyncCorrelate">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM MyTable, LATERAL asyncTableFunc(a)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], EXPR$0=[$5])
++- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   +- LogicalTableFunctionScan(invocation=[asyncTableFunc($cor0.a)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+AsyncCorrelate(invocation=[asyncTableFunc($0)], correlate=[table(asyncTableFunc(a))], select=[a,b,c,d,e,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
++- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testAsyncCorrelateIsNotMergedIntoMultipleInput">
+    <Resource name="sql">
+      <![CDATA[SELECT t1.a, t1.s, t2.b FROM (SELECT a, s FROM (SELECT a FROM MyTable GROUP BY a), LATERAL asyncTableFunc(a) AS T(s)) t1 JOIN MyTable t2 ON t1.a = t2.a]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], s=[$1], b=[$3])
++- LogicalJoin(condition=[=($0, $2)], joinType=[inner])
+   :- LogicalProject(a=[$0], s=[$1])
+   :  +- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+   :     :- LogicalAggregate(group=[{0}])
+   :     :  +- LogicalProject(a=[$0])
+   :     :     +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   :     +- LogicalTableFunctionScan(invocation=[asyncTableFunc($cor0.a)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+   +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[a, EXPR$0 AS s, b])
++- HashJoin(joinType=[InnerJoin], where=[(a = a0)], select=[a, EXPR$0, a0, b], build=[left])
+   :- Exchange(distribution=[keep_input_as_is[hash[a]]])
+   :  +- AsyncCorrelate(invocation=[asyncTableFunc($0)], correlate=[table(asyncTableFunc(a))], select=[a,EXPR$0], rowType=[RecordType(INTEGER a, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
+   :     +- Exchange(distribution=[keep_input_as_is[hash[a]]])
+   :        +- HashAggregate(isMerge=[true], groupBy=[a], select=[a])
+   :           +- Exchange(distribution=[hash[a]])
+   :              +- LocalHashAggregate(groupBy=[a], select=[a])
+   :                 +- Calc(select=[a])
+   :                    +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])(reuse_id=[1])
+   +- Exchange(distribution=[hash[a]])
+      +- Calc(select=[a, b])
+         +- Reused(reference_id=[1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testAsyncCorrelateWithFilterInLeftSide">
+    <Resource name="sql">
+      <![CDATA[SELECT c, s FROM MyTable, LATERAL asyncTableFunc(a) AS T(s) WHERE a > 1]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(c=[$2], s=[$5])
++- LogicalFilter(condition=[>($0, 1)])
+   +- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+      :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+      +- LogicalTableFunctionScan(invocation=[asyncTableFunc($cor0.a)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[c, EXPR$0 AS s])
++- AsyncCorrelate(invocation=[asyncTableFunc($0)], correlate=[table(asyncTableFunc(a))], select=[a,b,c,d,e,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
+   +- Calc(select=[a, b, c, d, e], where=[(a > 1)])
+      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testAsyncCorrelateWithRightSelectStar">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM MyTable, LATERAL (SELECT * FROM asyncTableFunc(a) AS T(s))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], s=[$5])
++- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   +- LogicalProject(s=[$0])
+      +- LogicalTableFunctionScan(invocation=[asyncTableFunc($cor0.a)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+AsyncCorrelate(invocation=[asyncTableFunc($0)], correlate=[table(asyncTableFunc(a))], select=[a,b,c,d,e,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
++- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testConstantAsyncTableFunction">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM asyncTableFunc(1)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(EXPR$0=[$0])
++- LogicalTableFunctionScan(invocation=[asyncTableFunc(1)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+AsyncCorrelate(invocation=[asyncTableFunc(1)], correlate=[table(asyncTableFunc(1))], select=[EXPR$0], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
++- Values(tuples=[[{  }]], values=[])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testCorrelateWithCast">
+    <Resource name="sql">
+      <![CDATA[select * FROM MyTable, LATERAL TABLE(asyncTableFunc(cast(cast(a as int) as int)))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], EXPR$0=[$5])
++- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   +- LogicalTableFunctionScan(invocation=[asyncTableFunc(CAST(CAST($cor0.a):INTEGER):INTEGER)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a, b, c, d, e, EXPR$0])
++- AsyncCorrelate(invocation=[asyncTableFunc($5)], correlate=[table(asyncTableFunc(f0))], select=[a,b,c,d,e,f0,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, INTEGER f0, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
+   +- Calc(select=[a, b, c, d, e, a AS f0])
+      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testCorrelateWithCompositeFieldAsInput">
+    <Resource name="sql">
+      <![CDATA[select * FROM MyTable, LATERAL TABLE(asyncTableFunc(e.f.h))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], EXPR$0=[$5])
++- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{4}])
+   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   +- LogicalTableFunctionScan(invocation=[asyncTableFunc($cor0.e.f.h)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a, b, c, d, e, EXPR$0])
++- AsyncCorrelate(invocation=[asyncTableFunc($6)], correlate=[table(asyncTableFunc(f1))], select=[a,b,c,d,e,f0,f1,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, RecordType:peek_no_expand(INTEGER h, DOUBLE i) f0, INTEGER f1, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
+   +- Calc(select=[a, b, c, d, e, e.f AS f0, e.f.h AS f1])
+      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testCorrelateWithScalar">
+    <Resource name="sql">
+      <![CDATA[select * FROM MyTable, LATERAL TABLE(asyncTableFunc(scalar(a)))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], EXPR$0=[$5])
++- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   +- LogicalTableFunctionScan(invocation=[asyncTableFunc(scalar($cor0.a))], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a, b, c, d, e, EXPR$0])
++- AsyncCorrelate(invocation=[asyncTableFunc($5)], correlate=[table(asyncTableFunc(f0))], select=[a,b,c,d,e,f0,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, INTEGER f0, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
+   +- Calc(select=[a, b, c, d, e, scalar(a) AS f0])
+      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testCorrelateWithSystem">
+    <Resource name="sql">
+      <![CDATA[select * FROM MyTable, LATERAL TABLE(asyncTableFunc(ABS(a)))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], EXPR$0=[$5])
++- LogicalCorrelate(correlation=[$cor0], joinType=[inner], requiredColumns=[{0}])
+   :- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+   +- LogicalTableFunctionScan(invocation=[asyncTableFunc(ABS($cor0.a))], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a, b, c, d, e, EXPR$0])
++- AsyncCorrelate(invocation=[asyncTableFunc($5)], correlate=[table(asyncTableFunc(f0))], select=[a,b,c,d,e,f0,EXPR$0], rowType=[RecordType(INTEGER a, BIGINT b, VARCHAR(2147483647) c, INTEGER ARRAY d, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER h, DOUBLE i) f, VARCHAR(2147483647) g) e, INTEGER f0, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])
+   +- Calc(select=[a, b, c, d, e, ABS(a) AS f0])
+      +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
+]]>
+    </Resource>
+  </TestCase>
+</Root>
