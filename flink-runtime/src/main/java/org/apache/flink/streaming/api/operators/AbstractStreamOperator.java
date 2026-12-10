@@ -259,6 +259,7 @@ public abstract class AbstractStreamOperator<OUT>
         this.runtimeContext =
                 new StreamingRuntimeContext(
                         environment,
+                        config,
                         environment.getAccumulatorRegistry().getUserMap(),
                         getMetricGroup(),
                         getOperatorID(),
