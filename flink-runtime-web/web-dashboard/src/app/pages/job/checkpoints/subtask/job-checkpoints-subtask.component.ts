@@ -45,12 +45,12 @@ import {
 import { JobService } from '@flink-runtime-web/services';
 import { NzTableModule, NzTableSortFn } from 'ng-zorro-antd/table';
 
+import { compareEndpoint, createSubtaskMap } from './checkpoint-subtask-utils';
 import { JobLocalService } from '../../job-local.service';
 
 function createSortFn(
   selector: (item: CompletedSubTaskCheckpointStatistics) => number | boolean
 ): NzTableSortFn<SubTaskCheckpointStatisticsItem> {
-  // FIXME This type-asserts that pre / next are a specific subtype.
   return (pre, next) =>
     selector(pre as CompletedSubTaskCheckpointStatistics) > selector(next as CompletedSubTaskCheckpointStatistics)
       ? 1
@@ -77,6 +77,11 @@ export class JobCheckpointsSubtaskComponent implements OnInit, OnChanges, OnDest
   public mapOfSubtask: Map<number, JobVertexSubTaskData> = new Map();
 
   public readonly sortAckTimestampFn = createSortFn(item => item.ack_timestamp);
+  public readonly sortEndpointFn: NzTableSortFn<SubTaskCheckpointStatisticsItem> = (a, b) => {
+    const endpointA = this.mapOfSubtask.get(a['index'])?.endpoint ?? '';
+    const endpointB = this.mapOfSubtask.get(b['index'])?.endpoint ?? '';
+    return compareEndpoint(endpointA, endpointB);
+  };
   public readonly sortEndToEndDurationFn = createSortFn(item => item.end_to_end_duration);
   public readonly sortCheckpointedSizeFn = createSortFn(item => item.checkpointed_size);
   public readonly sortStateSizeFn = createSortFn(item => item.state_size);
@@ -129,13 +134,7 @@ export class JobCheckpointsSubtaskComponent implements OnInit, OnChanges, OnDest
       forkJoin([subtaskDetails, checkpointDetail]).subscribe({
         next: data => {
           const [jobVertexSubTaskDetail, checkpointSubTasks] = data;
-          this.mapOfSubtask = jobVertexSubTaskDetail?.subtasks.reduce(function (
-            map: Map<number, JobVertexSubTaskData>,
-            obj
-          ) {
-            map.set(obj.subtask, obj);
-            return map;
-          }, new Map());
+          this.mapOfSubtask = createSubtaskMap(jobVertexSubTaskDetail?.subtasks);
           this.subTaskCheckPoint = checkpointSubTasks;
           this.listOfSubTaskCheckPoint = (checkpointSubTasks && checkpointSubTasks.subtasks) || [];
           this.isLoading = false;
