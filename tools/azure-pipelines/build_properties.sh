@@ -25,7 +25,7 @@ function github_num_commits() {
 		echo "ERROR: Extracted PR_ID is not a number, but this: '$PR_ID'"
 	 	return 0
 	fi
-	# check if it is docs only pull request
+	# fetch PR details to return the number of commits in the PR
 	# 1. Get PR details
 	GITHUB_PULL_DETAIL=`curl --silent "https://api.github.com/repos/apache/flink/pulls/$PR_ID"`
 
@@ -45,6 +45,11 @@ function github_num_commits() {
 	return $GITHUB_NUM_COMMITS
 }
 
+# Single source of truth for paths that don't affect the build; a PR touching only these skips CI. Override via the IGNORE_PATHS env var.
+: "${IGNORE_PATHS:=docs/**
+**/*.md
+.github/**}"
+
 # Returns 0 if the PR only touches ignored paths (IGNORE_PATHS, newline-separated gitignore-style
 # globs). Uses the PR's changed-file list from GitHub, so it is unaffected by ci-bot rebases, and
 # fails open (treats the build as regular) on any API error.
@@ -57,8 +62,15 @@ function is_ignored_pattern_pullrequest() {
 		return 1
 	fi
 
-	local files
-	files=$(curl --silent "https://api.github.com/repos/apache/flink/pulls/${pr_id}/files?per_page=100" | jq -r '.[]?.filename')
+	local resp_headers files
+	resp_headers=$(mktemp)
+	files=$(curl --silent -D "$resp_headers" "https://api.github.com/repos/apache/flink/pulls/${pr_id}/files?per_page=100" | jq -r '.[]?.filename')
+	if grep -qi '^link:.*rel="next"' "$resp_headers" ; then
+		rm -f "$resp_headers"
+		echo "INFO: PR #${pr_id} has >100 changed files; treating as a regular build."
+		return 1
+	fi
+	rm -f "$resp_headers"
 	if [[ -z "$files" ]] ; then
 		echo "INFO: Could not determine changed files for PR #${pr_id}; treating as a regular build."
 		return 1

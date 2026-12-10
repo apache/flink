@@ -34,31 +34,21 @@ jobs:
   variables:
     # e2e runs on the host, so the Maven distribution pre-downloaded in the CI image is not available
     MAVEN_USER_HOME: $(Pipeline.Workspace)/.m2
-    # Newline-separated git pathspec globs (GitHub Actions "paths-ignore" style); PRs touching only these skip e2e.
-    IGNORE_PATHS: |
-      docs/**
-      **/*.md
-      .idea/**
-      .asf.yaml
-      .editorconfig
-      .git-blame-ignore-revs
-      .gitignore
-      .gitattributes
-      .github/**
+    # IGNORE_PATHS (skip globs for PRs touching only ignored paths) defaults from tools/azure-pipelines/build_properties.sh.
   steps:
     - template: checkout-single-branch.yml
-    # Skip e2e test execution if this is a documentation only pull request (master / release builds will still be checked regularly)
+    # Skip e2e test execution if this PR touches only ignored paths (master / release builds will still be checked regularly)
     - bash: |
         source ./tools/azure-pipelines/build_properties.sh
         is_ignored_pattern_pullrequest
         if [[ "$?" == 0 ]] ; then
-          echo "##[debug]This is a documentation-only change. Skipping e2e execution."
+          echo "##[debug]PR touches only ignored paths. Skipping e2e execution."
           echo "##vso[task.setvariable variable=skip;]1"
         else
           echo "##[debug]This is a regular CI build. Continuing ..."
           echo "##vso[task.setvariable variable=skip;]0"
         fi
-      displayName: Check if Docs only PR
+      displayName: Check if PR touches only ignored paths
     # free up disk space before running anything caching related. Caching has proven to fail in the past, due to lacking disk space.
     - script: ./tools/ci/free_disk_space.sh
       target: host
