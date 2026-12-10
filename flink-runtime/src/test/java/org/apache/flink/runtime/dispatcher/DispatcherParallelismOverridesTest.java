@@ -57,6 +57,7 @@ import org.apache.flink.runtime.util.TestingFatalErrorHandlerExtension;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.graph.ExecutionPlan;
 import org.apache.flink.streaming.api.graph.StreamGraph;
+import org.apache.flink.testutils.logging.LoggerAuditingExtension;
 import org.apache.flink.util.JobMdcRegistry;
 
 import org.junit.jupiter.api.AfterEach;
@@ -67,6 +68,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.event.Level;
 
 import java.io.File;
 import java.time.Duration;
@@ -106,6 +108,11 @@ class DispatcherParallelismOverridesTest {
     @RegisterExtension
     private final TestingFatalErrorHandlerExtension fatalErrorHandlerExtension =
             new TestingFatalErrorHandlerExtension();
+
+    /** The dispatcher logs under the name of its class, which is {@link TestingDispatcher} here. */
+    @RegisterExtension
+    private final LoggerAuditingExtension dispatcherWarnings =
+            new LoggerAuditingExtension(TestingDispatcher.class, Level.WARN);
 
     @TempDir private File tempDir;
 
@@ -253,6 +260,27 @@ class DispatcherParallelismOverridesTest {
                                 .getJobConfiguration()
                                 .get(PipelineOptions.PARALLELISM_OVERRIDES))
                 .isEqualTo(Collections.singletonMap(key, "abc"));
+    }
+
+    @Test
+    void testMinusOneKeepsTheParallelismAndIsNotReportedAsUnknown() throws Exception {
+        final JobVertex vertex = new JobVertex("vertex");
+        vertex.setParallelism(3);
+        vertex.setInvokableClass(NoOpInvokable.class);
+        final JobGraph jobGraph = JobGraphTestUtils.streamingJobGraph(vertex);
+        jobGraph.setJobID(jobId);
+        jobGraph.setApplicationId(applicationId);
+        configuration.set(
+                PipelineOptions.PARALLELISM_OVERRIDES,
+                Collections.singletonMap(vertex.getID().toHexString(), "-1"));
+
+        startDispatcherAndSubmitApplication();
+        dispatcher.getSelfGateway(DispatcherGateway.class).submitJob(jobGraph, TIMEOUT).get();
+
+        final JobGraph started = (JobGraph) runnerFactory.takePlan();
+        assertThat(started.findVertexByID(vertex.getID()).getParallelism()).isEqualTo(3);
+        assertThat(dispatcherWarnings.getMessages())
+                .noneMatch(message -> message.contains("not part of job"));
     }
 
     @ParameterizedTest(name = "{0}")

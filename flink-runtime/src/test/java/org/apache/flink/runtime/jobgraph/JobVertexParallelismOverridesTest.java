@@ -165,15 +165,15 @@ class JobVertexParallelismOverridesTest {
     }
 
     @Test
-    void testApplyAcceptsMinusOneAsTheDefaultParallelism() {
+    void testApplyKeepsTheParallelismOfTheVertexForMinusOne() {
         final JobVertex vertex = new JobVertex("vertex");
         vertex.setParallelism(3);
 
         assertThat(
                         JobVertexParallelismOverrides.apply(
                                 vertex, Collections.singletonMap(vertex.getID(), "-1")))
-                .isTrue();
-        assertThat(vertex.getParallelism()).isEqualTo(-1);
+                .isFalse();
+        assertThat(vertex.getParallelism()).isEqualTo(3);
     }
 
     @Test

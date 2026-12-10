@@ -2655,9 +2655,8 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
             JobGraph jobGraph, Map<JobVertexID, String> parallelismOverrides) {
         final Set<JobVertexID> unknownVertices = new HashSet<>(parallelismOverrides.keySet());
         for (JobVertex vertex : jobGraph.getVertices()) {
-            if (JobVertexParallelismOverrides.apply(vertex, parallelismOverrides)) {
-                unknownVertices.remove(vertex.getID());
-            }
+            JobVertexParallelismOverrides.apply(vertex, parallelismOverrides);
+            unknownVertices.remove(vertex.getID());
         }
         if (!unknownVertices.isEmpty()) {
             log.warn(

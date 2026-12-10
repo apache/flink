@@ -93,6 +93,27 @@ class ExecutionPlanSubmissionParityITCase {
     }
 
     @TestTemplate
+    void testMinusOneKeepsTheParallelismOfThePlan() throws Exception {
+        final Map<String, String> overrides =
+                Collections.singletonMap(MAP_VERTEX_ID.toHexString(), "-1");
+
+        try (MiniCluster miniCluster =
+                ParallelismOverridesTestUtils.startMiniCluster(scheduler, overrides)) {
+            final ArchivedExecutionGraph viaStreamGraph =
+                    runToCompletion(miniCluster, streamGraph(2));
+            final ArchivedExecutionGraph viaJobGraph =
+                    runToCompletion(miniCluster, streamGraph(2).getJobGraph());
+
+            assertThat(viaStreamGraph.getAllVertices().get(MAP_VERTEX_ID).getParallelism())
+                    .as("StreamGraph")
+                    .isEqualTo(2);
+            assertThat(viaJobGraph.getAllVertices().get(MAP_VERTEX_ID).getParallelism())
+                    .as("JobGraph")
+                    .isEqualTo(2);
+        }
+    }
+
+    @TestTemplate
     void testBothPlanTypesAgreeWithoutOverrides() throws Exception {
         try (MiniCluster miniCluster =
                 ParallelismOverridesTestUtils.startMiniCluster(scheduler, Collections.emptyMap())) {
@@ -125,7 +146,11 @@ class ExecutionPlanSubmissionParityITCase {
 
     /** {@code source -> map -> sink}, chaining disabled so every operator is a chain head. */
     private StreamGraph streamGraph() {
-        final StreamExecutionEnvironment env = environment();
+        return streamGraph(1);
+    }
+
+    private StreamGraph streamGraph(int parallelism) {
+        final StreamExecutionEnvironment env = environment(parallelism);
         env.fromSequence(0, 999)
                 .setParallelism(1)
                 .uid(SOURCE_UID)
@@ -139,10 +164,10 @@ class ExecutionPlanSubmissionParityITCase {
         return toStreamGraph(env);
     }
 
-    private StreamExecutionEnvironment environment() {
+    private StreamExecutionEnvironment environment(int parallelism) {
         final StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
-        env.setParallelism(1);
+        env.setParallelism(parallelism);
         env.disableOperatorChaining();
         return env;
     }

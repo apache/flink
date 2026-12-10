@@ -105,7 +105,8 @@ public final class JobVertexParallelismOverrides {
     }
 
     /**
-     * Sets the overridden parallelism on the vertex if the map contains one for it.
+     * Sets the overridden parallelism on the vertex if the map contains one for it. An override of
+     * -1 keeps the parallelism the plan sets for the vertex.
      *
      * @return whether the vertex was changed
      * @throws IllegalArgumentException if the override for the vertex is neither a positive integer
@@ -117,6 +118,17 @@ public final class JobVertexParallelismOverrides {
             return false;
         }
         final int parallelism = parseParallelism(vertex.getID(), override);
+        if (parallelism == ExecutionConfig.PARALLELISM_DEFAULT) {
+            // Applied as is, -1 fails the job or replaces the parallelism the job sets, depending
+            // on the scheduler. A vertex without one keeps -1, which the adaptive batch scheduler
+            // decides.
+            LOG.info(
+                    "Ignoring the override {} for job vertex {}; keeping parallelism {}.",
+                    parallelism,
+                    vertex.getID(),
+                    vertex.getParallelism());
+            return false;
+        }
         if (vertex.getMaxParallelism() > 0 && parallelism > vertex.getMaxParallelism()) {
             throw new IllegalArgumentException(
                     String.format(
