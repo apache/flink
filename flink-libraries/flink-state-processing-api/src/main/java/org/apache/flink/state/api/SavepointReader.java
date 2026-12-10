@@ -444,7 +444,7 @@ public class SavepointReader {
                         env.getConfig(),
                         keyFilter);
 
-        return SourceBuilder.fromFormat(env, inputFormat, outTypeInfo);
+        return SourceBuilder.fromKeyedStateFormat(env, inputFormat, outTypeInfo, stateBackend);
     }
 
     /**
@@ -489,7 +489,7 @@ public class SavepointReader {
                         env.getConfig(),
                         keyFilter);
 
-        return SourceBuilder.fromFormat(env, inputFormat, outTypeInfo);
+        return SourceBuilder.fromKeyedStateFormat(env, inputFormat, outTypeInfo, stateBackend);
     }
 
     /**
