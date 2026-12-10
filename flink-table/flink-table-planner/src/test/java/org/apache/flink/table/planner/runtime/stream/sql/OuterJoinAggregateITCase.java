@@ -94,13 +94,15 @@ class OuterJoinAggregateITCase extends StreamingTestBase {
 
         @Override
         public Row map(Long index) throws Exception {
-            CommonTestUtils.waitUtil(
-                    () ->
-                            TestValuesTableFactory.getRawResults(sink).stream()
-                                    .anyMatch(row -> Long.valueOf(3).equals(row.getField(2))),
-                    Duration.ofSeconds(60),
-                    Duration.ofMillis(10),
-                    "Initial aggregate did not reach sink");
+            if (index == 0) {
+                CommonTestUtils.waitUtil(
+                        () ->
+                                TestValuesTableFactory.getRawResults(sink).stream()
+                                        .anyMatch(row -> Long.valueOf(3).equals(row.getField(2))),
+                        Duration.ofSeconds(60),
+                        Duration.ofMillis(10),
+                        "Initial aggregate did not reach sink");
+            }
             return Row.of(index == 0 ? 3 : -9);
         }
     }
