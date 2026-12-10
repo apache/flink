@@ -595,6 +595,42 @@ class CalcITCase extends StreamingTestBase {
   }
 
   @Test
+  def testIntervalFirstTimestampLtzArithmetic(): Unit = {
+    val timestamp = Instant.parse("2021-07-15T08:50:00.123Z")
+    val table = StreamingEnvUtil
+      .fromCollection(env, Seq(timestamp))(Types.INSTANT)
+      .toTable(tEnv, 'ts)
+    tEnv.createTemporaryView("T", table)
+
+    val result = tEnv
+      .sqlQuery("SELECT INTERVAL '1' YEAR + ts, INTERVAL '1' DAY + ts FROM T")
+      .execute()
+      .collect()
+      .asScala
+      .toList
+      .asJava
+    TestBaseUtils.compareResultAsText(result, "2022-07-15T08:50:00.123Z,2021-07-16T08:50:00.123Z")
+  }
+
+  @Test
+  def testIntervalFirstTimestampLtzArithmeticInWhere(): Unit = {
+    val timestamp = Instant.parse("2021-07-15T08:50:00.123Z")
+    val table = StreamingEnvUtil
+      .fromCollection(env, Seq(timestamp))(Types.INSTANT)
+      .toTable(tEnv, 'ts)
+    tEnv.createTemporaryView("T", table)
+
+    val filtered = tEnv
+      .sqlQuery("SELECT ts FROM T WHERE INTERVAL '1' HOUR + ts > ts")
+      .execute()
+      .collect()
+      .asScala
+      .toList
+      .asJava
+    TestBaseUtils.compareResultAsText(filtered, "2021-07-15T08:50:00.123Z")
+  }
+
+  @Test
   def testCurrentWatermark(): Unit = {
     val rows = Seq(
       row(1, Instant.ofEpochSecond(644326662L)),
