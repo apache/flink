@@ -15,10 +15,12 @@
 #  See the License for the specific language governing permissions and
 # limitations under the License.
 ################################################################################
+import datetime
 import pickle
 from abc import ABC, abstractmethod
 from typing import TypeVar, List, Tuple
 
+import pytz
 from pemja import findClass
 
 from pyflink.common import Row, RowKind, TypeInformation
@@ -194,6 +196,33 @@ class DictDataConverter(DataConverter):
                 for k, v in value.items()}
 
 
+class LocalZonedTimestampDataConverter(DataConverter):
+    """
+    Java passes a TIMESTAMP_LTZ value as microseconds since the epoch. As in process mode, the
+    input is a datetime in the session time zone, and a naive result is taken as UTC. Without a
+    session time zone, the input is in the local time zone.
+    """
+
+    _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+
+    def __init__(self, timezone):
+        self._timezone = timezone
+
+    def to_internal(self, value) -> IN:
+        if value is None:
+            return None
+
+        return (self._EPOCH + datetime.timedelta(microseconds=value)).astimezone(self._timezone)
+
+    def to_external(self, value) -> OUT:
+        if value is None:
+            return None
+
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=datetime.timezone.utc)
+        return (value - self._EPOCH) // datetime.timedelta(microseconds=1)
+
+
 class TimeWindowConverter(DataConverter):
     def to_internal(self, value) -> TimeWindow:
         return TimeWindow(value.getStart(), value.getEnd())
@@ -249,21 +278,21 @@ def from_type_info_proto(type_info):
     return IdentityDataConverter()
 
 
-def from_schema_proto(schema, one_arg_optimized=False):
-    field_converters = [from_field_type_proto(f.type) for f in schema.fields]
+def from_schema_proto(schema, one_arg_optimized=False, local_time_zone=None):
+    field_converters = [from_field_type_proto(f.type, local_time_zone) for f in schema.fields]
     if one_arg_optimized and len(field_converters) == 1:
         return field_converters[0]
     else:
         return FlattenRowDataConverter(field_converters)
 
 
-def from_row_schema_proto(schema):
+def from_row_schema_proto(schema, local_time_zone=None):
     return RowDataConverter(
-        [from_field_type_proto(f.type) for f in schema.fields],
+        [from_field_type_proto(f.type, local_time_zone) for f in schema.fields],
         [f.name for f in schema.fields])
 
 
-def from_field_type_proto(field_type):
+def from_field_type_proto(field_type, local_time_zone=None):
     from pyflink.fn_execution import flink_fn_execution_pb2
 
     schema_type_name = flink_fn_execution_pb2.Schema
@@ -271,13 +300,18 @@ def from_field_type_proto(field_type):
     type_name = field_type.type_name
     if type_name == schema_type_name.ROW:
         return RowDataConverter(
-            [from_field_type_proto(f.type) for f in field_type.row_schema.fields],
+            [from_field_type_proto(f.type, local_time_zone) for f in field_type.row_schema.fields],
             [f.name for f in field_type.row_schema.fields])
     elif type_name == schema_type_name.BASIC_ARRAY:
-        return ArrayDataConverter(from_field_type_proto(field_type.collection_element_type))
+        return ArrayDataConverter(
+            from_field_type_proto(field_type.collection_element_type, local_time_zone))
     elif type_name == schema_type_name.MAP:
-        return DictDataConverter(from_field_type_proto(field_type.map_info.key_type),
-                                 from_field_type_proto(field_type.map_info.value_type))
+        return DictDataConverter(
+            from_field_type_proto(field_type.map_info.key_type, local_time_zone),
+            from_field_type_proto(field_type.map_info.value_type, local_time_zone))
+    elif type_name == schema_type_name.LOCAL_ZONED_TIMESTAMP:
+        return LocalZonedTimestampDataConverter(
+            None if local_time_zone is None else pytz.timezone(local_time_zone))
 
     return IdentityDataConverter()
 

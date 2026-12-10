@@ -141,7 +141,7 @@ public class EmbeddedPythonScalarFunctionOperator
         // proto = xxx
         // scalar_operation = create_scalar_operation_from_proto(
         //     proto, input_coder_proto, output_coder_proto,
-        //     hasOnlyOneInputArgument, hasOnlyOneUserDefinedFunction)
+        //     hasOnlyOneInputArgument, hasOnlyOneUserDefinedFunction, local_time_zone)
         // scalar_operation.open()
 
         interpreter.exec(
@@ -166,6 +166,8 @@ public class EmbeddedPythonScalarFunctionOperator
                                 udfOutputType, FlinkFnApi.CoderInfoDescriptor.Mode.MULTIPLE, false)
                         .toByteArray());
 
+        interpreter.set("local_time_zone", getLocalTimeZone());
+
         // initialize scalar_operation
         interpreter.set(
                 "proto",
@@ -183,7 +185,8 @@ public class EmbeddedPythonScalarFunctionOperator
                                 + "input_coder_proto,"
                                 + "output_coder_proto,"
                                 + "%s,"
-                                + "%s)",
+                                + "%s,"
+                                + "local_time_zone)",
                         hasOnlyOneInputArgument ? "True" : "False",
                         hasOnlyOneUserDefinedFunction ? "True" : "False"));
 

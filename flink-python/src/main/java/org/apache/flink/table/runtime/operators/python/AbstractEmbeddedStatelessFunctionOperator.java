@@ -33,6 +33,8 @@ import org.apache.flink.util.Preconditions;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
+import static org.apache.flink.python.PythonOptions.PYTHON_JOB_OPTIONS;
+
 /**
  * Base class for all stream operators to execute Python Stateless Functions in embedded Python
  * environment.
@@ -100,5 +102,16 @@ public abstract class AbstractEmbeddedStatelessFunctionOperator
                         .map(RowType.RowField::getType)
                         .map(PythonTypeUtils::toDataConverter)
                         .toArray(PythonTypeUtils.DataConverter[]::new);
+    }
+
+    /**
+     * Returns the session time zone, which the Python converters use for TIMESTAMP_LTZ values. In
+     * process mode, the Python worker gets it from the same option as an environment variable.
+     * Returns null if the option isn't set; Python then uses the local time zone.
+     */
+    protected String getLocalTimeZone() {
+        return config.getOptional(PYTHON_JOB_OPTIONS)
+                .map(options -> options.get("TABLE_LOCAL_TIME_ZONE"))
+                .orElse(null);
     }
 }

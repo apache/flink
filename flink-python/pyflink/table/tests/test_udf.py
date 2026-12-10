@@ -233,7 +233,7 @@ class ArrowScalarOperationTests(unittest.TestCase):
         self.assertEqual(result.column(0).to_pylist(), ["ALICE", None, "BOB"])
 
 
-class ProcessModeLocalZonedTimestampTests(object):
+class LocalZonedTimestampTests(object):
 
     def test_local_zoned_timestamp_instants(self):
         original_timezone = self.t_env.get_config().get_local_timezone()
@@ -263,6 +263,42 @@ class ProcessModeLocalZonedTimestampTests(object):
                 finally:
                     results.close()
                 self.assertCountEqual([1730615400123, None], actual)
+
+    def test_nested_local_zoned_timestamp_instants(self):
+        original_timezone = self.t_env.get_config().get_local_timezone()
+        self.addCleanup(self.t_env.get_config().set_local_timezone, original_timezone)
+        timezone = 'Asia/Shanghai'
+        self.t_env.get_config().set_local_timezone(timezone)
+        ltz = DataTypes.TIMESTAMP_LTZ(3)
+
+        def add_hour(value):
+            if value is None:
+                return None
+            assert str(value.tzinfo) == timezone
+            assert value == datetime.datetime(2024, 11, 3, 5, 30, 0, 123000, tzinfo=pytz.UTC)
+            return value + datetime.timedelta(hours=1)
+
+        array_add_hour = udf(lambda a: [add_hour(v) for v in a],
+                             result_type=DataTypes.ARRAY(ltz))
+        map_add_hour = udf(lambda m: {k: add_hour(v) for k, v in m.items()},
+                           result_type=DataTypes.MAP(DataTypes.STRING(), ltz))
+        row_add_hour = udf(lambda r: Row(add_hour(r[0])),
+                           result_type=DataTypes.ROW([DataTypes.FIELD('f', ltz)]))
+
+        table = self.t_env.sql_query(
+            "SELECT ARRAY[ltz, CAST(NULL AS TIMESTAMP_LTZ(3))] AS a, MAP['k', ltz] AS m, "
+            "ROW(ltz) AS r FROM (SELECT TO_TIMESTAMP_LTZ(1730611800123, 3) AS ltz)")
+        results = table.select(
+            array_add_hour(table.a), map_add_hour(table.m), row_add_hour(table.r)
+        )._j_table.execute().collect()
+        try:
+            row = results.next()
+            actual = ([None if v is None else v.toEpochMilli() for v in row.getField(0)],
+                      row.getField(1)['k'].toEpochMilli(),
+                      row.getField(2).getField(0).toEpochMilli())
+        finally:
+            results.close()
+        self.assertEqual(([1730615400123, None], 1730615400123, 1730615400123), actual)
 
 
 class UserDefinedFunctionTests(object):
@@ -1300,7 +1336,7 @@ def float_equal(a, b, rel_tol=1e-09, abs_tol=0.0):
 
 
 class PyFlinkStreamUserDefinedFunctionTests(
-        ProcessModeLocalZonedTimestampTests, UserDefinedFunctionTests, PyFlinkStreamTableTestCase):
+        LocalZonedTimestampTests, UserDefinedFunctionTests, PyFlinkStreamTableTestCase):
     def test_deterministic(self):
         add_one = udf(lambda i: i + 1, result_type=DataTypes.BIGINT())
         self.assertTrue(add_one._deterministic)
@@ -1482,14 +1518,36 @@ class PyFlinkStreamUserDefinedFunctionTests(
 
 
 class PyFlinkBatchUserDefinedFunctionTests(
-        ProcessModeLocalZonedTimestampTests, UserDefinedFunctionTests, PyFlinkBatchTableTestCase):
+        LocalZonedTimestampTests, UserDefinedFunctionTests, PyFlinkBatchTableTestCase):
     pass
 
 
-class PyFlinkEmbeddedThreadTests(UserDefinedFunctionTests, PyFlinkBatchTableTestCase):
+class PyFlinkEmbeddedThreadTests(
+        LocalZonedTimestampTests, UserDefinedFunctionTests, PyFlinkBatchTableTestCase):
     def setUp(self):
         super(PyFlinkEmbeddedThreadTests, self).setUp()
         self.t_env.get_config().set("python.execution-mode", "thread")
+
+    def test_local_zoned_timestamp_result_precision(self):
+        @udf(result_type=DataTypes.TIMESTAMP_LTZ(3))
+        def with_micros(seconds):
+            return (datetime.datetime(1970, 1, 1, tzinfo=pytz.UTC)
+                    + datetime.timedelta(seconds=seconds, microseconds=123456))
+
+        table = self.t_env.sql_query(
+            'SELECT s FROM (VALUES (CAST(-1 AS BIGINT)), (CAST(0 AS BIGINT))) AS v(s)')
+        # Like the Cython coder of process mode, TIMESTAMP_LTZ(3) keeps milliseconds only (the
+        # pure-Python coder asserts instead). The widening cast shows the stored value.
+        results = table.select(
+            with_micros(table.s).cast(DataTypes.TIMESTAMP_LTZ(6)))._j_table.execute().collect()
+        actual = []
+        try:
+            while results.hasNext():
+                value = results.next().getField(0)
+                actual.append(value.getEpochSecond() * 1000000 + value.getNano() // 1000)
+        finally:
+            results.close()
+        self.assertCountEqual([-877000, 123000], actual)
 
 
 # test specify the input_types
