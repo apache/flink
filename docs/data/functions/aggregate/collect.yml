@@ -1,0 +1,101 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: COLLECT
+summary: Returns a multiset of the non-NULL values of a group, with the number of times each value occurs.
+
+syntax:
+  sql: COLLECT([ALL | DISTINCT] expr)
+  java: |
+    $("expr").collect()
+    $("expr").collect().distinct()
+  python: |
+    col("expr").collect
+    col("expr").collect.distinct
+
+arguments:
+  - name: expr
+    type: Any type
+    required: true
+
+returns:
+  description: A multiset of the values of `expr`, each with the number of rows that have it. With `DISTINCT`, each value counts once. A multiset prints as a map from each value to its count, such as `{Bob=1, Ann=2}`.
+  nulls: Never returns NULL. NULL values are skipped, so `COLLECT` returns an empty multiset, `{}`, for a group without a non-NULL value.
+  type: A `MULTISET` of the type of `expr`, NOT NULL.
+
+notes:
+  - To read the result, use `CROSS JOIN UNNEST`, which returns each value as often as it occurs, or cast it to `STRING`. `CARDINALITY` and `ELEMENT` fail the statement on a multiset. To count the values, use `COUNT(expr)`, and for an array, use `ARRAY_AGG`.
+  - In batch mode, COLLECT without `DISTINCT` fails the statement when the query also has a DISTINCT aggregate, such as `COUNT(DISTINCT x)`.
+  - In streaming mode, in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), COLLECT returns the value of the current row only, instead of the values of all rows up to it, even when the rows arrive in order. The job fails once a row arrives out of order, and in a `RANGE` window also once two rows have the same `ORDER BY` value.
+
+see_also:
+  - {name: ARRAY_AGG, ref: aggregate/array-agg}
+  - {name: COUNT, ref: aggregate/count}
+  - {name: LISTAGG, ref: aggregate/listagg}
+
+examples:
+  - title: Count each value
+    description: NULL values are skipped, so the `blue` team, which has only a NULL value, gets an empty multiset.
+    sql: |
+      SELECT team, COLLECT(player) AS `COLLECT(player)`
+      FROM (VALUES ('red', 'Ann'), ('red', 'Bob'), ('red', 'Ann'), ('red', CAST(NULL AS STRING)), ('blue', CAST(NULL AS STRING))) AS t(team, player)
+      GROUP BY team;
+    result: |
+      | team | COLLECT(player) |
+      |------|-----------------|
+      | blue | {}              |
+      | red  | {Bob=1, Ann=2}  |
+
+  - title: Each value once
+    description: With `DISTINCT`, each value counts once.
+    sql: |
+      SELECT team, COLLECT(DISTINCT player) AS `COLLECT(DISTINCT player)`
+      FROM (VALUES ('red', 'Ann'), ('red', 'Bob'), ('red', 'Ann'), ('blue', 'Cid')) AS t(team, player)
+      GROUP BY team;
+    result: |
+      | team | COLLECT(DISTINCT player) |
+      |------|--------------------------|
+      | blue | {Cid=1}                  |
+      | red  | {Bob=1, Ann=1}           |
+
+  - title: One row per value
+    description: "`CROSS JOIN UNNEST` returns each value as often as it occurs."
+    sql: |
+      SELECT team, player
+      FROM (
+        SELECT team, COLLECT(player) AS players
+        FROM (VALUES ('red', 'Ann'), ('red', 'Ann'), ('red', 'Bob')) AS t(team, player)
+        GROUP BY team)
+      CROSS JOIN UNNEST(players) AS u(player);
+    result: |
+      | team | player |
+      |------|--------|
+      | red  | Bob    |
+      | red  | Ann    |
+      | red  | Ann    |
+
+  - title: Cast to a string
+    description: Cast the multiset to `STRING` to write it to a string column.
+    sql: |
+      SELECT team, CAST(COLLECT(score) AS STRING) AS `CAST(COLLECT(score) AS STRING)`
+      FROM (VALUES ('red', 7), ('red', 9), ('red', 7), ('blue', 5)) AS t(team, score)
+      GROUP BY team;
+    result: |
+      | team | CAST(COLLECT(score) AS STRING) |
+      |------|--------------------------------|
+      | blue | {5=1}                          |
+      | red  | {7=2, 9=1}                     |

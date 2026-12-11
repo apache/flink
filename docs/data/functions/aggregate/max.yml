@@ -1,0 +1,91 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAX
+summary: Returns the greatest value that isn't NULL.
+
+syntax:
+  sql: MAX([ALL | DISTINCT] expr)
+  java: $("expr").max()
+  python: col("expr").max
+
+arguments:
+  - name: expr
+    type: A number, a character string, BOOLEAN, DATE, TIME, TIMESTAMP or TIMESTAMP_LTZ
+    required: true
+
+returns:
+  description: The greatest value of `expr` that isn't NULL. Character strings compare character by character, so upper-case letters come before lower-case ones. `TRUE` is greater than `FALSE`.
+  nulls: Returns NULL for an empty input or a group of only NULL values.
+  type: The type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - A NaN value of a `FLOAT` or `DOUBLE` makes the result depend on the order of the rows. A NaN in the first row of a group is the result, and a NaN in a later row is skipped. In streaming mode, NaN is the greatest value over an input with updates, such as the result of another GROUP BY, and in an OVER window with a bounded frame.
+
+see_also:
+  - {name: GREATEST, ref: conditional/greatest}
+  - {name: MIN, ref: aggregate/min}
+
+examples:
+  - title: The greatest value of each group
+    description: Lower-case `apple` is greater than `Cherry`. `MAX` returns NULL for a group of only NULL values.
+    sql: |
+      SELECT k,
+        MAX(x) AS `MAX(x)`,
+        MAX(s) AS `MAX(s)`
+      FROM (VALUES ('a', 3, 'Banana'), ('a', 7, 'apple'), ('a', CAST(NULL AS INT), 'Cherry'), ('b', CAST(NULL AS INT), CAST(NULL AS STRING))) AS t(k, x, s)
+      GROUP BY k;
+    result: |
+      | k | MAX(x) | MAX(s) |
+      |---|--------|--------|
+      | a | 7      | apple  |
+      | b | NULL   | NULL   |
+
+  - title: Dates and booleans
+    description: The latest date is the greatest, and `TRUE` is greater than `FALSE`.
+    sql: |
+      SELECT MAX(d) AS `MAX(d)`, MAX(b) AS `MAX(b)`
+      FROM (VALUES (DATE '2024-03-01', FALSE), (DATE '2023-12-31', TRUE), (DATE '2024-01-15', CAST(NULL AS BOOLEAN))) AS t(d, b);
+    result: |
+      | MAX(d)     | MAX(b) |
+      |------------|--------|
+      | 2024-03-01 | TRUE   |
+
+  - title: A running maximum
+    description: Return the greatest value up to each row.
+    sql: |
+      SELECT id, x, MAX(x) OVER w AS `MAX(x) OVER w`
+      FROM (VALUES (1, 5), (2, 3), (3, 8)) AS t(id, x)
+      WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
+    result: |
+      | id | x | MAX(x) OVER w |
+      |----|---|---------------|
+      | 1  | 5 | 5             |
+      | 2  | 3 | 5             |
+      | 3  | 8 | 8             |
+
+  - title: NaN depends on the row order
+    description: In the first group, NaN comes first and is the result. In the second group, it comes after `1.0` and is skipped.
+    sql: |
+      SELECT k, MAX(x) AS `MAX(x)`
+      FROM (VALUES ('nan first', CAST('NaN' AS DOUBLE)), ('nan first', 1.0e0), ('nan last', 1.0e0), ('nan last', CAST('NaN' AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k         | MAX(x) |
+      |-----------|--------|
+      | nan first | NaN    |
+      | nan last  | 1.0    |

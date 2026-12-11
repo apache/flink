@@ -1,0 +1,83 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: BITMAP_TO_BYTES
+summary: Returns the bytes of a bitmap in the portable RoaringBitmap format.
+
+syntax:
+  sql: BITMAP_TO_BYTES(bitmap_expr)
+  java: $("bitmapExpr").bitmapToBytes()
+  python: col("bitmap_expr").bitmap_to_bytes()
+
+arguments:
+  - name: bitmap_expr
+    type: BITMAP
+    required: true
+
+returns:
+  description: The bytes of `bitmap_expr` in the [portable 32-bit RoaringBitmap format](https://github.com/RoaringBitmap/RoaringFormatSpec). `BITMAP_FROM_BYTES` reads them back.
+  nulls: Returns NULL if `bitmap_expr` is NULL.
+  type: "`BYTES`, NOT NULL if `bitmap_expr` is NOT NULL."
+
+notes:
+  - To store a bitmap in a table or send it to another system, write its bytes to a `BYTES` column, and read them back with `BITMAP_FROM_BYTES`.
+  - Equal bitmaps can give different bytes. To compare bitmaps, compare the bitmaps with `=`, not their bytes.
+
+see_also:
+  - {name: BITMAP_FROM_BYTES, ref: bitmap/bitmap-from-bytes}
+  - {name: BITMAP_TO_STRING, ref: bitmap/bitmap-to-string}
+
+examples:
+  - title: The bytes of a bitmap
+    description: An empty bitmap gives 8 bytes. `BITMAP_TO_BYTES` returns NULL for a NULL bitmap.
+    sql: |
+      SELECT arr, BITMAP_TO_BYTES(BITMAP_BUILD(arr)) AS `BITMAP_TO_BYTES(BITMAP_BUILD(arr))`
+      FROM (VALUES (ARRAY[1, 2, 3]), (ARRAY[CAST(NULL AS INT)]), (CAST(NULL AS ARRAY<INT>))) AS t(arr);
+    result: |
+      | arr       | BITMAP_TO_BYTES(BITMAP_BUILD(arr))              |
+      |-----------|-------------------------------------------------|
+      | [1, 2, 3] | x'3a300000010000000000020010000000010002000300' |
+      | [NULL]    | x'3a30000000000000'                             |
+      | NULL      | NULL                                            |
+
+  - title: A round trip through bytes
+    description: "`BITMAP_FROM_BYTES` reads the bytes back into an equal bitmap."
+    sql: |
+      SELECT arr, BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr))) AS `BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr)))`
+      FROM (VALUES (ARRAY[7, 3, 1000000]), (ARRAY[1])) AS t(arr);
+    result: |
+      | arr             | BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr))) |
+      |-----------------|-------------------------------------------------------|
+      | [7, 3, 1000000] | {3,7,1000000}                                         |
+      | [1]             | {1}                                                   |
+
+  - title: Equal bitmaps with different bytes
+    description: Both bitmaps are `arr` without `4`, but `bm1` went through bytes on the way. For `[1, 2, 3, 4]`, the bitmaps are equal, but their bytes aren't.
+    sql: |
+      SELECT arr, bm1, bm2,
+        bm1 = bm2 AS `bm1 = bm2`,
+        BITMAP_TO_BYTES(bm1) = BITMAP_TO_BYTES(bm2) AS `BITMAP_TO_BYTES(bm1) = BITMAP_TO_BYTES(bm2)`
+      FROM (
+        SELECT arr,
+          BITMAP_ANDNOT(BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr))), BITMAP_BUILD(ARRAY[4])) AS bm1,
+          BITMAP_BUILD(ARRAY_REMOVE(arr, 4)) AS bm2
+        FROM (VALUES (ARRAY[1, 2, 3, 4]), (ARRAY[10, 20, 4])) AS t(arr));
+    result: |
+      | arr          | bm1     | bm2     | bm1 = bm2 | BITMAP_TO_BYTES(bm1) = BITMAP_TO_BYTES(bm2) |
+      |--------------|---------|---------|-----------|---------------------------------------------|
+      | [1, 2, 3, 4] | {1,2,3} | {1,2,3} | TRUE      | FALSE                                       |
+      | [10, 20, 4]  | {10,20} | {10,20} | TRUE      | TRUE                                        |

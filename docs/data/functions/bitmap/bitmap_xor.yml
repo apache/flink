@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: BITMAP_XOR
+summary: Returns a bitmap with the values that are in exactly one of two bitmaps.
+
+syntax:
+  sql: BITMAP_XOR(bitmap1, bitmap2)
+  java: $("bitmap1").bitmapXor($("bitmap2"))
+  python: col("bitmap1").bitmap_xor(col("bitmap2"))
+
+arguments:
+  - name: bitmap1
+    type: BITMAP
+    required: true
+  - name: bitmap2
+    type: BITMAP
+    required: true
+
+returns:
+  description: The symmetric difference of `bitmap1` and `bitmap2`, a bitmap with the values that are in one of them but not in both.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`BITMAP`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - A `BITMAP` in a query result shows as the text of `BITMAP_TO_STRING`, so a negative value shows as an unsigned number, such as `-1` as `4294967295`.
+
+see_also:
+  - {name: BITMAP_AND, ref: bitmap/bitmap-and}
+  - {name: BITMAP_ANDNOT, ref: bitmap/bitmap-andnot}
+  - {name: BITMAP_OR, ref: bitmap/bitmap-or}
+  - {name: BITMAP_XOR_AGG, ref: bitmap/bitmap-xor-agg}
+
+examples:
+  - title: Values in exactly one bitmap
+    description: Keep the values that only one of the bitmaps holds.
+    sql: |
+      SELECT a1, a2, BITMAP_XOR(BITMAP_BUILD(a1), BITMAP_BUILD(a2)) AS `BITMAP_XOR(BITMAP_BUILD(a1), BITMAP_BUILD(a2))`
+      FROM (VALUES (ARRAY[1, 2, 3], ARRAY[2, 3, 4]), (ARRAY[1, 2], ARRAY[5])) AS t(a1, a2);
+    result: |
+      | a1        | a2        | BITMAP_XOR(BITMAP_BUILD(a1), BITMAP_BUILD(a2)) |
+      |-----------|-----------|------------------------------------------------|
+      | [1, 2, 3] | [2, 3, 4] | {1,4}                                          |
+      | [1, 2]    | [5]       | {1,2,5}                                        |
+
+  - title: Users who visited only one of two pages
+    description: Build a bitmap of the users of each page, then keep the users of only one of them.
+    sql: |
+      SELECT BITMAP_XOR(home, cart) AS `BITMAP_XOR(home, cart)`
+      FROM (
+        SELECT BITMAP_BUILD_AGG(user_id) FILTER (WHERE page = 'home') AS home,
+          BITMAP_BUILD_AGG(user_id) FILTER (WHERE page = 'cart') AS cart
+        FROM (VALUES ('home', 1), ('home', 2), ('home', 3), ('cart', 2), ('cart', 4)) AS t(page, user_id));
+    result: |
+      | BITMAP_XOR(home, cart) |
+      |------------------------|
+      | {1,3,4}                |
+
+  - title: Empty and NULL bitmaps
+    description: An empty bitmap gives the other bitmap. `BITMAP_XOR` returns NULL for a NULL bitmap.
+    sql: |
+      SELECT a1, a2, BITMAP_XOR(BITMAP_BUILD(a1), BITMAP_BUILD(a2)) AS `BITMAP_XOR(BITMAP_BUILD(a1), BITMAP_BUILD(a2))`
+      FROM (VALUES (ARRAY[1, 2], ARRAY[CAST(NULL AS INT)]), (ARRAY[1, 2], CAST(NULL AS ARRAY<INT>))) AS t(a1, a2);
+    result: |
+      | a1     | a2     | BITMAP_XOR(BITMAP_BUILD(a1), BITMAP_BUILD(a2)) |
+      |--------|--------|------------------------------------------------|
+      | [1, 2] | [NULL] | {1,2}                                          |
+      | [1, 2] | NULL   | NULL                                           |
