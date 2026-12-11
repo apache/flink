@@ -174,9 +174,11 @@ class ParallelismOverridesJMFailoverITCase {
         env.disableOperatorChaining();
         env.fromSequence(0, Long.MAX_VALUE)
                 .name("source")
+                .rebalance()
                 .map(v -> v + 1)
                 .uid(MAP_UID)
                 .name("map")
+                .rebalance()
                 .sinkTo(new DiscardingSink<>())
                 .name("sink");
         final StreamGraph streamGraph = env.getStreamGraph();

@@ -155,9 +155,11 @@ class ExecutionPlanSubmissionParityITCase {
                 .setParallelism(1)
                 .uid(SOURCE_UID)
                 .name("source")
+                .rebalance()
                 .map(v -> v + 1)
                 .uid(MAP_UID)
                 .name("map")
+                .rebalance()
                 .sinkTo(new DiscardingSink<>())
                 .uid(SINK_UID)
                 .name("sink");

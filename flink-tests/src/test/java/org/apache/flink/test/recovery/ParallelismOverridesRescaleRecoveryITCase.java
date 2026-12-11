@@ -27,6 +27,7 @@ import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.configuration.RestOptions;
 import org.apache.flink.configuration.RestartStrategyOptions;
 import org.apache.flink.core.testutils.AllCallbackWrapper;
+import org.apache.flink.runtime.execution.ExecutionState;
 import org.apache.flink.runtime.executiongraph.AccessExecutionJobVertex;
 import org.apache.flink.runtime.executiongraph.ArchivedExecutionGraph;
 import org.apache.flink.runtime.jobgraph.JobResourceRequirements;
@@ -160,7 +161,7 @@ class ParallelismOverridesRescaleRecoveryITCase {
 
     private static void waitUntilMapRunsWith(MiniCluster miniCluster, JobID jobId, int parallelism)
             throws Exception {
-        final int[] last = {-1};
+        final String[] last = {"nothing"};
         try {
             CommonTestUtils.waitUntilCondition(
                     () -> {
@@ -172,19 +173,32 @@ class ParallelismOverridesRescaleRecoveryITCase {
                         }
                         final AccessExecutionJobVertex map =
                                 graph.getAllVertices().get(MAP_VERTEX_ID);
-                        if (map != null) {
-                            last[0] = map.getParallelism();
-                        }
+                        last[0] =
+                                String.format(
+                                        "job %s, map parallelism %s, failure %s",
+                                        graph.getState(),
+                                        map == null ? null : map.getParallelism(),
+                                        graph.getFailureInfo() == null
+                                                ? null
+                                                : graph.getFailureInfo().getExceptionAsString());
+                        // A job that fails and restarts also passes through RUNNING, so all map
+                        // subtasks must run and no failure may have happened.
                         return graph.getState() == JobStatus.RUNNING
+                                && graph.getFailureInfo() == null
                                 && map != null
-                                && map.getParallelism() == parallelism;
+                                && map.getParallelism() == parallelism
+                                && Arrays.stream(map.getTaskVertices())
+                                        .allMatch(
+                                                task ->
+                                                        task.getExecutionState()
+                                                                == ExecutionState.RUNNING);
                     },
                     100L,
                     600);
         } catch (Exception e) {
             throw new AssertionError(
                     String.format(
-                            "map did not run with parallelism %d, last seen %d",
+                            "map did not run with parallelism %d, last seen: %s",
                             parallelism, last[0]),
                     e);
         }
@@ -198,9 +212,11 @@ class ParallelismOverridesRescaleRecoveryITCase {
         env.fromSequence(0, Long.MAX_VALUE)
                 .uid(SOURCE_UID)
                 .name("source")
+                .rebalance()
                 .map(v -> v + 1)
                 .uid(MAP_UID)
                 .name("map")
+                .rebalance()
                 .sinkTo(new DiscardingSink<>())
                 .uid(SINK_UID)
                 .name("sink");

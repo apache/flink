@@ -18,6 +18,10 @@
 
 package org.apache.flink.test.scheduling;
 
+import org.apache.flink.api.common.JobExecutionResult;
+import org.apache.flink.api.common.accumulators.LongCounter;
+import org.apache.flink.api.common.functions.OpenContext;
+import org.apache.flink.api.common.functions.RichMapFunction;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.JobManagerOptions.SchedulerType;
 import org.apache.flink.configuration.PipelineOptions;
@@ -53,6 +57,8 @@ class ParallelismOverridesITCase {
 
     private static final String SOURCE_UID = "override-source";
     private static final String MAP_UID = "override-map";
+
+    private static final long RECORDS = 1000L;
 
     private static final JobVertexID MAP_VERTEX_ID =
             ParallelismOverridesTestUtils.vertexIdOfChainHead(MAP_UID);
@@ -112,21 +118,45 @@ class ParallelismOverridesITCase {
     private ArchivedExecutionGraph runSourceMapSink(Configuration jobConfiguration)
             throws Exception {
         final StreamExecutionEnvironment env = environment(jobConfiguration);
-        env.fromSequence(0, 999)
+        env.fromSequence(0, RECORDS - 1)
                 .setParallelism(1)
                 .uid(SOURCE_UID)
                 .name("source")
-                .map(v -> v + 1)
+                .rebalance()
+                .map(new CountingIncrement())
                 .uid(MAP_UID)
                 .name("map")
+                .rebalance()
                 .sinkTo(new DiscardingSink<>());
         return run(env);
     }
 
     private ArchivedExecutionGraph run(StreamExecutionEnvironment env) throws Exception {
         final JobClient jobClient = env.executeAsync();
-        jobClient.getJobExecutionResult().get();
+        final JobExecutionResult result = jobClient.getJobExecutionResult().get();
+        assertThat(result.<Long>getAccumulatorResult(CountingIncrement.RECORDS_SEEN))
+                .as("records seen by the map")
+                .isEqualTo(RECORDS);
         return miniCluster.getArchivedExecutionGraph(jobClient.getJobID()).get();
+    }
+
+    /** Counts the records of all map subtasks, so a rescaled map that loses records fails. */
+    private static class CountingIncrement extends RichMapFunction<Long, Long> {
+
+        private static final String RECORDS_SEEN = "records-seen";
+
+        private transient LongCounter recordsSeen;
+
+        @Override
+        public void open(OpenContext openContext) {
+            recordsSeen = getRuntimeContext().getLongCounter(RECORDS_SEEN);
+        }
+
+        @Override
+        public Long map(Long value) {
+            recordsSeen.add(1L);
+            return value + 1;
+        }
     }
 
     private StreamExecutionEnvironment environment(Configuration jobConfiguration) {
