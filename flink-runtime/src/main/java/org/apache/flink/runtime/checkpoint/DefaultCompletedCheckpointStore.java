@@ -224,8 +224,8 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
                                 + " outcome, was written. It is used as the latest checkpoint.",
                         checkpoint.getCheckpointID());
                 checkpointsWithUnknownOutcome.clear();
-                // Not subsumed here: the store can hold one checkpoint more than it retains,
-                // until the next completed checkpoint subsumes the oldest ones.
+                // Not subsumed here: the store can hold more checkpoints than it retains, until
+                // the next completed checkpoint subsumes down to the retention limit.
                 completedCheckpoints.addLast(checkpoint);
                 return;
             }
