@@ -19,14 +19,14 @@
 package org.apache.flink.table.operations;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.operations.utils.ShowLikeOperator;
 
 import javax.annotation.Nullable;
 
 import java.util.Set;
-
-import static org.apache.flink.util.Preconditions.checkNotNull;
 
 /**
  * Operation to describe a SHOW CONNECTIONS statement. The full syntax for SHOW CONNECTIONS is as
@@ -66,9 +66,19 @@ public class ShowConnectionsOperation extends AbstractShowOperation {
     @Override
     protected Set<String> retrieveDataForTableResult(Context ctx) {
         final CatalogManager catalogManager = ctx.getCatalogManager();
-        return catalogManager.listConnections(
-                checkNotNull(catalogName, "catalogName"),
-                checkNotNull(databaseName, "databaseName"));
+        final String qualifiedCatalogName = catalogManager.qualifyCatalog(catalogName);
+        final String qualifiedDatabaseName = catalogManager.qualifyDatabase(databaseName);
+        if (preposition != null) {
+            // Not every catalog's listConnections reports a missing database.
+            final Catalog catalog = catalogManager.getCatalogOrThrowException(qualifiedCatalogName);
+            if (!catalog.databaseExists(qualifiedDatabaseName)) {
+                throw new ValidationException(
+                        String.format(
+                                "Database '%s' does not exist in catalog '%s'.",
+                                qualifiedDatabaseName, qualifiedCatalogName));
+            }
+        }
+        return catalogManager.listConnections(qualifiedCatalogName, qualifiedDatabaseName);
     }
 
     @Override
