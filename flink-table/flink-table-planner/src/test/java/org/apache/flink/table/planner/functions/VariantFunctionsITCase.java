@@ -64,6 +64,7 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                 tryVariantGet(),
                 unreadableVariant(),
                 isValidVariant(),
+                schemaOfVariant(),
                 literalPathAccess());
     }
 
@@ -242,5 +243,29 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                         "IS_VALID_VARIANT(UnknownTypeVariantFunction(f2))",
                         false,
                         BOOLEAN());
+    }
+
+    private static TestSetSpec schemaOfVariant() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.SCHEMA_OF_VARIANT)
+                .onFieldsWithData(ORDER, null, 0)
+                .andDataTypes(STRING().notNull(), STRING(), INT())
+                .withFunction(CastFunctionITCase.UnknownTypeVariantFunction.class)
+                .testResult(
+                        $("f0").parseJson().schemaOfVariant(),
+                        "SCHEMA_OF_VARIANT(PARSE_JSON(f0))",
+                        "ROW<`coupon` VARIANT, `items` ARRAY<ROW<`qty` BIGINT, `sku` STRING>>, "
+                                + "`order_id` BIGINT, `price` STRING, "
+                                + "`user` ROW<`email` STRING, `name` STRING>>",
+                        STRING().notNull())
+                .testResult(
+                        $("f1").parseJson().schemaOfVariant(),
+                        "SCHEMA_OF_VARIANT(PARSE_JSON(f1))",
+                        null,
+                        STRING())
+                .testSqlRuntimeError(
+                        "SCHEMA_OF_VARIANT(UnknownTypeVariantFunction(f2))",
+                        TableRuntimeException.class,
+                        "Cannot derive the schema of a VARIANT value whose binary encoding is "
+                                + "malformed or uses an unknown type.");
     }
 }
