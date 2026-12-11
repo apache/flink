@@ -24,15 +24,22 @@ import org.apache.flink.streaming.api.functions.async.AsyncFunction;
 import org.apache.flink.streaming.api.functions.async.CollectionSupplier;
 import org.apache.flink.streaming.api.functions.async.ResultFuture;
 import org.apache.flink.streaming.api.functions.async.RichAsyncFunction;
+import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.conversion.DataStructureConverter;
 import org.apache.flink.table.data.utils.JoinedRowData;
 import org.apache.flink.table.runtime.generated.GeneratedFunction;
+import org.apache.flink.table.runtime.operators.join.FlinkJoinType;
+import org.apache.flink.table.types.logical.RowType;
+import org.apache.flink.types.RowKind;
+import org.apache.flink.util.Preconditions;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * Async function runner for {@link org.apache.flink.table.functions.AsyncTableFunction}. It invokes
@@ -42,15 +49,33 @@ public class AsyncCorrelateRunner extends RichAsyncFunction<RowData, RowData> {
 
     private static final long serialVersionUID = 1L;
 
+    /**
+     * Retry predicate for the runner's output. A LEFT join pads an empty result before the operator
+     * sees it, so the padded row counts as empty here: LEFT retries exactly like INNER, and the
+     * operator emits the padded row once retries are exhausted.
+     */
+    public static final EmptyOrNullPaddedResultPredicate EMPTY_OR_NULL_PADDED_RESPONSE =
+            new EmptyOrNullPaddedResultPredicate();
+
     private final GeneratedFunction<AsyncFunction<RowData, Object>> generatedFetcher;
     private final DataStructureConverter<RowData, Object> fetcherConverter;
+    private final FlinkJoinType joinType;
+    private final RowType resultType;
     private transient AsyncFunction<RowData, Object> fetcher;
+    private transient GenericRowData nullRow;
 
     public AsyncCorrelateRunner(
             GeneratedFunction<AsyncFunction<RowData, Object>> generatedFetcher,
-            DataStructureConverter<RowData, Object> fetcherConverter) {
+            DataStructureConverter<RowData, Object> fetcherConverter,
+            FlinkJoinType joinType,
+            RowType resultType) {
+        Preconditions.checkArgument(
+                joinType == FlinkJoinType.LEFT || joinType == FlinkJoinType.INNER,
+                "Only LEFT and INNER join types are supported.");
         this.generatedFetcher = generatedFetcher;
         this.fetcherConverter = fetcherConverter;
+        this.joinType = joinType;
+        this.resultType = resultType;
     }
 
     @Override
@@ -64,6 +89,7 @@ public class AsyncCorrelateRunner extends RichAsyncFunction<RowData, RowData> {
         FunctionUtils.openFunction(fetcher, openContext);
 
         fetcherConverter.open(cl);
+        this.nullRow = new GenericRowData(resultType.getFieldCount());
     }
 
     @Override
@@ -98,7 +124,7 @@ public class AsyncCorrelateRunner extends RichAsyncFunction<RowData, RowData> {
         FunctionUtils.closeFunction(fetcher);
     }
 
-    private static final class JoinedRowResultFuture implements ResultFuture<Object> {
+    private final class JoinedRowResultFuture implements ResultFuture<Object> {
         private final DataStructureConverter<RowData, Object> resultConverter;
 
         private RowData leftRow;
@@ -116,17 +142,24 @@ public class AsyncCorrelateRunner extends RichAsyncFunction<RowData, RowData> {
         @Override
         public void complete(Collection<Object> result) {
             try {
-                Collection<RowData> rightRows = wrapPrimitivesAndConvert(result);
-                completeResultFuture(rightRows);
+                completeResultFuture(result);
             } catch (Throwable t) {
                 realOutput.completeExceptionally(t);
             }
         }
 
-        private void completeResultFuture(Collection<RowData> rightRows) {
+        private void completeResultFuture(Collection<Object> result) {
+            // The converter is shared by all in-flight futures and is not thread-safe, so convert
+            // in the supplier, which the operator runs on the mailbox thread.
             realOutput.complete(
                     () -> {
+                        Collection<RowData> rightRows = wrapPrimitivesAndConvert(result);
                         if (rightRows == null || rightRows.isEmpty()) {
+                            if (joinType == FlinkJoinType.LEFT) {
+                                return Collections.singletonList(
+                                        new NullPaddedRowData(
+                                                leftRow.getRowKind(), leftRow, nullRow));
+                            }
                             return Collections.emptyList();
                         } else {
                             List<RowData> outRows = new ArrayList<>();
@@ -169,5 +202,26 @@ public class AsyncCorrelateRunner extends RichAsyncFunction<RowData, RowData> {
         }
 
         public void close() throws Exception {}
+    }
+
+    /** A LEFT join row whose right side is padded with nulls because the function had no rows. */
+    static final class NullPaddedRowData extends JoinedRowData {
+
+        NullPaddedRowData(RowKind rowKind, RowData leftRow, RowData nullRow) {
+            super(rowKind, leftRow, nullRow);
+        }
+    }
+
+    /** Returns true if the response is null, empty, or a single null-padded row. */
+    public static final class EmptyOrNullPaddedResultPredicate
+            implements Predicate<Collection<RowData>>, Serializable {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public boolean test(Collection<RowData> c) {
+            return c == null
+                    || c.isEmpty()
+                    || (c.size() == 1 && c.iterator().next() instanceof NullPaddedRowData);
+        }
     }
 }
