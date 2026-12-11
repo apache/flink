@@ -307,7 +307,7 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
     /**
      * Reads the entry of a write with an unknown outcome back.
      *
-     * @return whether the entry exists, or empty if that could not be determined
+     * @return true if the entry was read and exists; false if it is absent or could not be read
      */
     private boolean wasPersisted(String path, Exception unknownOutcome) {
         try {
