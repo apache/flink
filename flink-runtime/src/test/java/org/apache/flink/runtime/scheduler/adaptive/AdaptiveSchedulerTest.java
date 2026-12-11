@@ -44,6 +44,7 @@ import org.apache.flink.runtime.checkpoint.TestingCheckpointIDCounter;
 import org.apache.flink.runtime.checkpoint.TestingCheckpointRecoveryFactory;
 import org.apache.flink.runtime.checkpoint.TestingCheckpointStatsTracker;
 import org.apache.flink.runtime.checkpoint.TestingCompletedCheckpointStore;
+import org.apache.flink.runtime.checkpoint.UnresolvedCheckpointOutcomeException;
 import org.apache.flink.runtime.clusterframework.types.AllocationID;
 import org.apache.flink.runtime.clusterframework.types.ResourceProfile;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
@@ -61,6 +62,7 @@ import org.apache.flink.runtime.executiongraph.ExecutionAttemptID;
 import org.apache.flink.runtime.executiongraph.TaskExecutionStateTransition;
 import org.apache.flink.runtime.executiongraph.failover.FixedDelayRestartBackoffTimeStrategy;
 import org.apache.flink.runtime.executiongraph.failover.NoRestartBackoffTimeStrategy;
+import org.apache.flink.runtime.executiongraph.failover.RestartBackoffTimeStrategy;
 import org.apache.flink.runtime.executiongraph.failover.TestRestartBackoffTimeStrategy;
 import org.apache.flink.runtime.executiongraph.metrics.DownTimeGauge;
 import org.apache.flink.runtime.executiongraph.metrics.UpTimeGauge;
@@ -83,6 +85,7 @@ import org.apache.flink.runtime.messages.Acknowledge;
 import org.apache.flink.runtime.messages.checkpoint.DeclineCheckpoint;
 import org.apache.flink.runtime.metrics.MetricNames;
 import org.apache.flink.runtime.metrics.MetricRegistry;
+import org.apache.flink.runtime.metrics.groups.JobManagerJobMetricGroup;
 import org.apache.flink.runtime.metrics.groups.JobManagerMetricGroup;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
 import org.apache.flink.runtime.metrics.util.TestingMetricRegistry;
@@ -134,6 +137,7 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -2119,6 +2123,106 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
         } finally {
             executorService.shutdownNow();
         }
+    }
+
+    @Test
+    void testExecutionGraphCreationIsRetriedWhileCheckpointOutcomeIsUnresolved() throws Exception {
+        final int numUnresolvedAttempts = 2;
+        final AtomicInteger numResolveCalls = new AtomicInteger();
+        final CompletedCheckpointStore completedCheckpointStore =
+                new StandaloneCompletedCheckpointStore(1) {
+                    @Override
+                    public void resolveCheckpointsWithUnknownOutcome()
+                            throws UnresolvedCheckpointOutcomeException {
+                        if (numResolveCalls.getAndIncrement() < numUnresolvedAttempts) {
+                            throw new UnresolvedCheckpointOutcomeException(
+                                    "Test exception", new FlinkException("Read failed."));
+                        }
+                    }
+                };
+
+        final List<Event> eventCollector = new CopyOnWriteArrayList<>();
+        final DeclarativeSlotPool declarativeSlotPool =
+                createSchedulerWithCheckpointStore(
+                        completedCheckpointStore,
+                        new TestRestartBackoffTimeStrategy(true, 1L),
+                        createTestMetricGroup(eventCollector));
+        final SubmissionBufferingTaskManagerGateway taskManagerGateway =
+                createSubmissionBufferingTaskManagerGateway(PARALLELISM, scheduler);
+
+        startJobWithSlotsMatchingParallelism(
+                scheduler, declarativeSlotPool, taskManagerGateway, PARALLELISM);
+
+        // the job is deployed once the outcome is resolved
+        awaitJobReachingParallelism(taskManagerGateway, scheduler, PARALLELISM);
+        assertThat(numResolveCalls).hasValueGreaterThan(numUnresolvedAttempts);
+
+        // every failed attempt is reported as a job failure that is restarted
+        assertThat(eventCollector)
+                .filteredOn(event -> event.getName().equals("JobFailureEvent"))
+                .hasSize(numUnresolvedAttempts)
+                .allSatisfy(
+                        event ->
+                                assertThat(event.getAttributes())
+                                        .containsEntry("canRestart", String.valueOf(true)));
+    }
+
+    @Test
+    void testJobFailsIfCheckpointOutcomeIsUnresolvedAndRestartIsNotPossible() throws Exception {
+        final CompletedCheckpointStore completedCheckpointStore =
+                new StandaloneCompletedCheckpointStore(1) {
+                    @Override
+                    public void resolveCheckpointsWithUnknownOutcome()
+                            throws UnresolvedCheckpointOutcomeException {
+                        throw new UnresolvedCheckpointOutcomeException(
+                                "Test exception", new FlinkException("Read failed."));
+                    }
+                };
+
+        final DeclarativeSlotPool declarativeSlotPool =
+                createSchedulerWithCheckpointStore(
+                        completedCheckpointStore,
+                        NoRestartBackoffTimeStrategy.INSTANCE,
+                        UnregisteredMetricGroups.createUnregisteredJobManagerJobMetricGroup());
+        final SubmissionBufferingTaskManagerGateway taskManagerGateway =
+                createSubmissionBufferingTaskManagerGateway(PARALLELISM, scheduler);
+
+        startJobWithSlotsMatchingParallelism(
+                scheduler, declarativeSlotPool, taskManagerGateway, PARALLELISM);
+
+        FlinkAssertions.assertThatFuture(scheduler.getJobTerminationFuture())
+                .eventuallySucceeds()
+                .isEqualTo(JobStatus.FAILED);
+        assertThat(taskManagerGateway.submittedTasks).isEmpty();
+    }
+
+    private DeclarativeSlotPool createSchedulerWithCheckpointStore(
+            CompletedCheckpointStore completedCheckpointStore,
+            RestartBackoffTimeStrategy restartBackoffTimeStrategy,
+            JobManagerJobMetricGroup jobManagerJobMetricGroup)
+            throws Exception {
+        final JobGraph jobGraph = createJobGraph();
+        jobGraph.setSnapshotSettings(
+                new JobCheckpointingSettings(
+                        CheckpointCoordinatorConfiguration.builder().build(), null));
+
+        final DeclarativeSlotPool declarativeSlotPool =
+                createDeclarativeSlotPool(jobGraph.getJobID(), singleThreadMainThreadExecutor);
+        scheduler =
+                new AdaptiveSchedulerBuilder(
+                                jobGraph,
+                                singleThreadMainThreadExecutor,
+                                EXECUTOR_RESOURCE.getExecutor())
+                        .setDeclarativeSlotPool(declarativeSlotPool)
+                        .setJobMasterConfiguration(createConfigurationWithNoTimeouts())
+                        .setCheckpointRecoveryFactory(
+                                new TestingCheckpointRecoveryFactory(
+                                        completedCheckpointStore,
+                                        new StandaloneCheckpointIDCounter()))
+                        .setRestartBackoffTimeStrategy(restartBackoffTimeStrategy)
+                        .setJobManagerJobMetricGroup(jobManagerJobMetricGroup)
+                        .build();
+        return declarativeSlotPool;
     }
 
     @Test
