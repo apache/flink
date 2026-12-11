@@ -744,6 +744,11 @@ class BinaryStringDataTest {
             assertThat(fromString(mode, "ab数据").substring(1, 3)).isEqualTo(fromString(mode, "b数"));
             assertThat(fromString(mode, "ab数据").substring(0, 2)).isEqualTo(fromString(mode, "ab"));
             assertThat(fromString(mode, "ab数据").substring(3, 4)).isEqualTo(fromString(mode, "据"));
+            // the ASCII prefix is found with 8 and 32 byte words
+            assertThat(fromString(mode, "abcdefghij数据").substring(9, 11))
+                    .isEqualTo(fromString(mode, "j数"));
+            assertThat(fromString(mode, "abcdefghijklmnopqrstuvwxyz0123456789").substring(30, 33))
+                    .isEqualTo(fromString(mode, "456"));
             // a negative begin index starts at the first char
             assertThat(fromString(mode, "hello").substring(-2, 2))
                     .isEqualTo(fromString(mode, "he"));

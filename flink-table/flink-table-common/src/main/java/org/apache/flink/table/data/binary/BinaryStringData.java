@@ -433,18 +433,16 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
             // the ASCII prefix up to endIndex is one char per byte
             final int asciiPrefixLength =
                     asciiPrefixOneSegment(Math.min(binarySection.sizeInBytes, endIndex));
-            int byteIndex = Math.max(0, Math.min(asciiPrefixLength, beginIndex));
-            int charIndex = byteIndex;
-            while (byteIndex < binarySection.sizeInBytes && charIndex < beginIndex) {
-                byteIndex += numBytesForFirstByte(segment.get(byteIndex + binarySection.offset));
-                charIndex += 1;
-            }
-
-            int beginByte = byteIndex;
-            if (byteIndex < asciiPrefixLength) {
-                // still inside the ASCII prefix
-                byteIndex = asciiPrefixLength;
-                charIndex = asciiPrefixLength;
+            int byteIndex = asciiPrefixLength;
+            int charIndex = asciiPrefixLength;
+            int beginByte = Math.max(0, beginIndex);
+            if (beginIndex > asciiPrefixLength) {
+                while (byteIndex < binarySection.sizeInBytes && charIndex < beginIndex) {
+                    byteIndex +=
+                            numBytesForFirstByte(segment.get(byteIndex + binarySection.offset));
+                    charIndex += 1;
+                }
+                beginByte = byteIndex;
             }
             while (byteIndex < binarySection.sizeInBytes && charIndex < endIndex) {
                 byteIndex += numBytesForFirstByte(segment.get(byteIndex + binarySection.offset));
