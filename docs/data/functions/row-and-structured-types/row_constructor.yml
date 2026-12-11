@@ -1,0 +1,123 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ROW constructor
+summary: Returns a row with a field for each of the given values.
+
+syntax:
+  sql: |
+    ROW(expr1 [, expr2]*)
+    (expr1, expr2 [, expr3]*)
+  java: row($("expr1"), $("expr2"))
+  python: row(col("expr1"), col("expr2"))
+
+arguments:
+  - name: expr1, expr2, ...
+    type: Any type
+    required: true
+    description: The values of the fields, in order. `ROW(...)` takes one value or more, the form without `ROW` two or more, since `(expr1)` is only `expr1` in parentheses.
+
+returns:
+  description: A row whose fields hold the values in the order of the arguments.
+  nulls: Never returns NULL. A NULL value gives a NULL field.
+  type: "`ROW` with a field of the type of each value, NOT NULL."
+
+notes:
+  - SQL names the fields `EXPR$0`, `EXPR$1`, and so on. To give them names, cast the row, such as `CAST(ROW(id, name) AS ROW<user_id INT, user_name STRING>)`. The Table API names them `f0`, `f1`, and so on, or after the alias of a value, such as `row($("id").as("user_id"), $("name").as("user_name"))`.
+  - A `VALUES` row that consists of `ROW(...)` alone is read as that row, so `VALUES (ROW(1, 'a'))` has two columns. For a column of rows, use the form without `ROW`, such as `VALUES ((1, 'a')), ((2, 'b'))`.
+  - A row whose fields are all NULL isn't NULL, so `ROW(a, b) IS NULL` is FALSE when `a` and `b` are NULL.
+  - "`=` and `<>` compare rows field by field and ignore the field names. In SQL, `=` returns NULL for a NULL field only when both sides are written as `ROW(...)`, such as `ROW(a, 'x') = ROW(b, 'x')`. When a ROW column is on either side, such as `r1 = r2` or `r1 = ROW(b, 'x')`, with `<>`, and in the Table API, two NULL fields are equal."
+  - "`IS DISTINCT FROM` on rows of two fields or more returns TRUE only if every field differs, instead of if any field differs, so `ROW(1, 'x') IS DISTINCT FROM ROW(2, 'x')` is FALSE. `NOT (r1 IS NOT DISTINCT FROM r2)` returns the right result."
+
+see_also:
+  - {name: ARRAY constructor, ref: collection/array-constructor}
+  - {name: Field access, ref: row-and-structured-types/field-access}
+  - {name: Flatten, ref: row-and-structured-types/flatten}
+  - {name: OBJECT_OF, ref: row-and-structured-types/object-of}
+
+examples:
+  - title: Build a row
+    description: Both forms build the same row.
+    sql: |
+      SELECT id, name, ROW(id, name) AS `ROW(id, name)`, (id, name) AS `(id, name)`
+      FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS t(id, name);
+    result: |
+      | id | name  | ROW(id, name) | (id, name) |
+      |----|-------|---------------|------------|
+      | 1  | Alice | (1, Alice)    | (1, Alice) |
+      | 2  | Bob   | (2, Bob)      | (2, Bob)   |
+
+  - title: Field names and types
+    description: SQL names the fields `EXPR$0` and `EXPR$1`, and each field has the type of its value.
+    sql: |
+      SELECT id, name, TYPEOF(ROW(id, name)) AS `TYPEOF(ROW(id, name))`
+      FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS t(id, name);
+    result: |
+      | id | name  | TYPEOF(ROW(id, name))                                             |
+      |----|-------|-------------------------------------------------------------------|
+      | 1  | Alice | ROW<`EXPR$0` INT NOT NULL, `EXPR$1` VARCHAR(5) NOT NULL> NOT NULL |
+      | 2  | Bob   | ROW<`EXPR$0` INT NOT NULL, `EXPR$1` VARCHAR(5) NOT NULL> NOT NULL |
+
+  - title: Name the fields
+    description: A cast gives the fields names, which field access can then use.
+    sql: |
+      SELECT id, name,
+        CAST(ROW(id, name) AS ROW<user_id INT, user_name STRING>).user_name AS `CAST(ROW(id, name) AS ROW<user_id INT, user_name STRING>).user_name`
+      FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS t(id, name);
+    result: |
+      | id | name  | CAST(ROW(id, name) AS ROW<user_id INT, user_name STRING>).user_name |
+      |----|-------|---------------------------------------------------------------------|
+      | 1  | Alice | Alice                                                               |
+      | 2  | Bob   | Bob                                                                 |
+
+  - title: NULL values
+    description: A NULL value gives a NULL field. The row itself isn't NULL, also when all its fields are NULL.
+    sql: |
+      SELECT id, name, ROW(id, name) AS `ROW(id, name)`, ROW(id, name) IS NULL AS `ROW(id, name) IS NULL`
+      FROM (VALUES (1, 'Alice'), (2, CAST(NULL AS STRING)), (CAST(NULL AS INT), CAST(NULL AS STRING))) AS t(id, name);
+    result: |
+      | id   | name  | ROW(id, name) | ROW(id, name) IS NULL |
+      |------|-------|---------------|-----------------------|
+      | 1    | Alice | (1, Alice)    | FALSE                 |
+      | 2    | NULL  | (2, NULL)     | FALSE                 |
+      | NULL | NULL  | (NULL, NULL)  | FALSE                 |
+
+  - title: A column of rows in VALUES
+    description: Inside `VALUES`, the form without `ROW` gives a column of rows.
+    sql: |
+      SELECT r, r.EXPR$0 AS `r.EXPR$0`
+      FROM (VALUES ((1, 'Alice')), ((2, 'Bob'))) AS t(r);
+    result: |
+      | r          | r.EXPR$0 |
+      |------------|----------|
+      | (1, Alice) | 1        |
+      | (2, Bob)   | 2        |
+
+  - title: Compare rows
+    description: "`=` returns NULL when a field is NULL. `IS DISTINCT FROM` returns FALSE for rows that differ in one field, while `IS NOT DISTINCT FROM` is right."
+    sql: |
+      SELECT a, b,
+        ROW(a, 'x') = ROW(b, 'x') AS `ROW(a, 'x') = ROW(b, 'x')`,
+        ROW(a, 'x') IS DISTINCT FROM ROW(b, 'x') AS `ROW(a, 'x') IS DISTINCT FROM ROW(b, 'x')`,
+        ROW(a, 'x') IS NOT DISTINCT FROM ROW(b, 'x') AS `ROW(a, 'x') IS NOT DISTINCT FROM ROW(b, 'x')`
+      FROM (VALUES (1, 1), (1, 2), (1, CAST(NULL AS INT))) AS t(a, b);
+    result: |
+      | a | b    | ROW(a, 'x') = ROW(b, 'x') | ROW(a, 'x') IS DISTINCT FROM ROW(b, 'x') | ROW(a, 'x') IS NOT DISTINCT FROM ROW(b, 'x') |
+      |---|------|---------------------------|------------------------------------------|----------------------------------------------|
+      | 1 | 1    | TRUE                      | FALSE                                    | TRUE                                         |
+      | 1 | 2    | FALSE                     | FALSE                                    | FALSE                                        |
+      | 1 | NULL | NULL                      | FALSE                                    | FALSE                                        |

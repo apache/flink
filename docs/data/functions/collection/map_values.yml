@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP_VALUES
+summary: Returns an array of the values of a map.
+
+syntax:
+  sql: MAP_VALUES(m)
+  java: $("m").mapValues()
+  python: col("m").map_values
+
+arguments:
+  - name: m
+    type: A map
+    required: true
+    description: The map to read the values of.
+
+returns:
+  description: The values of `m`, one element for each entry. A NULL value is a NULL element. An empty map gives an empty array.
+  nulls: Returns NULL if `m` is NULL.
+  type: "`ARRAY` of the value type of `m`, NOT NULL if `m` is NOT NULL."
+
+notes:
+  - The values aren't sorted. They come in the order of the entries of `m`, the order in which `m` prints. MAP_KEYS and MAP_ENTRIES use the same order, so `MAP_VALUES(m)[i]` is the value of `MAP_KEYS(m)[i]`.
+
+see_also:
+  - {name: MAP_ENTRIES, ref: collection/map-entries}
+  - {name: MAP_KEYS, ref: collection/map-keys}
+
+examples:
+  - title: Values of a map
+    description: A NULL value stays in the array, an empty map gives an empty array, and `MAP_VALUES` returns NULL for a NULL map.
+    sql: |
+      SELECT m, MAP_VALUES(m) AS `MAP_VALUES(m)`
+      FROM (VALUES
+        (MAP['a', 'x', 'b', 'y']),
+        (MAP['c', CAST(NULL AS STRING)]),
+        (STR_TO_MAP('')),
+        (CAST(NULL AS MAP<STRING, STRING>))) AS t(m);
+    result: |
+      | m          | MAP_VALUES(m) |
+      |------------|---------------|
+      | {a=x, b=y} | [x, y]        |
+      | {c=NULL}   | [NULL]        |
+      | {}         | []            |
+      | NULL       | NULL          |
+
+  - title: Values and keys line up
+    description: The values aren't sorted, and a repeated value stays. The first value belongs to the first key of MAP_KEYS, the second to the second, and so on.
+    sql: |
+      SELECT m,
+        MAP_KEYS(m) AS `MAP_KEYS(m)`,
+        MAP_VALUES(m) AS `MAP_VALUES(m)`
+      FROM (VALUES (MAP['b', 2, 'a', 1, 'c', 2]), (MAP['x', 9])) AS t(m);
+    result: |
+      | m               | MAP_KEYS(m) | MAP_VALUES(m) |
+      |-----------------|-------------|---------------|
+      | {b=2, a=1, c=2} | [b, a, c]   | [2, 1, 2]     |
+      | {x=9}           | [x]         | [9]           |
+
+  - title: The largest value
+    description: Array functions apply to the result, such as ARRAY_MAX.
+    sql: |
+      SELECT m, ARRAY_MAX(MAP_VALUES(m)) AS `ARRAY_MAX(MAP_VALUES(m))`
+      FROM (VALUES (MAP['b', 2, 'a', 1, 'c', 3]), (MAP['x', 9])) AS t(m);
+    result: |
+      | m               | ARRAY_MAX(MAP_VALUES(m)) |
+      |-----------------|--------------------------|
+      | {b=2, a=1, c=3} | 3                        |
+      | {x=9}           | 9                        |

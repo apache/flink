@@ -1,0 +1,78 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_MAX
+summary: Returns the largest element of an array.
+
+syntax:
+  sql: ARRAY_MAX(arr)
+  java: $("arr").arrayMax()
+  python: col("arr").array_max()
+
+arguments:
+  - name: arr
+    type: An array of numbers, character strings, binary strings, dates, times or timestamps
+    required: true
+    description: The array to search.
+
+returns:
+  description: The largest element of `arr`. NULL elements are skipped.
+  nulls: Returns NULL if `arr` is NULL, empty or holds only NULL elements.
+  type: The element type of `arr`, nullable.
+
+see_also:
+  - {name: ARRAY_MIN, ref: collection/array-min}
+  - {name: ARRAY_SORT, ref: collection/array-sort}
+
+examples:
+  - title: The largest element
+    description: The NULL element is skipped.
+    sql: |
+      SELECT nums, ARRAY_MAX(nums) AS `ARRAY_MAX(nums)`
+      FROM (VALUES (ARRAY[3, CAST(NULL AS INT), 7, 1]), (ARRAY[-2, -5])) AS t(nums);
+    result: |
+      | nums            | ARRAY_MAX(nums) |
+      |-----------------|-----------------|
+      | [3, NULL, 7, 1] | 7               |
+      | [-2, -5]        | -2              |
+
+  - title: Strings
+    description: Strings compare by the code points of their characters, so `B` is smaller than `a`.
+    sql: |
+      SELECT words, ARRAY_MAX(words) AS `ARRAY_MAX(words)`
+      FROM (VALUES (ARRAY['banana', 'apple', 'Cherry']), (ARRAY['b', 'ab']), (ARRAY['B', 'a'])) AS t(words);
+    result: |
+      | words                   | ARRAY_MAX(words) |
+      |-------------------------|------------------|
+      | [banana, apple, Cherry] | banana           |
+      | [b, ab]                 | b                |
+      | [B, a]                  | a                |
+
+  - title: NULL results
+    description: "`ARRAY_MAX` returns NULL for an empty array, an array of only NULL elements and a NULL array."
+    sql: |
+      SELECT nums, ARRAY_MAX(nums) AS `ARRAY_MAX(nums)`
+      FROM (VALUES
+        (ARRAY_REMOVE(ARRAY[1], 1)),
+        (ARRAY[CAST(NULL AS INT), NULL]),
+        (CAST(NULL AS ARRAY<INT>))) AS t(nums);
+    result: |
+      | nums         | ARRAY_MAX(nums) |
+      |--------------|-----------------|
+      | []           | NULL            |
+      | [NULL, NULL] | NULL            |
+      | NULL         | NULL            |

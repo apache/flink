@@ -1,0 +1,88 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY subscript
+summary: Returns the element at a position of an array.
+
+syntax:
+  sql: arr[pos]
+  java: $("arr").at(pos)
+  python: col("arr").at(pos)
+
+arguments:
+  - name: arr
+    type: An array
+    required: true
+    description: The array to read from.
+  - name: pos
+    type: INT
+    required: true
+    description: The position of the element, starting at 1.
+
+returns:
+  description: The element at position `pos` of `arr`.
+  nulls: Returns NULL if `arr` or `pos` is NULL, if `pos` is below 1 or past the end of `arr`, or if the element is NULL.
+  type: The element type of `arr`, nullable.
+
+notes:
+  - A literal `pos` below 1, such as `arr[0]`, fails the statement, and so can a `pos` below 1 that is computed from constants, such as `arr[1 - 1]`, or read from a one-row `VALUES` table.
+  - A `pos` of type `TINYINT`, `SMALLINT` or `BIGINT` fails the query. Cast it to `INT` first, such as `arr[CAST(pos AS INT)]`.
+
+see_also:
+  - {name: ARRAY_SLICE, ref: collection/array-slice}
+  - {name: CARDINALITY, ref: collection/cardinality}
+  - {name: ELEMENT, ref: collection/element}
+  - {name: MAP subscript, ref: collection/map-subscript}
+  - {name: VARIANT subscript, ref: variant/variant-subscript}
+
+examples:
+  - title: Read elements by position
+    description: Positions start at 1. The second element of the second array is NULL.
+    sql: |
+      SELECT arr, arr[1] AS `arr[1]`, arr[2] AS `arr[2]`
+      FROM (VALUES (ARRAY['a', 'b', 'c']), (ARRAY['d', CAST(NULL AS STRING), 'f'])) AS t(arr);
+    result: |
+      | arr          | arr[1] | arr[2] |
+      |--------------|--------|--------|
+      | [a, b, c]    | a      | b      |
+      | [d, NULL, f] | d      | NULL   |
+
+  - title: Positions out of range
+    description: The subscript returns NULL for a position past the end or below 1.
+    sql: |
+      SELECT s, pos, SPLIT(s, ',')[pos] AS `SPLIT(s, ',')[pos]`
+      FROM (VALUES ('a,b,c', 1), ('x,y', 2), ('x,y', 3), ('a,b,c', 0)) AS t(s, pos);
+    result: |
+      | s     | pos | SPLIT(s, ',')[pos] |
+      |-------|-----|--------------------|
+      | a,b,c | 1   | a                  |
+      | x,y   | 2   | y                  |
+      | x,y   | 3   | NULL               |
+      | a,b,c | 0   | NULL               |
+
+  - title: Nested arrays and fields of rows
+    description: Chain a subscript with another subscript or a field access.
+    sql: |
+      SELECT arr, items, arr[2][1] AS `arr[2][1]`, items[1].qty AS `items[1].qty`
+      FROM (VALUES
+        (ARRAY[ARRAY[1, 2], ARRAY[3]], ARRAY[CAST(ROW('apple', 5) AS ROW<name STRING, qty INT>)]),
+        (ARRAY[ARRAY[4], ARRAY[5, 6]], ARRAY[CAST(ROW('pear', 2) AS ROW<name STRING, qty INT>)])) AS t(arr, items);
+    result: |
+      | arr           | items        | arr[2][1] | items[1].qty |
+      |---------------|--------------|-----------|--------------|
+      | [[1, 2], [3]] | [(apple, 5)] | 3         | 5            |
+      | [[4], [5, 6]] | [(pear, 2)]  | 5         | 2            |

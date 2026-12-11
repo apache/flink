@@ -1,0 +1,121 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: Field access
+summary: Returns the value of a field of a row or a structured object.
+
+syntax:
+  sql: |
+    expr.field_name
+    expr['field_name']
+    expr[pos]
+  java: |
+    $("expr").get(fieldName)
+    $("expr").get(pos)
+  python: |
+    col("expr").get(field_name)
+    col("expr").get(pos)
+
+arguments:
+  - name: expr
+    type: A row or a structured type
+    required: true
+    description: The value to read from, such as a column. The bracket forms take a row only.
+  - name: field_name
+    type: An identifier. A string literal in `expr['field_name']` and in the Table API
+    required: true
+    description: The name of the field. Names are case-sensitive.
+  - name: pos
+    type: An integer literal
+    required: true
+    description: The position of the field, starting at 1. In the Table API, positions start at 0.
+
+returns:
+  description: The value of the field `field_name`, or of the field at `pos`.
+  nulls: Returns NULL if `expr` is NULL or the field is NULL.
+  type: The type of the field, nullable if `expr` or the field is nullable.
+
+notes:
+  - The table name is optional, so `u.name` and `t.u.name` both work. If a table in the query has the alias `u`, though, `u.name` reads the column `name` of that table. Write `t.u.name` to avoid it.
+  - A structured field of an OBJECT_OF result can't be read, and the statement fails, such as `u.address` or `u.address.city` for `u` from `OBJECT_OF('com.example.User', 'address', OBJECT_OF('com.example.Address', 'city', city))`. To read it, build the inner value as a row, such as `CAST(ROW(city) AS ROW<city STRING>)`.
+
+see_also:
+  - {name: ARRAY subscript, ref: collection/array-subscript}
+  - {name: Flatten, ref: row-and-structured-types/flatten}
+  - {name: OBJECT_OF, ref: row-and-structured-types/object-of}
+  - {name: ROW constructor, ref: row-and-structured-types/row-constructor}
+
+examples:
+  - title: Read a field
+    description: The table name `t` is optional.
+    sql: |
+      SELECT u, u.id AS `u.id`, t.u.name AS `t.u.name`
+      FROM (SELECT CAST(ROW(id, name) AS ROW<id INT, name STRING>) AS u
+        FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS v(id, name)) AS t;
+    result: |
+      | u          | u.id | t.u.name |
+      |------------|------|----------|
+      | (1, Alice) | 1    | Alice    |
+      | (2, Bob)   | 2    | Bob      |
+
+  - title: Read a nested field
+    description: Chain the field names to read a field of a row inside a row.
+    sql: |
+      SELECT u, u.address.city AS `u.address.city`
+      FROM (SELECT CAST(ROW(id, ROW(city)) AS ROW<id INT, address ROW<city STRING>>) AS u
+        FROM (VALUES (1, 'Berlin'), (2, 'Paris')) AS v(id, city)) AS t;
+    result: |
+      | u             | u.address.city |
+      |---------------|----------------|
+      | (1, (Berlin)) | Berlin         |
+      | (2, (Paris))  | Paris          |
+
+  - title: Read a field by name or position
+    description: The bracket forms read a field of a row by its name or by its position, starting at 1.
+    sql: |
+      SELECT u, u['name'] AS `u['name']`, u[1] AS `u[1]`
+      FROM (SELECT CAST(ROW(id, name) AS ROW<id INT, name STRING>) AS u
+        FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS v(id, name)) AS t;
+    result: |
+      | u          | u['name'] | u[1] |
+      |------------|-----------|------|
+      | (1, Alice) | Alice     | 1    |
+      | (2, Bob)   | Bob       | 2    |
+
+  - title: A field of a NULL row
+    description: Each form returns NULL on a NULL row, also for the NOT NULL field `id`.
+    sql: |
+      SELECT id, u, u.id AS `u.id`, u[1] AS `u[1]`, u['id'] AS `u['id']`, u['id'] IS NULL AS `u['id'] IS NULL`
+      FROM (SELECT id, CASE WHEN id > 1 THEN CAST(ROW(id, name) AS ROW<id INT NOT NULL, name STRING>) END AS u
+        FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS v(id, name)) AS t;
+    result: |
+      | id | u        | u.id | u[1] | u['id'] | u['id'] IS NULL |
+      |----|----------|------|------|---------|-----------------|
+      | 1  | NULL     | NULL | NULL | NULL    | TRUE            |
+      | 2  | (2, Bob) | 2    | 2    | 2       | FALSE           |
+
+  - title: Read a field of a structured object
+    description: The dot form reads the fields of a structured object too.
+    sql: |
+      SELECT u, u.name AS `u.name`
+      FROM (SELECT OBJECT_OF('com.example.User', 'name', name, 'age', age) AS u
+        FROM (VALUES ('Alice', 30), ('Bob', 25)) AS v(name, age)) AS t;
+    result: |
+      | u                    | u.name |
+      |----------------------|--------|
+      | (name=Alice, age=30) | Alice  |
+      | (name=Bob, age=25)   | Bob    |

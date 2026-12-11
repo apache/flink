@@ -1,0 +1,89 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_INTERSECT
+summary: Returns an array of the distinct elements that two arrays have in common.
+
+syntax:
+  sql: ARRAY_INTERSECT(arr1, arr2)
+  java: $("arr1").arrayIntersect(arr2)
+  python: col("arr1").array_intersect(arr2)
+
+arguments:
+  - name: arr1
+    type: An array
+    required: true
+  - name: arr2
+    type: An array
+    required: true
+
+returns:
+  description: The elements of `arr1` that are also in `arr2`, each value once, in the order in which they first occur in `arr1`. NULL elements are equal to each other, so a NULL in both arrays gives one NULL in the result. An empty array if the arrays have no element in common.
+  nulls: Returns NULL if `arr1` or `arr2` is NULL.
+  type: "`ARRAY` of the common element type of `arr1` and `arr2`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - Outside the argument of `UNNEST`, the elements of both arrays are cast to their common type first, such as `DOUBLE` for an `ARRAY<INT>` and an `ARRAY<DOUBLE>`.
+  - "Inside the argument of `UNNEST`, the elements aren't cast to their common type unless both arguments are constants, so a number of another type isn't matched or fails the job: `UNNEST(ARRAY_INTERSECT(ARRAY[1.0E0, 3.0E0], ARRAY[a]))` returns no row instead of 1.0 for an `INT` column `a` of 1. Compute the array in a subquery and unnest its column instead."
+  - Elements that are arrays, maps or rows compare by value. Arrays compare element by element in order, and maps entry by entry in any order. NULL elements of arrays and NULL fields of rows are equal to each other.
+
+see_also:
+  - {name: ARRAY_CONTAINS, ref: collection/array-contains}
+  - {name: ARRAY_EXCEPT, ref: collection/array-except}
+  - {name: ARRAY_UNION, ref: collection/array-union}
+
+examples:
+  - title: Common elements
+    description: Duplicates are removed, and the order of the first array is kept. Without common elements, the result is an empty array.
+    sql: |
+      SELECT arr1, arr2, ARRAY_INTERSECT(arr1, arr2) AS `ARRAY_INTERSECT(arr1, arr2)`
+      FROM (VALUES (ARRAY[3, 1, 3, 2], ARRAY[2, 3, 3]), (ARRAY[1, 2], ARRAY[4])) AS t(arr1, arr2);
+    result: |
+      | arr1         | arr2      | ARRAY_INTERSECT(arr1, arr2) |
+      |--------------|-----------|-----------------------------|
+      | [3, 1, 3, 2] | [2, 3, 3] | [3, 2]                      |
+      | [1, 2]       | [4]       | []                          |
+
+  - title: NULL elements and NULL arrays
+    description: A NULL in both arrays is kept once. `ARRAY_INTERSECT` returns NULL for a NULL array.
+    sql: |
+      SELECT arr1, arr2, ARRAY_INTERSECT(arr1, arr2) AS `ARRAY_INTERSECT(arr1, arr2)`
+      FROM (VALUES
+        (ARRAY[1, CAST(NULL AS INT)], ARRAY[CAST(NULL AS INT), 1]),
+        (ARRAY[1, CAST(NULL AS INT)], ARRAY[1]),
+        (ARRAY[1, 2], CAST(NULL AS ARRAY<INT>))) AS t(arr1, arr2);
+    result: |
+      | arr1      | arr2      | ARRAY_INTERSECT(arr1, arr2) |
+      |-----------|-----------|-----------------------------|
+      | [1, NULL] | [NULL, 1] | [1, NULL]                   |
+      | [1, NULL] | [1]       | [1]                         |
+      | [1, 2]    | NULL      | NULL                        |
+
+  - title: The order follows the first array
+    description: Swapping the arguments changes the order of the result.
+    sql: |
+      SELECT tags1, tags2,
+        ARRAY_INTERSECT(tags1, tags2) AS `ARRAY_INTERSECT(tags1, tags2)`,
+        ARRAY_INTERSECT(tags2, tags1) AS `ARRAY_INTERSECT(tags2, tags1)`
+      FROM (VALUES
+        (ARRAY['sql', 'flink', 'java'], ARRAY['java', 'go', 'sql']),
+        (ARRAY['kafka', 'flink'], ARRAY['flink', 'kafka'])) AS t(tags1, tags2);
+    result: |
+      | tags1              | tags2           | ARRAY_INTERSECT(tags1, tags2) | ARRAY_INTERSECT(tags2, tags1) |
+      |--------------------|-----------------|-------------------------------|-------------------------------|
+      | [sql, flink, java] | [java, go, sql] | [sql, java]                   | [java, sql]                   |
+      | [kafka, flink]     | [flink, kafka]  | [kafka, flink]                | [flink, kafka]                |

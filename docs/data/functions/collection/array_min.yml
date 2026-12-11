@@ -1,0 +1,78 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_MIN
+summary: Returns the smallest element of an array.
+
+syntax:
+  sql: ARRAY_MIN(arr)
+  java: $("arr").arrayMin()
+  python: col("arr").array_min()
+
+arguments:
+  - name: arr
+    type: An array of numbers, character strings, binary strings, dates, times or timestamps
+    required: true
+    description: The array to search.
+
+returns:
+  description: The smallest element of `arr`. NULL elements are skipped.
+  nulls: Returns NULL if `arr` is NULL, empty or holds only NULL elements.
+  type: The element type of `arr`, nullable.
+
+see_also:
+  - {name: ARRAY_MAX, ref: collection/array-max}
+  - {name: ARRAY_SORT, ref: collection/array-sort}
+
+examples:
+  - title: The smallest element
+    description: The NULL element is skipped.
+    sql: |
+      SELECT nums, ARRAY_MIN(nums) AS `ARRAY_MIN(nums)`
+      FROM (VALUES (ARRAY[3, CAST(NULL AS INT), 7, 1]), (ARRAY[-2, -5])) AS t(nums);
+    result: |
+      | nums            | ARRAY_MIN(nums) |
+      |-----------------|-----------------|
+      | [3, NULL, 7, 1] | 1               |
+      | [-2, -5]        | -5              |
+
+  - title: Strings
+    description: Strings compare by the code points of their characters, so `B` is smaller than `a`.
+    sql: |
+      SELECT words, ARRAY_MIN(words) AS `ARRAY_MIN(words)`
+      FROM (VALUES (ARRAY['banana', 'apple', 'Cherry']), (ARRAY['b', 'ab']), (ARRAY['B', 'a'])) AS t(words);
+    result: |
+      | words                   | ARRAY_MIN(words) |
+      |-------------------------|------------------|
+      | [banana, apple, Cherry] | Cherry           |
+      | [b, ab]                 | ab               |
+      | [B, a]                  | B                |
+
+  - title: NULL results
+    description: "`ARRAY_MIN` returns NULL for an empty array, an array of only NULL elements and a NULL array."
+    sql: |
+      SELECT nums, ARRAY_MIN(nums) AS `ARRAY_MIN(nums)`
+      FROM (VALUES
+        (ARRAY_REMOVE(ARRAY[1], 1)),
+        (ARRAY[CAST(NULL AS INT), NULL]),
+        (CAST(NULL AS ARRAY<INT>))) AS t(nums);
+    result: |
+      | nums         | ARRAY_MIN(nums) |
+      |--------------|-----------------|
+      | []           | NULL            |
+      | [NULL, NULL] | NULL            |
+      | NULL         | NULL            |

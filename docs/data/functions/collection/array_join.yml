@@ -1,0 +1,103 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_JOIN
+summary: Returns the elements of an array of strings joined into one string, with a delimiter between them.
+
+syntax:
+  sql: ARRAY_JOIN(arr, delim [, null_replacement])
+
+arguments:
+  - name: arr
+    type: An array of character strings
+    required: true
+    description: The strings to join, in order.
+  - name: delim
+    type: A character string
+    required: true
+    description: The string between two elements. It can be empty.
+  - name: null_replacement
+    type: A character string
+    required: false
+    description: The string that replaces a NULL element. Without it, NULL elements are left out.
+
+returns:
+  description: The elements of `arr` joined in order, with `delim` between each two of them. NULL elements are left out, or replaced by `null_replacement`. An empty array returns an empty string, and so does an array of only NULL elements without `null_replacement`.
+  nulls: Returns NULL if `arr` or `delim` is NULL, or if `null_replacement` is given and NULL, also when `arr` holds no NULL element.
+  type: "`STRING`, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - To join an array of numbers, dates or other scalar values, cast it to an array of strings first, such as `ARRAY_JOIN(CAST(nums AS ARRAY<STRING>), ',')`.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: CONCAT_WS, ref: string-and-binary/concat-ws}
+  - {name: SPLIT, ref: string-and-binary/split}
+
+examples:
+  - title: Join strings
+    description: Join the elements with a comma and a space.
+    sql: |
+      SELECT words, ARRAY_JOIN(words, ', ') AS `ARRAY_JOIN(words, ', ')`
+      FROM (VALUES (ARRAY['red', 'green', 'blue']), (ARRAY['white'])) AS t(words);
+    result: |
+      | words              | ARRAY_JOIN(words, ', ') |
+      |--------------------|-------------------------|
+      | [red, green, blue] | red, green, blue        |
+      | [white]            | white                   |
+
+  - title: NULL elements
+    description: NULL elements are left out, or replaced by `null_replacement`.
+    sql: |
+      SELECT words,
+        ARRAY_JOIN(words, '-') AS `ARRAY_JOIN(words, '-')`,
+        ARRAY_JOIN(words, '-', '?') AS `ARRAY_JOIN(words, '-', '?')`
+      FROM (VALUES (ARRAY['a', CAST(NULL AS STRING), 'c']), (ARRAY[CAST(NULL AS STRING), NULL])) AS t(words);
+    result: |
+      | words        | ARRAY_JOIN(words, '-') | ARRAY_JOIN(words, '-', '?') |
+      |--------------|------------------------|-----------------------------|
+      | [a, NULL, c] | a-c                    | a-?-c                       |
+      | [NULL, NULL] |                        | ?-?                         |
+
+  - title: Empty arrays and NULL arguments
+    description: An empty array returns an empty string. A NULL array, delimiter or replacement returns NULL, also when the array holds no NULL element.
+    sql: |
+      SELECT words, delim, null_replacement,
+        ARRAY_JOIN(words, delim, null_replacement) AS `ARRAY_JOIN(words, delim, null_replacement)`
+      FROM (VALUES
+        (ARRAY_REMOVE(ARRAY['a'], 'a'), ',', '?'),
+        (CAST(NULL AS ARRAY<STRING>), ',', '?'),
+        (ARRAY['a', 'b'], CAST(NULL AS STRING), '?'),
+        (ARRAY['a', 'b'], ',', CAST(NULL AS STRING))) AS t(words, delim, null_replacement);
+    result: |
+      | words  | delim | null_replacement | ARRAY_JOIN(words, delim, null_replacement) |
+      |--------|-------|------------------|--------------------------------------------|
+      | []     | ,     | ?                |                                            |
+      | NULL   | ,     | ?                | NULL                                       |
+      | [a, b] | NULL  | ?                | NULL                                       |
+      | [a, b] | ,     | NULL             | NULL                                       |
+
+  - title: Join numbers
+    description: Cast an array of numbers to an array of strings first.
+    sql: |
+      SELECT nums, ARRAY_JOIN(CAST(nums AS ARRAY<STRING>), '+') AS `ARRAY_JOIN(CAST(nums AS ARRAY<STRING>), '+')`
+      FROM (VALUES (ARRAY[1, 2, 3]), (ARRAY[10])) AS t(nums);
+    result: |
+      | nums      | ARRAY_JOIN(CAST(nums AS ARRAY<STRING>), '+') |
+      |-----------|----------------------------------------------|
+      | [1, 2, 3] | 1+2+3                                        |
+      | [10]      | 10                                           |
