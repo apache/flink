@@ -256,8 +256,11 @@ public class FlinkAggregateJoinTransposeRule extends RelOptRule {
         final boolean canPushAggWithoutKeys =
                 aggregateColumns.isEmpty()
                         && aggregate.getAggCallList().stream()
-                                .map(aggCall -> aggCall.getAggregation().getKind())
-                                .allMatch(kind -> kind == SqlKind.COUNT || kind == SqlKind.SUM0);
+                                .allMatch(
+                                        aggCall -> {
+                                            final SqlKind kind = aggCall.getAggregation().getKind();
+                                            return kind == SqlKind.COUNT || kind == SqlKind.SUM0;
+                                        });
         boolean pushedAggWithoutKeys = false;
 
         // Push each aggregate function down to each side that contains all of its
