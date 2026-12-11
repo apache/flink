@@ -122,6 +122,9 @@ public class SegmentPartitionFileWriter implements PartitionFileWriter {
                 }
             }
         } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             ExceptionUtils.rethrow(e);
         }
     }

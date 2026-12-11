@@ -299,6 +299,9 @@ public class TieredStorageMemoryManagerImpl implements TieredStorageMemoryManage
                             "Timeout for shutting down the buffer reclaim checker executor.");
                 }
             } catch (Exception e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
                 ExceptionUtils.rethrow(e);
             }
         }
@@ -351,6 +354,7 @@ public class TieredStorageMemoryManagerImpl implements TieredStorageMemoryManage
         try {
             memorySegment = bufferQueue.take();
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             ExceptionUtils.rethrow(e);
         } finally {
             requestBufferFuture.complete(null);
