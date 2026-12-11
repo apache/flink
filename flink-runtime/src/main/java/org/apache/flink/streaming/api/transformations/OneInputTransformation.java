@@ -23,6 +23,7 @@ import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.api.java.functions.KeySelector;
+import org.apache.flink.streaming.api.lineage.SourceLineageVertex;
 import org.apache.flink.streaming.api.operators.ChainingStrategy;
 import org.apache.flink.streaming.api.operators.OneInputStreamOperator;
 import org.apache.flink.streaming.api.operators.SimpleOperatorFactory;
@@ -52,6 +53,8 @@ public class OneInputTransformation<IN, OUT> extends PhysicalTransformation<OUT>
     private KeySelector<IN, ?> stateKeySelector;
 
     private TypeInformation<?> stateKeyType;
+
+    private List<SourceLineageVertex> additionalLineageSources = Collections.emptyList();
 
     /**
      * Creates a new {@code OneInputTransformation} from the given input and operator.
@@ -121,6 +124,21 @@ public class OneInputTransformation<IN, OUT> extends PhysicalTransformation<OUT>
         super(name, outputType, parallelism, parallelismConfigured);
         this.input = input;
         this.operatorFactory = operatorFactory;
+    }
+
+    /** Returns the immutable list of source dependencies that are not physical inputs. */
+    public List<SourceLineageVertex> getAdditionalLineageSources() {
+        return additionalLineageSources;
+    }
+
+    /**
+     * Replaces the source dependencies that are not physical inputs.
+     *
+     * @param additionalLineageSources source vertices to copy into the metadata list
+     * @throws NullPointerException if the list or any of its elements is null
+     */
+    public void setAdditionalLineageSources(List<SourceLineageVertex> additionalLineageSources) {
+        this.additionalLineageSources = List.copyOf(additionalLineageSources);
     }
 
     /** Returns the {@code TypeInformation} for the elements of the input. */
