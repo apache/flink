@@ -27,7 +27,6 @@ import org.apache.flink.table.types.inference.TypeStrategy;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.LogicalTypeFamily;
 import org.apache.flink.table.types.logical.LogicalTypeRoot;
-import org.apache.flink.table.utils.DateTimeUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -86,7 +85,9 @@ public class ToTimestampLtzTypeStrategy implements TypeStrategy {
                                 "Unsupported argument type. "
                                         + "If the first argument is of type <VARCHAR> or <CHAR>, TO_TIMESTAMP_LTZ requires the second argument to be of type <VARCHAR> or <CHAR>.");
                     }
-                    outputPrecision = inferPrecisionFromFormat(callContext);
+                    outputPrecision =
+                            StrategyUtils.inferPrecisionFromFormatLiteral(
+                                    callContext, PRECISION_OR_FORMAT_ARG, DEFAULT_PRECISION);
                 } else {
                     throw new ValidationException(
                             "Unsupported argument type. "
@@ -106,7 +107,9 @@ public class ToTimestampLtzTypeStrategy implements TypeStrategy {
                             "Unsupported argument type. "
                                     + "When taking 3 arguments, TO_TIMESTAMP_LTZ requires all three arguments to be of type <VARCHAR> or <CHAR>.");
                 }
-                outputPrecision = inferPrecisionFromFormat(callContext);
+                outputPrecision =
+                        StrategyUtils.inferPrecisionFromFormatLiteral(
+                                callContext, PRECISION_OR_FORMAT_ARG, DEFAULT_PRECISION);
         }
 
         return Optional.of(DataTypes.TIMESTAMP_LTZ(outputPrecision).nullable());
@@ -115,9 +118,8 @@ public class ToTimestampLtzTypeStrategy implements TypeStrategy {
     /**
      * Infers the output precision from a precision integer literal.
      *
-     * <p>Same plan-time literal constraint as {@link #inferPrecisionFromFormat(CallContext)}: when
-     * the precision argument is a non-literal expression, the output defaults to {@link
-     * #DEFAULT_PRECISION}.
+     * <p>The output type is fixed at planning time, so when the precision argument is a non-literal
+     * expression, the output defaults to {@link #DEFAULT_PRECISION}.
      *
      * @return precision in [{@link #DEFAULT_PRECISION}, {@link #MAX_PRECISION}]
      */
@@ -132,27 +134,6 @@ public class ToTimestampLtzTypeStrategy implements TypeStrategy {
                             validatePrecision(precision);
                             return Math.max(precision, DEFAULT_PRECISION);
                         })
-                .orElse(DEFAULT_PRECISION);
-    }
-
-    /**
-     * Infers the output precision from a format string literal.
-     *
-     * <p>The output type must be deterministic at plan time, so this method can only inspect the
-     * format pattern when it is a literal. When the format is a non-literal expression (e.g., a
-     * column reference) the pattern is unknown until runtime and could vary per row, so we fall
-     * back to {@link #DEFAULT_PRECISION}. The runtime still parses with the actual row pattern, but
-     * any sub-millisecond digits are truncated by the implicit cast to the declared type.
-     *
-     * @return precision in [{@link #DEFAULT_PRECISION}, {@link #MAX_PRECISION}]
-     */
-    private static int inferPrecisionFromFormat(CallContext callContext) {
-        if (!callContext.isArgumentLiteral(PRECISION_OR_FORMAT_ARG)) {
-            return DEFAULT_PRECISION;
-        }
-        return callContext
-                .getArgumentValue(PRECISION_OR_FORMAT_ARG, String.class)
-                .map(DateTimeUtils::precisionFromFormat)
                 .orElse(DEFAULT_PRECISION);
     }
 
