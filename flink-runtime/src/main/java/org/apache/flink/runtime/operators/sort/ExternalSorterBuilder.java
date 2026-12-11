@@ -356,7 +356,7 @@ public final class ExternalSorterBuilder<T> {
 
             largeRecordHandler =
                     new LargeRecordHandler<>(
-                            serializer,
+                            serializer.duplicate(),
                             comparator.duplicate(),
                             ioManager,
                             memoryManager,
@@ -414,9 +414,14 @@ public final class ExternalSorterBuilder<T> {
         if (combineFunction != null) {
             spillingBehaviour =
                     new CombiningSpillingBehaviour<>(
-                            combineFunction, serializer, comparator, objectReuseEnabled, udfConfig);
+                            combineFunction,
+                            serializer.duplicate(),
+                            comparator.duplicate(),
+                            objectReuseEnabled,
+                            udfConfig);
         } else {
-            spillingBehaviour = new DefaultSpillingBehaviour<>(objectReuseEnabled, serializer);
+            spillingBehaviour =
+                    new DefaultSpillingBehaviour<>(objectReuseEnabled, serializer.duplicate());
         }
 
         StageRunner spillingStage =

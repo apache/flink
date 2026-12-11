@@ -20,8 +20,10 @@ package org.apache.flink.runtime.operators.sort;
 
 import org.apache.flink.api.common.ExecutionConfig;
 import org.apache.flink.api.common.serialization.SerializerConfigImpl;
+import org.apache.flink.api.common.typeinfo.PrimitiveArrayTypeInfo;
 import org.apache.flink.api.common.typeinfo.TypeHint;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
+import org.apache.flink.api.common.typeinfo.Types;
 import org.apache.flink.api.common.typeutils.TypeComparator;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.java.tuple.Tuple2;
@@ -38,6 +40,7 @@ import org.apache.flink.util.MutableObjectIterator;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -285,5 +288,85 @@ class LargeRecordHandlerTest {
             e.printStackTrace();
             fail(e.getMessage());
         }
+    }
+
+    @Test
+    void testConcurrentAddRecordFromReadingAndSpillingThreads() throws Exception {
+        final int pageSize = 32 * 1024;
+        // Two ~17 MiB sort buffers (> 10 MiB LARGE_RECORD_THRESHOLD) so 11 MiB records spill via
+        // SpillingThread while 20 MiB records bypass the buffer via SorterInputGateway.
+        final long memorySize = 36L * 1024 * 1024;
+        final int spillingThreadRecordSize = 11 * 1024 * 1024;
+        final int gatewayRecordSize = 20 * 1024 * 1024;
+        final int numPairs = 8;
+        final int totalRecords = numPairs * 2;
+
+        final TupleTypeInfo<Tuple2<Integer, byte[]>> typeInfo =
+                new TupleTypeInfo<>(
+                        Types.INT, PrimitiveArrayTypeInfo.BYTE_PRIMITIVE_ARRAY_TYPE_INFO);
+        final TypeSerializer<Tuple2<Integer, byte[]>> serializer =
+                typeInfo.createSerializer(new SerializerConfigImpl());
+        final TypeComparator<Tuple2<Integer, byte[]>> comparator =
+                typeInfo.createComparator(
+                        new int[] {0}, new boolean[] {true}, 0, new ExecutionConfig());
+
+        try (final IOManager ioMan = new IOManagerAsync()) {
+            final MemoryManager memMan =
+                    MemoryManagerBuilder.newBuilder()
+                            .setMemorySize(memorySize)
+                            .setPageSize(pageSize)
+                            .build();
+            final AbstractInvokable owner = new DummyInvokable();
+
+            try (PushSorter<Tuple2<Integer, byte[]>> sorter =
+                    ExternalSorter.newBuilder(
+                                    memMan,
+                                    owner,
+                                    serializer,
+                                    comparator,
+                                    owner.getExecutionConfig())
+                            .sortBuffers(2)
+                            .enableSpilling(ioMan, 0.01)
+                            .largeRecords(true)
+                            .build()) {
+                for (int i = 0; i < numPairs; i++) {
+                    int evenId = i * 2;
+                    int oddId = evenId + 1;
+                    sorter.writeRecord(
+                            Tuple2.of(
+                                    totalRecords - evenId,
+                                    createPayload(spillingThreadRecordSize, evenId)));
+                    sorter.writeRecord(
+                            Tuple2.of(
+                                    totalRecords - oddId, createPayload(gatewayRecordSize, oddId)));
+                }
+                sorter.finishReading();
+
+                final MutableObjectIterator<Tuple2<Integer, byte[]>> iterator =
+                        sorter.getIterator();
+                int count = 0;
+                int previousKey = Integer.MIN_VALUE;
+                Tuple2<Integer, byte[]> record;
+                while ((record = iterator.next()) != null) {
+                    assertThat(record.f0).isGreaterThanOrEqualTo(previousKey);
+                    int id = totalRecords - record.f0;
+                    int expectedSize = (id % 2 == 0) ? spillingThreadRecordSize : gatewayRecordSize;
+                    assertThat(record.f1).hasSize(expectedSize);
+                    assertThat(record.f1[0]).isEqualTo((byte) id);
+                    assertThat(record.f1[expectedSize - 1]).isEqualTo((byte) (id ^ 0x5A));
+                    previousKey = record.f0;
+                    count++;
+                }
+                assertThat(count).isEqualTo(totalRecords);
+            }
+            assertThat(memMan.verifyEmpty()).isTrue();
+        }
+    }
+
+    private static byte[] createPayload(int size, int id) {
+        final byte[] payload = new byte[size];
+        Arrays.fill(payload, 0, 16, (byte) id);
+        payload[size - 1] = (byte) (id ^ 0x5A);
+        return payload;
     }
 }
