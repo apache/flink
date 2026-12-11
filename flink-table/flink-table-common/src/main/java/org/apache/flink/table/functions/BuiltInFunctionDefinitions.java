@@ -1161,7 +1161,7 @@ public final class BuiltInFunctionDefinitions {
             BuiltInFunctionDefinition.newBuilder()
                     .name("ARRAY_AGG")
                     .kind(AGGREGATE)
-                    .outputTypeStrategy(nullableIfArgs(SpecificTypeStrategies.ARRAY))
+                    .outputTypeStrategy(forceNullable(SpecificTypeStrategies.ARRAY))
                     .build();
 
     public static final BuiltInFunctionDefinition PERCENTILE =

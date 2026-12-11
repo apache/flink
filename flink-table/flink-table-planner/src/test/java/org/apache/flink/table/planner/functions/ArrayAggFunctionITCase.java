@@ -86,6 +86,18 @@ class ArrayAggFunctionITCase extends BuiltInAggregateFunctionTestBase {
                                         Row.of("B", new Integer[] {2, 3}),
                                         Row.of("C", new Integer[] {3}),
                                         Row.of("D", null),
-                                        Row.of("E", new Integer[] {6}))));
+                                        Row.of("E", new Integer[] {6}))),
+                // ARRAY_AGG returns NULL on an empty input, so the result type is
+                // nullable even for a NOT NULL argument (FLINK-41609).
+                TestSpec.forFunction(BuiltInFunctionDefinitions.ARRAY_AGG)
+                        .withDescription("Nullable result for a NOT NULL argument")
+                        .withSource(
+                                ROW(INT().notNull()),
+                                Arrays.asList(Row.ofKind(INSERT, 1), Row.ofKind(INSERT, 2)))
+                        .testResult(
+                                source -> "SELECT array_agg(f0) FROM " + source,
+                                TableApiAggSpec.select($("f0").arrayAgg()),
+                                ROW(ARRAY(INT().notNull())),
+                                Collections.singletonList(Row.of(new Integer[] {1, 2}))));
     }
 }
