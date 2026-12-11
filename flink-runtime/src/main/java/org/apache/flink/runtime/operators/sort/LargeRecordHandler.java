@@ -128,7 +128,7 @@ public class LargeRecordHandler<T> {
     // --------------------------------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")
-    public long addRecord(T record) throws IOException {
+    public synchronized long addRecord(T record) throws IOException {
 
         if (recordsOutFile == null) {
 
@@ -227,7 +227,7 @@ public class LargeRecordHandler<T> {
         return offset;
     }
 
-    public MutableObjectIterator<T> finishWriteAndSortKeys(List<MemorySegment> memory)
+    public synchronized MutableObjectIterator<T> finishWriteAndSortKeys(List<MemorySegment> memory)
             throws IOException {
         if (recordsOutFile == null || keysOutFile == null) {
             throw new IllegalStateException("The LargeRecordHandler has not spilled any records");
@@ -420,7 +420,7 @@ public class LargeRecordHandler<T> {
 
     // --------------------------------------------------------------------------------------------
 
-    public boolean hasData() {
+    public synchronized boolean hasData() {
         return recordCounter > 0;
     }
 
