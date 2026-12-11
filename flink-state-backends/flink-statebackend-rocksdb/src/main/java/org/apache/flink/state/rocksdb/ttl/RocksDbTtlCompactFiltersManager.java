@@ -35,11 +35,15 @@ import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.IOUtils;
 import org.apache.flink.util.Preconditions;
 
+import org.rocksdb.ColumnFamilyHandle;
 import org.rocksdb.ColumnFamilyOptions;
 import org.rocksdb.DBOptions;
 import org.rocksdb.FlinkCompactionFilter;
 import org.rocksdb.FlinkCompactionFilter.FlinkCompactionFilterFactory;
 import org.rocksdb.InfoLogLevel;
+import org.rocksdb.MutableColumnFamilyOptions;
+import org.rocksdb.RocksDB;
+import org.rocksdb.RocksDBException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -59,31 +63,16 @@ public class RocksDbTtlCompactFiltersManager {
     /** Registered compaction filter factories. */
     private final LinkedHashMap<String, FlinkCompactionFilterFactory> compactionFilterFactories;
 
-    /** Created column family options. */
-    private final LinkedHashMap<String, ColumnFamilyOptions> columnFamilyOptionsMap;
-
     /**
      * Number of state entries to process by compaction filter before updating current timestamp.
      */
     private final long queryTimeAfterNumEntries;
 
-    /**
-     * Periodic compaction could speed up expired state entries cleanup, especially for state
-     * entries rarely accessed. Files older than this value will be picked up for compaction, and
-     * re-written to the same level as they were before. It makes sure a file goes through
-     * compaction filters periodically. 0 means turning off periodic compaction.
-     */
-    private final Duration periodicCompactionTime;
-
     public RocksDbTtlCompactFiltersManager(
-            TtlTimeProvider ttlTimeProvider,
-            long queryTimeAfterNumEntries,
-            Duration periodicCompactionTime) {
+            TtlTimeProvider ttlTimeProvider, long queryTimeAfterNumEntries) {
         this.ttlTimeProvider = ttlTimeProvider;
         this.queryTimeAfterNumEntries = queryTimeAfterNumEntries;
-        this.periodicCompactionTime = periodicCompactionTime;
         this.compactionFilterFactories = new LinkedHashMap<>();
-        this.columnFamilyOptionsMap = new LinkedHashMap<>();
     }
 
     public void setAndRegisterCompactFilterIfStateTtl(
@@ -108,7 +97,6 @@ public class RocksDbTtlCompactFiltersManager {
         //noinspection resource
         options.setCompactionFilterFactory(compactionFilterFactory);
         compactionFilterFactories.put(stateName, compactionFilterFactory);
-        columnFamilyOptionsMap.put(stateName, options);
     }
 
     private static org.rocksdb.Logger createRocksDbNativeLogger() {
@@ -129,7 +117,10 @@ public class RocksDbTtlCompactFiltersManager {
     }
 
     public void configCompactFilter(
-            @Nonnull StateDescriptor<?, ?> stateDesc, TypeSerializer<?> stateSerializer) {
+            @Nonnull StateDescriptor<?, ?> stateDesc,
+            TypeSerializer<?> stateSerializer,
+            @Nonnull RocksDB db,
+            @Nonnull ColumnFamilyHandle columnFamilyHandle) {
         StateTtlConfig ttlConfig = stateDesc.getTtlConfig();
         if (ttlConfig.isEnabled() && ttlConfig.getCleanupStrategies().inRocksdbCompactFilter()) {
             FlinkCompactionFilterFactory compactionFilterFactory =
@@ -137,25 +128,21 @@ public class RocksDbTtlCompactFiltersManager {
             Preconditions.checkNotNull(compactionFilterFactory);
             long ttl = ttlConfig.getTimeToLive().toMillis();
 
-            ColumnFamilyOptions columnFamilyOptions =
-                    columnFamilyOptionsMap.get(stateDesc.getName());
-            Preconditions.checkNotNull(columnFamilyOptions);
-
             StateTtlConfig.RocksdbCompactFilterCleanupStrategy rocksdbCompactFilterCleanupStrategy =
                     ttlConfig.getCleanupStrategies().getRocksdbCompactFilterCleanupStrategy();
 
-            Duration periodicCompactionTime = this.periodicCompactionTime;
             long queryTimeAfterNumEntries = this.queryTimeAfterNumEntries;
 
             if (rocksdbCompactFilterCleanupStrategy != null) {
-                periodicCompactionTime =
-                        rocksdbCompactFilterCleanupStrategy.getPeriodicCompactionTime();
                 queryTimeAfterNumEntries =
                         rocksdbCompactFilterCleanupStrategy.getQueryTimeAfterNumEntries();
-            }
-            if (periodicCompactionTime != null) {
-                columnFamilyOptions.setPeriodicCompactionSeconds(
-                        periodicCompactionTime.getSeconds());
+                if (rocksdbCompactFilterCleanupStrategy.isPeriodicCompactionTimeConfigured()) {
+                    setPeriodicCompactionTime(
+                            db,
+                            columnFamilyHandle,
+                            stateDesc.getName(),
+                            rocksdbCompactFilterCleanupStrategy.getPeriodicCompactionTime());
+                }
             }
 
             FlinkCompactionFilter.Config config;
@@ -182,6 +169,28 @@ public class RocksDbTtlCompactFiltersManager {
                 config = FlinkCompactionFilter.Config.createForValue(ttl, queryTimeAfterNumEntries);
             }
             compactionFilterFactory.configure(config);
+        }
+    }
+
+    /**
+     * RocksDB copies the column family options when the column family is created or opened, which
+     * happens before the TTL config of the state is known (on restore, the column families are
+     * opened before any state is registered). So the value is changed on the open column family.
+     */
+    private static void setPeriodicCompactionTime(
+            RocksDB db,
+            ColumnFamilyHandle columnFamilyHandle,
+            String stateName,
+            Duration periodicCompactionTime) {
+        try {
+            db.setOptions(
+                    columnFamilyHandle,
+                    MutableColumnFamilyOptions.builder()
+                            .setPeriodicCompactionSeconds(periodicCompactionTime.getSeconds())
+                            .build());
+        } catch (RocksDBException e) {
+            throw new FlinkRuntimeException(
+                    "Failed to set the periodic compaction time of state " + stateName, e);
         }
     }
 
@@ -299,6 +308,5 @@ public class RocksDbTtlCompactFiltersManager {
             IOUtils.closeQuietly(factory);
         }
         compactionFilterFactories.clear();
-        columnFamilyOptionsMap.clear();
     }
 }
