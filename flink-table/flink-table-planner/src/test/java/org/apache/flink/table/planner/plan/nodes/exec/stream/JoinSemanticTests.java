@@ -36,6 +36,8 @@ public class JoinSemanticTests extends SemanticTestBase {
                 JoinSemanticTestPrograms.FULL_JOIN_NOT_NULL_NESTED_ROW,
                 JoinSemanticTestPrograms.LEFT_JOIN_NULLABLE_NESTED_ROW,
                 JoinSemanticTestPrograms.RIGHT_JOIN_NULLABLE_NESTED_ROW,
-                JoinSemanticTestPrograms.FULL_JOIN_NULLABLE_NESTED_ROW);
+                JoinSemanticTestPrograms.FULL_JOIN_NULLABLE_NESTED_ROW,
+                JoinSemanticTestPrograms.DISTINCT_ON_CROSS_JOIN_WITH_IS_NULL_FILTER,
+                JoinSemanticTestPrograms.GROUPED_COUNT_ON_CROSS_JOIN_WITH_EMPTY_INPUT);
     }
 }
