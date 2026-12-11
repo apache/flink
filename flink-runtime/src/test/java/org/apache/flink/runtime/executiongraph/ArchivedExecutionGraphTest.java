@@ -52,6 +52,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -171,6 +172,27 @@ public class ArchivedExecutionGraphTest {
 
         assertThat(suspendedExecutionGraph.getState()).isEqualTo(JobStatus.SUSPENDED);
         assertThat(suspendedExecutionGraph.getFailureInfo()).isNotNull();
+    }
+
+    @Test
+    void testSparseArchivedGraphWithJobVerticesSetsTerminalTimestampForCanceledJob() {
+        final long initTimestamp = System.currentTimeMillis();
+        final long before = System.currentTimeMillis();
+        final ArchivedExecutionGraph canceledGraph =
+                ArchivedExecutionGraph.createSparseArchivedExecutionGraphWithJobVertices(
+                        new JobID(),
+                        "TestJob",
+                        JobStatus.CANCELED,
+                        JobType.STREAMING,
+                        null,
+                        null,
+                        initTimestamp,
+                        Collections.emptyList(),
+                        new DefaultVertexParallelismStore());
+        final long after = System.currentTimeMillis();
+
+        assertThat(canceledGraph.getState()).isEqualTo(JobStatus.CANCELED);
+        assertThat(canceledGraph.getStatusTimestamp(JobStatus.CANCELED)).isBetween(before, after);
     }
 
     @Test

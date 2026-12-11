@@ -756,6 +756,30 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
     }
 
     @Test
+    void testCancelInWaitingForResourcesSetsCanceledStatusTimestamp() throws Exception {
+        scheduler =
+                new AdaptiveSchedulerBuilder(
+                                createJobGraph(),
+                                singleThreadMainThreadExecutor,
+                                EXECUTOR_RESOURCE.getExecutor())
+                        .build();
+
+        startTestInstanceInMainThread();
+        assertThat(scheduler.getState()).isInstanceOf(WaitingForResources.class);
+
+        final long before = System.currentTimeMillis();
+        singleThreadMainThreadExecutor.execute(scheduler::cancel);
+        scheduler.getJobTerminationFuture().get();
+        final long after = System.currentTimeMillis();
+
+        final ArchivedExecutionGraph archivedExecutionGraph =
+                scheduler.requestJob().getArchivedExecutionGraph();
+        assertThat(archivedExecutionGraph.getState()).isEqualTo(JobStatus.CANCELED);
+        assertThat(archivedExecutionGraph.getStatusTimestamp(JobStatus.CANCELED))
+                .isBetween(before, after);
+    }
+
+    @Test
     void testStartSchedulingSetsResourceRequirementsForDefaultMode() throws Exception {
         final JobGraph jobGraph = createJobGraph();
 
