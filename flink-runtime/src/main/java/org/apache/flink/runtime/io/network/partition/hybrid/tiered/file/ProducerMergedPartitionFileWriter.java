@@ -107,6 +107,9 @@ public class ProducerMergedPartitionFileWriter implements PartitionFileWriter {
             }
             dataFileChannel.close();
         } catch (Exception e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             ExceptionUtils.rethrow(e);
         }
         partitionFileIndex.release();

@@ -167,6 +167,9 @@ public class RemoteStorageScanner implements Runnable {
                 throw new TimeoutException("Timeout to shutdown the flush thread.");
             }
         } catch (InterruptedException | TimeoutException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             ExceptionUtils.rethrow(e);
         }
     }

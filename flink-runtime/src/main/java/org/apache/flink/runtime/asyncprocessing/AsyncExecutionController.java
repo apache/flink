@@ -332,9 +332,7 @@ public class AsyncExecutionController<K, REQUEST extends AsyncRequest<?>> implem
                     }
                 }
             } catch (InterruptedException ignored) {
-                // ignore the interrupted exception to avoid throwing fatal error when the task
-                // cancel
-                // or exit.
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -480,8 +478,7 @@ public class AsyncExecutionController<K, REQUEST extends AsyncRequest<?>> implem
                 }
             }
         } catch (InterruptedException ignored) {
-            // ignore the interrupted exception to avoid throwing fatal error when the task cancel
-            // or exit.
+            Thread.currentThread().interrupt();
         } finally {
             drainDepth--;
             // Restore the previously stored context.
