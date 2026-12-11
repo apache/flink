@@ -547,57 +547,52 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
         // parallel.
         forstResourceGuard.close();
 
-        // IMPORTANT: null reference to signal potential async checkpoint workers that the db was
-        // disposed, as
-        // working on the disposed object results in SEGFAULTS.
-        if (db != null) {
-            IOUtils.closeQuietly(writeBatchWrapper);
+        IOUtils.closeQuietly(writeBatchWrapper);
 
-            // Metric collection occurs on a background thread. When this method returns
-            // it is guaranteed that thr ForSt reference has been invalidated
-            // and no more metric collection will be attempted against the database.
-            if (nativeMetricMonitor != null) {
-                nativeMetricMonitor.close();
-            }
-
-            List<ColumnFamilyOptions> columnFamilyOptions =
-                    new ArrayList<>(kvStateInformation.values().size());
-
-            // RocksDB's native memory management requires that *all* CFs (including default) are
-            // closed before the
-            // DB is closed. See:
-            // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
-            // Start with default CF ...
-            ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
-                    columnFamilyOptions, defaultColumnFamily);
-            IOUtils.closeQuietly(defaultColumnFamily);
-
-            // ... continue with the ones created by Flink...
-            for (ForStOperationUtils.ForStKvStateInfo kvStateInfo : kvStateInformation.values()) {
-                ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
-                        columnFamilyOptions, kvStateInfo.columnFamilyHandle);
-                IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
-            }
-
-            // ... and finally close the DB instance ...
-            IOUtils.closeQuietly(db);
-
-            columnFamilyOptions.forEach(IOUtils::closeQuietly);
-
-            LOG.info(
-                    "Closed ForSt State Backend. Cleaning up ForSt: {}.",
-                    optionsContainer.getPathContainer());
-
-            try {
-                optionsContainer.clearDirectories();
-            } catch (Exception ex) {
-                LOG.warn("Could not delete ForSt: {}.", optionsContainer.getPathContainer(), ex);
-            }
-
-            IOUtils.closeQuietly(optionsContainer);
-
-            kvStateInformation.clear();
+        // Metric collection occurs on a background thread. When this method returns
+        // it is guaranteed that thr ForSt reference has been invalidated
+        // and no more metric collection will be attempted against the database.
+        if (nativeMetricMonitor != null) {
+            nativeMetricMonitor.close();
         }
+
+        List<ColumnFamilyOptions> columnFamilyOptions =
+                new ArrayList<>(kvStateInformation.values().size());
+
+        // RocksDB's native memory management requires that *all* CFs (including default) are
+        // closed before the
+        // DB is closed. See:
+        // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
+        // Start with default CF ...
+        ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
+                columnFamilyOptions, defaultColumnFamily);
+        IOUtils.closeQuietly(defaultColumnFamily);
+
+        // ... continue with the ones created by Flink...
+        for (ForStOperationUtils.ForStKvStateInfo kvStateInfo : kvStateInformation.values()) {
+            ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
+                    columnFamilyOptions, kvStateInfo.columnFamilyHandle);
+            IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
+        }
+
+        // ... and finally close the DB instance ...
+        IOUtils.closeQuietly(db);
+
+        columnFamilyOptions.forEach(IOUtils::closeQuietly);
+
+        LOG.info(
+                "Closed ForSt State Backend. Cleaning up ForSt: {}.",
+                optionsContainer.getPathContainer());
+
+        try {
+            optionsContainer.clearDirectories();
+        } catch (Exception ex) {
+            LOG.warn("Could not delete ForSt: {}.", optionsContainer.getPathContainer(), ex);
+        }
+
+        IOUtils.closeQuietly(optionsContainer);
+
+        kvStateInformation.clear();
         IOUtils.closeQuietly(checkpointSnapshotStrategy);
         this.disposed = true;
     }
