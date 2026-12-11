@@ -838,6 +838,8 @@ public class RexBuilder {
                 }
                 return literal2;
             }
+        } else if (SqlTypeUtil.isExactNumeric(type) && SqlTypeUtil.isInterval(exp.getType())) {
+            return makeCastIntervalToExact(pos, type, exp);
         } else if (sqlType == SqlTypeName.BOOLEAN && SqlTypeUtil.isExactNumeric(exp.getType())) {
             return makeCastExactToBoolean(type, exp);
         } else if (exp.getType().getSqlTypeName() == SqlTypeName.BOOLEAN
@@ -1097,6 +1099,15 @@ public class RexBuilder {
                         makeCall(SqlStdOperatorTable.IS_NOT_NULL, exp),
                         casted,
                         makeNullLiteral(toType)));
+    }
+
+    private RexNode makeCastIntervalToExact(SqlParserPos pos, RelDataType toType, RexNode exp) {
+        final TimeUnit endUnit = exp.getType().getSqlTypeName().getEndUnit();
+        final TimeUnit baseUnit = baseUnit(exp.getType().getSqlTypeName());
+        final BigDecimal multiplier = baseUnit.multiplier;
+        final BigDecimal divider = endUnit.multiplier;
+        RexNode value = multiplyDivide(pos, decodeIntervalOrDecimal(pos, exp), multiplier, divider);
+        return ensureType(pos, toType, value, false);
     }
 
     public RexNode multiplyDivide(RexNode e, BigDecimal multiplier, BigDecimal divider) {

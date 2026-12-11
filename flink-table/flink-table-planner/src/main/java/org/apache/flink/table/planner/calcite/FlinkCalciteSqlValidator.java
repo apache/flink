@@ -204,6 +204,20 @@ public final class FlinkCalciteSqlValidator extends FlinkSqlParsingValidator {
     }
 
     @Override
+    protected void validateCorrelatedAggregates(SqlSelect select) {
+        // Keep Flink's existing inner-query aggregate scope instead of lifting outer references.
+    }
+
+    @Override
+    public void validateCall(SqlCall call, SqlValidatorScope scope) {
+        if (call.getKind() == SqlKind.OVER
+                && call.<SqlNode>operand(0).getKind() == SqlKind.FILTER) {
+            throw new ValidationException("FILTER is not supported for OVER aggregates.");
+        }
+        super.validateCall(call, scope);
+    }
+
+    @Override
     protected void registerNamespace(
             @Nullable SqlValidatorScope usingScope,
             @Nullable String alias,

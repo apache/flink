@@ -2826,14 +2826,14 @@ public class SqlToRelConverter {
         }
         final RexWindowExclusion exclude = RexWindowExclusion.create(window.getExclude());
 
-        final ImmutableList.Builder<RexNode> orderKeys = ImmutableList.builder();
+        final ImmutableList.Builder<RexFieldCollation> orderKeys = ImmutableList.builder();
         for (SqlNode order : orderList) {
             orderKeys.add(
                     bb.convertSortExpression(
                             order,
                             RelFieldCollation.Direction.ASCENDING,
                             RelFieldCollation.NullDirection.UNSPECIFIED,
-                            bb::sortToRex));
+                            bb::sortToRexFieldCollation));
         }
 
         try {
@@ -3653,7 +3653,8 @@ public class SqlToRelConverter {
         // check whether the period is a RexLiteral.
         // in most cases, tableRef is a SqlBasicCall and the first operand is a SqlIdentifier.
         // when using SQL Hints, tableRef will be a SqlTableRef.
-        if (((tableRef instanceof SqlBasicCall
+        if ((tableRef instanceof SqlIdentifier
+                        || (tableRef instanceof SqlBasicCall
                                 && ((SqlBasicCall) tableRef).operand(0) instanceof SqlIdentifier)
                         || (tableRef instanceof SqlTableRef))
                 && period instanceof RexLiteral) {
@@ -3673,9 +3674,11 @@ public class SqlToRelConverter {
                             .toInstant()
                             .toEpochMilli();
             SqlIdentifier sqlIdentifier =
-                    tableRef instanceof SqlBasicCall
-                            ? ((SqlBasicCall) tableRef).operand(0)
-                            : ((SqlTableRef) tableRef).operand(0);
+                    tableRef instanceof SqlIdentifier
+                            ? (SqlIdentifier) tableRef
+                            : tableRef instanceof SqlBasicCall
+                                    ? ((SqlBasicCall) tableRef).operand(0)
+                                    : ((SqlTableRef) tableRef).operand(0);
             SchemaVersion schemaVersion = TimestampSchemaVersion.of(timeTravelTimestamp);
             convertIdentifier(bb, sqlIdentifier, null, null, schemaVersion);
         } else {
@@ -7338,7 +7341,7 @@ public class SqlToRelConverter {
         static final boolean ENABLE_HISTOGRAM_AGG = false;
 
         private final ImmutableList<RexNode> partitionKeys;
-        private final ImmutableList<RexNode> orderKeys;
+        private final ImmutableList<RexFieldCollation> orderKeys;
         private final RexWindowBound lowerBound;
         private final RexWindowBound upperBound;
         private final RexWindowExclusion exclude;
@@ -7349,7 +7352,7 @@ public class SqlToRelConverter {
 
         HistogramShuttle(
                 ImmutableList<RexNode> partitionKeys,
-                ImmutableList<RexNode> orderKeys,
+                ImmutableList<RexFieldCollation> orderKeys,
                 boolean rows,
                 RexWindowBound lowerBound,
                 RexWindowBound upperBound,
@@ -7394,24 +7397,21 @@ public class SqlToRelConverter {
                 }
 
                 RexNode over =
-                        relBuilder
-                                .aggregateCall(
-                                        call.getParserPosition(),
-                                        SqlStdOperatorTable.HISTOGRAM_AGG,
-                                        exprs)
-                                .distinct(distinct)
-                                .ignoreNulls(ignoreNulls)
-                                .over()
-                                .partitionBy(partitionKeys)
-                                .orderBy(orderKeys)
-                                .let(
-                                        c ->
-                                                rows
-                                                        ? c.rowsBetween(lowerBound, upperBound)
-                                                        : c.rangeBetween(lowerBound, upperBound))
-                                .exclude(exclude)
-                                .allowPartial(allowPartial)
-                                .toRex();
+                        rexBuilder.makeOver(
+                                call.getParserPosition(),
+                                histogramType,
+                                SqlStdOperatorTable.HISTOGRAM_AGG,
+                                exprs,
+                                partitionKeys,
+                                orderKeys,
+                                lowerBound,
+                                upperBound,
+                                exclude,
+                                rows,
+                                allowPartial,
+                                false,
+                                distinct,
+                                ignoreNulls);
 
                 RexNode histogramCall =
                         rexBuilder.makeCall(
@@ -7430,22 +7430,22 @@ public class SqlToRelConverter {
                 return histogramCall;
             } else {
                 boolean nullWhenCountZero = aggOp == SqlStdOperatorTable.SUM && type.isNullable();
-                return relBuilder
-                        .aggregateCall(call.getParserPosition(), aggOp, exprs)
-                        .distinct(distinct)
-                        .ignoreNulls(ignoreNulls)
-                        .over()
-                        .partitionBy(partitionKeys)
-                        .orderBy(orderKeys)
-                        .let(
-                                c ->
-                                        rows
-                                                ? c.rowsBetween(lowerBound, upperBound)
-                                                : c.rangeBetween(lowerBound, upperBound))
-                        .exclude(exclude)
-                        .allowPartial(allowPartial)
-                        .nullWhenCountZero(nullWhenCountZero)
-                        .toRex();
+                // Flink needs the declared window keys, including keys fixed by the partition.
+                return rexBuilder.makeOver(
+                        call.getParserPosition(),
+                        type,
+                        aggOp,
+                        exprs,
+                        partitionKeys,
+                        orderKeys,
+                        lowerBound,
+                        upperBound,
+                        exclude,
+                        rows,
+                        allowPartial,
+                        nullWhenCountZero,
+                        distinct,
+                        ignoreNulls);
             }
         }
 

@@ -318,7 +318,9 @@ public class SqlCastFunction extends SqlFunction {
                     FlinkTypeFactory.toLogicalType(fromType),
                     FlinkTypeFactory.toLogicalType(toType));
         }
-        if (toTypeName == SqlTypeName.OTHER) {
+        if (toTypeName == SqlTypeName.OTHER
+                || (SqlTypeUtil.isNumeric(fromType) && SqlTypeUtil.isBinary(toType))
+                || (SqlTypeUtil.isBinary(fromType) && SqlTypeUtil.isNumeric(toType))) {
             return LogicalTypeCasts.supportsExplicitCast(
                     FlinkTypeFactory.toLogicalType(fromType),
                     FlinkTypeFactory.toLogicalType(toType));

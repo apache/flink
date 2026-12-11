@@ -20,9 +20,12 @@ package org.apache.flink.table.planner.runtime.batch.sql;
 
 import org.apache.flink.table.api.EnvironmentSettings;
 import org.apache.flink.table.api.TableEnvironment;
+import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedTableFunctions.StringSplit;
+import org.apache.flink.test.junit5.MiniClusterExtension;
 import org.apache.flink.types.Row;
 import org.apache.flink.util.CloseableIterator;
 
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,6 +41,7 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Execution coverage for nested sub-query scopes and SQL NULL semantics. */
+@ExtendWith(MiniClusterExtension.class)
 @Execution(ExecutionMode.SAME_THREAD)
 class SubQueryScopeITCase {
 
@@ -68,6 +72,7 @@ class SubQueryScopeITCase {
         env.executeSql("CREATE TEMPORARY VIEW x AS SELECT a,b FROM l");
         env.executeSql("CREATE TEMPORARY VIEW y AS SELECT d AS c,e AS d FROM r");
         env.executeSql("CREATE TEMPORARY VIEW z AS SELECT i AS e,j AS f FROM t");
+        env.createTemporarySystemFunction("STRING_SPLIT", new StringSplit());
 
         final List<Row> actual = new ArrayList<>();
         try (CloseableIterator<Row> rows = env.sqlQuery(sql).execute().collect()) {
@@ -94,6 +99,40 @@ class SubQueryScopeITCase {
                         + " WHEN EXISTS (SELECT i FROM t) THEN 4 ELSE 5 END))";
         final String nonNullRight = "(SELECT d,e FROM r WHERE d IS NOT NULL AND e IS NOT NULL)";
         return Stream.of(
+                query(
+                        "SELECT a FROM l WHERE a IN (SELECT d FROM r"
+                                + " WHERE l.b IN (SELECT j FROM t) AND l.c = r.f)",
+                        1),
+                query(
+                        "SELECT (SELECT MIN(l.b) FROM r WHERE r.d = 1) FROM l"
+                                + " WHERE a IS NOT NULL",
+                        10L,
+                        20L,
+                        30L,
+                        null),
+                query(
+                        "SELECT (SELECT MIN(l.b) FROM r WHERE r.d = 9) FROM l"
+                                + " WHERE a IS NOT NULL",
+                        null,
+                        null,
+                        null,
+                        null),
+                query(
+                        "SELECT a FROM l WHERE NOT EXISTS (SELECT * FROM"
+                                + " (SELECT * FROM r WHERE r.d = l.a AND r.e > 0) s"
+                                + " LEFT JOIN t ON s.f = t.k AND l.b = t.j)",
+                        3,
+                        null,
+                        4),
+                query("SELECT a FROM (SELECT MAX(a) OVER () AS a FROM l)", 4, 4, 4, 4, 4),
+                query(
+                        "SELECT (SELECT MAX(r.e) FROM r LEFT JOIN l ttt ON r.d = l.a)"
+                                + " FROM l WHERE a = 1",
+                        4L),
+                query(
+                        "SELECT a FROM l WHERE a IN"
+                                + " (SELECT d FROM r WHERE l.b IN (SELECT j FROM t))",
+                        1),
                 query(inOperand + " IN (SELECT d FROM r)", 10L, 20L, 30L, 40L, null),
                 query(notInOperand + " NOT IN (SELECT d FROM r)"),
                 query(notInOperand + " NOT IN (SELECT d FROM r WHERE d = 1)", 10L, 30L),
@@ -143,7 +182,12 @@ class SubQueryScopeITCase {
                                 + " (SELECT * FROM r WHERE r.d = l.a AND r.e > 0) s"
                                 + " LEFT JOIN t ON s.f = t.k AND l.b = t.j)",
                         1,
-                        2));
+                        2),
+                query(
+                        "SELECT CONCAT(w, s) FROM l, LATERAL TABLE(STRING_SPLIT(l.c, '|')) AS u(w)"
+                                + " CROSS JOIN (VALUES ('A'), ('B')) AS v(s) WHERE a = 1",
+                        "aA",
+                        "aB"));
     }
 
     private static Arguments query(String sql, Object... values) {

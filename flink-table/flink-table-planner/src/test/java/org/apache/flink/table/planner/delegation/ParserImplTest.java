@@ -80,7 +80,7 @@ class ParserImplTest {
                                             + "        ^^^^^^^^^\n"),
                     forStatement("ELECT 1")
                             .error(
-                                    "SQL parse failed. Non-query expression encountered in illegal context."
+                                    "SQL parse failed. Invalid SQL statement: query or other statement expected."
                                             + " From line 1, column 1 to line 1, column 5:\n"
                                             + "    ELECT 1\n"
                                             + "    ^^^^^"));

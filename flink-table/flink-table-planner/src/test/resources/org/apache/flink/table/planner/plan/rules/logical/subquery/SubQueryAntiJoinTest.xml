@@ -638,6 +638,44 @@ LogicalProject(a=[$0], b=[$1])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testNotExistsWithCorrelatedOnWhere_UnsupportedCondition2">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM l WHERE NOT EXISTS  (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s LEFT JOIN t ON s.f = t.k AND l.b = t.j)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalFilter(condition=[NOT(EXISTS({
+LogicalJoin(condition=[AND(=($2, $5), =($cor1.b, $4))], joinType=[left])
+  LogicalProject(d=[$0], e=[$1], f=[$2])
+    LogicalFilter(condition=[AND(=($0, $cor1.a), >($1, 100))])
+      LogicalTableScan(table=[[default_catalog, default_database, r]])
+  LogicalTableScan(table=[[default_catalog, default_database, t]])
+}))], variablesSet=[[$cor1]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalFilter(condition=[IS NULL($5)])
+   +- LogicalJoin(condition=[AND(=($0, $3), =($1, $4))], joinType=[left])
+      :- LogicalTableScan(table=[[default_catalog, default_database, l]])
+      +- LogicalProject(d3=[$0], b=[$1], $f2=[true])
+         +- LogicalAggregate(group=[{0, 1}])
+            +- LogicalProject(d3=[$3], b=[$4])
+               +- LogicalJoin(condition=[AND(=($2, $7), =($4, $6))], joinType=[left])
+                  :- LogicalJoin(condition=[true], joinType=[inner])
+                  :  :- LogicalProject(d=[$0], e=[$1], f=[$2], d3=[$0])
+                  :  :  +- LogicalFilter(condition=[AND(>($1, 100), IS NOT NULL($0))])
+                  :  :     +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+                  :  +- LogicalAggregate(group=[{0}])
+                  :     +- LogicalProject(b=[$1])
+                  :        +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+                  +- LogicalTableScan(table=[[default_catalog, default_database, t]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testNotExistsWithUncorrelatedOnLateralTable">
     <Resource name="sql">
       <![CDATA[SELECT * FROM l WHERE NOT EXISTS (SELECT * FROM r, LATERAL TABLE(table_func(f)) AS T(f1))]]>

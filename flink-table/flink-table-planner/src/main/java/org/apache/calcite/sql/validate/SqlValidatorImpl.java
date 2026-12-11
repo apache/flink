@@ -6453,11 +6453,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
         // standard, but only if the current conformance allows this non-standard
         // correlated-aggregate construct. If the conformance does not allow it,
         // validate that no such construct is present.
-        if (config.conformance().isCorrelatedAggregateAllowed()) {
-            rewriteOuterAggregatesInSelectList(select);
-        } else {
-            checkNoCorrelatedAggregatesInSelectList(select);
-        }
+        validateCorrelatedAggregates(select);
 
         // Validate SELECT list. Expand terms of the form "*" or "TABLE.*".
         final SqlValidatorScope selectScope = getSelectScope(select);
@@ -6599,10 +6595,15 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
         }
     }
 
-    /**
-     * Validates that the SELECT list does not contain a correlated aggregate when the current
-     * conformance does not allow it.
-     */
+    /** Applies conformance rules to correlated aggregates. */
+    protected void validateCorrelatedAggregates(SqlSelect select) {
+        if (config.conformance().isCorrelatedAggregateAllowed()) {
+            rewriteOuterAggregatesInSelectList(select);
+        } else {
+            checkNoCorrelatedAggregatesInSelectList(select);
+        }
+    }
+
     private void checkNoCorrelatedAggregatesInSelectList(SqlSelect select) {
         final SqlNodeList selectItems = select.getSelectList();
         if (selectItems == null) {

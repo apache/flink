@@ -77,7 +77,7 @@ LogicalProject(f1=[$0], f2=[$1])
     </Resource>
     <Resource name="optimized exec plan">
       <![CDATA[
-TableSourceScan(table=[[TimeTravelCatalog, default, t1, project=[f1, f2]]], fields=[f1, f2], version=[1672542000000])
+TableSourceScan(table=[[TimeTravelCatalog, default, t1]], fields=[f1, f2], version=[1672538400000])
 ]]>
     </Resource>
   </TestCase>

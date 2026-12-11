@@ -63,6 +63,12 @@ under the License.
 				<artifactId>guava</artifactId>
 				<version>${guava.version}</version>
 			</dependency>
+			<!-- Align Calcite and Avatica unsigned-number support. -->
+			<dependency>
+				<groupId>org.jooq</groupId>
+				<artifactId>joou-java-6</artifactId>
+				<version>0.9.5</version>
+			</dependency>
 			<!-- Common dependency of calcite-core and janino -->
 			<dependency>
 				<groupId>org.codehaus.janino</groupId>

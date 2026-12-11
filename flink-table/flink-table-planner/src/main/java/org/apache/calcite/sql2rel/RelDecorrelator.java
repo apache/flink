@@ -386,10 +386,9 @@ public class RelDecorrelator implements ReflectiveVisitor {
         /* ----- FLINK MODIFICATION BEGIN -----
         This is commented as a workaround for https://issues.apache.org/jira/browse/FLINK-29540
         root = root.accept(new CorrelateProjectExtractor(f));
-        // Necessary to update cm (CorrelMap) since CorrelateProjectExtractor above may modify the
-        // plan
-        this.cm = new CorelMapBuilder().build(root);
          ----- FLINK MODIFICATION END ----- */
+        // Preprocessing can replace the nodes that carry correlation references.
+        this.cm = new CorelMapBuilder().build(root);
         if (SQL2REL_LOGGER.isDebugEnabled()) {
             SQL2REL_LOGGER.debug(
                     "Plan after extracting correlated computations:\n" + RelOptUtil.toString(root));
