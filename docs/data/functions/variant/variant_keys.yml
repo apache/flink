@@ -1,0 +1,66 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: VARIANT_KEYS
+summary: Returns the field names of a `VARIANT` object.
+
+syntax:
+  sql: VARIANT_KEYS(variant_expr)
+  java: $("variantExpr").variantKeys()
+  python: col("variant_expr").variant_keys()
+
+arguments:
+  - name: variant_expr
+    type: VARIANT
+    required: true
+
+returns:
+  description: The field names of the object `variant_expr`, sorted by name. The names of nested objects aren't included.
+  nulls: Returns NULL if `variant_expr` is NULL or isn't an object, such as an array, a scalar or a JSON `null`.
+  type: "`ARRAY<STRING NOT NULL>`, nullable."
+
+notes:
+  - The names come in the order the object stores them, which is by the UTF-8 bytes of the names. Some writers sort them in UTF-16 order instead, such as Flink 2.1 to 2.3, Spark up to 4.2, parquet-java up to 1.18.2 and Iceberg up to 1.12.0. The two orders differ only when two names first differ at a character from U+E000 to U+FFFF against one above U+FFFF, such as an emoji.
+
+see_also:
+  - {name: VARIANT subscript, ref: variant/variant-subscript}
+  - {name: VARIANT_EXISTS, ref: variant/variant-exists}
+
+examples:
+  - title: Keys of parsed values
+    description: An object gives its field names, an empty object an empty array, and any other value NULL.
+    sql: |
+      SELECT doc, VARIANT_KEYS(PARSE_JSON(doc)) AS `VARIANT_KEYS(PARSE_JSON(doc))`
+      FROM (VALUES ('{"order_id": 17, "user": {"name": "ada"}, "coupon": null}'), ('{}'), ('[1, 2]'), ('null'), (CAST(NULL AS STRING))) AS t(doc);
+    result: |
+      | doc                                                       | VARIANT_KEYS(PARSE_JSON(doc)) |
+      |-----------------------------------------------------------|-------------------------------|
+      | {"order_id": 17, "user": {"name": "ada"}, "coupon": null} | [coupon, order_id, user]      |
+      | {}                                                        | []                            |
+      | [1, 2]                                                    | NULL                          |
+      | null                                                      | NULL                          |
+      | NULL                                                      | NULL                          |
+
+  - title: Keys of a nested object
+    description: Select the nested object first.
+    sql: |
+      SELECT doc, VARIANT_KEYS(PARSE_JSON(doc)['user']) AS `VARIANT_KEYS(PARSE_JSON(doc)['user'])`
+      FROM (VALUES ('{"user": {"name": "ada", "email": "ada@example.com"}}')) AS t(doc);
+    result: |
+      | doc                                                   | VARIANT_KEYS(PARSE_JSON(doc)['user']) |
+      |-------------------------------------------------------|---------------------------------------|
+      | {"user": {"name": "ada", "email": "ada@example.com"}} | [email, name]                         |

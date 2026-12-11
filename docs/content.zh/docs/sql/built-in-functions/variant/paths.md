@@ -23,9 +23,9 @@ under the License.
 
 # VARIANT Paths
 
-`VARIANT_GET` and `TRY_VARIANT_GET` take a path that names one place in a Variant. A path starts
-with `$`, the whole value, followed by steps: `.name`, `['name']` or `["name"]` for a field, and
-`[n]` for an array element. For example, on
+`VARIANT_GET`, `TRY_VARIANT_GET` and `VARIANT_EXISTS` take a path that names one place in a
+Variant. A path starts with `$`, the whole value, followed by steps: `.name`, `['name']` or
+`["name"]` for a field, and `[n]` for an array element. For example, on
 `PARSE_JSON('{"user": {"name": "ada"}, "items": [{"qty": 2}]}')`:
 
 | Path                | Points at                          |
@@ -46,7 +46,7 @@ with `$`, the whole value, followed by steps: `.name`, `['name']` or `["name"]` 
   so a path always names one place.
 - Trailing spaces are ignored.
 - A malformed path literal fails at planning time. Any other malformed path fails the job in
-  `VARIANT_GET` and returns NULL in `TRY_VARIANT_GET`.
+  `VARIANT_GET` and `VARIANT_EXISTS`, and returns NULL in `TRY_VARIANT_GET`.
 
 A path points at nothing if a field is missing, an index is past the end, or a step does not match
 the kind of value, such as a field of an array. Each function describes what it does in that case.

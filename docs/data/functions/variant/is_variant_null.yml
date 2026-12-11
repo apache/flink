@@ -1,0 +1,72 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: IS_VARIANT_NULL
+summary: Returns whether a `VARIANT` is a variant null, such as a JSON `null`.
+
+syntax:
+  sql: IS_VARIANT_NULL(variant_expr)
+  java: $("variantExpr").isVariantNull()
+  python: col("variant_expr").is_variant_null()
+
+arguments:
+  - name: variant_expr
+    type: VARIANT
+    required: true
+
+returns:
+  description: TRUE if `variant_expr` is a variant null, FALSE for any other value.
+  nulls: Returns NULL if `variant_expr` is NULL.
+  type: "`BOOLEAN`, NOT NULL if `variant_expr` is NOT NULL."
+
+notes:
+  - A variant null isn't NULL, so `IS NULL` returns FALSE for it. A field that holds a JSON `null`, such as `v['coupon']`, is a variant null, while a missing field is NULL.
+  - Fails for a `VARIANT` that can't be read, such as a value with a type that a later version of the Parquet Variant spec adds.
+
+see_also:
+  - {name: IS NULL, ref: comparison/is-null}
+  - {name: VARIANT subscript, ref: variant/variant-subscript}
+  - {name: VARIANT_TYPE, ref: variant/variant-type}
+
+examples:
+  - title: Check parsed values
+    description: Only a JSON `null` is a variant null. `IS NULL` is TRUE only for a NULL `doc`.
+    sql: |
+      SELECT doc,
+        IS_VARIANT_NULL(PARSE_JSON(doc)) AS `IS_VARIANT_NULL(PARSE_JSON(doc))`,
+        PARSE_JSON(doc) IS NULL AS `PARSE_JSON(doc) IS NULL`
+      FROM (VALUES ('null'), ('"null"'), ('17'), (CAST(NULL AS STRING))) AS t(doc);
+    result: |
+      | doc    | IS_VARIANT_NULL(PARSE_JSON(doc)) | PARSE_JSON(doc) IS NULL |
+      |--------|----------------------------------|-------------------------|
+      | null   | TRUE                             | FALSE                   |
+      | "null" | FALSE                            | FALSE                   |
+      | 17     | FALSE                            | FALSE                   |
+      | NULL   | NULL                             | TRUE                    |
+
+  - title: Check fields
+    description: A field that holds a JSON `null` is a variant null. A missing field is NULL.
+    sql: |
+      SELECT doc,
+        IS_VARIANT_NULL(v['coupon']) AS `IS_VARIANT_NULL(v['coupon'])`,
+        IS_VARIANT_NULL(v['discount']) AS `IS_VARIANT_NULL(v['discount'])`
+      FROM (SELECT doc, PARSE_JSON(doc) AS v
+        FROM (VALUES ('{"order_id": 17, "coupon": null}')) AS t(doc));
+    result: |
+      | doc                              | IS_VARIANT_NULL(v['coupon']) | IS_VARIANT_NULL(v['discount']) |
+      |----------------------------------|------------------------------|--------------------------------|
+      | {"order_id": 17, "coupon": null} | TRUE                         | NULL                           |

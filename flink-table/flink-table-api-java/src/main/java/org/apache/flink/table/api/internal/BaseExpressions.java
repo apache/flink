@@ -141,6 +141,7 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_NUL
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_TRUE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_VALID_UTF8;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_VALID_VARIANT;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.IS_VARIANT_NULL;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.JSON_EXISTS;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.JSON_LENGTH;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.JSON_QUERY;
@@ -244,7 +245,10 @@ import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.UNHEX;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.UPPER;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_DECODE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.URL_ENCODE;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_EXISTS;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_GET;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_KEYS;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VARIANT_TYPE;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VAR_POP;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.VAR_SAMP;
 import static org.apache.flink.table.functions.BuiltInFunctionDefinitions.WINDOW_END;
@@ -1558,6 +1562,43 @@ public abstract class BaseExpressions<InType, OutType> {
      */
     public OutType isValidVariant() {
         return toApiSpecificExpression(unresolvedCall(IS_VALID_VARIANT, toExpr()));
+    }
+
+    /**
+     * Returns true if a value of type {@link DataTypes#VARIANT()} is a variant null, such as a JSON
+     * {@code null}, and false otherwise. Null if null, since a variant null is not a SQL {@code
+     * NULL}.
+     */
+    public OutType isVariantNull() {
+        return toApiSpecificExpression(unresolvedCall(IS_VARIANT_NULL, toExpr()));
+    }
+
+    /**
+     * Returns how the top-level value of a {@link DataTypes#VARIANT()} is stored, such as {@code
+     * OBJECT}, {@code ARRAY}, {@code NULL} or {@code TINYINT}. Null if null. See the SQL function
+     * {@code VARIANT_TYPE} for all names.
+     */
+    public OutType variantType() {
+        return toApiSpecificExpression(unresolvedCall(VARIANT_TYPE, toExpr()));
+    }
+
+    /**
+     * Returns the field names of a {@link DataTypes#VARIANT()} object, in the order the object
+     * stores them, which is by name. Null if null or not an object. See the SQL function {@code
+     * VARIANT_KEYS} for the order.
+     */
+    public OutType variantKeys() {
+        return toApiSpecificExpression(unresolvedCall(VARIANT_KEYS, toExpr()));
+    }
+
+    /**
+     * Returns true if a path points at a value in a {@link DataTypes#VARIANT()}, even a variant
+     * null, and false otherwise. Null if the value or the path is null. See the SQL function {@code
+     * VARIANT_GET} for the path syntax.
+     */
+    public OutType variantExists(InType path) {
+        return toApiSpecificExpression(
+                unresolvedCall(VARIANT_EXISTS, toExpr(), objectToExpression(path)));
     }
 
     /** Returns the base string decoded with base64. */
