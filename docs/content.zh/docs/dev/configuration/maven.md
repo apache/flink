@@ -28,7 +28,7 @@ under the License.
 
 ## 要求
 
-- Maven 3.9.16
+- Maven 3.10.2
 - Java 11
 
 ## 将项目导入 IDE
