@@ -76,12 +76,18 @@ object SortUtil {
 
   /**
    * Name pattern of the column a sort expression is projected into: `EXPR$n` by the SQL converter,
-   * `$fn` by the Table API's RelBuilder. Such names are meaningless to users.
+   * `$fn` by the Table API's RelBuilder, `$n` by the rewrite of OVER windows. Such names are
+   * meaningless to users.
    */
-  private val GENERATED_SORT_KEY_NAME = "^(EXPR\\$|\\$f)\\d+$".r
+  private val GENERATED_SORT_KEY_NAME = "^(EXPR\\$|\\$f?)\\d+$".r
 
-  private def describeSortKey(column: String): String =
-    if (GENERATED_SORT_KEY_NAME.findFirstIn(column).isDefined) "the sort key expression"
+  /** Whether a sort key column was named by the planner rather than by the user. */
+  def isGeneratedSortKeyName(column: String): Boolean =
+    GENERATED_SORT_KEY_NAME.findFirstIn(column).isDefined
+
+  /** Quotes a sort key column, or describes it as an expression if its name was generated. */
+  def describeSortKey(column: String): String =
+    if (isGeneratedSortKeyName(column)) "the sort key expression"
     else s"'$column'"
 
   /** Error message when the primary streaming sort key is not a time attribute. */

@@ -48,6 +48,7 @@ import org.apache.flink.table.planner.plan.utils.AggregateInfoList;
 import org.apache.flink.table.planner.plan.utils.AggregateUtil;
 import org.apache.flink.table.planner.plan.utils.KeySelectorUtil;
 import org.apache.flink.table.planner.plan.utils.OverAggregateUtil;
+import org.apache.flink.table.planner.plan.utils.StreamOverAggregateUtil;
 import org.apache.flink.table.planner.utils.JavaScalaConversionUtil;
 import org.apache.flink.table.planner.utils.TableConfigUtils;
 import org.apache.flink.table.runtime.generated.GeneratedAggsHandleFunction;
@@ -161,20 +162,14 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
     @Override
     protected Transformation<RowData> translateToPlanInternal(
             PlannerBase planner, ExecNodeConfig config) {
-        if (overSpec.getGroups().size() > 1) {
-            throw new TableException("All aggregates must be computed on the same window.");
-        }
+        final ExecEdge inputEdge = getInputEdges().get(0);
+        final RowType inputRowType = (RowType) inputEdge.getOutputType();
+        // Backstop for compiled plans loaded without passing through
+        // StreamPhysicalOverAggregateRule.
+        StreamOverAggregateUtil.validate(overSpec, inputRowType, false);
 
         final OverSpec.GroupSpec group = overSpec.getGroups().get(0);
         final int[] orderKeys = group.getSort().getFieldIndices();
-        final boolean[] isAscendingOrders = group.getSort().getAscendingOrders();
-        if (orderKeys.length != 1 || isAscendingOrders.length != 1) {
-            throw new TableException("The window can only be ordered by a single time column.");
-        }
-
-        if (!isAscendingOrders[0]) {
-            throw new TableException("The window can only be ordered in ASCENDING mode.");
-        }
 
         final int[] partitionKeys = overSpec.getPartition().getFieldIndices();
         if (partitionKeys.length > 0 && config.getStateRetentionTime() < 0) {
@@ -184,10 +179,8 @@ public class StreamExecOverAggregate extends ExecNodeBase<RowData>
                             + "excessive state size. You may specify a retention time of 0 to not clean up the state.");
         }
 
-        final ExecEdge inputEdge = getInputEdges().get(0);
         final Transformation<RowData> inputTransform =
                 (Transformation<RowData>) inputEdge.translateToPlan(planner);
-        final RowType inputRowType = (RowType) inputEdge.getOutputType();
 
         final int orderKey = orderKeys[0];
         final LogicalType orderKeyType = inputRowType.getFields().get(orderKey).getType();

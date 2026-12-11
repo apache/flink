@@ -392,7 +392,8 @@ class OverWindowStreamITTests(PyFlinkTestCase):
         )
 
         with self.assertRaisesRegex(
-            TableException, "OVER RANGE FOLLOWING windows are not supported yet"
+            TableException,
+            "must start at UNBOUNDED PRECEDING or at an offset PRECEDING, and end at CURRENT ROW",
         ):
             dataframe.collect()
 
