@@ -273,32 +273,29 @@ class DefaultCompletedCheckpointStoreTest {
         assertThat(completedCheckpointStore.getLatestCheckpointId()).isEqualTo(ckpId);
     }
 
-    /** The write reports an unknown outcome and the entry is not in the state handle store. */
+    /**
+     * The write reports an unknown outcome and the entry is read as absent. The outcome is still
+     * unknown: the entry can appear later, and the checkpoint is then the latest one.
+     */
     @Test
-    void testAddCheckpointWithUnknownOutcomeFailsIfEntryDoesNotExist() throws Exception {
-        final TestingStateHandleStore<CompletedCheckpoint> stateHandleStore =
-                builder.setGetAllSupplier(() -> createStateHandles(1))
-                        .setAddFunction(
-                                (ignore, ckp) -> {
-                                    throw new PossibleInconsistentStateException();
-                                })
-                        .setExistsFunction(ignore -> IntegerResourceVersion.notExisting())
-                        .build();
+    void testAddCheckpointWithUnknownOutcomeStaysUnknownIfEntryDoesNotExist() throws Exception {
+        final AtomicBoolean exists = new AtomicBoolean();
         final CompletedCheckpointStore completedCheckpointStore =
-                createCompletedCheckpointStore(stateHandleStore);
-
-        final CompletedCheckpoint ckp =
-                CompletedCheckpointStoreTest.createCheckpoint(100L, new SharedStateRegistryImpl());
-
-        assertThatThrownBy(
-                        () ->
-                                completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
-                                        ckp, new CheckpointsCleaner(), () -> {}))
-                .isInstanceOf(CheckpointNotPersistedException.class)
-                .hasCauseInstanceOf(PossibleInconsistentStateException.class);
+                createStoreWithUnknownOutcome(
+                        ignore ->
+                                exists.get()
+                                        ? IntegerResourceVersion.valueOf(0)
+                                        : IntegerResourceVersion.notExisting());
+        final long ckpId = 100L;
+        final CompletedCheckpoint ckp = addWithUnknownOutcome(completedCheckpointStore, ckpId);
         assertThat(completedCheckpointStore.getAllCheckpoints())
                 .extracting(CompletedCheckpoint::getCheckpointID)
                 .containsExactly(1L);
+
+        exists.set(true);
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
+
+        assertThat(completedCheckpointStore.getLatestCheckpoint()).isSameAs(ckp);
     }
 
     /** The write reports an unknown outcome and reading the entry back fails as well. */

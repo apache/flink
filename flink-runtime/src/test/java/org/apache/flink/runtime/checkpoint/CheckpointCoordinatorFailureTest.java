@@ -201,16 +201,6 @@ class CheckpointCoordinatorFailureTest {
         testStoringFailureHandling(new PossibleInconsistentStateException(), 0, false);
     }
 
-    /** The store found that a write with an unknown outcome did not write the checkpoint. */
-    @Test
-    void testCleanupForCheckpointNotPersistedException() throws Exception {
-        testStoringFailureHandling(
-                new CheckpointNotPersistedException(
-                        "Expected exception", new PossibleInconsistentStateException()),
-                1,
-                true);
-    }
-
     /**
      * @param expectAbort whether the tasks are told that the checkpoint was aborted. They are not
      *     while it is unknown whether the checkpoint was stored, because it can still be restored.

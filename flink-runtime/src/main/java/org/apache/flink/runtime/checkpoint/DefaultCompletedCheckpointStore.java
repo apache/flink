@@ -130,8 +130,6 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
      * @throws PossibleInconsistentStateException if adding the checkpoint failed and leaving the
      *     system in a possibly inconsistent state, i.e. it's uncertain whether the checkpoint
      *     metadata was fully written to the underlying systems or not.
-     * @throws CheckpointNotPersistedException if adding the checkpoint reported an unknown outcome
-     *     and the checkpoint is not in the underlying systems.
      */
     @Override
     public CompletedCheckpoint addCheckpointAndSubsumeOldestOne(
@@ -149,19 +147,12 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
         try {
             checkpointStateHandleStore.addAndLock(path, checkpoint);
         } catch (PossibleInconsistentStateException unknownOutcome) {
-            final Optional<Boolean> persisted = wasPersisted(path, unknownOutcome);
-            if (!persisted.isPresent()) {
-                // still unknown: nothing older may be restored before this is resolved
+            if (!wasPersisted(path, unknownOutcome)) {
+                // Still unknown, also if the entry was read as absent: the write can still be
+                // applied, or the read can be stale. Nothing older may be restored before this
+                // is resolved.
                 checkpointsWithUnknownOutcome.put(checkpoint.getCheckpointID(), checkpoint);
                 throw unknownOutcome;
-            }
-            if (!persisted.get()) {
-                throw new CheckpointNotPersistedException(
-                        String.format(
-                                "The write of checkpoint %d to the state handle store reported an"
-                                        + " unknown outcome, and the entry %s does not exist.",
-                                checkpoint.getCheckpointID(), path),
-                        unknownOutcome);
             }
             LOG.info(
                     "The write of checkpoint {} to the state handle store reported an unknown"
@@ -202,6 +193,10 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
      * picked up by external tooling. If this JobManager restored an older checkpoint instead, sinks
      * that clean up after a restore (e.g. abort the transactions that are not part of the restored
      * checkpoint) would lose the data of the newer checkpoint once it is restored.
+     *
+     * <p>Known tradeoff: an entry that is read as absent here is taken as not written. The state
+     * handle stores do not guarantee a consistent read, so a write that is applied after this read,
+     * or a stale read, can still go unnoticed.
      */
     @Override
     public void resolveCheckpointsWithUnknownOutcome() throws UnresolvedCheckpointOutcomeException {
@@ -234,10 +229,12 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
                 completedCheckpoints.addLast(checkpoint);
                 return;
             }
-            LOG.info(
+            LOG.warn(
                     "Checkpoint {}, whose write to the state handle store had an unknown outcome,"
-                            + " was not written.",
-                    checkpoint.getCheckpointID());
+                            + " was not written. The corresponding state located at '{}' won't be"
+                            + " discarded and needs to be cleaned up manually.",
+                    checkpoint.getCheckpointID(),
+                    checkpoint.getExternalPointer());
             checkpointsWithUnknownOutcome.remove(entry.getKey());
         }
     }
@@ -312,12 +309,12 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
      *
      * @return whether the entry exists, or empty if that could not be determined
      */
-    private Optional<Boolean> wasPersisted(String path, Exception unknownOutcome) {
+    private boolean wasPersisted(String path, Exception unknownOutcome) {
         try {
-            return Optional.of(checkpointStateHandleStore.exists(path).isExisting());
+            return checkpointStateHandleStore.exists(path).isExisting();
         } catch (Exception e) {
             unknownOutcome.addSuppressed(e);
-            return Optional.empty();
+            return false;
         }
     }
 
