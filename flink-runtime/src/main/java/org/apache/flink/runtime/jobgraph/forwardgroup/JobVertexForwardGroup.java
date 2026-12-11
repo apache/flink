@@ -53,11 +53,7 @@ public class JobVertexForwardGroup implements ForwardGroup<JobVertexID> {
                         .map(JobVertex::getParallelism)
                         .collect(Collectors.toSet());
 
-        checkState(
-                configuredParallelisms.size() <= 1,
-                "The job vertices %s of a forward group must have the same parallelism, found %s.",
-                jobVertexIds,
-                configuredParallelisms);
+        checkState(configuredParallelisms.size() <= 1);
         if (configuredParallelisms.size() == 1) {
             this.parallelism = configuredParallelisms.iterator().next();
         }
