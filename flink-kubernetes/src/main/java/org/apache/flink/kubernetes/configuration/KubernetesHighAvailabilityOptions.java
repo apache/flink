@@ -23,6 +23,8 @@ import org.apache.flink.annotation.docs.Documentation;
 import org.apache.flink.configuration.ConfigOption;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 import static org.apache.flink.configuration.ConfigOptions.key;
 
@@ -58,6 +60,23 @@ public class KubernetesHighAvailabilityOptions {
                             "Defines the pause duration between consecutive retries. All the contenders, including "
                                     + "the current leader and all other followers, periodically try to acquire/renew the leadership if "
                                     + "possible at this interval.");
+
+    @Documentation.Section(Documentation.Sections.EXPERT_KUBERNETES_HIGH_AVAILABILITY)
+    public static final ConfigOption<List<Map<String, String>>> HA_CONFIG_MAP_OWNER_REFERENCE =
+            key("high-availability.kubernetes.config-map.owner-reference")
+                    .mapType()
+                    .asList()
+                    .noDefaultValue()
+                    .withDescription(
+                            "The user-specified owner references to be set to the cluster high-availability "
+                                    + "ConfigMap. When all the owner resources are deleted, the ConfigMap "
+                                    + "will be deleted automatically. The owner resources must exist "
+                                    + "before the cluster starts and must be cluster-scoped or in the "
+                                    + "same namespace as the ConfigMap. The value should be formatted as a "
+                                    + "semicolon-separated list of owner references, where each owner "
+                                    + "reference is a comma-separated list of `key:value` pairs. E.g., "
+                                    + "apiVersion:v1,blockOwnerDeletion:true,controller:true,kind:FlinkApplication,name:flink-app-name,uid:flink-app-uid;"
+                                    + "apiVersion:v1,kind:Deployment,name:deploy-name,uid:deploy-uid");
 
     /** Not intended to be instantiated. */
     private KubernetesHighAvailabilityOptions() {}
