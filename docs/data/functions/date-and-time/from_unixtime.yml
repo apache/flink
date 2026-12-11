@@ -1,0 +1,134 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: FROM_UNIXTIME
+summary: Returns a number of seconds since the epoch as a date and time string in the session time zone.
+
+syntax:
+  sql: FROM_UNIXTIME(unix_time [, format])
+  java: |
+    fromUnixtime($("unixTime"))
+    fromUnixtime($("unixTime"), format)
+  python: |
+    from_unixtime(col("unix_time"))
+    from_unixtime(col("unix_time"), format)
+
+arguments:
+  - name: unix_time
+    type: An integer
+    required: true
+    description: The number of seconds since `1970-01-01 00:00:00` UTC, such as a result of UNIX_TIMESTAMP. Only integer types work, so cast a `DOUBLE` or a `DECIMAL` to `BIGINT` first.
+  - name: format
+    type: A character string
+    required: false
+    default: "`'yyyy-MM-dd HH:mm:ss'`"
+    description: The pattern of the result, in the syntax of [SimpleDateFormat](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/text/SimpleDateFormat.html). Month and day names, `AM` and `PM`, and the first day of a week follow the default locale of the JVM. The examples use `en_US`.
+
+returns:
+  description: The local date and time of `unix_time` in the session [time zone]({{< ref "docs/sql/timezone" >}}), formatted with `format`.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`STRING`, nullable. In the Table API, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - Use `yyyy` for the year. `YYYY` is the week-based year, so `FROM_UNIXTIME(1735516800, 'YYYY-MM-dd')` returns `2025-12-30` for `2024-12-30`.
+  - An invalid `format` fails the job, also when `format` is a literal.
+  - For a string that UNIX_TIMESTAMP can't parse, `FROM_UNIXTIME(UNIX_TIMESTAMP(str))` returns `1970-01-01 00:00:00` in `UTC` instead of NULL.
+  - For a `TIMESTAMP_LTZ` value rather than a string, use `TO_TIMESTAMP_LTZ(unix_time, 0)`.
+
+see_also:
+  - {name: DATE_FORMAT, ref: date-and-time/date-format}
+  - {name: TO_TIMESTAMP_LTZ, ref: date-and-time/to-timestamp-ltz}
+  - {name: UNIX_TIMESTAMP, ref: date-and-time/unix-timestamp}
+
+examples:
+  - title: Format seconds since the epoch
+    description: The default pattern is `yyyy-MM-dd HH:mm:ss`. A negative value is a time before 1970.
+    sql: |
+      SELECT unix_time,
+        FROM_UNIXTIME(unix_time) AS `FROM_UNIXTIME(unix_time)`
+      FROM (VALUES (0), (1700000000), (-1)) AS t(unix_time);
+    result: |
+      | unix_time  | FROM_UNIXTIME(unix_time) |
+      |------------|--------------------------|
+      | 0          | 1970-01-01 00:00:00      |
+      | 1700000000 | 2023-11-14 22:13:20      |
+      | -1         | 1969-12-31 23:59:59      |
+
+  - title: Use a format pattern
+    description: A custom pattern, and an ISO 8601 pattern with quoted text and the offset of the session time zone.
+    sql: |
+      SELECT unix_time,
+        FROM_UNIXTIME(unix_time, 'dd.MM.yyyy HH:mm') AS `FROM_UNIXTIME(unix_time, 'dd.MM.yyyy HH:mm')`,
+        FROM_UNIXTIME(unix_time, 'yyyy-MM-dd''T''HH:mm:ssXXX') AS `FROM_UNIXTIME(unix_time, 'yyyy-MM-dd''T''HH:mm:ssXXX')`
+      FROM (VALUES (0), (1700000000)) AS t(unix_time);
+    result: |
+      | unix_time  | FROM_UNIXTIME(unix_time, 'dd.MM.yyyy HH:mm') | FROM_UNIXTIME(unix_time, 'yyyy-MM-dd''T''HH:mm:ssXXX') |
+      |------------|----------------------------------------------|--------------------------------------------------------|
+      | 0          | 01.01.1970 00:00                             | 1970-01-01T00:00:00Z                                   |
+      | 1700000000 | 14.11.2023 22:13                             | 2023-11-14T22:13:20Z                                   |
+
+  - title: The session time zone
+    description: The same seconds give the local time in Tokyo.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT unix_time,
+        FROM_UNIXTIME(unix_time) AS `FROM_UNIXTIME(unix_time)`
+      FROM (VALUES (0), (1700000000)) AS t(unix_time);
+    result: |
+      | unix_time  | FROM_UNIXTIME(unix_time) |
+      |------------|--------------------------|
+      | 0          | 1970-01-01 09:00:00      |
+      | 1700000000 | 2023-11-15 07:13:20      |
+
+  - title: The week-based year
+    description: With `YYYY`, the last days of December can show the next year.
+    sql: |
+      SELECT unix_time,
+        FROM_UNIXTIME(unix_time, 'yyyy-MM-dd') AS `FROM_UNIXTIME(unix_time, 'yyyy-MM-dd')`,
+        FROM_UNIXTIME(unix_time, 'YYYY-MM-dd') AS `FROM_UNIXTIME(unix_time, 'YYYY-MM-dd')`
+      FROM (VALUES (1735516800), (1735689600)) AS t(unix_time);
+    result: |
+      | unix_time  | FROM_UNIXTIME(unix_time, 'yyyy-MM-dd') | FROM_UNIXTIME(unix_time, 'YYYY-MM-dd') |
+      |------------|----------------------------------------|----------------------------------------|
+      | 1735516800 | 2024-12-30                             | 2025-12-30                             |
+      | 1735689600 | 2025-01-01                             | 2025-01-01                             |
+
+  - title: Round trip with UNIX_TIMESTAMP
+    description: FROM_UNIXTIME turns the result of UNIX_TIMESTAMP back into the string. A string that UNIX_TIMESTAMP can't parse gives `1970-01-01 00:00:00` instead of NULL.
+    sql: |
+      SELECT str,
+        UNIX_TIMESTAMP(str) AS `UNIX_TIMESTAMP(str)`,
+        FROM_UNIXTIME(UNIX_TIMESTAMP(str)) AS `FROM_UNIXTIME(UNIX_TIMESTAMP(str))`
+      FROM (VALUES ('2024-01-01 09:00:00'), ('2024-12-31 23:30:00'), ('not a date')) AS t(str);
+    result: |
+      | str                 | UNIX_TIMESTAMP(str)  | FROM_UNIXTIME(UNIX_TIMESTAMP(str)) |
+      |---------------------|----------------------|------------------------------------|
+      | 2024-01-01 09:00:00 | 1704099600           | 2024-01-01 09:00:00                |
+      | 2024-12-31 23:30:00 | 1735687800           | 2024-12-31 23:30:00                |
+      | not a date          | -9223372036854775808 | 1970-01-01 00:00:00                |
+
+  - title: NULL arguments
+    description: "`FROM_UNIXTIME` returns NULL if any argument is NULL."
+    sql: |
+      SELECT unix_time, format,
+        FROM_UNIXTIME(unix_time, format) AS `FROM_UNIXTIME(unix_time, format)`
+      FROM (VALUES (44, CAST(NULL AS STRING)), (CAST(NULL AS INT), 'yyyy-MM-dd')) AS t(unix_time, format);
+    result: |
+      | unix_time | format     | FROM_UNIXTIME(unix_time, format) |
+      |-----------|------------|----------------------------------|
+      | 44        | NULL       | NULL                             |
+      | NULL      | yyyy-MM-dd | NULL                             |

@@ -1,0 +1,90 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TIMESTAMP literal
+summary: Returns the timestamp that a string in the form `yyyy-MM-dd HH:mm:ss` writes, with an optional fraction of a second.
+
+syntax:
+  sql: |
+    TIMESTAMP 'yyyy-MM-dd HH:mm:ss[.fffffffff]'
+    TIMESTAMP 'yyyy-MM-dd'
+  java: $("str").toTimestamp()
+  python: col("str").to_timestamp
+
+arguments:
+  - name: str
+    type: A string literal in SQL, a character string in the Table API
+    required: true
+    description: The date and the time of day, separated by a space, such as `2024-02-29 13:45:30`, with an optional fraction of a second. A date alone means midnight. The month, the day and the fields of the time can have one digit.
+
+returns:
+  description: The timestamp, without a time zone, from `0001-01-01 00:00:00` to `9999-12-31 23:59:59.999999999`. Digits of the fraction after the ninth are cut, not rounded.
+  nulls: In the Table API, returns NULL if `str` is NULL.
+  type: "`TIMESTAMP(p) NOT NULL`, where `p` is the number of fraction digits, at most 9. In the Table API, `TIMESTAMP(3)`, NOT NULL if `str` is NOT NULL."
+
+notes:
+  - In SQL, a string that isn't a timestamp in this form fails the statement, such as `'2024-01-05T10:00:00'` with a `T`, `'2024-01-05 10:00:00Z'` with a time zone, `'2024-01-05 10:00'` without seconds or `'2024-02-30 10:00:00'`.
+  - In the Table API, `toTimestamp()` casts `str` to `TIMESTAMP(3)`, so it takes any string expression, keeps 3 fraction digits and follows the rules of [CAST]({{< ref "docs/sql/built-in-functions/cast/cast" >}}), such as failing the job on a string it can't parse and moving an invalid date, such as `2024-02-30`, to the last day of the month.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: DATE literal, ref: date-and-time/date-literal}
+  - {name: INTERVAL literal, ref: date-and-time/interval-literal}
+  - {name: LOCALTIMESTAMP, ref: date-and-time/localtimestamp}
+  - {name: TIME literal, ref: date-and-time/time-literal}
+  - {name: TO_TIMESTAMP, ref: date-and-time/to-timestamp}
+
+examples:
+  - title: Keep the rows of one day
+    description: A half-open range keeps the rows from midnight up to the next midnight.
+    sql: |
+      SELECT event_time
+      FROM (VALUES
+        (TIMESTAMP '2024-02-28 23:59:59.999'),
+        (TIMESTAMP '2024-02-29 08:15:00.000'),
+        (TIMESTAMP '2024-03-01 00:00:00.000')) AS t(event_time)
+      WHERE event_time >= TIMESTAMP '2024-02-29 00:00:00' AND event_time < TIMESTAMP '2024-03-01 00:00:00';
+    result: |
+      | event_time              |
+      |-------------------------|
+      | 2024-02-29 08:15:00.000 |
+
+  - title: Without a fraction
+    description: Without a fraction the type is `TIMESTAMP(0)`. A date alone means midnight.
+    sql: |
+      SELECT
+        TIMESTAMP '2024-02-29 13:45:30' AS `TIMESTAMP '2024-02-29 13:45:30'`,
+        TYPEOF(TIMESTAMP '2024-02-29 13:45:30') AS `TYPEOF(TIMESTAMP '2024-02-29 13:45:30')`,
+        TIMESTAMP '2024-02-29' AS `TIMESTAMP '2024-02-29'`,
+        TYPEOF(TIMESTAMP '2024-02-29') AS `TYPEOF(TIMESTAMP '2024-02-29')`;
+    result: |
+      | TIMESTAMP '2024-02-29 13:45:30' | TYPEOF(TIMESTAMP '2024-02-29 13:45:30') | TIMESTAMP '2024-02-29' | TYPEOF(TIMESTAMP '2024-02-29') |
+      |---------------------------------|-----------------------------------------|------------------------|--------------------------------|
+      | 2024-02-29 13:45:30             | TIMESTAMP(0) NOT NULL                   | 2024-02-29 00:00:00    | TIMESTAMP(0) NOT NULL          |
+
+  - title: The fraction sets the precision
+    description: Three fraction digits give a `TIMESTAMP(3)`. More than nine digits give a `TIMESTAMP(9)`, and the digits after the ninth are cut, not rounded.
+    sql: |
+      SELECT
+        TIMESTAMP '2024-02-29 13:45:30.123' AS `TIMESTAMP '2024-02-29 13:45:30.123'`,
+        TYPEOF(TIMESTAMP '2024-02-29 13:45:30.123') AS `TYPEOF(TIMESTAMP '2024-02-29 13:45:30.123')`,
+        TIMESTAMP '2024-02-29 13:45:30.9999999999' AS `TIMESTAMP '2024-02-29 13:45:30.9999999999'`,
+        TYPEOF(TIMESTAMP '2024-02-29 13:45:30.9999999999') AS `TYPEOF(TIMESTAMP '2024-02-29 13:45:30.9999999999')`;
+    result: |
+      | TIMESTAMP '2024-02-29 13:45:30.123' | TYPEOF(TIMESTAMP '2024-02-29 13:45:30.123') | TIMESTAMP '2024-02-29 13:45:30.9999999999' | TYPEOF(TIMESTAMP '2024-02-29 13:45:30.9999999999') |
+      |-------------------------------------|---------------------------------------------|--------------------------------------------|----------------------------------------------------|
+      | 2024-02-29 13:45:30.123             | TIMESTAMP(3) NOT NULL                       | 2024-02-29 13:45:30.999999999              | TIMESTAMP(9) NOT NULL                              |
