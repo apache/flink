@@ -34,7 +34,6 @@ import org.apache.flink.runtime.state.v2.AbstractMapState;
 import org.apache.flink.util.Preconditions;
 
 import org.forstdb.ColumnFamilyHandle;
-import org.forstdb.RocksIterator;
 
 import java.io.IOException;
 import java.util.Map;
@@ -79,6 +78,9 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
     /** Number of bytes required to prefix the key groups. */
     private final int keyGroupPrefixBytes;
 
+    /** Creates the iterators of the scans that end within one request. */
+    private final ForStPrefixBoundPool prefixBoundPool;
+
     public ForStMapState(
             StateRequestHandler stateRequestHandler,
             ColumnFamilyHandle columnFamily,
@@ -90,7 +92,8 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
             Supplier<DataOutputSerializer> valueSerializerViewInitializer,
             Supplier<DataInputDeserializer> keyDeserializerViewInitializer,
             Supplier<DataInputDeserializer> valueDeserializerViewInitializer,
-            int keyGroupPrefixBytes) {
+            int keyGroupPrefixBytes,
+            ForStPrefixBoundPool prefixBoundPool) {
         super(stateRequestHandler, valueSerializer);
         this.columnFamilyHandle = columnFamily;
         this.serializedKeyBuilder = ThreadLocal.withInitial(serializedKeyBuilderInitializer);
@@ -102,10 +105,15 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
         this.userKeySerializer = ThreadLocal.withInitial(userKeySerializer::duplicate);
         this.userValueSerializer = ThreadLocal.withInitial(valueSerializer::duplicate);
         this.keyGroupPrefixBytes = keyGroupPrefixBytes;
+        this.prefixBoundPool = prefixBoundPool;
     }
 
     public int getKeyGroupPrefixBytes() {
         return keyGroupPrefixBytes;
+    }
+
+    ForStPrefixBoundPool getPrefixBoundPool() {
+        return prefixBoundPool;
     }
 
     public ColumnFamilyHandle getColumnFamilyHandle() {
@@ -243,11 +251,11 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
                         || stateRequest.getRequestType() == StateRequestType.MAP_ITER_KEY
                         || stateRequest.getRequestType() == StateRequestType.MAP_ITER_VALUE
                         || stateRequest.getRequestType() == StateRequestType.ITERATOR_LOADING);
-        RocksIterator rocksIterator = null;
+        ForStPrefixIterator rocksIterator = null;
         StateRequestType requestType = stateRequest.getRequestType();
         if (requestType == StateRequestType.ITERATOR_LOADING) {
-            Tuple2<StateRequestType, RocksIterator> payload =
-                    (Tuple2<StateRequestType, RocksIterator>) stateRequest.getPayload();
+            Tuple2<StateRequestType, ForStPrefixIterator> payload =
+                    (Tuple2<StateRequestType, ForStPrefixIterator>) stateRequest.getPayload();
             requestType = payload.f0;
             rocksIterator = payload.f1;
         }
@@ -258,7 +266,7 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
     private ForStDBIterRequest<K, N, UK, UV, ?> buildDBIterRequest(
             StateRequest<?, ?, ?, ?> stateRequest,
             StateRequestType requestType,
-            RocksIterator rocksIterator) {
+            ForStPrefixIterator rocksIterator) {
         ContextKey<K, N> contextKey =
                 new ContextKey<>(
                         (RecordContext<K>) stateRequest.getRecordContext(),
@@ -308,7 +316,8 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
             Supplier<DataOutputSerializer> valueSerializerViewInitializer,
             Supplier<DataInputDeserializer> keyDeserializerViewInitializer,
             Supplier<DataInputDeserializer> valueDeserializerViewInitializer,
-            int keyGroupPrefixBytes) {
+            int keyGroupPrefixBytes,
+            ForStPrefixBoundPool prefixBoundPool) {
         return (S)
                 new ForStMapState<>(
                         stateRequestHandler,
@@ -321,6 +330,7 @@ public class ForStMapState<K, N, UK, UV> extends AbstractMapState<K, N, UK, UV>
                         valueSerializerViewInitializer,
                         keyDeserializerViewInitializer,
                         valueDeserializerViewInitializer,
-                        keyGroupPrefixBytes);
+                        keyGroupPrefixBytes,
+                        prefixBoundPool);
     }
 }

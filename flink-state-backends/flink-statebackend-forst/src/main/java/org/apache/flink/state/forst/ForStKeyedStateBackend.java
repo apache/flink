@@ -180,6 +180,9 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
     @GuardedBy("lock")
     private final Set<StateExecutor> managedStateExecutors;
 
+    /** Reuses the upper bounds of the MapState scans that end within one request. */
+    private final ForStPrefixBoundPool prefixBoundPool = new ForStPrefixBoundPool();
+
     /** Mark whether this backend is already disposed and prevent duplicate disposing. */
     @GuardedBy("lock")
     private boolean disposed = false;
@@ -333,7 +336,8 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
                                 valueSerializerView,
                                 keyDeserializerView,
                                 valueDeserializerView,
-                                keyGroupPrefixBytes);
+                                keyGroupPrefixBytes,
+                                prefixBoundPool);
             case REDUCING:
                 return (S)
                         new ForStReducingState<>(
@@ -500,6 +504,11 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
         return restoredKvStateMetaInfo;
     }
 
+    @VisibleForTesting
+    ForStPrefixBoundPool getPrefixBoundPool() {
+        return prefixBoundPool;
+    }
+
     @Override
     @Nonnull
     public StateExecutor createStateExecutor() {
@@ -580,6 +589,7 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
             for (StateExecutor executor : managedStateExecutors) {
                 executor.shutdown();
             }
+            IOUtils.closeQuietly(prefixBoundPool);
             // IMPORTANT: null reference to signal potential async checkpoint workers that the db
             // was disposed, as working on the disposed object results in SEGFAULTS.
             if (db != null) {

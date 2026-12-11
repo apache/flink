@@ -20,11 +20,14 @@ package org.apache.flink.state.forst.sync;
 
 import org.apache.flink.util.FlinkRuntimeException;
 
+import org.forstdb.ReadOptions;
 import org.forstdb.RocksDBException;
 import org.forstdb.RocksIterator;
 import org.forstdb.RocksIteratorInterface;
+import org.forstdb.Slice;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 import java.io.Closeable;
 import java.nio.ByteBuffer;
@@ -48,8 +51,25 @@ public class ForStIteratorWrapper implements RocksIteratorInterface, Closeable {
 
     private RocksIterator iterator;
 
+    @Nullable private final ReadOptions ownedReadOptions;
+
+    @Nullable private final Slice ownedUpperBound;
+
     public ForStIteratorWrapper(@Nonnull RocksIterator iterator) {
+        this(iterator, null, null);
+    }
+
+    /**
+     * Wraps an iterator that was created with {@code ownedReadOptions}, whose upper bound is {@code
+     * ownedUpperBound}. Closing the wrapper closes both after the iterator.
+     */
+    public ForStIteratorWrapper(
+            @Nonnull RocksIterator iterator,
+            @Nullable ReadOptions ownedReadOptions,
+            @Nullable Slice ownedUpperBound) {
         this.iterator = iterator;
+        this.ownedReadOptions = ownedReadOptions;
+        this.ownedUpperBound = ownedUpperBound;
     }
 
     @Override
@@ -94,6 +114,7 @@ public class ForStIteratorWrapper implements RocksIteratorInterface, Closeable {
 
     @Override
     public void next() {
+        assert isValid() : "Iterator must be valid before calling next()";
         iterator.next();
     }
 
@@ -127,6 +148,12 @@ public class ForStIteratorWrapper implements RocksIteratorInterface, Closeable {
 
     @Override
     public void close() {
-        iterator.close();
+        // The native iterator keeps a pointer to the upper-bound slice, so the iterator is closed
+        // first and the owned read options and slice afterwards. RocksObject#close() disposes a
+        // native handle only once, which makes closing this wrapper twice safe.
+        try (ownedUpperBound;
+                ownedReadOptions) {
+            iterator.close();
+        }
     }
 }

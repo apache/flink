@@ -23,8 +23,6 @@ import org.apache.flink.core.asyncprocessing.InternalAsyncFuture;
 import org.apache.flink.runtime.asyncprocessing.StateRequestHandler;
 import org.apache.flink.runtime.asyncprocessing.StateRequestType;
 
-import org.forstdb.RocksIterator;
-
 import javax.annotation.Nullable;
 
 import java.io.IOException;
@@ -41,7 +39,7 @@ public class ForStDBMapKeyIterRequest<K, N, UK, UV> extends ForStDBIterRequest<K
             ContextKey<K, N> contextKey,
             ForStMapState<K, N, UK, UV> table,
             StateRequestHandler stateRequestHandler,
-            @Nullable RocksIterator rocksIterator,
+            @Nullable ForStPrefixIterator rocksIterator,
             InternalAsyncFuture<StateIterator<UK>> future) {
         super(contextKey, table, stateRequestHandler, rocksIterator);
         this.future = future;

@@ -22,7 +22,6 @@ import org.apache.flink.runtime.asyncprocessing.StateRequestHandler;
 import org.apache.flink.util.Preconditions;
 
 import org.forstdb.RocksDB;
-import org.forstdb.RocksIterator;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -62,16 +61,16 @@ public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
     final int keyGroupPrefixBytes;
 
     /**
-     * The rocksdb iterator. If null, create a new rocksdb iterator and seek start from the {@link
-     * #getKeyPrefixBytes}.
+     * The iterator over the entries of the map. If null, create a new iterator and seek start from
+     * the {@link #getKeyPrefixBytes}.
      */
-    @Nullable RocksIterator rocksIterator;
+    @Nullable ForStPrefixIterator rocksIterator;
 
     public ForStDBIterRequest(
             ContextKey<K, N> contextKey,
             ForStMapState<K, N, UK, UV> table,
             StateRequestHandler stateRequestHandler,
-            RocksIterator rocksIterator) {
+            ForStPrefixIterator rocksIterator) {
         this.contextKey = contextKey;
         this.table = table;
         this.stateRequestHandler = stateRequestHandler;
@@ -118,7 +117,7 @@ public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
         byte[] prefix = getKeyPrefixBytes();
         int userKeyOffset = prefix.length;
         if (rocksIterator == null) {
-            rocksIterator = db.newIterator(table.getColumnFamilyHandle());
+            rocksIterator = ForStPrefixIterator.create(db, table.getColumnFamilyHandle(), prefix);
             rocksIterator.seek(prefix);
         }
 

@@ -18,6 +18,7 @@
 
 package org.apache.flink.state.forst.sync;
 
+import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.state.MapState;
 import org.apache.flink.api.common.state.State;
 import org.apache.flink.api.common.state.StateDescriptor;
@@ -30,7 +31,6 @@ import org.apache.flink.runtime.state.RegisteredKeyValueStateBackendMetaInfo;
 import org.apache.flink.runtime.state.StateSnapshotTransformer;
 import org.apache.flink.runtime.state.internal.InternalMapState;
 import org.apache.flink.state.forst.ForStDBWriteBatchWrapper;
-import org.apache.flink.state.forst.ForStOperationUtils;
 import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.StateMigrationException;
@@ -66,6 +66,9 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
         implements InternalMapState<K, N, UK, UV> {
 
     private static final Logger LOG = LoggerFactory.getLogger(ForStSyncMapState.class);
+
+    /** Maximum number of entries cached by a map state iterator. */
+    @VisibleForTesting static final int ITERATOR_CACHE_SIZE = 128;
 
     /** Serializer for the keys and values. */
     private TypeSerializer<UK> userKeySerializer;
@@ -267,8 +270,8 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
         final byte[] prefixBytes = serializeCurrentKeyWithGroupAndNamespace();
 
         try (ForStIteratorWrapper iterator =
-                ForStOperationUtils.getForStIterator(
-                        backend.db, columnFamily, backend.getReadOptions())) {
+                backend.getPrefixBoundedIteratorFactory()
+                        .newIterator(backend.db, columnFamily, prefixBytes)) {
 
             iterator.seek(prefixBytes);
 
@@ -278,16 +281,16 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
 
     @Override
     public void clear() {
+        final byte[] keyPrefixBytes = serializeCurrentKeyWithGroupAndNamespace();
         try (ForStIteratorWrapper iterator =
-                        ForStOperationUtils.getForStIterator(
-                                backend.db, columnFamily, backend.getReadOptions());
+                        backend.getPrefixBoundedIteratorFactory()
+                                .newIterator(backend.db, columnFamily, keyPrefixBytes);
                 ForStDBWriteBatchWrapper rocksDBWriteBatchWrapper =
                         new ForStDBWriteBatchWrapper(
                                 backend.db,
                                 backend.getWriteOptions(),
                                 backend.getWriteBatchSize())) {
 
-            final byte[] keyPrefixBytes = serializeCurrentKeyWithGroupAndNamespace();
             iterator.seek(keyPrefixBytes);
 
             while (iterator.isValid()) {
@@ -490,8 +493,6 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
     /** An auxiliary utility to scan all entries under the given key. */
     private abstract class RocksDBMapIterator<T> implements Iterator<T> {
 
-        private static final int CACHE_SIZE_LIMIT = 128;
-
         /** The db where data resides. */
         private final RocksDB db;
 
@@ -584,8 +585,8 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
             // exception
             // occurred in the below code block.
             try (ForStIteratorWrapper iterator =
-                    ForStOperationUtils.getForStIterator(
-                            db, columnFamily, backend.getReadOptions())) {
+                    backend.getPrefixBoundedIteratorFactory()
+                            .newIterator(db, columnFamily, keyPrefixBytes)) {
 
                 /*
                  * The iteration starts from the prefix bytes at the first loading. After #nextEntry() is called,
@@ -603,8 +604,12 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
                 /*
                  * If the entry pointing to the current position is not removed, it will be the first entry in the
                  * new iterating. Skip it to avoid redundant access in such cases.
+                 *
+                 * Removing the current entry through MapState does not update its cached 'deleted' flag.
+                 * A resumed seek can therefore return an invalid iterator even if 'deleted' is false.
+                 * ForSt requires a valid iterator before calling next().
                  */
-                if (currentEntry != null && !currentEntry.deleted) {
+                if (currentEntry != null && !currentEntry.deleted && iterator.isValid()) {
                     iterator.next();
                 }
 
@@ -615,7 +620,7 @@ class ForStSyncMapState<K, N, UK, UV> extends AbstractForStSyncState<K, N, Map<U
                         break;
                     }
 
-                    if (cacheEntries.size() >= CACHE_SIZE_LIMIT) {
+                    if (cacheEntries.size() >= ITERATOR_CACHE_SIZE) {
                         break;
                     }
 
