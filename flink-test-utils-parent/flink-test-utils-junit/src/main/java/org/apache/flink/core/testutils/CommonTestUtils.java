@@ -108,6 +108,7 @@ public class CommonTestUtils {
                     lock.wait();
                 }
             } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
             }
         }
     }

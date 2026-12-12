@@ -247,6 +247,7 @@ public class IterationSynchronizationSinkTask extends AbstractInvokable implemen
                 throw new RuntimeException("Synchronization task must not see any records!");
             }
         } catch (InterruptedException iex) {
+            Thread.currentThread().interrupt();
             // sanity check
             if (!(eventHandler.isEndOfSuperstep())) {
                 throw new RuntimeException(

@@ -1309,6 +1309,7 @@ public class BlobServer extends Thread
             try {
                 FutureUtils.completeAll(cleanupResultFutures).get();
             } catch (InterruptedException | ExecutionException e) {
+                ExceptionUtils.checkInterrupted(e);
                 ExceptionUtils.rethrowIOException(e);
             }
         }
@@ -1332,6 +1333,7 @@ public class BlobServer extends Thread
             try {
                 FutureUtils.completeAll(cleanupResultFutures).get();
             } catch (InterruptedException | ExecutionException e) {
+                ExceptionUtils.checkInterrupted(e);
                 ExceptionUtils.rethrowIOException(e);
             }
         }

@@ -117,6 +117,7 @@ public class ComponentClosingUtils {
             executor.shutdown();
             executor.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
             // Let it go.
         }
         if (!executor.isTerminated()) {
@@ -156,6 +157,7 @@ public class ComponentClosingUtils {
             try {
                 executor.awaitTermination(deadline.timeLeft().toMillis(), TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 isInterrupted = interruptable;
             }
         } while (!isInterrupted && deadline.hasTimeLeft() && !executor.isTerminated());
@@ -177,6 +179,7 @@ public class ComponentClosingUtils {
             try {
                 Thread.sleep(10);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 // Let it go.
             }
         }

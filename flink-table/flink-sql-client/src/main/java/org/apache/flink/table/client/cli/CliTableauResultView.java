@@ -102,6 +102,7 @@ public class CliTableauResultView implements AutoCloseable {
             }
             throw new SqlExecutionException("unknown exception", e.getCause());
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new SqlExecutionException("Query interrupted", e);
         } finally {
             checkAndCleanUpQuery(cleanUpQuery);
@@ -226,6 +227,7 @@ public class CliTableauResultView implements AutoCloseable {
                         // prevent busy loop
                         Thread.sleep(1);
                     } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                         // get ctrl+c from terminal and fallback
                         return;
                     }

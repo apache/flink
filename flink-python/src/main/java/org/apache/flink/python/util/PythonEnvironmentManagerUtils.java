@@ -196,6 +196,7 @@ public class PythonEnvironmentManagerUtils {
                                 String.join(" ", commands), out));
             }
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             // Ignored. The subprocess is dead after "br.readLine()" returns null, so the call of
             // "waitFor" should return intermediately.
         }

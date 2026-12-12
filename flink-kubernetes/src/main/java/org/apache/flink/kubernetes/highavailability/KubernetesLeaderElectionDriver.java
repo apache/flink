@@ -133,6 +133,7 @@ public class KubernetesLeaderElectionDriver implements LeaderElectionDriver {
                             updateConfigMapWithLeaderInformation(componentId, leaderInformation))
                     .get();
         } catch (InterruptedException | ExecutionException e) {
+            Thread.currentThread().interrupt();
             leaderElectionListener.onError(e);
         }
 

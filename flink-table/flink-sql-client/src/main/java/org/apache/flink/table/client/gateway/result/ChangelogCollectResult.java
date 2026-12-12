@@ -77,6 +77,7 @@ public class ChangelogCollectResult extends CollectResultBase implements Changel
                 try {
                     resultLock.wait();
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                     // ignore
                 }
             }

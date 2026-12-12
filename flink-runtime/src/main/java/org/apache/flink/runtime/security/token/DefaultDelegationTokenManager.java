@@ -377,6 +377,7 @@ public class DefaultDelegationTokenManager implements DelegationTokenManager {
         try {
             obtainDistributeAndScheduleNext();
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             // Ignore, may happen if shutting down.
             LOG.debug("Interrupted", e);
         } catch (Exception e) {

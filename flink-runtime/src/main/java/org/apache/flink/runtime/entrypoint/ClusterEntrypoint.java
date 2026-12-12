@@ -252,6 +252,7 @@ public abstract class ClusterEntrypoint implements AutoCloseableAsync, FatalErro
                                 false)
                         .get(INITIALIZATION_SHUTDOWN_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
             } catch (InterruptedException | ExecutionException | TimeoutException e) {
+                Thread.currentThread().interrupt();
                 strippedThrowable.addSuppressed(e);
             }
 

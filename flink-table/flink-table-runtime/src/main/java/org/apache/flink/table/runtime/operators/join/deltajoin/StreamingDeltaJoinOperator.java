@@ -655,6 +655,7 @@ public class StreamingDeltaJoinOperator
                 // again before results in the handler is not consumed.
                 resultHandlerBuffer.put(this);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 completeExceptionally(e);
             }
         }

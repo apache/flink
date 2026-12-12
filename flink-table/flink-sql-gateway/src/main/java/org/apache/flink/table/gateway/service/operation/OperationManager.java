@@ -259,6 +259,7 @@ public class OperationManager {
                                 resultFetcher = resultSupplier.call();
                                 runAfter();
                             } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
                                 // User cancel the execution.
                                 LOG.error(
                                         String.format(

@@ -224,6 +224,7 @@ public class FileSystemJobEventStore implements JobEventStore {
                         eventWriterExecutor.shutdownNow();
                     }
                 } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
                     eventWriterExecutor.shutdownNow();
                 }
                 eventWriterExecutor = null;

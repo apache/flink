@@ -109,6 +109,7 @@ public class SystemResourcesCounter extends Thread {
                 Thread.sleep(probeIntervalMs);
             }
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             if (running) {
                 LOG.warn("{} has failed", SystemResourcesCounter.class.getSimpleName(), e);
             }

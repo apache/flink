@@ -279,6 +279,7 @@ public abstract class RecordWriter<T extends IOReadableWritable> implements Avai
                     try {
                         Thread.sleep(timeout);
                     } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                         // propagate this if we are still running, because it should not happen
                         // in that case
                         if (running) {

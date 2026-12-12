@@ -406,6 +406,7 @@ public class AsyncDeltaJoinRunner extends RichAsyncFunction<RowData, RowData> {
                 // again before outRows in the collector is not consumed.
                 processorBuffer.put(this);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 completeExceptionally(e);
             }
         }

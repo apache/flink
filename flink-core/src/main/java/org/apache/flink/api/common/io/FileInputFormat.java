@@ -1014,6 +1014,7 @@ public abstract class FileInputFormat<OT> extends RichInputFormat<OT, FileInputS
                     // wait for the task completion
                     this.join(remaining);
                 } catch (InterruptedException iex) {
+                    Thread.currentThread().interrupt();
                     // we were canceled, so abort the procedure
                     abortWait();
                     throw iex;

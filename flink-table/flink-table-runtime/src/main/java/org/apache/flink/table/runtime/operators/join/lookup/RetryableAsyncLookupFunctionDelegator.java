@@ -82,6 +82,7 @@ public class RetryableAsyncLookupFunctionDelegator extends AsyncLookupFunction {
                         try {
                             Thread.sleep(backoff);
                         } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
                             // Do not raise an error when interrupted, just complete with last
                             // result intermediately.
                             resultFuture.complete(result);

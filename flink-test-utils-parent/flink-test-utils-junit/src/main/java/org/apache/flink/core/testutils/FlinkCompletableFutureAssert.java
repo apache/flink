@@ -150,6 +150,7 @@ public class FlinkCompletableFutureAssert<T>
         try {
             return actual.get();
         } catch (InterruptedException | ExecutionException | CancellationException e) {
+            Thread.currentThread().interrupt();
             throw Failures.instance()
                     .failure(info, new BasicErrorMessageFactory(SHOULD_HAVE_SUCCEEDED, actual));
         }
@@ -162,6 +163,7 @@ public class FlinkCompletableFutureAssert<T>
             throw Failures.instance()
                     .failure(info, new BasicErrorMessageFactory(SHOULD_HAVE_FAILED, actual));
         } catch (InterruptedException | ExecutionException | CancellationException e) {
+            Thread.currentThread().interrupt();
             return e;
         }
     }

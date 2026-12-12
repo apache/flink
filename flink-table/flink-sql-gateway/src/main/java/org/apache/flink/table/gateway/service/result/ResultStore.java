@@ -108,6 +108,7 @@ public class ResultStore {
                 try {
                     resultLock.wait();
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                     throw new SqlExecutionException("Failed to wait the result is ready.", e);
                 }
             }
@@ -134,6 +135,7 @@ public class ResultStore {
                 try {
                     resultLock.wait();
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                     // ignore
                 }
             }

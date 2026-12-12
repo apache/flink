@@ -313,6 +313,7 @@ public class ForStStateExecutor implements StateExecutor {
             executorService.shutdown();
             while (!executorService.awaitTermination(60, TimeUnit.SECONDS)) {}
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             executorService.shutdownNow();
         }
     }

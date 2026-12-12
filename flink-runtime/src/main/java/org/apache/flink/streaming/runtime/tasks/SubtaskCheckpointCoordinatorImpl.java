@@ -887,6 +887,7 @@ class SubtaskCheckpointCoordinatorImpl implements SubtaskCheckpointCoordinator {
                                         syncPhaseCompleted.await(
                                                 syncPhaseTimeoutMillis, TimeUnit.MILLISECONDS);
                             } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
                                 // task shutdown
                                 return;
                             }

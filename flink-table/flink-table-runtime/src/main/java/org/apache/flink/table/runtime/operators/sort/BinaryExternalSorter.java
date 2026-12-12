@@ -449,6 +449,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                     this.mergeThread = null;
                 }
             } catch (InterruptedException iex) {
+                Thread.currentThread().interrupt();
                 LOG.debug(
                         "Closing of sort/merger was interrupted. "
                                 + "The reading/sorting/spilling/merging threads may still be working.",
@@ -526,6 +527,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                                 throw new IOException("New buffer is not empty.");
                             }
                         } catch (InterruptedException iex) {
+                            Thread.currentThread().interrupt();
                             throw new IOException(iex);
                         }
                     }
@@ -846,6 +848,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                 try {
                     element = this.queues.sort.take();
                 } catch (InterruptedException iex) {
+                    Thread.currentThread().interrupt();
                     if (isRunning()) {
                         if (LOG.isErrorEnabled()) {
                             LOG.error(
@@ -930,6 +933,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                 try {
                     element = this.queues.spill.take();
                 } catch (InterruptedException iex) {
+                    Thread.currentThread().interrupt();
                     throw new IOException("The spilling thread was interrupted.");
                 }
 
@@ -987,6 +991,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                 try {
                     element = cache.isEmpty() ? queues.spill.take() : cache.poll();
                 } catch (InterruptedException iex) {
+                    Thread.currentThread().interrupt();
                     if (isRunning()) {
                         LOG.error(
                                 "Spilling thread was interrupted (without being shut down) while grabbing a buffer. "
@@ -1068,6 +1073,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                     CircularElement element = this.queues.empty.take();
                     element.buffer.dispose();
                 } catch (InterruptedException iex) {
+                    Thread.currentThread().interrupt();
                     if (isRunning()) {
                         LOG.error(
                                 "Spilling thread was interrupted (without being shut down) while collecting empty "
@@ -1112,6 +1118,7 @@ public class BinaryExternalSorter implements Sorter<BinaryRowData> {
                 try {
                     channelID = this.queues.merge.take();
                 } catch (InterruptedException iex) {
+                    Thread.currentThread().interrupt();
                     if (isRunning()) {
                         LOG.error(
                                 "Merging thread was interrupted (without being shut down) "

@@ -89,6 +89,7 @@ public class BlockerSync {
                 try {
                     lock.wait();
                 } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
                 }
             }
         }

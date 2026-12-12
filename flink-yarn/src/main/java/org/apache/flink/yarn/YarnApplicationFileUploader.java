@@ -435,6 +435,7 @@ class YarnApplicationFileUploader implements AutoCloseable {
                     LOG.debug("Sleeping for {}ms", retryDelayMs);
                     TimeUnit.MILLISECONDS.sleep(retryDelayMs);
                 } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
                     LOG.warn(
                             "Failed to sleep for {}ms at retry num {} while fetching uploaded remote resources",
                             retryDelayMs,

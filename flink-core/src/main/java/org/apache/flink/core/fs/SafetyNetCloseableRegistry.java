@@ -223,6 +223,7 @@ public class SafetyNetCloseableRegistry
                     }
                 }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 // done
             }
         }

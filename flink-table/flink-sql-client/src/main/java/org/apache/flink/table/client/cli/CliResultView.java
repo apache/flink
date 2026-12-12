@@ -231,6 +231,7 @@ public abstract class CliResultView<O extends Enum<O>> extends CliView<O, Void> 
         try {
             refreshThread.join();
         } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
             // ignore
         }
     }
@@ -259,6 +260,7 @@ public abstract class CliResultView<O extends Enum<O>> extends CliView<O, Void> 
                                 try {
                                     RefreshThread.this.wait(interval);
                                 } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
                                     continue;
                                 }
                             }
@@ -283,6 +285,7 @@ public abstract class CliResultView<O extends Enum<O>> extends CliView<O, Void> 
                             try {
                                 RefreshThread.this.wait(100);
                             } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
                                 // continue
                             }
                         }

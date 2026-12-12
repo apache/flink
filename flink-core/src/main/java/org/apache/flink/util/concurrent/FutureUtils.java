@@ -1114,6 +1114,7 @@ public class FutureUtils {
             try {
                 return future.get();
             } catch (InterruptedException | ExecutionException ignored) {
+                Thread.currentThread().interrupt();
             }
         }
         return null;

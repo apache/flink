@@ -121,6 +121,7 @@ public class AsyncMLPredictRunner extends AbstractAsyncFunctionRunner<RowData> {
                 // again before outRows in the collector is not consumed.
                 resultFutureBuffer.put(this);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 completeExceptionally(e);
             }
         }

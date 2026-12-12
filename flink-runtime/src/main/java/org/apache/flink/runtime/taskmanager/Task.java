@@ -1800,6 +1800,7 @@ public class Task
                     try {
                         executorThread.join(interruptIntervalMillis);
                     } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                         // we ignore this and fall through the loop
                     }
                 }
@@ -1854,6 +1855,7 @@ public class Task
                     try {
                         executorThread.join(Math.max(1, timeout.timeLeft().toMillis()));
                     } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
                         // we don't react to interrupted exceptions, simply fall through the loop
                     }
                 }
