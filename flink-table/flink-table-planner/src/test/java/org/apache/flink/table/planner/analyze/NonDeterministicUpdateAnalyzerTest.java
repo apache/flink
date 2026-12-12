@@ -423,7 +423,8 @@ class NonDeterministicUpdateAnalyzerTest extends TableTestBase {
         TableException tableException =
                 assertThrows(TableException.class, () -> util.verifyJsonPlan(sql));
 
-        assertEquals(expectedOverAggNduErrorMsg, tableException.getMessage());
+        assertEquals(
+                expectedOverAggNduErrorMsg.replace("$3", "EXPR$0"), tableException.getMessage());
     }
 
     @Test

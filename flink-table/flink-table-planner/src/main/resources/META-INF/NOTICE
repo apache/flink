@@ -8,9 +8,10 @@ This project bundles the following dependencies under the Apache Software Licens
 
 - com.google.guava:guava:33.4.0-jre
 - com.google.guava:failureaccess:1.0.2
-- org.apache.calcite:calcite-core:1.41.0
-- org.apache.calcite:calcite-linq4j:1.41.0
-- org.apache.calcite.avatica:avatica-core:1.27.0
+- org.apache.calcite:calcite-core:1.43.0-SNAPSHOT
+- org.apache.calcite:calcite-annotations:1.43.0-SNAPSHOT
+- org.apache.calcite:calcite-linq4j:1.43.0-SNAPSHOT
+- org.apache.calcite.avatica:avatica-core:1.29.0
 - org.apache.commons:commons-math3:3.6.1
 - commons-codec:commons-codec:1.15
 - commons-io:commons-io:2.15.1

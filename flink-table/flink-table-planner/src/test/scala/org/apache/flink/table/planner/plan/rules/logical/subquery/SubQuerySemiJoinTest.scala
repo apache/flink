@@ -115,14 +115,11 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testInWithUncorrelatedOnWhere_UnsupportedCondition1(): Unit = {
+  def testInWithUncorrelatedOnWhere_NestedSubQuery(): Unit = {
     // these queries will not be converted to joinType=[semi]
     val sqlQuery = "SELECT * FROM x WHERE a IN (SELECT c FROM y WHERE x.b IN (SELECT e FROM z))"
 
-    assertThatThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
-      // correlate variable id is unstable, ignore here
-      .hasMessageContaining("unexpected correlate variable $cor")
-      .isInstanceOf[TableException]
+    util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
   }
 
   @Test
@@ -473,14 +470,11 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testInWithCorrelatedOnWhere_UnsupportedCondition2(): Unit = {
-    // TODO java.lang.RuntimeException: While invoking method
-    // 'public RelDecorrelator$Frame RelDecorrelator.decorrelateRel(LogicalProject)'
+  def testInWithNestedCorrelationAndJoinPredicate(): Unit = {
     val sqlQuery = "SELECT * FROM l WHERE a IN (SELECT d FROM r WHERE l.b IN (SELECT j FROM t) " +
       "AND l.c = r.f)"
 
-    assertThatExceptionOfType(classOf[AssertionError])
-      .isThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
+    util.verifyRelPlanNotExpected(sqlQuery, "$cor", "LogicalCorrelate")
   }
 
   @Test
@@ -832,16 +826,12 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
 
   @Test
   def testInWithCorrelatedOnWhere_Union1(): Unit = {
-    // UNION with correlation can not be converted to semi-join
     val sqlQuery = "SELECT a FROM l WHERE b IN " +
       "(SELECT e FROM r WHERE l.a = r.d AND d > 10 " +
       "UNION " +
       "SELECT i FROM t WHERE i < 100)"
 
-    assertThatThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
-      // correlate variable id is unstable, ignore here
-      .hasMessageContaining("unexpected correlate variable $cor")
-      .isInstanceOf[TableException]
+    util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
   }
 
   @Test
@@ -851,10 +841,7 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
       "UNION " +
       "SELECT i FROM t WHERE l.c = t.k AND i < 100)"
 
-    assertThatThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
-      // correlate variable id is unstable, ignore here
-      .hasMessageContaining("unexpected correlate variable $cor")
-      .isInstanceOf[TableException]
+    util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
   }
 
   @Test
@@ -1242,12 +1229,11 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testExistsWithCorrelatedOnWhere_UnsupportedCondition2(): Unit = {
+  def testExistsWithCorrelatedOnWhere_LeftJoin(): Unit = {
     val sqlQuery = "SELECT * FROM l WHERE EXISTS " +
       " (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s " +
       "LEFT JOIN t ON s.f = t.k AND l.b = t.j)"
-    assertThatExceptionOfType(classOf[AssertionError])
-      .isThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
+    util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
   }
 
   @Test
@@ -1462,15 +1448,11 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
 
   @Test
   def testExistsWithCorrelatedOnWhere_Union1(): Unit = {
-    // UNION with correlation is not supported
     val sqlQuery = "SELECT a FROM l WHERE EXISTS " +
       "(SELECT e FROM r WHERE l.a = r.d AND d > 10 " +
       "UNION " +
       "SELECT i FROM t WHERE i < 100)"
-    assertThatThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
-      // correlate variable id is unstable, ignore here
-      .hasMessageContaining("unexpected correlate variable $cor")
-      .isInstanceOf[TableException]
+    util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
   }
 
   @Test
@@ -1479,10 +1461,7 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
       "(SELECT e FROM r WHERE l.a = r.d AND d > 10 " +
       "UNION " +
       "SELECT i FROM t WHERE l.c = t.k AND i < 100)"
-    assertThatThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
-      // correlate variable id is unstable, ignore here
-      .hasMessageContaining("unexpected correlate variable $cor")
-      .isInstanceOf[TableException]
+    util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
   }
 
   @Test

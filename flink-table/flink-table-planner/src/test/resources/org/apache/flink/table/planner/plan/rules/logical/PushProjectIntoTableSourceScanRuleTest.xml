@@ -217,13 +217,13 @@ LogicalProject(id=[$0], nestedName=[$1], nestedValue=[$4], nestedFlag=[$2], nest
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($2.Mid.data_arr, $0).value], EXPR$1=[ITEM($2.Mid.data_map, _UTF-16LE'item').value])
+LogicalProject(value=[ITEM($2.Mid.data_arr, $0).value], value0=[ITEM($2.Mid.data_map, _UTF-16LE'item').value])
 +- LogicalTableScan(table=[[default_catalog, default_database, NestedItemTable]])
 ]]>
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($0, $2).value], EXPR$1=[ITEM($1, _UTF-16LE'item').value])
+LogicalProject(value=[ITEM($0, $2).value], value0=[ITEM($1, _UTF-16LE'item').value])
 +- LogicalTableScan(table=[[default_catalog, default_database, NestedItemTable, project=[Result_Mid_data_arr, Result_Mid_data_map, ID]]])
 ]]>
     </Resource>
@@ -234,13 +234,13 @@ LogicalProject(EXPR$0=[ITEM($0, $2).value], EXPR$1=[ITEM($1, _UTF-16LE'item').va
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($2.Mid.data_arr, 2).value], EXPR$1=[ITEM($2.Mid.data_arr, $0).value], EXPR$2=[ITEM($2.Mid.data_map, _UTF-16LE'item').value], Mid=[$2.Mid])
+LogicalProject(value=[ITEM($2.Mid.data_arr, 2).value], value0=[ITEM($2.Mid.data_arr, $0).value], value1=[ITEM($2.Mid.data_map, _UTF-16LE'item').value], Mid=[$2.Mid])
 +- LogicalTableScan(table=[[default_catalog, default_database, NestedItemTable]])
 ]]>
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($0.data_arr, 2).value], EXPR$1=[ITEM($0.data_arr, $1).value], EXPR$2=[ITEM($0.data_map, _UTF-16LE'item').value], Mid=[$0])
+LogicalProject(value=[ITEM($0.data_arr, 2).value], value0=[ITEM($0.data_arr, $1).value], value1=[ITEM($0.data_map, _UTF-16LE'item').value], Mid=[$0])
 +- LogicalTableScan(table=[[default_catalog, default_database, NestedItemTable, project=[Result_Mid, ID]]])
 ]]>
     </Resource>
@@ -251,13 +251,13 @@ LogicalProject(EXPR$0=[ITEM($0.data_arr, 2).value], EXPR$1=[ITEM($0.data_arr, $1
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($2.Mid.data_arr, 2).value], data_arr=[$2.Mid.data_arr])
+LogicalProject(value=[ITEM($2.Mid.data_arr, 2).value], data_arr=[$2.Mid.data_arr])
 +- LogicalTableScan(table=[[default_catalog, default_database, NestedItemTable]])
 ]]>
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($0, 2).value], data_arr=[$0])
+LogicalProject(value=[ITEM($0, 2).value], data_arr=[$0])
 +- LogicalTableScan(table=[[default_catalog, default_database, NestedItemTable, project=[Result_Mid_data_arr]]])
 ]]>
     </Resource>
@@ -268,13 +268,13 @@ LogicalProject(EXPR$0=[ITEM($0, 2).value], data_arr=[$0])
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($5.result, 1).meta.symbol])
+LogicalProject(symbol=[ITEM($5.result, 1).meta.symbol])
 +- LogicalTableScan(table=[[default_catalog, default_database, ItemTable]])
 ]]>
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($0.result, 1).meta.symbol])
+LogicalProject(symbol=[ITEM($0.result, 1).meta.symbol])
 +- LogicalTableScan(table=[[default_catalog, default_database, ItemTable, project=[chart]]])
 ]]>
     </Resource>
@@ -317,13 +317,13 @@ LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable,
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($2.data_arr, $0).value], EXPR$1=[ITEM($2.data_map, _UTF-16LE'item').value], EXPR$2=[ITEM($3, 1)], EXPR$3=[ITEM($3, $0)], EXPR$4=[ITEM($4, _UTF-16LE'item')])
+LogicalProject(value=[ITEM($2.data_arr, $0).value], value0=[ITEM($2.data_map, _UTF-16LE'item').value], EXPR$2=[ITEM($3, 1)], EXPR$3=[ITEM($3, $0)], EXPR$4=[ITEM($4, _UTF-16LE'item')])
 +- LogicalTableScan(table=[[default_catalog, default_database, ItemTable]])
 ]]>
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-LogicalProject(EXPR$0=[ITEM($0.data_arr, $1).value], EXPR$1=[ITEM($0.data_map, _UTF-16LE'item').value], EXPR$2=[ITEM($2, 1)], EXPR$3=[ITEM($2, $1)], EXPR$4=[ITEM($3, _UTF-16LE'item')])
+LogicalProject(value=[ITEM($0.data_arr, $1).value], value0=[ITEM($0.data_map, _UTF-16LE'item').value], EXPR$2=[ITEM($2, 1)], EXPR$3=[ITEM($2, $1)], EXPR$4=[ITEM($3, _UTF-16LE'item')])
 +- LogicalTableScan(table=[[default_catalog, default_database, ItemTable, project=[Result, ID, outer_array, outer_map]]])
 ]]>
     </Resource>

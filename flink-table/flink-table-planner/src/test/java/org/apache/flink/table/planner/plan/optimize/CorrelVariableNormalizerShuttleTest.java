@@ -28,8 +28,12 @@ import org.apache.calcite.rel.core.JoinRelType;
 import org.apache.calcite.rel.logical.LogicalFilter;
 import org.apache.calcite.rel.logical.LogicalJoin;
 import org.apache.calcite.rel.logical.LogicalProject;
+import org.apache.calcite.rel.logical.LogicalTableFunctionScan;
 import org.apache.calcite.rel.logical.LogicalValues;
+import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexNode;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +90,36 @@ class CorrelVariableNormalizerShuttleTest {
 
     private RelNode normalize(RelNode relNode) {
         return relNode.accept(new CorrelVariableNormalizerShuttle(rexBuilder));
+    }
+
+    @Test
+    void testRemapsCorrelationInLeafTableFunctionScan() {
+        final RelDataType rowType = oneRow().getRowType();
+        final RelDataType correlateType =
+                rexBuilder
+                        .getTypeFactory()
+                        .builder()
+                        .add(
+                                "items",
+                                rexBuilder
+                                        .getTypeFactory()
+                                        .createArrayType(
+                                                rowType.getFieldList().get(0).getType(), -1))
+                        .build();
+        final RexNode items =
+                rexBuilder.makeFieldAccess(
+                        rexBuilder.makeCorrel(correlateType, new CorrelationId(5)), 0);
+        final LogicalTableFunctionScan scan =
+                LogicalTableFunctionScan.create(
+                        cluster,
+                        List.of(),
+                        rexBuilder.makeCall(rowType, SqlStdOperatorTable.UNNEST, List.of(items)),
+                        null,
+                        rowType,
+                        Set.of());
+
+        final LogicalTableFunctionScan normalized = (LogicalTableFunctionScan) normalize(scan);
+        assertThat(normalized.getCall().toString()).isEqualTo("UNNEST($cor1.items)");
     }
 
     private RelNode oneRow() {

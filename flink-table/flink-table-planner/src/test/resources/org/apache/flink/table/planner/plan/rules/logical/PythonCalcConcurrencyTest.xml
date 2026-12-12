@@ -138,7 +138,7 @@ PythonCalc(select=[f0 AS EXPR$0, p2(f1, b) AS EXPR$1])
     <Resource name="ast">
       <![CDATA[
 LogicalSort(sort0=[$0], dir0=[DESC-nulls-last], fetch=[3])
-+- LogicalProject(a=[$0], EXPR$1=[row_func($0).f0])
++- LogicalProject(a=[$0], f0=[row_func($0).f0])
    +- LogicalTableScan(table=[[default_catalog, default_database, T]])
 ]]>
     </Resource>
@@ -146,7 +146,7 @@ LogicalSort(sort0=[$0], dir0=[DESC-nulls-last], fetch=[3])
       <![CDATA[
 SortLimit(orderBy=[a DESC], offset=[0], fetch=[3], strategy=[AppendFastStrategy])
 +- Exchange(distribution=[single])
-   +- Calc(select=[a, f0.f0 AS EXPR$1])
+   +- Calc(select=[a, f0.f0 AS f0])
       +- PythonCalc(select=[a, row_func(a) AS f0])
          +- TableSourceScan(table=[[default_catalog, default_database, T]], fields=[a, b, c])
 ]]>

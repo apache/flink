@@ -158,6 +158,11 @@ public enum FlinkSqlConformance implements SqlConformance {
     }
 
     @Override
+    public boolean allowGeography() {
+        return true;
+    }
+
+    @Override
     public boolean allowGeometry() {
         return false;
     }
@@ -205,5 +210,20 @@ public enum FlinkSqlConformance implements SqlConformance {
     @Override
     public boolean isValueAllowed() {
         return true;
+    }
+
+    @Override
+    public boolean isDistinctOnAllowed() {
+        return false;
+    }
+
+    @Override
+    public boolean allowLambdaClosure() {
+        return SqlConformanceEnum.DEFAULT.allowLambdaClosure();
+    }
+
+    @Override
+    public boolean allowWithinGroupOverAggregate() {
+        return SqlConformanceEnum.DEFAULT.allowWithinGroupOverAggregate();
     }
 }
