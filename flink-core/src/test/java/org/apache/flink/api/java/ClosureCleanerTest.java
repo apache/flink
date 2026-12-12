@@ -25,6 +25,7 @@ import org.apache.flink.api.java.tuple.Tuple1;
 import org.apache.flink.util.function.SerializableSupplier;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -131,6 +132,92 @@ class ClosureCleanerTest {
         int result = complexMap.map(3);
 
         assertThat(result).isEqualTo(5);
+    }
+
+    @Test
+    void testCleanNonSerializableNestedMap() {
+        MapFunction<Integer, Integer> complexMap =
+                new ComplexMap(
+                        new MapFunction<>() {
+                            private final Object obj = new Object(); // non-serializable
+
+                            @Override
+                            public Integer map(Integer value) {
+                                return value + obj.hashCode();
+                            }
+                        });
+
+        // Verify that the error message contains the reference chain.
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        complexMap,
+                                        ExecutionConfig.ClosureCleanerLevel.RECURSIVE,
+                                        true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasMessageMatching(
+                        "(?s).*Reference path:.*object not serializable \\(class:"
+                                + " java\\.lang\\.Object\\).*field \\(class: .*ClosureCleanerTest.*,"
+                                + " name: obj, type: class java\\.lang\\.Object\\).*field \\(class:"
+                                + " .*LocalMap, name: map4, type: interface .*MapFunction\\).*field"
+                                + " \\(class: .*ComplexMap, name: map4, type: class .*LocalMap\\).*");
+    }
+
+    @Test
+    void testReferencePathUsesNonSerializableExceptionClass() {
+        MapFunction<Integer, Integer> map =
+                new MapFunction<>() {
+                    private final Object[] objects = {new Object()};
+
+                    @Override
+                    public Integer map(Integer value) {
+                        return value + objects.hashCode();
+                    }
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        map, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasMessageContaining("object not serializable (class: java.lang.Object)")
+                .hasMessageContaining("name: objects, type: class [Ljava.lang.Object;");
+    }
+
+    @Test
+    void testReferencePathUsesNonSerializableExceptionClassForLambda() {
+        final Object captured = new Object();
+        MapFunction<Integer, Integer> complexMap =
+                new ComplexMap(value -> value + captured.hashCode());
+
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        complexMap,
+                                        ExecutionConfig.ClosureCleanerLevel.RECURSIVE,
+                                        true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasMessageContaining("object not serializable (class: java.lang.Object)")
+                .hasMessageContaining(
+                        "name: map4, type: class " + ComplexMap.LocalMap.class.getName());
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testReferencePathAfterCustomSerializationFailureWithCyclicCause() {
+        final Tuple1<?> tuple = Tuple1.of(new FailingCustomSerialization());
+
+        // The recursive call for f0 returns because it has custom serialization. Only the
+        // subsequent check of the tuple itself should contribute to the reference path.
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        tuple, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true))
+                .isInstanceOf(InvalidProgramException.class)
+                .hasCauseInstanceOf(IOException.class)
+                .hasMessageContaining(
+                        "object not serializable (class: " + Tuple1.class.getName() + ")")
+                .hasMessageNotContaining("name: f0");
     }
 
     @Test
@@ -302,6 +389,15 @@ class ComplexMap implements MapFunction<Integer, Integer> {
     @Override
     public Integer map(Integer value) throws Exception {
         return map4.map(value);
+    }
+}
+
+class FailingCustomSerialization implements Serializable {
+
+    private void writeObject(ObjectOutputStream out) throws IOException {
+        final IOException failure = new IOException("serialization failed");
+        failure.initCause(new IOException("nested failure", failure));
+        throw failure;
     }
 }
 
