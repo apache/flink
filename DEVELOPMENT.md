@@ -201,10 +201,24 @@ the Project SDK.
 
 When switching back to newer Flink versions you may have to revert this change again.
 
-#### Compilation fails with `package sun.misc does not exist`
+#### Compilation fails with `exporting a package from system module ... is not allowed with --release`
 
-This happens if you are using JDK 11 and compile to Java 8 with the `--release` option. This option is currently incompatible with our build setup.
-Go to "Settings" → "Build, Execution, Deployment" → "Compiler" → "Java Compiler" and uncheck the "Use '--release' option for cross-compilation (Java 9 and later)".
+This happens because recent versions of IntelliJ IDEA enable the `--release` cross-compilation
+option by default, which is incompatible with Flink's `--add-exports` compiler flags on JDK 17
+and JDK 21 (JEP 247). Typical errors include:
+
+```text
+java: exporting a package from system module java.management is not allowed with --release
+java: exporting a package from system module java.rmi is not allowed with --release
+java: exporting a package from system module java.security.jgss is not allowed with --release
+```
+
+To fix this, either:
+
+1. Go to "Settings" → "Build, Execution, Deployment" → "Compiler" → "Java Compiler" and uncheck
+   "Use '--release' option for cross-compilation (Java 9 and later)".
+2. Or in "View" → "Tool Windows" → "Maven", activate the profiles matching your Project SDK
+   (for example, `java21` and `java21-target` for JDK 21) and reload the Maven project.
 
 #### Examples fail with a `NoClassDefFoundError` for Flink classes.
 
