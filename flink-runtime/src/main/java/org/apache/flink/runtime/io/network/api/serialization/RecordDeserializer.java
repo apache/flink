@@ -53,6 +53,16 @@ public interface RecordDeserializer<T extends IOReadableWritable> {
 
     DeserializationResult getNextRecord(T target) throws IOException;
 
+    /**
+     * Sets the buffer to read the next records from. The deserializer takes ownership of the buffer
+     * and recycles it once its records have been read. A rejected buffer stays with the caller.
+     *
+     * @throws IllegalStateException if the previous buffer has not been read yet, that is if no
+     *     result of {@link #getNextRecord} since it was set returned true for {@link
+     *     DeserializationResult#isBufferConsumed()}
+     * @throws IllegalArgumentException if the buffer has been read from, that is if its reader
+     *     index is not 0
+     */
     void setNextBuffer(Buffer buffer) throws IOException;
 
     void clear();

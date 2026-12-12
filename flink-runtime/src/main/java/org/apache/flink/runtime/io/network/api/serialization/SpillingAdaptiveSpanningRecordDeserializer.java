@@ -30,6 +30,8 @@ import java.io.IOException;
 import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.INTERMEDIATE_RECORD_FROM_BUFFER;
 import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.LAST_RECORD_FROM_BUFFER;
 import static org.apache.flink.runtime.io.network.api.serialization.RecordDeserializer.DeserializationResult.PARTIAL_RECORD;
+import static org.apache.flink.util.Preconditions.checkArgument;
+import static org.apache.flink.util.Preconditions.checkState;
 
 /**
  * @param <T> The type of the record to be deserialized.
@@ -65,6 +67,8 @@ public class SpillingAdaptiveSpanningRecordDeserializer<T extends IOReadableWrit
 
     @Override
     public void setNextBuffer(Buffer buffer) throws IOException {
+        checkState(currentBuffer == null, "Records of the previous buffer have not been read yet.");
+        checkArgument(buffer.getReaderIndex() == 0, "Reader index of the buffer must be 0.");
         currentBuffer = buffer;
 
         int offset = buffer.getMemorySegmentOffset();
@@ -141,8 +145,10 @@ public class SpillingAdaptiveSpanningRecordDeserializer<T extends IOReadableWrit
 
     @Override
     public void clear() {
-        if (currentBuffer != null && !currentBuffer.isRecycled()) {
-            currentBuffer.recycleBuffer();
+        if (currentBuffer != null) {
+            if (!currentBuffer.isRecycled()) {
+                currentBuffer.recycleBuffer();
+            }
             currentBuffer = null;
         }
         nonSpanningWrapper.clear();
