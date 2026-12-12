@@ -35,8 +35,10 @@ public class JoinBatchSemanticTests extends BatchSemanticTestBase {
                 JoinSemanticTestPrograms.JOIN_REORDER_RIGHT_JOIN_ON_LEFT_JOIN_OF_CROSS_JOIN,
                 JoinSemanticTestPrograms.JOIN_REORDER_LEFT_JOIN_ON_TRUE_WITH_CROSS_JOIN,
                 JoinSemanticTestPrograms.DISTINCT_ON_CROSS_JOIN_WITH_IS_NULL_FILTER,
+                JoinSemanticTestPrograms.DISTINCT_ON_CROSS_JOIN_WITH_EMPTY_LEFT_INPUT,
                 JoinSemanticTestPrograms.GROUPED_COUNT_ON_CROSS_JOIN_WITH_EMPTY_INPUT,
                 JoinSemanticTestPrograms.GLOBAL_AGG_ON_CROSS_JOIN_WITH_EMPTY_INPUT,
+                JoinSemanticTestPrograms.GLOBAL_COUNTS_ON_CROSS_JOIN_WITH_EMPTY_INPUT,
                 JoinSemanticTestPrograms.GLOBAL_COUNT_ON_CROSS_JOIN_WITH_EMPTY_SINGLE_ROW_INPUT);
     }
 }

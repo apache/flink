@@ -483,6 +483,32 @@ public class JoinSemanticTestPrograms {
                                     + "WHERE b IS NULL")
                     .build();
 
+    public static final TableTestProgram DISTINCT_ON_CROSS_JOIN_WITH_EMPTY_LEFT_INPUT =
+            TableTestProgram.of(
+                            "distinct-on-cross-join-with-empty-left-input",
+                            "DISTINCT on right-side values returns no rows when the left input is empty")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("dl_left")
+                                    .addSchema("v INT")
+                                    .producedValues(Row.of(5), Row.of(5))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("dl_right")
+                                    .addSchema("v INT")
+                                    .producedValues(Row.of(1), Row.of(1), Row.of(2))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("dl_sink")
+                                    .addSchema("v INT")
+                                    .testMaterializedData()
+                                    .consumedValues(new String[0])
+                                    .build())
+                    .runSql(
+                            "INSERT INTO dl_sink "
+                                    + "SELECT DISTINCT r.v FROM (SELECT * FROM dl_left WHERE v > 99) l, "
+                                    + "dl_right r")
+                    .build();
+
     public static final TableTestProgram GROUPED_COUNT_ON_CROSS_JOIN_WITH_EMPTY_INPUT =
             TableTestProgram.of(
                             "grouped-count-on-cross-join-with-empty-input",
@@ -533,6 +559,32 @@ public class JoinSemanticTestPrograms {
                             "INSERT INTO ga_sink "
                                     + "SELECT COUNT(*), SUM(a.v), MIN(a.v) FROM ga_left a, "
                                     + "(SELECT * FROM ga_right WHERE v > 99) x")
+                    .build();
+
+    public static final TableTestProgram GLOBAL_COUNTS_ON_CROSS_JOIN_WITH_EMPTY_INPUT =
+            TableTestProgram.of(
+                            "global-counts-on-cross-join-with-empty-input",
+                            "COUNT(*) and COUNT(nullable column) both return zero for an empty cross join")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("cnt_left")
+                                    .addSchema("a INT")
+                                    .producedValues(Row.of(1), Row.of((Integer) null), Row.of(1))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("cnt_right")
+                                    .addSchema("v INT")
+                                    .producedValues(Row.of(5), Row.of(5))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("cnt_sink")
+                                    .addSchema("cnt BIGINT", "cnt_a BIGINT")
+                                    .testMaterializedData()
+                                    .consumedValues("+I[0, 0]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO cnt_sink "
+                                    + "SELECT COUNT(*), COUNT(a) FROM cnt_left, "
+                                    + "(SELECT * FROM cnt_right WHERE v > 99) r")
                     .build();
 
     public static final TableTestProgram GLOBAL_COUNT_ON_CROSS_JOIN_WITH_EMPTY_SINGLE_ROW_INPUT =
