@@ -33,6 +33,7 @@ import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.ReadOnlyBufferException;
+import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -1608,6 +1609,17 @@ public final class MemorySegment {
      * @return true if equal, false otherwise
      */
     public boolean equalTo(MemorySegment seg2, int offset1, int offset2, int length) {
+        if (length > 0 && !isOffHeap() && !seg2.isOffHeap() && !isFreed() && !seg2.isFreed()) {
+            // heap segments start at index 0 of their array
+            return Arrays.equals(
+                    heapMemory,
+                    offset1,
+                    offset1 + length,
+                    seg2.getArray(),
+                    offset2,
+                    offset2 + length);
+        }
+
         int i = 0;
 
         // we assume unaligned accesses are supported.
