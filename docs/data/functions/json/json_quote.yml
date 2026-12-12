@@ -30,14 +30,13 @@ arguments:
     description: The string to quote.
 
 returns:
-  description: The string in double quotes. A double quote, a backslash, a slash and the control characters backspace, form feed, newline, carriage return and tab are escaped, such as `\"` and `\n`. Every non-ASCII character is escaped as `\uXXXX`.
+  description: The string in double quotes. A double quote, a backslash, a slash and the control characters backspace, form feed, newline, carriage return and tab are escaped, such as `\"` and `\n`. Every non-ASCII character is escaped as `\uXXXX`; a character above U+FFFF becomes the two escapes of its UTF-16 surrogate pair, such as `\ud83d\ude00`.
   nulls: Returns NULL if `string` is NULL.
   type: "`STRING`, NOT NULL if `string` is NOT NULL."
 
 notes:
   - Other control characters, such as `CHR(1)`, aren't escaped, so the result isn't valid JSON.
-  - A character above U+FFFF, such as an emoji, is escaped wrongly, and `JSON_UNQUOTE` doesn't give it back. The result still passes `IS JSON`.
-  - "`JSON_STRING` quotes a string as JSON without these two problems."
+  - "`JSON_STRING` quotes a string as JSON without this problem."
 
 see_also:
   - {name: JSON_STRING, ref: json/json-string}
@@ -70,13 +69,13 @@ examples:
       | 233 | "\u00e9"           |
 
   - title: Characters above U+FFFF
-    description: An emoji is escaped wrongly and doesn't come back from `JSON_UNQUOTE`.
+    description: An emoji is escaped as a surrogate pair, and `JSON_UNQUOTE` gives it back.
     sql: |
       SELECT s,
         JSON_QUOTE(s) AS `JSON_QUOTE(s)`,
         JSON_UNQUOTE(JSON_QUOTE(s)) = s AS `JSON_UNQUOTE(JSON_QUOTE(s)) = s`
       FROM (VALUES ('😀')) AS t(s);
     result: |
-      | s  | JSON_QUOTE(s)   | JSON_UNQUOTE(JSON_QUOTE(s)) = s |
-      |----|-----------------|---------------------------------|
-      | 😀 | "\u1f600\ude00" | FALSE                           |
+      | s  | JSON_QUOTE(s)  | JSON_UNQUOTE(JSON_QUOTE(s)) = s |
+      |----|----------------|---------------------------------|
+      | 😀 | "\ud83d\ude00" | TRUE                            |
