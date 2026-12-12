@@ -100,8 +100,8 @@ public class TwoStageOptimizedWindowAggregateRule extends RelOptRule {
             return false;
         }
 
-        // all aggregate function should support merge() method
-        if (!AggregateUtil.doAllSupportPartialMerge(windowAgg.aggInfoList().aggInfos())) {
+        // All aggregates must support merging local window accumulators for this input.
+        if (!AggregateUtil.doAllSupportPartialMerge(windowAgg.aggInfoList())) {
             return false;
         }
 
