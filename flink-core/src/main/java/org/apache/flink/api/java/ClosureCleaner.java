@@ -298,8 +298,9 @@ public class ClosureCleaner {
 
     private static String getNonSerializableClassName(
             Throwable serializationException, Class<?> fallbackClass) {
+        final Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         Throwable current = serializationException;
-        while (current != null) {
+        while (current != null && visited.add(current)) {
             if (current instanceof NotSerializableException) {
                 final String message = current.getMessage();
                 if (message != null && !message.isEmpty()) {

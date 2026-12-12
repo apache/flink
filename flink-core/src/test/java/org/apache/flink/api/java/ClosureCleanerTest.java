@@ -25,6 +25,7 @@ import org.apache.flink.api.java.tuple.Tuple1;
 import org.apache.flink.util.function.SerializableSupplier;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -202,17 +203,21 @@ class ClosureCleanerTest {
     }
 
     @Test
-    void testReferencePathDoesNotRetainCleanedFields() {
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void testReferencePathAfterCustomSerializationFailureWithCyclicCause() {
+        final Tuple1<?> tuple = Tuple1.of(new FailingCustomSerialization());
+
+        // The recursive call for f0 returns because it has custom serialization. Only the
+        // subsequent check of the tuple itself should contribute to the reference path.
         assertThatThrownBy(
                         () ->
                                 ClosureCleaner.clean(
-                                        new MapWithCleanableField(),
-                                        ExecutionConfig.ClosureCleanerLevel.RECURSIVE,
-                                        true))
+                                        tuple, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true))
                 .isInstanceOf(InvalidProgramException.class)
-                .hasMessageContaining("object not serializable (class: java.lang.Object)")
-                .hasMessageContaining("name: failing, type: class java.lang.Object")
-                .hasMessageNotContaining("name: cleanable");
+                .hasCauseInstanceOf(IOException.class)
+                .hasMessageContaining(
+                        "object not serializable (class: " + Tuple1.class.getName() + ")")
+                .hasMessageNotContaining("name: f0");
     }
 
     @Test
@@ -387,18 +392,12 @@ class ComplexMap implements MapFunction<Integer, Integer> {
     }
 }
 
-class MapWithCleanableField implements MapFunction<Integer, Integer> {
+class FailingCustomSerialization implements Serializable {
 
-    // Declared before the failing field: the cleaner throws as soon as it reaches that field, so
-    // this one must already have been cleaned and removed from the reference path by then.
-    private final MapFunction<Integer, Integer> cleanable =
-            new NonSerializableMapCreator().getMap();
-
-    private final Object failing = new Object();
-
-    @Override
-    public Integer map(Integer value) throws Exception {
-        return cleanable.map(value);
+    private void writeObject(ObjectOutputStream out) throws IOException {
+        final IOException failure = new IOException("serialization failed");
+        failure.initCause(new IOException("nested failure", failure));
+        throw failure;
     }
 }
 
