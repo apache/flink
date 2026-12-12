@@ -71,6 +71,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -135,6 +136,63 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                         })
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("One or more fetchers have encountered exception");
+    }
+
+    @Test
+    void testExceptionInSplitReaderBetweenErrorCheckAndPoll() throws Exception {
+        final CompletableFuture<Void> failFetch = new CompletableFuture<>();
+        final AfterErrorCheckSplitFetcherManager<int[], MockSourceSplit> fetcherManager =
+                new AfterErrorCheckSplitFetcherManager<>(
+                        () ->
+                                new SplitReader<int[], MockSourceSplit>() {
+                                    @Override
+                                    public RecordsWithSplitIds<int[]> fetch() {
+                                        failFetch.join();
+                                        throw new RuntimeException("Testing Exception");
+                                    }
+
+                                    @Override
+                                    public void handleSplitsChanges(
+                                            SplitsChange<MockSourceSplit> splitsChanges) {}
+
+                                    @Override
+                                    public void wakeUp() {}
+
+                                    @Override
+                                    public void close() {}
+                                },
+                        getConfig());
+
+        try (MockSourceReader reader =
+                new MockSourceReader(fetcherManager, getConfig(), new TestingReaderContext())) {
+            ValidatingSourceOutput output = new ValidatingSourceOutput();
+            reader.addSplits(
+                    Collections.singletonList(
+                            getSplit(0, NUM_RECORDS_PER_SPLIT, Boundedness.CONTINUOUS_UNBOUNDED)));
+            assertThat(reader.pollNext(output)).isEqualTo(InputStatus.NOTHING_AVAILABLE);
+
+            fetcherManager.runAfterNextErrorCheck(
+                    () -> {
+                        failFetch.complete(null);
+                        try {
+                            CommonTestUtils.waitUtil(
+                                    () ->
+                                            fetcherManager.hasFetcherError()
+                                                    && fetcherManager
+                                                            .getQueue()
+                                                            .getAvailabilityFuture()
+                                                            .isDone(),
+                                    Duration.ofSeconds(30),
+                                    "The fetcher failure was not recorded and notified.");
+                        } catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
+                    });
+
+            assertThatThrownBy(() -> reader.pollNext(output))
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessage("One or more fetchers have encountered exception");
+        }
     }
 
     @Test
@@ -665,6 +723,39 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                 } catch (InterruptedException e) {
                     e.printStackTrace();
                 }
+            }
+        }
+    }
+
+    private static class AfterErrorCheckSplitFetcherManager<E, SplitT extends SourceSplit>
+            extends SingleThreadFetcherManager<E, SplitT> {
+
+        private final AtomicReference<Runnable> afterNextErrorCheck = new AtomicReference<>();
+
+        AfterErrorCheckSplitFetcherManager(
+                Supplier<SplitReader<E, SplitT>> splitReaderSupplier, Configuration configuration) {
+            super(splitReaderSupplier, configuration);
+        }
+
+        void runAfterNextErrorCheck(Runnable action) {
+            afterNextErrorCheck.set(action);
+        }
+
+        boolean hasFetcherError() {
+            try {
+                super.checkErrors();
+                return false;
+            } catch (RuntimeException e) {
+                return true;
+            }
+        }
+
+        @Override
+        public void checkErrors() {
+            super.checkErrors();
+            final Runnable action = afterNextErrorCheck.getAndSet(null);
+            if (action != null) {
+                action.run();
             }
         }
     }
