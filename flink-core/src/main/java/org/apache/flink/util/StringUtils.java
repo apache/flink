@@ -339,4 +339,8 @@ public final class StringUtils {
 
     /** Prevent instantiation of this utility class. */
     private StringUtils() {}
+
+    public static String safeTrim(String value) {
+        return value == null ? null : value.trim();
+    }
 }
