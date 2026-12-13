@@ -274,7 +274,7 @@ class HybridSourceReaderTest {
         reader.start();
         assertThat(currentReader(reader)).isNull();
 
-        assertAndClearSourceReaderFinishedEvent(readerContext, -1);
+        assertAndClearSourceReaderRestoredEvent(readerContext, 0);
         reader.handleSourceEvents(new SwitchSourceEvent(0, source, false));
         assertThat(currentReader(reader)).isNotNull();
         assertThat(reader.snapshotState(1)).contains(hybridSplit);
@@ -319,7 +319,7 @@ class HybridSourceReaderTest {
         HybridSourceReader<Integer> recoveredReader = new HybridSourceReader<>(readerContext);
         recoveredReader.addSplits(snapshot);
         recoveredReader.start();
-        assertAndClearSourceReaderFinishedEvent(readerContext, -1);
+        assertAndClearSourceReaderRestoredEvent(readerContext, 0);
 
         recoveredReader.handleSourceEvents(new SwitchSourceEvent(0, spySource, false));
 
@@ -396,6 +396,14 @@ class HybridSourceReaderTest {
             TestingReaderContext context, int sourceIndex) {
         assertThat(context.getSentEvents()).hasSize(1);
         assertThat(((SourceReaderFinishedEvent) context.getSentEvents().get(0)).sourceIndex())
+                .isEqualTo(sourceIndex);
+        context.clearSentEvents();
+    }
+
+    private static void assertAndClearSourceReaderRestoredEvent(
+            TestingReaderContext context, int sourceIndex) {
+        assertThat(context.getSentEvents()).hasSize(1);
+        assertThat(((SourceReaderRestoredEvent) context.getSentEvents().get(0)).sourceIndex())
                 .isEqualTo(sourceIndex);
         context.clearSentEvents();
     }

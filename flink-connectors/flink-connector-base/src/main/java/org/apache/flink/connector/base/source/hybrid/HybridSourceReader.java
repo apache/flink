@@ -69,12 +69,17 @@ public class HybridSourceReader<T> implements SourceReader<T, HybridSourceSplit>
     @Override
     public void start() {
         // underlying reader starts on demand with split assignment
-        int initialSourceIndex = currentSourceIndex;
         if (!restoredSplits.isEmpty()) {
-            initialSourceIndex = restoredSplits.get(0).sourceIndex() - 1;
+            int restoredSourceIndex = Integer.MAX_VALUE;
+            for (HybridSourceSplit split : restoredSplits) {
+                restoredSourceIndex = Math.min(restoredSourceIndex, split.sourceIndex());
+            }
+            readerContext.sendSourceEventToCoordinator(
+                    new SourceReaderRestoredEvent(restoredSourceIndex));
+            return;
         }
         readerContext.sendSourceEventToCoordinator(
-                new SourceReaderFinishedEvent(initialSourceIndex));
+                new SourceReaderFinishedEvent(currentSourceIndex));
     }
 
     @Override
