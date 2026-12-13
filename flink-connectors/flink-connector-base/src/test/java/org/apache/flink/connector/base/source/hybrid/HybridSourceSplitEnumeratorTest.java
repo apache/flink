@@ -20,6 +20,7 @@ package org.apache.flink.connector.base.source.hybrid;
 
 import org.apache.flink.api.connector.source.Boundedness;
 import org.apache.flink.api.connector.source.ReaderInfo;
+import org.apache.flink.api.connector.source.SourceEvent;
 import org.apache.flink.api.connector.source.SplitEnumerator;
 import org.apache.flink.api.connector.source.SplitEnumeratorContext;
 import org.apache.flink.api.connector.source.SplitsAssignment;
@@ -36,6 +37,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,9 +54,34 @@ class HybridSourceSplitEnumeratorTest {
     private HybridSourceSplitEnumerator enumerator;
     private HybridSourceSplit splitFromSource0;
     private HybridSourceSplit splitFromSource1;
+    private final List<String> sentToReaders = new ArrayList<>();
 
     private void setupEnumeratorAndTriggerSourceSwitch() {
-        context = new MockSplitEnumeratorContext<>(2);
+        context =
+                new MockSplitEnumeratorContext<HybridSourceSplit>(2) {
+                    @Override
+                    public void sendEventToSourceReader(int subtaskId, SourceEvent event) {
+                        super.sendEventToSourceReader(subtaskId, event);
+                        sentToReaders.add("source " + ((SwitchSourceEvent) event).sourceIndex());
+                    }
+
+                    @Override
+                    public void assignSplits(SplitsAssignment<HybridSourceSplit> assignment) {
+                        super.assignSplits(assignment);
+                        sentToReaders.add("splits");
+                    }
+
+                    @Override
+                    public void signalNoMoreSplits(int subtask) {
+                        super.signalNoMoreSplits(subtask);
+                        sentToReaders.add("no more splits");
+                    }
+
+                    @Override
+                    public void signalIntermediateNoMoreSplits(int subtask) {
+                        sentToReaders.add("no more splits");
+                    }
+                };
         source = HybridSource.builder(MOCK_SOURCE).addSource(MOCK_SOURCE).build();
 
         enumerator = (HybridSourceSplitEnumerator) source.createEnumerator(context);
@@ -209,6 +236,76 @@ class HybridSourceSplitEnumeratorTest {
         enumerator.addSplitsBack(Collections.singletonList(splitFromSource0), SUBTASK0);
         assertThatThrownBy(() -> enumerator.handleSplitRequest(SUBTASK0, "fakehostname"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testRegisteredReadersExcludeReadersReplayingAnEarlierSource() {
+        setupEnumeratorAndTriggerSourceSwitch();
+        SplitEnumeratorContext<MockSourceSplit> currentContext =
+                Whitebox.getInternalState(getCurrentEnumerator(enumerator), "context");
+        assertThat(currentContext.registeredReaders()).containsOnlyKeys(SUBTASK0, SUBTASK1);
+
+        restartReaderOnPreviousSource(SUBTASK0);
+        assertThat(currentContext.registeredReaders()).containsOnlyKeys(SUBTASK1);
+        restartReaderOnPreviousSource(SUBTASK1);
+        assertThat(currentContext.registeredReaders()).isEmpty();
+    }
+
+    @Test
+    void testRegisteredReadersExcludeARestartedReaderBeforeItIsSwitched() {
+        setupEnumeratorAndTriggerSourceSwitch();
+        SplitEnumeratorContext<MockSourceSplit> currentContext =
+                Whitebox.getInternalState(getCurrentEnumerator(enumerator), "context");
+
+        context.unregisterReader(SUBTASK1);
+        context.unregisterReader(SUBTASK0);
+        registerReader(context, enumerator, SUBTASK0);
+        assertThat(currentContext.registeredReaders()).isEmpty();
+    }
+
+    @Test
+    void testReaderReplayingAnEarlierSourceIsSignalledItsEnd() {
+        setupEnumeratorAndTriggerSourceSwitch();
+        sentToReaders.clear();
+
+        enumerator.addSplitsBack(Collections.singletonList(splitFromSource0), SUBTASK0);
+        restartReaderOnPreviousSource(SUBTASK0);
+        assertThat(sentToReaders).containsExactly("source 0", "splits", "no more splits");
+
+        sentToReaders.clear();
+        restartReaderOnPreviousSource(SUBTASK1);
+        assertThat(sentToReaders).containsExactly("source 0", "no more splits");
+
+        sentToReaders.clear();
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(0));
+        assertThat(sentToReaders).contains("source 1").doesNotContain("no more splits");
+    }
+
+    @Test
+    void testSplitRequestOfReaderReplayingAnEarlierSourceIsIgnored() {
+        setupEnumeratorAndTriggerSourceSwitch();
+        UnderlyingEnumeratorWrapper underlyingEnumeratorWrapper =
+                new UnderlyingEnumeratorWrapper(getCurrentEnumerator(enumerator));
+        Whitebox.setInternalState(enumerator, "currentEnumerator", underlyingEnumeratorWrapper);
+
+        restartReaderOnPreviousSource(SUBTASK0);
+        enumerator.handleSplitRequest(SUBTASK0, "fakehostname");
+        assertThat(underlyingEnumeratorWrapper.handleSplitRequests).isEmpty();
+
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(0));
+        enumerator.handleSplitRequest(SUBTASK0, "fakehostname");
+        assertThat(underlyingEnumeratorWrapper.handleSplitRequests).containsExactly(SUBTASK0);
+    }
+
+    private void restartReaderOnPreviousSource(int subtask) {
+        context.unregisterReader(subtask);
+        registerReader(context, enumerator, subtask);
+        enumerator.handleSourceEvent(subtask, new SourceReaderFinishedEvent(-1));
+        assertThat(
+                        Whitebox.<Map<Integer, Integer>>getInternalState(
+                                        enumerator, "readerSourceIndex")
+                                .get(subtask))
+                .isEqualTo(0);
     }
 
     @Test
