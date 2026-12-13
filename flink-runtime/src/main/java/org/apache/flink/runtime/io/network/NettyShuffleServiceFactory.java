@@ -188,7 +188,9 @@ public class NettyShuffleServiceFactory
 
         // we create a separated IO executor pool here for batch shuffle instead of reusing the
         // TaskManager IO executor pool directly to avoid the potential side effects of execution
-        // contention, for example, too long IO or waiting time leading to starvation or timeout
+        // contention, for example, too long IO or waiting time leading to starvation or timeout.
+        // Its threads are created when a task first reads a partition, so they are given Flink's
+        // class loader instead of inheriting that task's user code class loader for good.
         ScheduledExecutorService batchShuffleReadIOExecutor =
                 Executors.newScheduledThreadPool(
                         Math.max(
@@ -196,7 +198,11 @@ public class NettyShuffleServiceFactory
                                 Math.min(
                                         batchShuffleReadBufferPool.getMaxConcurrentRequests(),
                                         Math.max(numberOfSlots, tmpDirPaths.length))),
-                        new ExecutorThreadFactory("blocking-shuffle-io"));
+                        new ExecutorThreadFactory.Builder()
+                                .setPoolName("blocking-shuffle-io")
+                                .setContextClassLoader(
+                                        NettyShuffleServiceFactory.class.getClassLoader())
+                                .build());
 
         registerShuffleMetrics(metricGroup, networkBufferPool);
 
