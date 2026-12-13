@@ -310,9 +310,7 @@ public class AdaptiveGraphManager
                         hasHybridResultPartition,
                         hashes,
                         legacyHashes,
-                        defaultSlotSharingGroup,
-                        // not applied incrementally, see AdaptiveExecutionHandlerFactory
-                        Collections.emptyMap());
+                        defaultSlotSharingGroup);
 
         createOperatorChainInfos(streamNodes, jobVertexBuildContext);
 
