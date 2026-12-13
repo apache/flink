@@ -18,8 +18,12 @@
 
 package org.apache.flink.table.runtime.operators.join;
 
+import org.apache.flink.api.common.operators.MailboxExecutor;
 import org.apache.flink.streaming.api.functions.async.AsyncRetryStrategy;
+import org.apache.flink.streaming.runtime.tasks.StreamTaskActionExecutor;
 import org.apache.flink.streaming.runtime.tasks.TestProcessingTimeService;
+import org.apache.flink.streaming.runtime.tasks.mailbox.MailboxExecutorImpl;
+import org.apache.flink.streaming.runtime.tasks.mailbox.TaskMailboxImpl;
 import org.apache.flink.streaming.util.MockStreamingRuntimeContext;
 import org.apache.flink.streaming.util.retryable.AsyncRetryStrategies;
 import org.apache.flink.streaming.util.retryable.RetryPredicates;
@@ -36,19 +40,18 @@ import org.apache.flink.table.types.logical.LogicalType;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
+import java.util.concurrent.ScheduledFuture;
 
 import static java.util.concurrent.TimeUnit.MINUTES;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -57,6 +60,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Harness tests for {@link RetryableAsyncLookupFunctionDelegator}. */
 class RetryableAsyncLookupFunctionDelegatorTest {
+
+    private static final long BACKOFF_MILLIS = MINUTES.toMillis(1);
 
     private final AsyncLookupFunction userLookupFunc = new TestingAsyncLookupFunction();
 
@@ -83,7 +88,10 @@ class RetryableAsyncLookupFunctionDelegatorTest {
             ResultRetryStrategy retryStrategy) {
         RetryableAsyncLookupFunctionDelegator delegator =
                 new RetryableAsyncLookupFunctionDelegator(userLookupFunc, retryStrategy);
-        LookupRetryTestUtils.setProcessingTimeService(delegator, new TestProcessingTimeService());
+        if (retryStrategy != ResultRetryStrategy.NO_RETRY_STRATEGY) {
+            LookupRetryTestUtils.setProcessingTimeService(
+                    delegator, new TestProcessingTimeService());
+        }
         return delegator;
     }
 
@@ -144,116 +152,130 @@ class RetryableAsyncLookupFunctionDelegatorTest {
     @Test
     void testRetryBackoffDoesNotBlockLookupCompletionExecutor() throws Exception {
         try (LookupTestContext test = new LookupTestContext()) {
-            long backoff = MINUTES.toMillis(1);
-            RowData key = GenericRowData.of(1);
-            AtomicInteger submissions = new AtomicInteger();
-            CompletableFuture<Collection<RowData>> firstAttempt = test.newLookupFuture();
-            RetryableAsyncLookupFunctionDelegator delegator =
-                    test.open(
-                            backoff,
-                            ignored ->
-                                    submissions.getAndIncrement() == 0
-                                            ? firstAttempt
-                                            : CompletableFuture.completedFuture(data.get(key)));
-            CompletableFuture<Collection<RowData>> result = delegator.asyncLookup(key);
-
-            firstAttempt.complete(Collections.emptyList());
-            test.awaitCompletionExecutor();
-            assertThat(submissions).hasValue(1);
-            assertThat(result).isNotDone();
-
-            test.processingTimeService.advance(backoff);
-            assertThat(result.get(10, SECONDS)).isEqualTo(data.get(key));
+            final CompletableFuture<Collection<RowData>> result = test.lookup(1);
+            for (int i = 0; i < 2; i++) {
+                test.completeMiss(i);
+                assertThat(result).isNotDone();
+                assertThat(test.timers.getActiveTimerTimestamps())
+                        .containsExactly((i + 1) * BACKOFF_MILLIS);
+                test.timers.advance(BACKOFF_MILLIS);
+            }
+            test.completeMiss(2);
+            assertThat(result).isCompletedWithValue(Collections.emptyList());
+            assertThat(test.timers.getNumActiveTimers()).isZero();
         }
     }
 
     @Test
-    void testRetryDoesNotOverlapNextLookupSubmission() throws Exception {
+    void testCloseCancelsAllPendingRetryTimers() throws Exception {
         try (LookupTestContext test = new LookupTestContext()) {
-            RowData firstKey = GenericRowData.of(1);
-            RowData secondKey = GenericRowData.of(3);
-            CompletableFuture<Collection<RowData>> firstAttempt = test.newLookupFuture();
-            CompletableFuture<Collection<RowData>> secondAttempt = new CompletableFuture<>();
-            AtomicBoolean retryStarted = new AtomicBoolean();
-            RetryableAsyncLookupFunctionDelegator delegator =
-                    test.open(
-                            1,
-                            key -> {
-                                if (key.equals(secondKey)) {
-                                    // Process the miss while the next call is still submitting.
-                                    firstAttempt.complete(Collections.emptyList());
-                                    test.awaitCompletionExecutor();
-                                    assertThat(retryStarted)
-                                            .as("retry started during the next lookup submission")
-                                            .isFalse();
-                                    return secondAttempt;
-                                }
-                                if (!firstAttempt.isDone()) {
-                                    return firstAttempt;
-                                }
-                                retryStarted.set(true);
-                                return CompletableFuture.completedFuture(data.get(key));
-                            });
-            CompletableFuture<Collection<RowData>> firstResult = delegator.asyncLookup(firstKey);
-            CompletableFuture<Collection<RowData>> secondResult = delegator.asyncLookup(secondKey);
+            test.lookup(1);
+            test.lookup(2);
+            test.completeMiss(0);
+            test.completeMiss(1);
+            assertThat(test.timers.getNumActiveTimers()).isEqualTo(2);
 
-            test.processingTimeService.advance(1);
-            assertThat(firstResult.get(10, SECONDS)).isEqualTo(data.get(firstKey));
+            test.closeDelegator();
+            assertThat(test.timers.getNumActiveTimers()).isZero();
+            test.timers.advance(BACKOFF_MILLIS);
+            assertThat(test.attempts).hasSize(2);
+        }
+    }
 
-            secondAttempt.complete(data.get(secondKey));
-            assertThat(secondResult.get(10, SECONDS)).isEqualTo(data.get(secondKey));
+    @Test
+    void testCloseIgnoresRetryAlreadyQueuedInMailbox() throws Exception {
+        final MailboxExecutor mailbox =
+                new MailboxExecutorImpl(
+                        new TaskMailboxImpl(), 0, StreamTaskActionExecutor.IMMEDIATE);
+        final TestProcessingTimeService timers =
+                new TestProcessingTimeService() {
+                    @Override
+                    public ScheduledFuture<?> registerTimer(
+                            long timestamp, ProcessingTimeCallback callback) {
+                        return super.registerTimer(
+                                timestamp,
+                                time ->
+                                        mailbox.execute(
+                                                () -> callback.onProcessingTime(time),
+                                                "lookup retry"));
+                    }
+                };
+        try (LookupTestContext test = new LookupTestContext(timers)) {
+            test.lookup(1);
+            test.completeMiss(0);
+            timers.advance(BACKOFF_MILLIS);
+
+            test.closeDelegator();
+            assertThat(mailbox.tryYield()).isTrue();
+            assertThat(test.attempts).hasSize(1);
+        }
+    }
+
+    @Test
+    void testMissAfterCloseDoesNotScheduleRetry() throws Exception {
+        try (LookupTestContext test = new LookupTestContext()) {
+            test.lookup(1);
+            test.closeDelegator();
+
+            test.completeMiss(0);
+            assertThat(test.timers.getNumActiveTimers()).isZero();
+            test.timers.advance(BACKOFF_MILLIS);
+            assertThat(test.attempts).hasSize(1);
         }
     }
 
     private static final class LookupTestContext implements AutoCloseable {
         private final ExecutorService completionExecutor = Executors.newSingleThreadExecutor();
-        private final TestProcessingTimeService processingTimeService =
-                new TestProcessingTimeService();
+        private final TestProcessingTimeService timers;
+        private final List<CompletableFuture<Collection<RowData>>> attempts = new ArrayList<>();
         private RetryableAsyncLookupFunctionDelegator delegator;
 
-        CompletableFuture<Collection<RowData>> newLookupFuture() {
-            return new CompletableFuture<>() {
-                @Override
-                public Executor defaultExecutor() {
-                    return completionExecutor;
-                }
-            };
+        LookupTestContext() throws Exception {
+            this(new TestProcessingTimeService());
         }
 
-        void awaitCompletionExecutor() {
-            try {
-                completionExecutor.submit(() -> {}).get(10, SECONDS);
-            } catch (Exception e) {
-                throw new AssertionError("The lookup completion executor did not make progress", e);
-            }
-        }
-
-        RetryableAsyncLookupFunctionDelegator open(
-                long backoff, Function<RowData, CompletableFuture<Collection<RowData>>> lookup)
-                throws Exception {
-            AsyncLookupFunction lookupFunction =
+        LookupTestContext(TestProcessingTimeService timers) throws Exception {
+            this.timers = timers;
+            timers.setCurrentTime(0);
+            final AsyncLookupFunction lookup =
                     new AsyncLookupFunction() {
                         @Override
                         public CompletableFuture<Collection<RowData>> asyncLookup(RowData keyRow) {
-                            return lookup.apply(keyRow);
+                            final CompletableFuture<Collection<RowData>> attempt =
+                                    LookupRetryTestUtils.newLookupFuture(completionExecutor);
+                            attempts.add(attempt);
+                            return attempt;
                         }
                     };
             delegator =
                     new RetryableAsyncLookupFunctionDelegator(
-                            lookupFunction,
+                            lookup,
                             ResultRetryStrategy.fixedDelayRetry(
-                                    1, backoff, RetryPredicates.EMPTY_RESULT_PREDICATE));
-            processingTimeService.setCurrentTime(0);
-            LookupRetryTestUtils.setProcessingTimeService(delegator, processingTimeService);
+                                    2, BACKOFF_MILLIS, RetryPredicates.EMPTY_RESULT_PREDICATE));
+            LookupRetryTestUtils.setProcessingTimeService(delegator, timers);
             delegator.open(new FunctionContext(null));
-            return delegator;
+        }
+
+        CompletableFuture<Collection<RowData>> lookup(int key) {
+            return delegator.asyncLookup(GenericRowData.of(key));
+        }
+
+        void completeMiss(int attempt) throws Exception {
+            assertThat(attempts.get(attempt).complete(Collections.emptyList())).isTrue();
+            // The single worker must finish the miss callback before the backoff elapses.
+            completionExecutor.submit(() -> {}).get(10, SECONDS);
+        }
+
+        void closeDelegator() throws Exception {
+            delegator.close();
+            delegator = null;
         }
 
         @Override
         public void close() throws Exception {
             try {
                 if (delegator != null) {
-                    delegator.close();
+                    closeDelegator();
                 }
             } finally {
                 completionExecutor.shutdownNow();

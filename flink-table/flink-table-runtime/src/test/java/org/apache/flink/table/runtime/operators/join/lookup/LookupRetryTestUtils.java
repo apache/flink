@@ -19,11 +19,26 @@
 package org.apache.flink.table.runtime.operators.join.lookup;
 
 import org.apache.flink.streaming.runtime.tasks.ProcessingTimeService;
+import org.apache.flink.table.data.RowData;
 
-/** Test access to the lookup retry timer. */
+import java.util.Collection;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+
+/** Test utilities for controlling async lookup completions and retry timers. */
 public final class LookupRetryTestUtils {
 
     private LookupRetryTestUtils() {}
+
+    /** Runs the delegator's whenCompleteAsync callback on the executor controlled by the test. */
+    public static CompletableFuture<Collection<RowData>> newLookupFuture(Executor executor) {
+        return new CompletableFuture<>() {
+            @Override
+            public Executor defaultExecutor() {
+                return executor;
+            }
+        };
+    }
 
     public static void setProcessingTimeService(
             RetryableAsyncLookupFunctionDelegator delegator,
