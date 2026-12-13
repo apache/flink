@@ -179,6 +179,21 @@ public class FlinkUserCodeClassLoaders {
             this.inner = null;
         }
 
+        /**
+         * Registers a hook that runs once when this class loader is closed. If the class loader is
+         * already closed, the hook runs at once.
+         *
+         * @see FlinkUserCodeClassLoader#registerCloseHookIfAbsent(String, Runnable)
+         */
+        public void registerCloseHookIfAbsent(String name, Runnable hook) {
+            final FlinkUserCodeClassLoader inner = this.inner;
+            if (inner == null) {
+                FlinkUserCodeClassLoader.runCloseHook(name, hook);
+            } else {
+                inner.registerCloseHookIfAbsent(name, hook);
+            }
+        }
+
         private FlinkUserCodeClassLoader ensureInner() {
             if (inner == null) {
                 throw new IllegalStateException(
