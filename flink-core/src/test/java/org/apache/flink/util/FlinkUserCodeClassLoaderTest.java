@@ -21,6 +21,8 @@ package org.apache.flink.util;
 import org.junit.jupiter.api.Test;
 
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -45,6 +47,56 @@ class FlinkUserCodeClassLoaderTest {
                 .isSameAs(expectedException);
 
         assertThat(handledException.get()).isSameAs(expectedException);
+    }
+
+    @Test
+    void testCloseHooksRunOnceOnClose() throws Exception {
+        final List<String> calls = new ArrayList<>();
+        final FlinkUserCodeClassLoader classLoader = newClassLoader();
+        classLoader.registerCloseHookIfAbsent("a", () -> calls.add("a"));
+        classLoader.registerCloseHookIfAbsent("b", () -> calls.add("b"));
+        classLoader.registerCloseHookIfAbsent("a", () -> calls.add("a2"));
+        assertThat(calls).isEmpty();
+
+        classLoader.close();
+        assertThat(calls).containsExactly("a", "b");
+
+        classLoader.close();
+        assertThat(calls).containsExactly("a", "b");
+    }
+
+    @Test
+    void testCloseHookRegisteredAfterCloseRunsAtOnce() throws Exception {
+        final List<String> calls = new ArrayList<>();
+        final FlinkUserCodeClassLoader classLoader = newClassLoader();
+        classLoader.close();
+
+        classLoader.registerCloseHookIfAbsent("a", () -> calls.add("a"));
+        assertThat(calls).containsExactly("a");
+    }
+
+    @Test
+    void testFailingCloseHookDoesNotStopTheOthersOrTheClose() throws Exception {
+        final List<String> calls = new ArrayList<>();
+        final FlinkUserCodeClassLoader classLoader = newClassLoader();
+        classLoader.registerCloseHookIfAbsent(
+                "failing",
+                () -> {
+                    throw new RuntimeException("Expected exception");
+                });
+        classLoader.registerCloseHookIfAbsent("b", () -> calls.add("b"));
+
+        classLoader.close();
+
+        assertThat(calls).containsExactly("b");
+        classLoader.registerCloseHookIfAbsent("c", () -> calls.add("c"));
+        assertThat(calls).containsExactly("b", "c");
+    }
+
+    private static FlinkUserCodeClassLoader newClassLoader() {
+        return new ThrowingURLClassLoader(
+                FlinkUserCodeClassLoader.NOOP_EXCEPTION_HANDLER,
+                new RuntimeException("Not expected to load classes"));
     }
 
     private static class ThrowingURLClassLoader extends FlinkUserCodeClassLoader {
