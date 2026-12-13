@@ -34,11 +34,12 @@ from pyflink.table.table_pipeline import TablePipeline
 from pyflink.table.table_result import TableResult
 from pyflink.table.table_schema import TableSchema
 from pyflink.table.catalog import ResolvedSchema
-from pyflink.table.types import LocalZonedTimestampType, create_arrow_schema
+from pyflink.table.types import create_arrow_schema
 from pyflink.table.udf import UserDefinedScalarFunctionWrapper, \
     UserDefinedAggregateFunctionWrapper, UserDefinedTableFunctionWrapper, \
     UserDefinedAsyncScalarFunctionWrapper
-from pyflink.table.utils import tz_convert_from_internal, to_expression_jarray
+from pyflink.table.utils import has_local_zoned_timestamp, tz_convert_from_internal, \
+    to_expression_jarray
 from pyflink.table.window import OverWindow, GroupWindow
 
 from pyflink.util.api_stability_decorators import Deprecated, PublicEvolving
@@ -933,8 +934,8 @@ class Table(object):
         """
         Converts the table to a pandas DataFrame. It will collect the content of the table to
         the client side and so please make sure that the content of the table could fit in memory
-        before calling this method. Nested rows are supported, but nested TIMESTAMP_LTZ values
-        are not supported.
+        before calling this method. Nested rows are supported. TIMESTAMP_LTZ values, including those
+        inside arrays, maps and rows, use the session time zone.
 
         Example:
         ::
@@ -960,7 +961,7 @@ class Table(object):
             schema.get_field_names(), field_types, allow_nested=not has_rows,
             allow_nested_rows=True)
         timezone: Optional[tzinfo] = None
-        if any(isinstance(field_type, LocalZonedTimestampType) for field_type in field_types):
+        if any(has_local_zoned_timestamp(t) for t in field_types):
             import pytz
             j_timezone = self._j_table.getTableEnvironment().getConfig().getLocalTimeZone()
             timezone_id = j_timezone.getId()

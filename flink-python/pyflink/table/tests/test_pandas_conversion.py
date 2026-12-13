@@ -214,25 +214,30 @@ class PandasConversionITTests(PandasConversionTestBase):
                 value = self.t_env.sql_query(query).to_pandas().to_dict('records')[0]['value']
                 self.assertEqual(expected, self.to_python(value))
 
-    def test_to_pandas_still_rejects_nested_local_zoned_timestamps(self):
-        timestamp = 'TO_TIMESTAMP_LTZ(1712910900000, 3)'
-        for expression in [
-            'ARRAY[%s]' % timestamp,
-            'ROW(%s)' % timestamp,
-            "MAP['key', %s]" % timestamp,
-            "CAST(MAP[%s, 'value'] AS MAP<TIMESTAMP_LTZ(3) NOT NULL, STRING>)" % timestamp,
-            "CAST(ARRAY[ROW(MAP['key', %s])] AS "
-            "ARRAY<ROW<`m` MAP<STRING NOT NULL, TIMESTAMP_LTZ(3)>>>)" % timestamp,
-        ]:
-            with self.subTest(expression=expression):
-                query = ('SELECT %s AS ltz, %s AS payload FROM (VALUES (1)) AS t(x)'
-                         % (timestamp, expression))
-                with self.assertRaisesRegex((ValueError, TypeError),
-                                            'is not supported to be used as the'):
-                    self.t_env.sql_query(query).to_pandas()
-                # Empty results have nothing to convert, so they keep working.
-                result = self.t_env.sql_query(query + ' WHERE FALSE').to_pandas()
-                self.assertEqual(['ltz', 'payload'], result.columns.tolist())
+    def test_to_pandas_preserves_nested_local_zoned_timestamp_instants(self):
+        import pandas as pd
+
+        original_timezone = self.t_env.get_config().get_local_timezone()
+        self.addCleanup(self.t_env.get_config().set_local_timezone, original_timezone)
+        # No top-level LTZ column should be needed to resolve the session time zone.
+        query = """
+            SELECT ARRAY[ts] AS a, ROW(ts) AS r, MAP['key', ts] AS m,
+                CAST(MAP[ts, 'value'] AS MAP<TIMESTAMP_LTZ(3) NOT NULL, STRING>) AS k,
+                CAST(ARRAY[ROW(MAP['key', ts])] AS
+                    ARRAY<ROW<`m` MAP<STRING NOT NULL, TIMESTAMP_LTZ(3)>>>) AS nested
+            FROM (SELECT TO_TIMESTAMP_LTZ(1712910900000, 3) AS ts)
+        """
+        for zone in ['Asia/Shanghai', 'America/New_York']:
+            with self.subTest(timezone=zone):
+                self.t_env.get_config().set_local_timezone(zone)
+                result = self.t_env.sql_query(query).to_pandas()
+                assert_frame_equal(self.t_env.sql_query(query + ' WHERE FALSE').to_pandas(),
+                                   result.iloc[:0])
+                row = result.iloc[0]
+                for value in [row['a'][0], row['r']['EXPR$0'], row['m'][0][1],
+                              row['k'][0][0], row['nested'][0]['m'][0][1]]:
+                    self.assertEqual(zone, str(value.tz))
+                    self.assertEqual(pd.Timestamp(1712910900000, unit='ms', tz='UTC'), value)
 
     def test_empty_to_pandas_with_timestamps(self):
         original_timezone = self.t_env.get_config().get_local_timezone()
@@ -333,6 +338,27 @@ class PandasConversionITTests(PandasConversionTestBase):
                 finally:
                     results.close()
                 self.assertCountEqual(epochs, actual)
+
+    def test_from_pandas_preserves_nested_local_zoned_timestamp_instants(self):
+        import pandas as pd
+
+        epochs = [0, -1, 1730611800123, 1730615400123]
+        values = pd.to_datetime(epochs, unit='ms', utc=True).tz_convert('Asia/Shanghai')
+        pdf = pd.DataFrame({'a': [[t] for t in values], 'm': [{'k': t} for t in values]})
+        ltz = DataTypes.TIMESTAMP_LTZ(3)
+        schema = DataTypes.ROW([
+            DataTypes.FIELD('a', DataTypes.ARRAY(ltz)),
+            DataTypes.FIELD('m', DataTypes.MAP(DataTypes.STRING().not_null(), ltz))])
+        results = self.t_env.from_pandas(pdf, schema)._j_table.execute().collect()
+        actual = []
+        try:
+            while results.hasNext():
+                row = results.next()
+                actual.append((row.getField(0)[0].toEpochMilli(),
+                               row.getField(1).get('k').toEpochMilli()))
+        finally:
+            results.close()
+        self.assertCountEqual([(t, t) for t in epochs], actual)
 
     def test_to_pandas_for_retract_table(self):
         table = self.t_env.from_pandas(self.pdf, self.data_type)

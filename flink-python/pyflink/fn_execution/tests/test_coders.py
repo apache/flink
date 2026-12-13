@@ -93,12 +93,16 @@ class ArrowSchemaTests(unittest.TestCase):
         from pyflink.table import DataTypes
         from pyflink.table.types import create_arrow_schema
 
+        ltz = DataTypes.TIMESTAMP_LTZ(3)
+        for data_type in (DataTypes.ROW([DataTypes.FIELD("t", ltz)]), DataTypes.ARRAY(ltz)):
+            with self.subTest(data_type=data_type):
+                self.assertEqual(create_arrow_schema(["value"], [data_type]),
+                                 create_arrow_schema(["value"], [data_type], allow_nested=True))
+
         row = DataTypes.ROW([DataTypes.FIELD("v", DataTypes.BIGINT())])
         for data_type, error in (
-            (DataTypes.ROW([DataTypes.FIELD("t", DataTypes.TIMESTAMP_LTZ(3))]), TypeError),
             (DataTypes.ROW([DataTypes.FIELD("inner", row)]), TypeError),
             (DataTypes.ARRAY(row), ValueError),
-            (DataTypes.ARRAY(DataTypes.TIMESTAMP_LTZ(3)), ValueError),
         ):
             with self.subTest(data_type=data_type):
                 with self.assertRaises(error):
@@ -106,38 +110,30 @@ class ArrowSchemaTests(unittest.TestCase):
                 self.assertEqual(len(create_arrow_schema(["value"], [data_type],
                                                          allow_nested=True)), 1)
 
-    def test_pandas_collection_schema_allows_nested_rows_but_not_nested_ltz(self):
+    def test_pandas_collection_schema_allows_nested_rows_and_ltz(self):
         from pyflink.table import DataTypes
         from pyflink.table.types import create_arrow_schema
 
         row = DataTypes.ROW([DataTypes.FIELD("v", DataTypes.BIGINT())])
         ltz = DataTypes.TIMESTAMP_LTZ(3)
         key = DataTypes.STRING().not_null()
+        lookup = DataTypes.MAP(key, ltz)
         for data_type in (
             DataTypes.ARRAY(row),
             DataTypes.ROW([DataTypes.FIELD("inner", row)]),
             DataTypes.ARRAY(DataTypes.ROW([DataTypes.FIELD("inner", row)])),
+            DataTypes.ARRAY(DataTypes.ROW([DataTypes.FIELD("t", ltz)])),
+            lookup,
+            DataTypes.MAP(ltz.not_null(), DataTypes.STRING()),
+            DataTypes.MAP(key, lookup),
+            DataTypes.ROW([DataTypes.FIELD("m", lookup)]),
+            DataTypes.ARRAY(DataTypes.ROW([DataTypes.FIELD("m", lookup)])),
         ):
             with self.subTest(data_type=data_type):
-                self.assertEqual(len(create_arrow_schema(["value"], [data_type],
-                                                         allow_nested_rows=True)), 1)
-
-        # Pandas conversion only converts top level zoned timestamps to the session time zone.
-        lookup = DataTypes.MAP(key, ltz)
-        for data_type, error in (
-            (DataTypes.ARRAY(DataTypes.ROW([DataTypes.FIELD("t", ltz)])), TypeError),
-            (lookup, ValueError),
-            (DataTypes.MAP(ltz.not_null(), DataTypes.STRING()), ValueError),
-            (DataTypes.MAP(key, DataTypes.MAP(key, ltz)), ValueError),
-            (DataTypes.ROW([DataTypes.FIELD("m", lookup)]), ValueError),
-            (DataTypes.ARRAY(DataTypes.ROW([DataTypes.FIELD("m", lookup)])), ValueError),
-        ):
-            with self.subTest(data_type=data_type):
-                with self.assertRaises(error):
-                    create_arrow_schema(["value"], [data_type], allow_nested_rows=True)
-                # Empty results are converted without values, so they allow every nested type.
-                self.assertEqual(len(create_arrow_schema(
-                    ["value"], [data_type], allow_nested=True, allow_nested_rows=True)), 1)
+                self.assertEqual(create_arrow_schema(["value"], [data_type],
+                                                     allow_nested_rows=True),
+                                 create_arrow_schema(["value"], [data_type], allow_nested=True,
+                                                     allow_nested_rows=True))
 
     def test_pandas_collection_schema_and_round_trip(self):
         import pandas as pd
@@ -249,6 +245,108 @@ class ArrowCodersTests(unittest.TestCase):
                         encoded = coder.encode([values.iloc[:size]])
                         result = pa.ipc.open_stream(encoded).read_all().column(0)
                         self.assertEqual(epochs[:size], result.cast(pa.int64()).to_pylist())
+
+    # 10413792000000 is 2300-01-01, outside the range of nanosecond timestamps.
+    _nested_epochs = [0, -1, 1730611800123, 1730615400123, 10413792000000, None]
+
+    @staticmethod
+    def _nested_ltz_cases():
+        import numpy as np
+        import pandas as pd
+        from pyflink.table import DataTypes
+
+        ltz = DataTypes.TIMESTAMP_LTZ(3)
+        row = DataTypes.ROW([DataTypes.FIELD('t', ltz)])
+        lookup = DataTypes.MAP(DataTypes.STRING(), ltz)
+        element = [(np.ndarray, 0)]
+        map_value = [(list, 0), (tuple, 1)]
+        # Each path starts at a Series element, after selecting the field of a DataFrame.
+        return [
+            (DataTypes.ARRAY(ltz), lambda t: [t], element, pd.NaT),
+            (lookup, lambda t: [('k', t)], map_value, None),
+            (DataTypes.MAP(ltz.not_null(), DataTypes.STRING()),
+             lambda t: [(t, 'v')] if t is not None else None, [(list, 0), (tuple, 0)], None),
+            (row, lambda t: {'t': t}, [], pd.NaT),
+            (DataTypes.ARRAY(row), lambda t: [{'t': t}], element + [(dict, 't')], None),
+            (DataTypes.ARRAY(lookup), lambda t: [[('k', t)]], element + map_value, None),
+            (DataTypes.ROW([DataTypes.FIELD('m', lookup)]),
+             lambda t: {'m': [('k', t)]}, map_value, None),
+        ]
+
+    def _nested_ltz_batch(self, data_type, wrap, zone):
+        from pyflink.table.types import ArrayType, DataTypes, RowType, create_arrow_schema
+
+        row_type = DataTypes.ROW([DataTypes.FIELD('payload', data_type)])
+        nested_row = (isinstance(data_type, ArrayType) and
+                      isinstance(data_type.element_type, RowType))
+        schema = create_arrow_schema(['payload'], [data_type], allow_nested_rows=nested_row)
+        column = pa.array([wrap(t) for t in self._nested_epochs], type=schema[0].type)
+        batch = pa.record_batch([column], schema=schema)
+        with pa.BufferOutputStream() as output:
+            with pa.ipc.new_stream(output, schema) as writer:
+                writer.write_batch(batch)
+            data = output.getvalue().to_pybytes()
+        coder = self.implementation.ArrowCoderImpl(schema, row_type, pytz.timezone(zone))
+        return coder, data, column
+
+    def test_pandas_nested_ltz_decode_preserves_instants(self):
+        import numpy as np
+        import pandas as pd
+        from pyflink.table.types import RowType
+
+        for zone in ['Asia/Shanghai', 'America/New_York']:
+            for data_type, wrap, path, null in self._nested_ltz_cases():
+                with self.subTest(timezone=zone, data_type=data_type):
+                    coder, data, _ = self._nested_ltz_batch(data_type, wrap, zone)
+                    result = coder.decode(data)[0]
+                    if isinstance(data_type, RowType):
+                        self.assertIsInstance(result, pd.DataFrame)
+                        result = result[data_type[0].name]
+                        if not path:
+                            self.assertIsInstance(result.dtype, pd.DatetimeTZDtype)
+                            self.assertEqual(zone, str(result.dtype.tz))
+                    self.assertIsInstance(result, pd.Series)
+                    self.assertEqual(len(self._nested_epochs), len(result))
+                    for epoch, value in zip(self._nested_epochs, result):
+                        if epoch is None and wrap(None) is None:
+                            self.assertIsNone(value)  # Map keys cannot be null.
+                            continue
+                        for container, key in path:
+                            self.assertIsInstance(value, container)
+                            if container is np.ndarray:
+                                self.assertEqual(value.dtype, object)
+                            value = value[key]
+                        if epoch is None:
+                            self.assertIs(value, null)
+                            continue
+                        self.assertEqual(zone, str(value.tzinfo))
+                        self.assertIsInstance(value, pd.Timestamp)
+                        self.assertEqual(pd.Timestamp(epoch, unit='ms', tz='UTC'), value)
+                        if zone == 'Asia/Shanghai' and epoch == 0:
+                            self.assertEqual(8, value.hour)
+
+    def test_pandas_nested_ltz_encode_preserves_epoch_values(self):
+        import pandas as pd
+        from pyflink.table.types import RowType
+
+        for zone in ['Asia/Shanghai', 'America/New_York']:
+            for data_type, wrap, _path, _null in self._nested_ltz_cases():
+                with self.subTest(timezone=zone, data_type=data_type):
+                    coder, data, expected = self._nested_ltz_batch(data_type, wrap, zone)
+                    for source_zone in ['Asia/Tokyo', None]:
+                        with self.subTest(source_zone=source_zone):
+                            values = [wrap(None if t is None else
+                                           pd.Timestamp(t, unit='ms', tz=source_zone))
+                                      for t in self._nested_epochs]
+                            if isinstance(data_type, RowType):
+                                column = pd.DataFrame(values)
+                            else:
+                                column = pd.Series(values)
+                            batch = pa.ipc.open_stream(coder.encode([column])).read_next_batch()
+                            self.assertEqual(expected, batch.column(0))
+                    encoded = coder.encode(coder.decode(data))
+                    batch = pa.ipc.open_stream(encoded).read_next_batch()
+                    self.assertEqual(expected, batch.column(0))
 
     def arrow_coder(self, schema, row_type):
         return self.implementation.ArrowCoderImpl(schema, row_type, pytz.UTC, "ARROW")
