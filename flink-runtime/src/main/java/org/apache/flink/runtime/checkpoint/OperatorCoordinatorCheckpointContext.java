@@ -38,6 +38,12 @@ public interface OperatorCoordinatorCheckpointContext extends OperatorInfo, Chec
     void abortCurrentTriggering();
 
     /**
+     * Called before the checkpoint with the given id is triggered, if it is a synchronous
+     * savepoint.
+     */
+    default void notifySynchronousSavepoint(long checkpointId) {}
+
+    /**
      * We override the method here to remove the checked exception. Please check the Java docs of
      * {@link CheckpointListener#notifyCheckpointComplete(long)} for more detail semantic of the
      * method.
