@@ -196,7 +196,9 @@ public class DefaultCompletedCheckpointStore<R extends ResourceVersion<R>>
      *
      * <p>Known tradeoff: an entry that is read as absent here is taken as not written. The state
      * handle stores do not guarantee a consistent read, so a write that is applied after this read,
-     * or a stale read, can still go unnoticed.
+     * or a stale read, can still go unnoticed. The next JobManager then restores that checkpoint,
+     * and the data of its transactions that were aborted in the meantime is lost without the job
+     * failing.
      */
     @Override
     public void resolveCheckpointsWithUnknownOutcome() throws UnresolvedCheckpointOutcomeException {

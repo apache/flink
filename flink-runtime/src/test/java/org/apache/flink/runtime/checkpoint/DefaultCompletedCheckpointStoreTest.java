@@ -459,6 +459,9 @@ class DefaultCompletedCheckpointStoreTest {
 
         readable.set(true);
         completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
+        // the AdaptiveScheduler and the CheckpointCoordinator both resolve in the same restore;
+        // the second call must not add the older checkpoint after the newer one
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
 
         assertThat(completedCheckpointStore.getAllCheckpoints())
                 .extracting(CompletedCheckpoint::getCheckpointID)
