@@ -21,7 +21,7 @@ import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.api.config.AggregatePhaseStrategy;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.api.config.OptimizerConfigOptions;
-import org.apache.flink.table.planner.plan.rules.logical.AsyncCalcSplitRuleTest;
+import org.apache.flink.table.planner.plan.common.AsyncCalcSplitTestBase;
 import org.apache.flink.table.planner.utils.BatchTableTestUtil;
 import org.apache.flink.table.planner.utils.TableTestBase;
 
@@ -148,7 +148,7 @@ class ForwardHashExchangeTest extends TableTestBase {
 
     @Test
     void testHashAggOnAsyncCalcOnHashJoinWithHashShuffle() {
-        util.addTemporarySystemFunction("asyncFunc", new AsyncCalcSplitRuleTest.Func3());
+        util.addTemporarySystemFunction("asyncFunc", new AsyncCalcSplitTestBase.Func3());
         util.tableEnv()
                 .getConfig()
                 .set(
