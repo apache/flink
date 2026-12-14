@@ -49,23 +49,7 @@ class RegexpSplitFunctionTest {
     void testInvalidLiteralSkipsInputConversion(String regex) throws Exception {
         final RegexpSplitFunction function = createFunction(regex);
         function.open(new FunctionContext(null));
-        final StringData input =
-                new StringData() {
-                    @Override
-                    public int compareTo(StringData other) {
-                        throw new AssertionError("Invalid literal must skip input conversion");
-                    }
-
-                    @Override
-                    public byte[] toBytes() {
-                        throw new AssertionError("Invalid literal must skip input conversion");
-                    }
-
-                    @Override
-                    public String toString() {
-                        throw new AssertionError("Invalid literal must skip input conversion");
-                    }
-                };
+        final StringData input = failingStringData("Invalid literal must skip input conversion");
         for (int i = 0; i < 3; i++) {
             assertThat(function.eval(input, StringData.fromString(regex))).isNull();
         }
@@ -75,9 +59,9 @@ class RegexpSplitFunctionTest {
     void testValidLiteralCanBeEvaluatedRepeatedly() throws Exception {
         final RegexpSplitFunction function = createFunction(",");
         function.open(new FunctionContext(null));
+        final StringData regex = failingStringData("Valid literal must skip regex conversion");
         for (int i = 0; i < 3; i++) {
-            final ArrayData result =
-                    function.eval(StringData.fromString("a,b,"), StringData.fromString(","));
+            final ArrayData result = function.eval(StringData.fromString("a,b,"), regex);
             assertThat(result.size()).isEqualTo(3);
             assertThat(result.getString(0).toString()).isEqualTo("a");
             assertThat(result.getString(1).toString()).isEqualTo("b");
@@ -103,7 +87,7 @@ class RegexpSplitFunctionTest {
     void testEmptyLiteralPreservesCodePointsAndEmptyInput() throws Exception {
         final RegexpSplitFunction function = createFunction("");
         function.open(new FunctionContext(null));
-        final StringData regex = StringData.fromString("");
+        final StringData regex = failingStringData("Empty literal must skip regex conversion");
         final ArrayData codePoints = function.eval(StringData.fromString("\uD801\uDC37a"), regex);
         assertThat(codePoints.size()).isEqualTo(2);
         assertThat(codePoints.getString(0).toString()).isEqualTo("\uD801\uDC37");
@@ -111,6 +95,47 @@ class RegexpSplitFunctionTest {
         final ArrayData emptyInput = function.eval(StringData.fromString(""), regex);
         assertThat(emptyInput.size()).isEqualTo(1);
         assertThat(emptyInput.getString(0).toString()).isEmpty();
+    }
+
+    @Test
+    void testZeroWidthLeadingMatchDoesNotProduceLeadingEmptyString() throws Exception {
+        final RegexpSplitFunction leadingAnchor = createFunction("^");
+        leadingAnchor.open(new FunctionContext(null));
+        final ArrayData leadingResult =
+                leadingAnchor.eval(
+                        StringData.fromString("abc"),
+                        failingStringData("Valid literal must skip regex conversion"));
+        assertThat(leadingResult.size()).isEqualTo(1);
+        assertThat(leadingResult.getString(0).toString()).isEqualTo("abc");
+
+        final RegexpSplitFunction trailingAnchor = createFunction("$");
+        trailingAnchor.open(new FunctionContext(null));
+        final ArrayData trailingResult =
+                trailingAnchor.eval(
+                        StringData.fromString("abc"),
+                        failingStringData("Valid literal must skip regex conversion"));
+        assertThat(trailingResult.size()).isEqualTo(2);
+        assertThat(trailingResult.getString(0).toString()).isEqualTo("abc");
+        assertThat(trailingResult.getString(1).toString()).isEmpty();
+    }
+
+    private static StringData failingStringData(String message) {
+        return new StringData() {
+            @Override
+            public int compareTo(StringData other) {
+                throw new AssertionError(message);
+            }
+
+            @Override
+            public byte[] toBytes() {
+                throw new AssertionError(message);
+            }
+
+            @Override
+            public String toString() {
+                throw new AssertionError(message);
+            }
+        };
     }
 
     private static RegexpSplitFunction createFunction(String literalRegex) {

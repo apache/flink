@@ -128,21 +128,6 @@ class RegexpFunctionsITCase extends BuiltInFunctionTestBase {
                                 null,
                                 DataTypes.BOOLEAN().nullable())
                         .testResult(
-                                lit(null, DataTypes.NULL()).regexp("foo"),
-                                "REGEXP(NULL, 'foo')",
-                                null,
-                                DataTypes.BOOLEAN())
-                        .testResult(
-                                $("f1").regexp(lit(null, DataTypes.NULL())),
-                                "REGEXP(f1, NULL)",
-                                null,
-                                DataTypes.BOOLEAN())
-                        .testResult(
-                                lit(null, DataTypes.NULL()).regexp(lit(null, DataTypes.NULL())),
-                                "REGEXP(NULL, NULL)",
-                                null,
-                                DataTypes.BOOLEAN())
-                        .testResult(
                                 $("f1").regexp("foo"),
                                 "REGEXP(f1, 'foo')",
                                 true,

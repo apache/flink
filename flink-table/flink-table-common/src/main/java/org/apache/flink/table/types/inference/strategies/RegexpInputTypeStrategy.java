@@ -57,14 +57,10 @@ public class RegexpInputTypeStrategy implements InputTypeStrategy {
     @Override
     public Optional<List<DataType>> inferInputTypes(
             final CallContext callContext, final boolean throwOnFailure) {
-        final Optional<DataType> strType =
-                STRING_ARG.inferArgumentType(callContext, ARG_STR, throwOnFailure);
-        if (strType.isEmpty()) {
+        if (STRING_ARG.inferArgumentType(callContext, ARG_STR, throwOnFailure).isEmpty()) {
             return Optional.empty();
         }
-        final Optional<DataType> regexType =
-                STRING_ARG.inferArgumentType(callContext, ARG_REGEX, throwOnFailure);
-        if (regexType.isEmpty()) {
+        if (STRING_ARG.inferArgumentType(callContext, ARG_REGEX, throwOnFailure).isEmpty()) {
             return Optional.empty();
         }
 
@@ -74,7 +70,7 @@ public class RegexpInputTypeStrategy implements InputTypeStrategy {
             return patternError;
         }
 
-        return Optional.of(List.of(strType.get(), regexType.get()));
+        return Optional.of(callContext.getArgumentDataTypes());
     }
 
     @Override

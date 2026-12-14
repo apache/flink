@@ -83,7 +83,7 @@ public class RegexpSplitFunction extends BuiltInScalarFunction {
         }
 
         String string = str.toString();
-        String regexStr = regex.toString();
+        final String regexStr = literalPattern != null ? literalRegex : regex.toString();
         // With an empty regex, let an empty input fall through to yield [''], matching
         // PostgreSQL's regexp_split_to_array, which ignores zero-length boundary matches:
         // https://www.postgresql.org/docs/18/functions-matching.html#FUNCTIONS-POSIX-REGEXP

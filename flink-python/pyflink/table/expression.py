@@ -1384,10 +1384,11 @@ class Expression(Generic[T]):
         pattern.
 
         If the pattern is not found in the string, the original string is returned as the only
-        element in the array. If the pattern is empty, every character in the string is split. If
-        the string or pattern is null, a null value is returned. If the pattern is found at the
-        beginning or end of the string, or there are contiguous matches, then an empty string is
-        added to the array.
+        element in the array. If the pattern is empty, a non-empty string is split into single
+        characters while an empty string returns [""]. If the string or pattern is NULL, or the
+        pattern is invalid, NULL is returned. Empty strings are kept for positive-width matches at
+        the beginning of the string, matches at the end of the string, or consecutive matches; a
+        zero-width match at the beginning of the string does not produce a leading empty string.
 
         E.g.:
 

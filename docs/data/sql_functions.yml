@@ -585,9 +585,11 @@ regex:
     table: str.regexpSplit(regex)
     description: |
       Splits str by the regular expression regex and returns an array of strings.
-      The regex follows the Java regular expression syntax. Empty strings are kept when a match occurs
-      at the beginning or end of str, or when there are consecutive matches. If regex is empty, str is
-      split into single characters. If no match is found, str is returned as the only element.
+      The regex follows the Java regular expression syntax. Empty strings are kept for positive-width
+      matches at the beginning of str, matches at the end of str, or consecutive matches; a zero-width
+      match at the beginning of str does not produce a leading empty string. If regex is empty, a
+      non-empty str is split into single characters, while an empty str returns `['']`. If no match is
+      found, str is returned as the only element.
 
       E.g., REGEXP_SPLIT('Hello123World456', '[0-9]+') returns ['Hello', 'World', ''].
 
