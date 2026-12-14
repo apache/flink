@@ -414,14 +414,9 @@ public final class ExternalSorterBuilder<T> {
         if (combineFunction != null) {
             spillingBehaviour =
                     new CombiningSpillingBehaviour<>(
-                            combineFunction,
-                            serializer.duplicate(),
-                            comparator.duplicate(),
-                            objectReuseEnabled,
-                            udfConfig);
+                            combineFunction, serializer, comparator, objectReuseEnabled, udfConfig);
         } else {
-            spillingBehaviour =
-                    new DefaultSpillingBehaviour<>(objectReuseEnabled, serializer.duplicate());
+            spillingBehaviour = new DefaultSpillingBehaviour<>(objectReuseEnabled, serializer);
         }
 
         StageRunner spillingStage =
