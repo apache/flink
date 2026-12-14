@@ -81,7 +81,7 @@ class CreatingExecutionGraphTest {
     }
 
     @Test
-    void testRecoverableExecutionGraphCreationFailureTransitionsToRetrying() {
+    void testRecoverableExecutionGraphCreationFailureTransitionsToWaitingForResources() {
         final CompletableFuture<CreatingExecutionGraph.ExecutionGraphWithVertexParallelism>
                 executionGraphWithVertexParallelismFuture = new CompletableFuture<>();
         new CreatingExecutionGraph(
@@ -94,7 +94,7 @@ class CreatingExecutionGraphTest {
         context.setEgCreationFailureResult(
                 FailureResult.canRestart(
                         new FlinkRuntimeException("transient"), Duration.ofMillis(123)));
-        context.setExpectRetryingExecutionGraphCreation();
+        context.setExpectWaitingForResources();
 
         executionGraphWithVertexParallelismFuture.completeExceptionally(
                 new FlinkRuntimeException("Failed to create checkpoint storage"));
@@ -211,8 +211,6 @@ class CreatingExecutionGraphTest {
                 new StateValidator<>("WaitingForResources");
         private final StateValidator<ExecutionGraph> executingStateValidator =
                 new StateValidator<>("Executing");
-        private final StateValidator<Void> retryingExecutionGraphCreationStateValidator =
-                new StateValidator<>("RetryingExecutionGraphCreation");
 
         private FailureResult egCreationFailureResult =
                 FailureResult.canNotRestart(new RuntimeException("not recoverable (test default)"));
@@ -250,10 +248,6 @@ class CreatingExecutionGraphTest {
 
         public void setEgCreationFailureResult(FailureResult failureResult) {
             this.egCreationFailureResult = failureResult;
-        }
-
-        public void setExpectRetryingExecutionGraphCreation() {
-            retryingExecutionGraphCreationStateValidator.expectInput((none) -> {});
         }
 
         @Override
@@ -299,10 +293,10 @@ class CreatingExecutionGraphTest {
         }
 
         @Override
-        public void goToRetryingExecutionGraphCreation(
-                @Nullable ExecutionGraph previousExecutionGraph, Duration backoffTime) {
-            retryingExecutionGraphCreationStateValidator.validateInput(null);
-            registerStateTransition();
+        public void goToWaitingForResources(
+                @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
+            assertThat(backoff).isEqualTo(Duration.ofMillis(123));
+            goToWaitingForResources(previousExecutionGraph);
         }
 
         @Override
@@ -325,7 +319,6 @@ class CreatingExecutionGraphTest {
             super.afterEach(extensionContext);
             waitingForResourcesStateValidator.close();
             executingStateValidator.close();
-            retryingExecutionGraphCreationStateValidator.close();
         }
 
         @Override

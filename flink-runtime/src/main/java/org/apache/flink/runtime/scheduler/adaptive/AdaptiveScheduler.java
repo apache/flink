@@ -196,7 +196,6 @@ public class AdaptiveScheduler
                 CreatingExecutionGraph.Context,
                 Executing.Context,
                 Restarting.Context,
-                RetryingExecutionGraphCreation.Context,
                 Failing.Context,
                 Finished.Context,
                 StopWithSavepoint.Context {
@@ -1274,23 +1273,37 @@ public class AdaptiveScheduler
 
     @Override
     public void goToWaitingForResources(@Nullable ExecutionGraph previousExecutionGraph) {
+        transitionToWaitingForResources(previousExecutionGraph, Duration.ZERO);
+    }
+
+    @Override
+    public void goToWaitingForResources(
+            @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
+        transitionToWaitingForResources(previousExecutionGraph, backoff);
+        numExecutionGraphCreationRetries++;
+    }
+
+    private void transitionToWaitingForResources(
+            @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
         declareDesiredResources();
 
+        final Duration waitTimeout = settings.getSubmissionResourceWaitTimeout();
         transitionToState(
                 new WaitingForResources.Factory(
                         this,
                         LOG,
-                        settings.getSubmissionResourceWaitTimeout(),
-                        this::createWaitingForResourceStateTransitionManager,
+                        // a negative timeout disables it and has to stay negative
+                        waitTimeout.isNegative() ? waitTimeout : waitTimeout.plus(backoff),
+                        ctx -> createWaitingForResourceStateTransitionManager(ctx, backoff),
                         previousExecutionGraph));
     }
 
     private StateTransitionManager createWaitingForResourceStateTransitionManager(
-            StateTransitionManager.Context ctx) {
+            StateTransitionManager.Context ctx, Duration cooldown) {
         return stateTransitionManagerFactory.create(
                 ctx,
                 clock,
-                Duration.ZERO, // skip cooldown phase
+                cooldown,
                 settings.getSubmissionResourceStabilizationTimeout(),
                 Duration.ZERO); // trigger immediately once the stabilization phase is over
     }
@@ -1435,15 +1448,6 @@ public class AdaptiveScheduler
                                 .setDesiredVertexParallelism(jobInformation)
                                 .setDesiredSlots(jobInformation)
                                 .log());
-    }
-
-    @Override
-    public void goToRetryingExecutionGraphCreation(
-            @Nullable ExecutionGraph previousExecutionGraph, Duration backoffTime) {
-        transitionToState(
-                new RetryingExecutionGraphCreation.Factory(
-                        this, LOG, previousExecutionGraph, backoffTime));
-        numExecutionGraphCreationRetries++;
     }
 
     @Override

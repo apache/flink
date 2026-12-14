@@ -60,8 +60,8 @@ import static org.apache.flink.runtime.jobmaster.slotpool.SlotPoolTestUtils.offe
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Tests for the ExecutionGraph-creation retry behavior of the {@link AdaptiveScheduler} (the {@link
- * RetryingExecutionGraphCreation} state and the job's restart strategy).
+ * Tests for the ExecutionGraph-creation retry behavior of the {@link AdaptiveScheduler} (retrying
+ * via {@link WaitingForResources} governed by the job's restart strategy).
  */
 @Timeout(60)
 class AdaptiveSchedulerExecutionGraphCreationRetryTest extends AdaptiveSchedulerTestBase {
@@ -212,7 +212,7 @@ class AdaptiveSchedulerExecutionGraphCreationRetryTest extends AdaptiveScheduler
         assertThat(executionGraphCreationAttempts.get())
                 .isGreaterThanOrEqualTo(minimumExecutionGraphCreationFailures + 1);
 
-        // Each recoverable creation failure transitions through RetryingExecutionGraphCreation and
+        // Each recoverable creation failure transitions back to WaitingForResources and
         // is reflected in the numExecutionGraphCreationRetries metric.
         final Gauge<Long> numRetriesMetric = numRetriesMetricFuture.get();
         assertThat(numRetriesMetric.getValue())

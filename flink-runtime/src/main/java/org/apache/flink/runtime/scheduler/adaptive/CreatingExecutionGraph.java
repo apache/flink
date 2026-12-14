@@ -101,7 +101,7 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
                                 "Failed to create the ExecutionGraph; retrying after {} (backoff).",
                                 failureResult.getBackoffTime(),
                                 throwable);
-                context.goToRetryingExecutionGraphCreation(
+                context.goToWaitingForResources(
                         previousExecutionGraph, failureResult.getBackoffTime());
             } else {
                 getLogger()
@@ -210,8 +210,7 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
             extends StateWithoutExecutionGraph.Context,
                     GlobalFailureHandler,
                     StateTransitions.ToExecuting,
-                    StateTransitions.ToWaitingForResources,
-                    StateTransitions.ToRetryingExecutionGraphCreation {
+                    StateTransitions.ToWaitingForResources {
 
         /**
          * Runs the given action after a delay if the state at this time equals the expected state.
