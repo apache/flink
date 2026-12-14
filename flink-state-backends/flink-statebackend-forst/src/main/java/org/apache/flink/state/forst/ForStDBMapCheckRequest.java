@@ -22,7 +22,6 @@ import org.apache.flink.core.asyncprocessing.InternalAsyncFuture;
 
 import org.forstdb.RocksDB;
 import org.forstdb.RocksDBException;
-import org.forstdb.RocksIterator;
 
 import java.io.IOException;
 
@@ -42,6 +41,8 @@ public class ForStDBMapCheckRequest<K, N, V> extends ForStDBGetRequest<K, N, V, 
     /** Number of bytes required to prefix the key groups. */
     private final int keyGroupPrefixBytes;
 
+    private final ForStPrefixBoundPool prefixBoundPool;
+
     /** Check if the map is empty. */
     private final boolean checkEmpty;
 
@@ -52,6 +53,7 @@ public class ForStDBMapCheckRequest<K, N, V> extends ForStDBGetRequest<K, N, V, 
             boolean checkEmpty) {
         super(key, table, future);
         this.keyGroupPrefixBytes = ((ForStMapState) table).getKeyGroupPrefixBytes();
+        this.prefixBoundPool = ((ForStMapState) table).getPrefixBoundPool();
         this.checkEmpty = checkEmpty;
     }
 
@@ -59,7 +61,8 @@ public class ForStDBMapCheckRequest<K, N, V> extends ForStDBGetRequest<K, N, V, 
     public void process(RocksDB db) throws RocksDBException, IOException {
         byte[] key = buildSerializedKey();
         if (checkEmpty) {
-            try (RocksIterator iter = db.newIterator(getColumnFamilyHandle())) {
+            try (ForStPrefixIterator iter =
+                    prefixBoundPool.newIterator(db, getColumnFamilyHandle(), key)) {
                 iter.seek(key);
                 if (iter.isValid() && startWithKeyPrefix(key, iter.key(), keyGroupPrefixBytes)) {
                     completeStateFuture(VALID_PLACEHOLDER);

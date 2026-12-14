@@ -26,6 +26,7 @@ import org.apache.flink.runtime.state.InternalPriorityQueue;
 import org.apache.flink.runtime.state.heap.AbstractHeapPriorityQueueElement;
 import org.apache.flink.runtime.state.heap.HeapPriorityQueueElement;
 import org.apache.flink.state.forst.ForStDBWriteBatchWrapper;
+import org.apache.flink.state.forst.ForStOperationUtils;
 import org.apache.flink.util.CloseableIterator;
 import org.apache.flink.util.FlinkRuntimeException;
 
@@ -291,7 +292,8 @@ public class ForStDBCachingPriorityQueueSet<E extends HeapPriorityQueueElement>
     private RocksBytesIterator orderedBytesIterator() {
         flushWriteBatch();
         return new RocksBytesIterator(
-                new ForStIteratorWrapper(db.newIterator(columnFamilyHandle, readOptions)));
+                ForStOperationUtils.getForStIteratorBoundedByPrefix(
+                        db, columnFamilyHandle, readOptions, groupPrefixBytes));
     }
 
     /** Ensures that recent writes are flushed and reflect in the RocksDB instance. */

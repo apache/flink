@@ -23,7 +23,6 @@ import org.apache.flink.core.asyncprocessing.InternalAsyncFuture;
 
 import org.forstdb.RocksDB;
 import org.forstdb.RocksDBException;
-import org.forstdb.RocksIterator;
 
 import java.io.IOException;
 import java.util.Map;
@@ -59,7 +58,9 @@ public class ForStDBBunchPutRequest<K, N, UK, UV> extends ForStDBPutRequest<K, N
             throws IOException, RocksDBException {
         if (value == null) {
             byte[] prefix = buildSerializedKey(null);
-            try (RocksIterator iter = db.newIterator(table.getColumnFamilyHandle())) {
+            try (ForStPrefixIterator iter =
+                    mapState.getPrefixBoundPool()
+                            .newIterator(db, table.getColumnFamilyHandle(), prefix)) {
                 iter.seek(prefix);
                 while (iter.isValid()) {
                     byte[] rocksKey = iter.key();

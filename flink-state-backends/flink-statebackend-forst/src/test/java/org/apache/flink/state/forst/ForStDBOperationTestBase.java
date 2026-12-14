@@ -41,6 +41,7 @@ import org.apache.flink.runtime.state.SerializedCompositeKeyBuilder;
 import org.apache.flink.runtime.state.VoidNamespace;
 import org.apache.flink.runtime.state.VoidNamespaceSerializer;
 import org.apache.flink.runtime.state.v2.internal.InternalPartitionedState;
+import org.apache.flink.util.IOUtils;
 import org.apache.flink.util.function.BiFunctionWithException;
 import org.apache.flink.util.function.FunctionWithException;
 import org.apache.flink.util.function.ThrowingConsumer;
@@ -66,15 +67,18 @@ public class ForStDBOperationTestBase {
     protected RocksDB db;
 
     protected StateRequestHandler stateRequestHandler;
+    protected ForStPrefixBoundPool prefixBoundPool;
 
     @BeforeEach
     public void setUp() throws Exception {
         db = RocksDB.open(tmpDbDir.toAbsolutePath().toString());
         stateRequestHandler = buildMockStateRequestHandler();
+        prefixBoundPool = new ForStPrefixBoundPool();
     }
 
     @AfterEach
     public void tearDown() {
+        IOUtils.closeQuietly(prefixBoundPool);
         if (db != null) {
             db.close();
         }
@@ -235,7 +239,8 @@ public class ForStDBOperationTestBase {
                 valueSerializerView,
                 keyDeserializerView,
                 valueDeserializerView,
-                1);
+                1,
+                prefixBoundPool);
     }
 
     static class TestAsyncFuture<T> implements InternalAsyncFuture<T> {

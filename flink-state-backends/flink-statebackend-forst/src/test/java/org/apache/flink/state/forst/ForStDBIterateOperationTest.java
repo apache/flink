@@ -28,7 +28,6 @@ import org.apache.flink.runtime.state.VoidNamespace;
 import org.apache.flink.runtime.state.v2.internal.InternalPartitionedState;
 
 import org.forstdb.RocksDB;
-import org.forstdb.RocksIterator;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
@@ -165,8 +164,8 @@ class ForStDBIterateOperationTest extends ForStDBOperationTestBase {
         } catch (NullPointerException npe) {
             assertThat(stateRequestHandler.payload).isNotNull();
             assertThat(count.get()).isEqualTo(CACHE_SIZE_LIMIT);
-            Tuple2<StateRequestType, RocksIterator> tuple =
-                    (Tuple2<StateRequestType, RocksIterator>) stateRequestHandler.payload;
+            Tuple2<StateRequestType, ForStPrefixIterator> tuple =
+                    (Tuple2<StateRequestType, ForStPrefixIterator>) stateRequestHandler.payload;
             assertThat(tuple.f0).isEqualTo(StateRequestType.MAP_ITER);
             TestAsyncFuture<StateIterator<Map.Entry<String, String>>> future2 =
                     new TestAsyncFuture<>();
