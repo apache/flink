@@ -21,7 +21,6 @@ package org.apache.flink.runtime.scheduler.adaptive;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.core.failure.TestingFailureEnricher;
-import org.apache.flink.metrics.Gauge;
 import org.apache.flink.runtime.clusterframework.types.ResourceProfile;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
 import org.apache.flink.runtime.execution.ExecutionState;
@@ -32,10 +31,6 @@ import org.apache.flink.runtime.executiongraph.failover.TestRestartBackoffTimeSt
 import org.apache.flink.runtime.jobgraph.JobGraph;
 import org.apache.flink.runtime.jobmaster.slotpool.DefaultAllocatedSlotPool;
 import org.apache.flink.runtime.jobmaster.slotpool.DefaultDeclarativeSlotPool;
-import org.apache.flink.runtime.metrics.MetricNames;
-import org.apache.flink.runtime.metrics.MetricRegistry;
-import org.apache.flink.runtime.metrics.groups.JobManagerMetricGroup;
-import org.apache.flink.runtime.metrics.util.TestingMetricRegistry;
 import org.apache.flink.runtime.scheduler.ExecutionGraphFactory;
 import org.apache.flink.runtime.scheduler.SchedulerNG;
 import org.apache.flink.runtime.taskmanager.TaskExecutionState;
@@ -161,28 +156,12 @@ class AdaptiveSchedulerExecutionGraphCreationRetryTest extends AdaptiveScheduler
         final int minimumExecutionGraphCreationFailures = 1;
         final AtomicInteger executionGraphCreationAttempts = new AtomicInteger();
 
-        final CompletableFuture<Gauge<Long>> numRetriesMetricFuture = new CompletableFuture<>();
-        final MetricRegistry metricRegistry =
-                TestingMetricRegistry.builder()
-                        .setRegisterConsumer(
-                                (metric, name, group) -> {
-                                    if (MetricNames.NUM_EXECUTION_GRAPH_CREATION_RETRIES.equals(
-                                            name)) {
-                                        numRetriesMetricFuture.complete((Gauge<Long>) metric);
-                                    }
-                                })
-                        .build();
-
         scheduler =
                 new AdaptiveSchedulerBuilder(
                                 jobGraph,
                                 singleThreadMainThreadExecutor,
                                 EXECUTOR_RESOURCE.getExecutor())
                         .setDeclarativeSlotPool(declarativeSlotPool)
-                        .setJobManagerJobMetricGroup(
-                                JobManagerMetricGroup.createJobManagerMetricGroup(
-                                                metricRegistry, "localhost")
-                                        .addJob(new JobID(), "jobName"))
                         .setRestartBackoffTimeStrategy(new TestRestartBackoffTimeStrategy(true, 0L))
                         .setExecutionGraphFactoryDecorator(
                                 throwingForFirstAttempts(
@@ -211,12 +190,6 @@ class AdaptiveSchedulerExecutionGraphCreationRetryTest extends AdaptiveScheduler
         awaitJobReachingParallelism(taskManagerGateway, scheduler, PARALLELISM);
         assertThat(executionGraphCreationAttempts.get())
                 .isGreaterThanOrEqualTo(minimumExecutionGraphCreationFailures + 1);
-
-        // Each recoverable creation failure transitions back to WaitingForResources and
-        // is reflected in the numExecutionGraphCreationRetries metric.
-        final Gauge<Long> numRetriesMetric = numRetriesMetricFuture.get();
-        assertThat(numRetriesMetric.getValue())
-                .isEqualTo((long) minimumExecutionGraphCreationFailures);
     }
 
     /**

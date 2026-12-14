@@ -432,8 +432,6 @@ public class AdaptiveScheduler
 
     private final RestartBackoffTimeStrategy restartBackoffTimeStrategy;
 
-    private long numExecutionGraphCreationRetries;
-
     private final ComponentMainThreadExecutor componentMainThreadExecutor;
     private final FatalErrorHandler fatalErrorHandler;
     private final Collection<FailureEnricher> failureEnrichers;
@@ -623,7 +621,6 @@ public class AdaptiveScheduler
                 jobStatusStore,
                 () -> (long) numRestarts,
                 () -> (long) numRescales,
-                () -> numExecutionGraphCreationRetries,
                 this.executionStateMetricsRegistrars,
                 tmpJobStatusListeners::add,
                 initializationTimestamp,
@@ -1280,7 +1277,6 @@ public class AdaptiveScheduler
     public void goToWaitingForResources(
             @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
         transitionToWaitingForResources(previousExecutionGraph, backoff);
-        numExecutionGraphCreationRetries++;
     }
 
     private void transitionToWaitingForResources(
