@@ -25,9 +25,11 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.ConcurrentModificationException;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,6 +45,22 @@ class MemoryManagerConcurrentModReleaseTest {
 
     @Test
     void testConcurrentModificationOnce() throws MemoryAllocationException {
+        testReleaseWithExceptionInFirstPass(ConcurrentModificationException::new);
+    }
+
+    /**
+     * A pass over a list that another thread changes can also fail with {@link
+     * NoSuchElementException}. {@link #testConcurrentModificationWhileReleasing()} makes every
+     * modified pass fail with {@link ConcurrentModificationException}, so this case is checked
+     * here.
+     */
+    @Test
+    void testNoSuchElementOnce() throws MemoryAllocationException {
+        testReleaseWithExceptionInFirstPass(NoSuchElementException::new);
+    }
+
+    private void testReleaseWithExceptionInFirstPass(Supplier<RuntimeException> exception)
+            throws MemoryAllocationException {
         final int numSegments = 10000;
         final int segmentSize = 4096;
 
@@ -52,10 +70,13 @@ class MemoryManagerConcurrentModReleaseTest {
                         .setPageSize(segmentSize)
                         .build();
 
-        ArrayList<MemorySegment> segs = new ListWithConcModExceptionOnFirstAccess<>();
+        ArrayList<MemorySegment> segs = new ListWithExceptionOnFirstAccess<>(exception);
         memMan.allocatePages(this, segs, numSegments);
 
         memMan.release(segs);
+
+        assertThat(segs).isEmpty();
+        assertThat(memMan.verifyEmpty()).isTrue();
     }
 
     /**
@@ -209,11 +230,17 @@ class MemoryManagerConcurrentModReleaseTest {
         }
     }
 
-    private class ListWithConcModExceptionOnFirstAccess<E> extends ArrayList<E> {
+    private static class ListWithExceptionOnFirstAccess<E> extends ArrayList<E> {
 
         private static final long serialVersionUID = -1623249699823349781L;
 
+        private final transient Supplier<RuntimeException> exception;
+
         private boolean returnedIterator;
+
+        private ListWithExceptionOnFirstAccess(Supplier<RuntimeException> exception) {
+            this.exception = exception;
+        }
 
         @Override
         public Iterator<E> iterator() {
@@ -221,12 +248,18 @@ class MemoryManagerConcurrentModReleaseTest {
                 return super.iterator();
             } else {
                 returnedIterator = true;
-                return new ConcFailingIterator<>();
+                return new FailingIterator<>(exception);
             }
         }
     }
 
-    private static class ConcFailingIterator<E> implements Iterator<E> {
+    private static class FailingIterator<E> implements Iterator<E> {
+
+        private final Supplier<RuntimeException> exception;
+
+        private FailingIterator(Supplier<RuntimeException> exception) {
+            this.exception = exception;
+        }
 
         @Override
         public boolean hasNext() {
@@ -235,7 +268,7 @@ class MemoryManagerConcurrentModReleaseTest {
 
         @Override
         public E next() {
-            throw new ConcurrentModificationException();
+            throw exception.get();
         }
 
         @Override
