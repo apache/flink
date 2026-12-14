@@ -1070,13 +1070,20 @@ public class ExecutionConfigOptions {
         DROP(
                 text(
                         "Drop the record silently and increment the 'numNullRowtimeRecordsDropped' metric. "
+                                + "When set to DROP, watermark push-down into table sources is disabled "
+                                + "(except for SOURCE_WATERMARK()) so that WatermarkAssignerOperator can "
+                                + "drop records with null rowtime; source-level watermark push-down options "
+                                + "(such as watermark alignment) do not take effect in this mode. "
                                 + "Note that this may result in data loss.")),
         SKIP_WATERMARK(
                 text(
                         "Forward the record without advancing the watermark "
                                 + "and increment the 'numNullRowtimeRecordsSkipped' metric. "
-                                + "Note that this may cause issues in downstream operators "
-                                + "if they expect valid rowtime values."));
+                                + "Intended for queries without event-time operations on tables with a "
+                                + "watermark definition. Downstream event-time operations (such as group "
+                                + "windows, standalone window TVFs, OVER aggregations, interval joins, "
+                                + "deduplication, MATCH_RECOGNIZE, and event-time ORDER BY) silently drop "
+                                + "rows with null rowtime, while window TVF aggregations fail."));
 
         private final InlineElement description;
 

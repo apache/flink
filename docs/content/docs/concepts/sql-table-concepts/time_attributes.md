@@ -208,8 +208,8 @@ SET 'table.exec.source.rowtime-null-handling' = 'DROP';
 
 Available options:
 - `FAIL` (default): Throw a runtime exception when encountering null rowtime.
-- `DROP`: Drop the record silently. Use the `numNullRowtimeRecordsDropped` metric to monitor the number of dropped records.
-- `SKIP_WATERMARK`: Forward the record without advancing the watermark. Use the `numNullRowtimeRecordsSkipped` metric to monitor the number of skipped records.
+- `DROP`: Drop the record silently. Use the `numNullRowtimeRecordsDropped` metric to monitor the number of dropped records. When set to `DROP`, watermark push-down into table sources is disabled (except for `SOURCE_WATERMARK()`) so that `WatermarkAssignerOperator` can drop records with null rowtime; source-level watermark push-down options (such as watermark alignment) do not take effect in this mode.
+- `SKIP_WATERMARK`: Forward the record without advancing the watermark. Use the `numNullRowtimeRecordsSkipped` metric to monitor the number of skipped records. This option is intended for queries without event-time operations on tables with a watermark definition; downstream event-time operations (such as group windows, standalone window TVFs, OVER aggregations, interval joins, deduplication, `MATCH_RECOGNIZE`, and event-time `ORDER BY`) silently drop rows with null rowtime, while window TVF aggregations fail.
 
 {{< hint info >}}
 **Note:** When using `DROP` or `SKIP_WATERMARK` strategies, records with null rowtime fields will not contribute to watermark advancement. If all records have null rowtime, the watermark will not progress, which may cause downstream time-based operations (e.g., windows) to not produce results.

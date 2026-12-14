@@ -261,8 +261,8 @@ SET 'table.exec.source.rowtime-null-handling' = 'DROP';
 
 可选值：
 - `FAIL`（默认）：遇到空的 rowtime 字段时抛出运行时异常。
-- `DROP`：静默丢弃该记录。使用 `numNullRowtimeRecordsDropped` 指标监控丢弃的记录数。
-- `SKIP_WATERMARK`：转发该记录但不推进 watermark。使用 `numNullRowtimeRecordsSkipped` 指标监控跳过的记录数。
+- `DROP`：静默丢弃该记录。使用 `numNullRowtimeRecordsDropped` 指标监控丢弃的记录数。设置为 `DROP` 时，会禁用向数据源的 watermark 下推（`SOURCE_WATERMARK()` 除外），以便由 `WatermarkAssignerOperator` 丢弃 rowtime 为空的记录；该模式下数据源级别的 watermark 下推选项（如 watermark 对齐）不会生效。
+- `SKIP_WATERMARK`：转发该记录但不推进 watermark。使用 `numNullRowtimeRecordsSkipped` 指标监控跳过的记录数。该选项主要适用于读取带有 watermark 定义的表但不包含事件时间操作的查询；下游的事件时间操作（如分组窗口、独立窗口 TVF、OVER 聚合、Interval Join、去重、`MATCH_RECOGNIZE` 以及事件时间 `ORDER BY`）会静默丢弃 rowtime 为空的行，而窗口 TVF 聚合会直接失败。
 
 {{< hint info >}}
 **Note:** 当使用 `DROP` 或 `SKIP_WATERMARK` 策略时，rowtime 字段为 null 的记录不会参与 watermark 的推进。如果所有记录的 rowtime 都为 null，watermark 将不会推进，这可能会导致下游的基于时间的操作（如窗口）不产生结果。
