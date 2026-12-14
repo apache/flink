@@ -311,21 +311,42 @@ class DispatcherParallelismOverridesTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidValues")
-    void testValueThatIsNoParallelismInTheJobConfigurationFailsTheStreamGraphSubmission(
+    void testValueThatIsNoParallelismInTheJobConfigurationIsKeptForTheJobMasterToReject(
             String description, String value) throws Exception {
         final String key = new JobVertexID().toHexString();
         final StreamGraph streamGraph = createStreamGraph(Collections.singletonMap(key, value));
 
         startDispatcherAndSubmitApplication();
+        dispatcher.getSelfGateway(DispatcherGateway.class).submitJob(streamGraph, TIMEOUT).get();
 
-        FlinkAssertions.assertThatFuture(
-                        dispatcher
-                                .getSelfGateway(DispatcherGateway.class)
-                                .submitJob(streamGraph, TIMEOUT))
-                .eventuallyFailsWith(ExecutionException.class)
-                .withCauseInstanceOf(JobSubmissionException.class)
-                .withMessageContaining(key);
-        assertThat(runnerFactory.isEmpty()).as("no job master started").isTrue();
+        assertThat(
+                        runnerFactory
+                                .takePlan()
+                                .getJobConfiguration()
+                                .get(PipelineOptions.PARALLELISM_OVERRIDES))
+                .isEqualTo(Collections.singletonMap(key, value));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidValues")
+    void testValueThatIsNoParallelismForAVertexTheJobGraphDoesNotHaveIsIgnored(
+            String description, String value) throws Exception {
+        final JobVertex vertex = new JobVertex("vertex");
+        vertex.setParallelism(1);
+        vertex.setInvokableClass(NoOpInvokable.class);
+        final JobGraph jobGraph = JobGraphTestUtils.streamingJobGraph(vertex);
+        jobGraph.setJobID(jobId);
+        jobGraph.setApplicationId(applicationId);
+        jobGraph.getJobConfiguration()
+                .set(
+                        PipelineOptions.PARALLELISM_OVERRIDES,
+                        Collections.singletonMap(new JobVertexID().toHexString(), value));
+
+        startDispatcherAndSubmitApplication();
+        dispatcher.getSelfGateway(DispatcherGateway.class).submitJob(jobGraph, TIMEOUT).get();
+
+        assertThat(runnerFactory.takePlan()).isNotNull();
+        assertThat(vertex.getParallelism()).isEqualTo(1);
     }
 
     private static Stream<Arguments> invalidValues() {

@@ -40,9 +40,9 @@ import java.util.regex.Pattern;
  * map. The persisted plan therefore replays the same overrides on recovery, and an override never
  * changes a job vertex id, an operator id or the chaining.
  *
- * <p>A value in the job configuration is checked at submission. A value that only the cluster
- * configuration sets is checked when its vertex is created, so a bad entry there fails only a job
- * that contains the vertex and does not block other jobs.
+ * <p>A value is checked when it is applied to its vertex: at submission for a JobGraph, and when
+ * the job master creates the job vertices for a StreamGraph. An entry for a vertex the job does not
+ * have is not checked.
  */
 @Internal
 public final class JobVertexParallelismOverrides {
@@ -89,19 +89,6 @@ public final class JobVertexParallelismOverrides {
             value.put(override.getKey().toHexString(), override.getValue());
         }
         return value;
-    }
-
-    /**
-     * Checks the values of the entries that are keyed by a job vertex id.
-     *
-     * @throws IllegalArgumentException for a value that is neither a positive integer nor -1
-     */
-    public static void checkValues(Map<String, String> overrides) {
-        for (Map.Entry<String, String> override : overrides.entrySet()) {
-            if (JOB_VERTEX_ID.matcher(override.getKey()).matches()) {
-                parseParallelism(JobVertexID.fromHexString(override.getKey()), override.getValue());
-            }
-        }
     }
 
     /**

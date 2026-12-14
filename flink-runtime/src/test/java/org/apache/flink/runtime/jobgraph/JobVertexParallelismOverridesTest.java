@@ -30,7 +30,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for {@link JobVertexParallelismOverrides}. */
@@ -138,30 +137,6 @@ class JobVertexParallelismOverridesTest {
         assertThat(JobVertexParallelismOverrides.apply(unbounded, overrides)).isTrue();
         assertThat(bounded.getParallelism()).isEqualTo(8);
         assertThat(unbounded.getParallelism()).isEqualTo(4096);
-    }
-
-    @ParameterizedTest(name = "value={0}")
-    @CsvSource({"abc", "0", "-2", "''", "1.5"})
-    void testCheckValuesRejectsAValueThatIsNoParallelism(String value) {
-        final String key = new JobVertexID().toHexString();
-
-        assertThatThrownBy(
-                        () ->
-                                JobVertexParallelismOverrides.checkValues(
-                                        Collections.singletonMap(key, value)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(key);
-    }
-
-    @Test
-    void testCheckValuesAcceptsParallelismsAndSkipsKeysThatAreNoJobVertexId() {
-        final Map<String, String> overrides = new HashMap<>();
-        overrides.put(new JobVertexID().toHexString(), "3");
-        overrides.put(new JobVertexID().toHexString(), "-1");
-        overrides.put("not-a-job-vertex-id", "abc");
-
-        assertThatCode(() -> JobVertexParallelismOverrides.checkValues(overrides))
-                .doesNotThrowAnyException();
     }
 
     @Test

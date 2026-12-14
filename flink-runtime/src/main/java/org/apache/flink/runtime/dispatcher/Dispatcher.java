@@ -1355,21 +1355,14 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
                     PipelineOptions.PARALLELISM_OVERRIDES.key(),
                     jobId,
                     overridesByJobVertexId);
-            try {
-                // The job's own entries are checked for both plan types, so the client gets the
-                // same error either way; a cluster entry only fails a job that has its vertex.
-                JobVertexParallelismOverrides.checkValues(
-                        executionPlan
-                                .getJobConfiguration()
-                                .get(PipelineOptions.PARALLELISM_OVERRIDES));
-                if (executionPlan instanceof JobGraph) {
+            if (executionPlan instanceof JobGraph) {
+                try {
                     applyParallelismOverrides((JobGraph) executionPlan, overridesByJobVertexId);
+                } catch (IllegalArgumentException e) {
+                    return FutureUtils.completedExceptionally(
+                            new JobSubmissionException(jobId, e.getMessage(), e));
                 }
-            } catch (IllegalArgumentException e) {
-                return FutureUtils.completedExceptionally(
-                        new JobSubmissionException(jobId, e.getMessage(), e));
-            }
-            if (!(executionPlan instanceof JobGraph)) {
+            } else {
                 // The generator applies the map in the job master; keeping it in the plan makes a
                 // recovery replay the same overrides as for a JobGraph changed here.
                 executionPlan
