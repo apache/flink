@@ -86,8 +86,8 @@ public class JobVertexBuildContext {
 
     private final SlotSharingGroup defaultSlotSharingGroup;
 
-    // Resolved pipeline.jobvertex-parallelism-overrides of the job, applied when a job vertex is
-    // created.
+    // Resolved pipeline.jobvertex-parallelism-overrides of the job, applied after the job vertices
+    // are created.
     private final Map<JobVertexID, String> parallelismOverrides;
 
     public JobVertexBuildContext(

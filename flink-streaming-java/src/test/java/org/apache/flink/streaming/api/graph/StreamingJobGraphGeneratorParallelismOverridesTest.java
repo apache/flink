@@ -18,6 +18,7 @@
 
 package org.apache.flink.streaming.api.graph;
 
+import org.apache.flink.api.common.ExecutionConfig;
 import org.apache.flink.api.common.RuntimeExecutionMode;
 import org.apache.flink.api.common.functions.MapFunction;
 import org.apache.flink.api.java.functions.KeySelector;
@@ -171,6 +172,64 @@ class StreamingJobGraphGeneratorParallelismOverridesTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(vertexId.toString())
                 .hasMessageContaining("abc");
+    }
+
+    /**
+     * In a dynamic graph the forward groups are set from the plan, as for a submitted JobGraph, so
+     * an override of one vertex does not decide the parallelism of the rest of its forward group.
+     */
+    @Test
+    void testOverrideInDynamicGraphLeavesItsForwardGroupUnchanged() {
+        final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
+        env.setRuntimeMode(RuntimeExecutionMode.BATCH);
+        env.setParallelism(ExecutionConfig.PARALLELISM_DEFAULT);
+        env.disableOperatorChaining();
+        env.fromSequence(0, 10)
+                .forward()
+                .map(new Increment())
+                .uid("overridden")
+                .forward()
+                .sinkTo(new DiscardingSink<>());
+
+        final JobGraph reference = createJobGraph(dynamicStreamGraph(env));
+        final JobVertexID overridden = vertexIdOfUid(reference, "overridden");
+        final StreamGraph streamGraph = dynamicStreamGraph(env);
+        streamGraph
+                .getJobConfiguration()
+                .set(
+                        PipelineOptions.PARALLELISM_OVERRIDES,
+                        Collections.singletonMap(overridden.toHexString(), "3"));
+        final JobGraph jobGraph = createJobGraph(streamGraph);
+
+        for (JobVertex vertex : jobGraph.getVertices()) {
+            assertThat(vertex.getParallelism())
+                    .as("parallelism of %s", vertex.getName())
+                    .isEqualTo(
+                            vertex.getID().equals(overridden)
+                                    ? 3
+                                    : reference.findVertexByID(vertex.getID()).getParallelism());
+        }
+    }
+
+    private static StreamGraph dynamicStreamGraph(StreamExecutionEnvironment env) {
+        final StreamGraph streamGraph = env.getStreamGraph(false);
+        streamGraph.setDynamic(true);
+        streamGraph.setAutoParallelismEnabled(true);
+        return streamGraph;
+    }
+
+    private static JobVertexID vertexIdOfUid(JobGraph jobGraph, String uid) {
+        return Arrays.stream(jobGraph.getVerticesAsArray())
+                .filter(
+                        vertex ->
+                                vertex.getOperatorIDs().stream()
+                                        .anyMatch(
+                                                pair ->
+                                                        uid.equals(
+                                                                pair.getUserDefinedOperatorUid())))
+                .map(JobVertex::getID)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no vertex with uid " + uid));
     }
 
     /**

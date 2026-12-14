@@ -236,6 +236,8 @@ public class StreamingJobGraphGenerator {
             setVertexParallelismsForDynamicGraphIfNecessary();
         }
 
+        applyParallelismOverrides(jobVertexBuildContext);
+
         // Note that we set all the non-chainable outputs configuration here because the
         // "setVertexParallelismsForDynamicGraphIfNecessary" may affect the parallelism of job
         // vertices and partition-reuse
@@ -916,6 +918,31 @@ public class StreamingJobGraphGenerator {
                 });
     }
 
+    /**
+     * Applies the overrides after the forward groups of a dynamic graph are set, like the
+     * dispatcher does for a submitted {@link JobGraph}, so an override of one vertex does not
+     * change the parallelism of the other vertices in its forward group.
+     */
+    private static void applyParallelismOverrides(JobVertexBuildContext jobVertexBuildContext) {
+        jobVertexBuildContext
+                .getJobVerticesInOrder()
+                .forEach(
+                        (startNodeId, jobVertex) -> {
+                            if (JobVertexParallelismOverrides.apply(
+                                    jobVertex, jobVertexBuildContext.getParallelismOverrides())) {
+                                // An overridden parallelism counts as configured, and the
+                                // outputs read the consumer parallelism from the stream nodes.
+                                jobVertex.setParallelismConfigured(true);
+                                for (StreamNode chainedNode :
+                                        jobVertexBuildContext
+                                                .getChainInfo(startNodeId)
+                                                .getAllChainedNodes()) {
+                                    chainedNode.setParallelism(jobVertex.getParallelism(), true);
+                                }
+                            }
+                        });
+    }
+
     private static void warnAboutUnknownParallelismOverrides(
             JobVertexBuildContext jobVertexBuildContext) {
         final Set<JobVertexID> unknownVertices =
@@ -1189,17 +1216,6 @@ public class StreamingJobGraphGenerator {
         }
 
         jobVertex.setMaxParallelism(streamNode.getMaxParallelism());
-
-        if (JobVertexParallelismOverrides.apply(
-                jobVertex, jobVertexBuildContext.getParallelismOverrides())) {
-            parallelism = jobVertex.getParallelism();
-            // The parallelism of the chained nodes decides forward groups and the sizing of
-            // upstream results, so it follows the vertex, and an overridden parallelism counts as
-            // configured like one set on the operator.
-            for (StreamNode chainedNode : chainInfo.getAllChainedNodes()) {
-                chainedNode.setParallelism(parallelism, true);
-            }
-        }
 
         if (LOG.isDebugEnabled()) {
             LOG.debug("Parallelism set: {} for {}", parallelism, streamNodeId);
