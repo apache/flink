@@ -70,12 +70,19 @@ jobs:
   # Compile
   # Fast multi-threaded build that only produces the test artifact; all QA (structural + convergence + license) runs single-threaded in the license_check job (MVN_LICENSE_CHECK_ARGS="" disables it here).
   - script: |
+      source ./tools/azure-pipelines/build_properties.sh
+      if is_ignored_pattern_pullrequest ; then
+        echo "##vso[task.setvariable variable=skip;isOutput=true]1"
+        exit 0
+      fi
       MVN_LICENSE_CHECK_ARGS="" ${{parameters.environment}} ./tools/ci/compile_ci.sh -Dfast -Dmaven.source.skip=true || exit $?
       ./tools/ci/create_build_artifact.sh
+    name: compile
     displayName: Compile
 
   # upload artifacts for next stage
   - task: PublishPipelineArtifact@1
+    condition: and(succeeded(), ne(variables['compile.skip'], '1'))
     inputs:
       targetPath: $(FLINK_ARTIFACT_DIR)
       artifact: FlinkCompileArtifact-${{parameters.stage_name}}
@@ -115,7 +122,7 @@ jobs:
 
 - job: test_${{parameters.stage_name}}
   dependsOn: compile_${{parameters.stage_name}}
-  condition: and(succeeded(), not(eq(variables['MODE'], 'e2e')))
+  condition: and(succeeded(), not(eq(variables['MODE'], 'e2e')), ne(dependencies.compile_${{parameters.stage_name}}.outputs['compile.skip'], '1'))
   pool: ${{parameters.test_pool_definition}}
   container: ${{parameters.container}}
   timeoutInMinutes: 240
