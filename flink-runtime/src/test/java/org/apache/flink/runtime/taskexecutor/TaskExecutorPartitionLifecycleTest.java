@@ -24,7 +24,9 @@ import org.apache.flink.configuration.BatchExecutionOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.core.testutils.BlockerSync;
+import org.apache.flink.core.testutils.ManuallyTriggeredScheduledExecutorService;
 import org.apache.flink.core.testutils.OneShotLatch;
+import org.apache.flink.core.testutils.ScheduledTask;
 import org.apache.flink.runtime.blob.NoOpTaskExecutorBlobService;
 import org.apache.flink.runtime.clusterframework.types.ResourceID;
 import org.apache.flink.runtime.clusterframework.types.ResourceProfile;
@@ -85,6 +87,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.annotation.Nullable;
+
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -92,14 +96,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 import java.util.stream.StreamSupport;
 
 import static org.apache.flink.configuration.TaskManagerOptions.SLOT_TIMEOUT;
@@ -129,11 +134,15 @@ class TaskExecutorPartitionLifecycleTest {
 
     private Duration duration = Duration.ofSeconds(15);
 
-    private Duration longDuration = Duration.ofSeconds(30);
-
     private CompletableFuture<Void> disconnectTaskManagerFuture;
 
     private final String jobMasterAddress = "jm";
+
+    private final OneShotLatch slotOfferedLatch = new OneShotLatch();
+
+    @Nullable private ManuallyTriggeredScheduledExecutorService taskExecutorTimer;
+
+    @Nullable private Task submittedTask;
 
     @TempDir private Path tempDir;
 
@@ -345,49 +354,26 @@ class TaskExecutorPartitionLifecycleTest {
 
     @Test
     void testEnableBatchJobRecoveryAndNotRetainPartitions() throws Exception {
-        testJMCrashedAndPossibleRetainPartitions(
-                false,
-                true,
-                // the release action will delay
-                releasePartitionsForJobFuture ->
-                        assertThatFuture(releasePartitionsForJobFuture)
-                                .willNotCompleteWithin(duration)
-                                .eventuallySucceeds()
-                                .isEqualTo(jobId));
+        testJMCrashedAndPossibleRetainPartitions(false, true);
     }
 
     @Test
     void testEnableBatchJobRecoveryAndRetainPartitions() throws Exception {
-        testJMCrashedAndPossibleRetainPartitions(
-                true,
-                true,
-                // will not trigger release
-                releasePartitionsForJobFuture ->
-                        assertThatFuture(releasePartitionsForJobFuture)
-                                .willNotCompleteWithin(longDuration));
+        testJMCrashedAndPossibleRetainPartitions(true, true);
     }
 
     @Test
     void testDisableBatchJobRecoveryAndReleasePartitions() throws Exception {
-        Consumer<CompletableFuture<JobID>> verifyAction =
-                releasePartitionsForJobFuture ->
-                        assertThatFuture(releasePartitionsForJobFuture)
-                                .succeedsWithin(duration)
-                                .isEqualTo(jobId);
-
-        // the release action will complete intermediately although enable retain partition
-        testJMCrashedAndPossibleRetainPartitions(true, false, verifyAction);
+        testJMCrashedAndPossibleRetainPartitions(true, false);
     }
 
     private void testJMCrashedAndPossibleRetainPartitions(
-            boolean enableRetainPartitions,
-            boolean enableBatchJobRecovery,
-            Consumer<CompletableFuture<JobID>> verifyAction)
-            throws Exception {
+            boolean enableRetainPartitions, boolean enableBatchJobRecovery) throws Exception {
         configuration.set(BatchExecutionOptions.JOB_RECOVERY_ENABLED, enableBatchJobRecovery);
         configuration.set(TaskManagerOptions.REGISTRATION_TIMEOUT, duration);
         // the slot time out will try to release partition again, and we should avoid it
         configuration.set(SLOT_TIMEOUT, Duration.ofMinutes(5));
+        taskExecutorTimer = new ManuallyTriggeredScheduledExecutorService();
 
         final CompletableFuture<JobID> releasePartitionsForJobFuture = new CompletableFuture<>();
 
@@ -396,6 +382,14 @@ class TaskExecutorPartitionLifecycleTest {
                         partitionTracker.setStopTrackingAndReleaseAllPartitionsConsumer(
                                 releasePartitionsForJobFuture::complete),
                 (jobId, resultPartitionDeploymentDescriptor, taskExecutor, taskExecutorGateway) -> {
+                    // the task reports FINISHED before its termination future completes, and the
+                    // release waits for that future
+                    submittedTask.getTerminationFuture().get();
+                    // the registration timeout of the TaskExecutor's start is queued as well
+                    final List<ScheduledFuture<?>> timersBefore =
+                            taskExecutorTimer.getAllNonPeriodicScheduledTask();
+                    slotOfferedLatch.reset();
+
                     jobManagerLeaderRetriever.notifyListener(null, UUID.randomUUID());
 
                     // wait trigger JM disconnect TM which means TM is waiting for JM to retain
@@ -403,12 +397,48 @@ class TaskExecutorPartitionLifecycleTest {
                     disconnectTaskManagerFuture.get();
 
                     jobManagerLeaderRetriever.notifyListener(jobMasterAddress, UUID.randomUUID());
+                    // wait for the reconnect: the cleanup releases the partitions of a job
+                    // that is not connected, retained or not
+                    slotOfferedLatch.await();
 
                     if (enableRetainPartitions) {
-                        taskExecutor.getAndRetainPartitionWithMetrics(jobId);
+                        taskExecutorGateway.getAndRetainPartitionWithMetrics(jobId).get();
                     }
 
-                    verifyAction.accept(releasePartitionsForJobFuture);
+                    final List<ScheduledFuture<?>> cleanupTimers =
+                            taskExecutorTimer.getAllNonPeriodicScheduledTask();
+                    cleanupTimers.removeAll(timersBefore);
+
+                    if (!enableBatchJobRecovery) {
+                        assertThat(cleanupTimers).isEmpty();
+                        assertThatFuture(releasePartitionsForJobFuture)
+                                .eventuallySucceeds()
+                                .isEqualTo(jobId);
+                        return;
+                    }
+
+                    assertThat(cleanupTimers).hasSize(1);
+                    final ScheduledTask<?> cleanupTimer = (ScheduledTask<?>) cleanupTimers.get(0);
+                    assertThat(cleanupTimer.getDelay(TimeUnit.MILLISECONDS))
+                            .isEqualTo(duration.toMillis());
+                    assertThat(releasePartitionsForJobFuture).isNotDone();
+
+                    cleanupTimer.execute();
+
+                    if (enableRetainPartitions) {
+                        // the timer and the release would each take one turn of the main thread
+                        for (int i = 0; i < 2; i++) {
+                            taskExecutor
+                                    .getMainThreadExecutableForTesting()
+                                    .callAsync(() -> null, timeout.toDuration())
+                                    .get();
+                        }
+                        assertThat(releasePartitionsForJobFuture).isNotDone();
+                    } else {
+                        assertThatFuture(releasePartitionsForJobFuture)
+                                .eventuallySucceeds()
+                                .isEqualTo(jobId);
+                    }
                 });
     }
 
@@ -531,7 +561,6 @@ class TaskExecutorPartitionLifecycleTest {
                         .build();
 
         final CompletableFuture<Void> taskFinishedFuture = new CompletableFuture<>();
-        final OneShotLatch slotOfferedLatch = new OneShotLatch();
 
         final TestingJobMasterGateway jobMasterGateway =
                 new TestingJobMasterGatewayBuilder()
@@ -639,6 +668,7 @@ class TaskExecutorPartitionLifecycleTest {
                     .get();
 
             TestingInvokable.sync.awaitBlocker();
+            submittedTask = taskSlotTable.getTask(eid1);
 
             // the task is still running => the partition is in in-progress and should be tracked
             assertThatFuture(startTrackingFuture)
@@ -680,24 +710,29 @@ class TaskExecutorPartitionLifecycleTest {
     private TestingTaskExecutor createTestingTaskExecutor(
             TaskManagerServices taskManagerServices, TaskExecutorPartitionTracker partitionTracker)
             throws IOException {
-        return new TestingTaskExecutor(
-                rpc,
-                TaskManagerConfiguration.fromConfiguration(
-                        configuration,
-                        TaskExecutorResourceUtils.resourceSpecFromConfigForLocalExecution(
-                                configuration),
-                        InetAddress.getLoopbackAddress().getHostAddress(),
-                        TestFileUtils.createTempDir()),
-                haServices,
-                taskManagerServices,
-                ExternalResourceInfoProvider.NO_EXTERNAL_RESOURCES,
-                heartbeatServices,
-                UnregisteredMetricGroups.createUnregisteredTaskManagerMetricGroup(),
-                null,
-                NoOpTaskExecutorBlobService.INSTANCE,
-                new TestingFatalErrorHandler(),
-                partitionTracker,
-                new DelegationTokenReceiverRepository(configuration, null));
+        final TestingTaskExecutor taskExecutor =
+                new TestingTaskExecutor(
+                        rpc,
+                        TaskManagerConfiguration.fromConfiguration(
+                                configuration,
+                                TaskExecutorResourceUtils.resourceSpecFromConfigForLocalExecution(
+                                        configuration),
+                                InetAddress.getLoopbackAddress().getHostAddress(),
+                                TestFileUtils.createTempDir()),
+                        haServices,
+                        taskManagerServices,
+                        ExternalResourceInfoProvider.NO_EXTERNAL_RESOURCES,
+                        heartbeatServices,
+                        UnregisteredMetricGroups.createUnregisteredTaskManagerMetricGroup(),
+                        null,
+                        NoOpTaskExecutorBlobService.INSTANCE,
+                        new TestingFatalErrorHandler(),
+                        partitionTracker,
+                        new DelegationTokenReceiverRepository(configuration, null));
+        if (taskExecutorTimer != null) {
+            taskExecutor.setScheduleRunAsyncExecutor(taskExecutorTimer);
+        }
+        return taskExecutor;
     }
 
     private static TaskSlotTable<Task> createTaskSlotTable() {
@@ -715,7 +750,7 @@ class TaskExecutorPartitionLifecycleTest {
         void accept(
                 JobID jobId,
                 ResultPartitionDeploymentDescriptor resultPartitionDeploymentDescriptor,
-                TaskExecutor taskExecutor,
+                TestingTaskExecutor taskExecutor,
                 TaskExecutorGateway taskExecutorGateway)
                 throws Exception;
     }
