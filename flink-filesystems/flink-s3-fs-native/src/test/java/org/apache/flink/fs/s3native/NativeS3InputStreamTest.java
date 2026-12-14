@@ -18,19 +18,35 @@
 
 package org.apache.flink.fs.s3native;
 
+import org.apache.flink.core.fs.ByteBufferReadable;
+
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.http.Abortable;
 import software.amazon.awssdk.http.AbortableInputStream;
+import software.amazon.awssdk.http.SdkHttpResponse;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -50,6 +66,27 @@ class NativeS3InputStreamTest {
         DATA = new byte[256];
         for (int i = 0; i < DATA.length; i++) {
             DATA[i] = (byte) i;
+        }
+    }
+
+    /** Larger than the 64 KiB chunk that a read into a direct buffer copies through. */
+    private static final byte[] LARGE_DATA;
+
+    static {
+        LARGE_DATA = new byte[200_000];
+        new Random(42).nextBytes(LARGE_DATA);
+    }
+
+    /** Hands out at most 1000 bytes per read and reports nothing available, like a slow socket. */
+    private static final class TricklingInputStream extends TrackingInputStream {
+
+        TricklingInputStream(byte[] data, int offset, int maxAvailable) {
+            super(data, offset, 0);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            return super.read(b, off, Math.min(len, 1000));
         }
     }
 
@@ -168,6 +205,11 @@ class NativeS3InputStreamTest {
         private volatile TrackingInputStream lastStream;
         private final int maxAvailable;
         private final StreamFactory factory;
+        private final List<String> requestedRanges = new CopyOnWriteArrayList<>();
+        private volatile int statusOverride;
+        private volatile String contentRangeOverride;
+        private volatile int truncateBodyTo = -1;
+        private volatile RuntimeException failure;
 
         StubS3Client(byte[] data) {
             this(data, Integer.MAX_VALUE);
@@ -186,16 +228,38 @@ class NativeS3InputStreamTest {
         @Override
         public ResponseInputStream<GetObjectResponse> getObject(GetObjectRequest request) {
             getObjectCalls.incrementAndGet();
-            int offset = 0;
-            String range = request.range();
-            if (range != null && range.startsWith("bytes=")) {
-                offset = Integer.parseInt(range.substring(6, range.indexOf('-')));
+            requestedRanges.add(request.range());
+            if (failure != null) {
+                throw failure;
             }
-            TrackingInputStream tracking = factory.create(data, offset, maxAvailable);
+            int offset = 0;
+            int end = data.length - 1;
+            String range = request.range();
+            boolean ranged = range != null && range.startsWith("bytes=");
+            if (ranged) {
+                int dash = range.indexOf('-');
+                offset = Integer.parseInt(range.substring(6, dash));
+                if (dash + 1 < range.length()) {
+                    end = Math.min(Integer.parseInt(range.substring(dash + 1)), end);
+                }
+            }
+            String contentRange =
+                    ranged ? String.format("bytes %d-%d/%d", offset, end, data.length) : null;
+            if (truncateBodyTo >= 0) {
+                end = Math.min(end, offset + truncateBodyTo - 1);
+            }
+            byte[] body = end == data.length - 1 ? data : Arrays.copyOf(data, end + 1);
+            TrackingInputStream tracking = factory.create(body, offset, maxAvailable);
             lastStream = tracking;
             AbortableInputStream abortable = AbortableInputStream.create(tracking, tracking);
-            return new ResponseInputStream<>(
-                    GetObjectResponse.builder().build(), abortable, Duration.ZERO);
+            GetObjectResponse.Builder response = GetObjectResponse.builder();
+            response.contentRange(
+                    contentRangeOverride != null ? contentRangeOverride : contentRange);
+            response.sdkHttpResponse(
+                    SdkHttpResponse.builder()
+                            .statusCode(statusOverride != 0 ? statusOverride : ranged ? 206 : 200)
+                            .build());
+            return new ResponseInputStream<>(response.build(), abortable, Duration.ZERO);
         }
 
         @Override
@@ -212,6 +276,10 @@ class NativeS3InputStreamTest {
 
         int getObjectCalls() {
             return getObjectCalls.get();
+        }
+
+        List<String> requestedRanges() {
+            return requestedRanges;
         }
     }
 
@@ -643,6 +711,505 @@ class NativeS3InputStreamTest {
             assertThat(in.getPos()).isEqualTo(seekTarget + 1);
             assertThat(client.getObjectCalls()).isEqualTo(2);
         }
+    }
+
+    // --- positional reads: ByteBufferReadable#read(long, ByteBuffer) ---
+
+    private static byte[] slice(int from, int toExclusive) {
+        return Arrays.copyOfRange(DATA, from, toExclusive);
+    }
+
+    private static byte[] bytesOf(ByteBuffer buffer, int from, int toExclusive) {
+        byte[] out = new byte[toExclusive - from];
+        ByteBuffer copy = buffer.duplicate();
+        copy.clear();
+        copy.position(from);
+        copy.get(out);
+        return out;
+    }
+
+    @Test
+    void streamIsByteBufferReadable() throws Exception {
+        try (NativeS3InputStream in =
+                new NativeS3InputStream(new StubS3Client(DATA), BUCKET, KEY, DATA.length)) {
+            assertThat(in).isInstanceOf(ByteBufferReadable.class);
+        }
+    }
+
+    @Test
+    void positionalReadRequestsExactlyTheBoundedRange() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(20);
+
+            assertThat(in.read(10, buffer)).isEqualTo(20);
+
+            assertThat(client.requestedRanges()).containsExactly("bytes=10-29");
+            assertThat(bytesOf(buffer, 0, 20)).isEqualTo(slice(10, 30));
+            assertThat(buffer.position()).isEqualTo(20);
+            assertThat(buffer.limit()).isEqualTo(20);
+        }
+    }
+
+    @Test
+    void positionalReadAtOffsetZeroStillSendsBoundedRange() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(8);
+
+            assertThat(in.read(0, buffer)).isEqualTo(8);
+
+            assertThat(client.requestedRanges()).containsExactly("bytes=0-7");
+            assertThat(bytesOf(buffer, 0, 8)).isEqualTo(slice(0, 8));
+        }
+    }
+
+    @Test
+    void positionalReadHonorsBufferPositionAndLimit() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(30);
+            buffer.position(5).limit(15);
+
+            assertThat(in.read(100, buffer)).isEqualTo(10);
+
+            assertThat(client.requestedRanges()).containsExactly("bytes=100-109");
+            assertThat(buffer.position()).isEqualTo(15);
+            assertThat(buffer.limit()).isEqualTo(15);
+            assertThat(bytesOf(buffer, 5, 15)).isEqualTo(slice(100, 110));
+            assertThat(bytesOf(buffer, 0, 5)).containsOnly(0);
+            assertThat(bytesOf(buffer, 15, 30)).containsOnly(0);
+        }
+    }
+
+    @Test
+    void positionalReadFillsDirectBuffer() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocateDirect(200);
+
+            assertThat(in.read(30, buffer)).isEqualTo(200);
+
+            assertThat(bytesOf(buffer, 0, 200)).isEqualTo(slice(30, 230));
+        }
+    }
+
+    @Test
+    void positionalReadFillsDirectBufferLargerThanOneCopyChunk() throws Exception {
+        StubS3Client client =
+                new StubS3Client(LARGE_DATA, Integer.MAX_VALUE, TricklingInputStream::new);
+        try (NativeS3InputStream in =
+                new NativeS3InputStream(client, BUCKET, KEY, LARGE_DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocateDirect(150_000);
+
+            assertThat(in.read(1_000, buffer)).isEqualTo(150_000);
+
+            assertThat(bytesOf(buffer, 0, 150_000))
+                    .isEqualTo(Arrays.copyOfRange(LARGE_DATA, 1_000, 151_000));
+        }
+    }
+
+    @Test
+    void positionalReadDoesNotMoveStreamOrDisturbOpenConnection() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThat(in.read()).isEqualTo(0);
+            TrackingInputStream sequential = client.lastStream();
+            in.seek(100);
+
+            assertThat(in.read(200, ByteBuffer.allocate(10))).isEqualTo(10);
+
+            assertThat(in.getPos()).isEqualTo(100);
+            assertThat(sequential.wasAborted()).isFalse();
+            assertThat(sequential.wasClosed()).isFalse();
+            assertThat(client.getObjectCalls()).isEqualTo(2);
+
+            // The sequential stream carries on from the seek target on its own connection.
+            assertThat(in.read()).isEqualTo(DATA[100] & 0xFF);
+            assertThat(client.getObjectCalls()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void positionalReadOnFreshStreamLeavesPositionAtZero() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            in.read(50, ByteBuffer.allocate(5));
+
+            assertThat(in.getPos()).isZero();
+            assertThat(in.read()).isEqualTo(0);
+        }
+    }
+
+    @Test
+    void positionalReadReleasesItsConnection() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            in.read(0, ByteBuffer.allocate(10));
+
+            assertThat(client.lastStream().wasClosed()).isTrue();
+        }
+    }
+
+    @Test
+    void positionalReadClampsAtEndOfObject() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(20);
+
+            assertThat(in.read(250, buffer)).isEqualTo(6);
+
+            assertThat(client.requestedRanges()).containsExactly("bytes=250-255");
+            assertThat(buffer.position()).isEqualTo(6);
+            assertThat(bytesOf(buffer, 0, 6)).isEqualTo(slice(250, 256));
+        }
+    }
+
+    @Test
+    void positionalReadAtOrPastEndOfObjectReturnsMinusOneWithoutRequest() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(10);
+
+            assertThat(in.read(DATA.length, buffer)).isEqualTo(-1);
+            assertThat(in.read(DATA.length + 1000L, buffer)).isEqualTo(-1);
+
+            assertThat(buffer.position()).isZero();
+            assertThat(client.getObjectCalls()).isZero();
+        }
+    }
+
+    @Test
+    void zeroLengthPositionalReadReturnsZeroWithoutRequest() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(10);
+            buffer.position(10);
+
+            assertThat(in.read(5, buffer)).isZero();
+            assertThat(in.read(DATA.length, buffer)).isZero();
+
+            assertThat(client.getObjectCalls()).isZero();
+        }
+    }
+
+    @Test
+    void positionalReadRejectsNegativePosition() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThatThrownBy(() -> in.read(-1, ByteBuffer.allocate(1)))
+                    .isInstanceOf(EOFException.class)
+                    .hasMessage("Cannot read from negative position: -1");
+            assertThat(client.getObjectCalls()).isZero();
+        }
+    }
+
+    @Test
+    void positionalReadOnClosedStreamFails() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length);
+        in.close();
+
+        assertThatThrownBy(() -> in.read(0, ByteBuffer.allocate(1)))
+                .isInstanceOf(IOException.class)
+                .hasMessage("Stream is closed");
+        assertThat(client.getObjectCalls()).isZero();
+    }
+
+    @Test
+    void positionalReadFailsRatherThanReturningAShortRead() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        client.truncateBodyTo = 5;
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(20);
+
+            assertThatThrownBy(() -> in.read(10, buffer))
+                    .isInstanceOf(EOFException.class)
+                    .hasMessage(
+                            "S3 response for test-bucket/test-key ended after 5 of 20 bytes"
+                                    + " requested at position 10");
+            assertThat(client.lastStream().wasAborted()).isTrue();
+        }
+    }
+
+    @Test
+    void positionalReadRejectsNonPartialContentStatus() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        client.statusOverride = 200;
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThatThrownBy(() -> in.read(10, ByteBuffer.allocate(20)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessage(
+                            "Expected status 206 for range bytes=10-29 of test-bucket/test-key,"
+                                    + " got 200");
+            assertThat(client.lastStream().wasAborted()).isTrue();
+        }
+    }
+
+    @Test
+    void positionalReadRejectsMismatchedContentRange() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        client.contentRangeOverride = "bytes 0-19/256";
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThatThrownBy(() -> in.read(10, ByteBuffer.allocate(20)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessage(
+                            "Expected Content-Range 'bytes 10-29/256' for test-bucket/test-key,"
+                                    + " got 'bytes 0-19/256'");
+            assertThat(client.lastStream().wasAborted()).isTrue();
+        }
+    }
+
+    @Test
+    void positionalReadReportsTheStatusOfAFailedRequest() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        client.failure =
+                S3Exception.builder()
+                        .statusCode(403)
+                        .awsErrorDetails(
+                                AwsErrorDetails.builder().errorMessage("Access Denied").build())
+                        .build();
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThatThrownBy(() -> in.read(10, ByteBuffer.allocate(20)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessage(
+                            "Failed to read bytes=10-29 of test-bucket/test-key"
+                                    + " (HTTP 403: Access Denied)")
+                    .hasCause(client.failure);
+        }
+    }
+
+    @Test
+    void positionalReadWrapsAFailedRequest() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        client.failure = new IllegalStateException("Connection pool shut down");
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThatThrownBy(() -> in.read(10, ByteBuffer.allocate(20)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessage("Failed to read bytes=10-29 of test-bucket/test-key")
+                    .hasCause(client.failure);
+        }
+    }
+
+    @Test
+    void positionalReadRejectsContentRangeOfAReplacedObject() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        client.contentRangeOverride = "bytes 10-29/512";
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            assertThatThrownBy(() -> in.read(10, ByteBuffer.allocate(20)))
+                    .isInstanceOf(IOException.class)
+                    .hasMessage(
+                            "Expected Content-Range 'bytes 10-29/256' for test-bucket/test-key,"
+                                    + " got 'bytes 10-29/512'");
+        }
+    }
+
+    @Test
+    void positionalReadsDoNotWaitForASequentialReadHoldingTheStreamLock() throws Exception {
+        CountDownLatch blockedInRead = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger streams = new AtomicInteger();
+        StubS3Client client =
+                new StubS3Client(
+                        DATA,
+                        Integer.MAX_VALUE,
+                        (data, offset, maxAvailable) ->
+                                streams.getAndIncrement() == 0
+                                        ? new BlockingTrackingInputStream(
+                                                data, offset, blockedInRead, release)
+                                        : new TrackingInputStream(data, offset, maxAvailable));
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            Future<Integer> sequential = executor.submit(() -> in.read());
+            assertThat(blockedInRead.await(10, TimeUnit.SECONDS)).isTrue();
+
+            ByteBuffer buffer = ByteBuffer.allocate(10);
+            Future<Integer> positional = executor.submit(() -> in.read(40, buffer));
+
+            assertThat(positional.get(10, TimeUnit.SECONDS)).isEqualTo(10);
+            assertThat(bytesOf(buffer, 0, 10)).isEqualTo(slice(40, 50));
+
+            release.countDown();
+            assertThat(sequential.get(10, TimeUnit.SECONDS)).isEqualTo(0);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentPositionalReadsEachGetTheirOwnBytes() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        int threads = 8;
+        int readsPerThread = 100;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            List<Future<Void>> futures = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                int seed = t;
+                futures.add(
+                        executor.submit(
+                                () -> {
+                                    Random random = new Random(seed);
+                                    for (int i = 0; i < readsPerThread; i++) {
+                                        int position = random.nextInt(DATA.length - 1);
+                                        int length = 1 + random.nextInt(DATA.length - position - 1);
+                                        ByteBuffer buffer = ByteBuffer.allocate(length);
+                                        assertThat(in.read(position, buffer)).isEqualTo(length);
+                                        assertThat(bytesOf(buffer, 0, length))
+                                                .isEqualTo(slice(position, position + length));
+                                    }
+                                    return null;
+                                }));
+            }
+            for (Future<Void> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+            assertThat(client.getObjectCalls()).isEqualTo(threads * readsPerThread);
+            assertThat(in.getPos()).isZero();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /** A stream whose first read announces itself and then blocks until released. */
+    private static final class BlockingTrackingInputStream extends TrackingInputStream {
+        private final CountDownLatch blockedInRead;
+        private final CountDownLatch release;
+
+        BlockingTrackingInputStream(
+                byte[] data, int offset, CountDownLatch blockedInRead, CountDownLatch release) {
+            super(data, offset);
+            this.blockedInRead = blockedInRead;
+            this.release = release;
+        }
+
+        @Override
+        public int read() {
+            blockUntilReleased();
+            return super.read();
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            blockUntilReleased();
+            return super.read(b, off, len);
+        }
+
+        private void blockUntilReleased() {
+            blockedInRead.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    // --- sequential ByteBuffer reads: ByteBufferReadable#read(ByteBuffer) ---
+
+    @Test
+    void sequentialByteBufferReadAdvancesPosition() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            in.seek(10);
+            ByteBuffer buffer = ByteBuffer.allocate(5);
+
+            assertThat(in.read(buffer)).isEqualTo(5);
+
+            assertThat(bytesOf(buffer, 0, 5)).isEqualTo(slice(10, 15));
+            assertThat(buffer.position()).isEqualTo(5);
+            assertThat(in.getPos()).isEqualTo(15);
+
+            buffer.clear();
+            assertThat(in.read(buffer)).isEqualTo(5);
+            assertThat(bytesOf(buffer, 0, 5)).isEqualTo(slice(15, 20));
+            assertThat(in.getPos()).isEqualTo(20);
+        }
+    }
+
+    @Test
+    void sequentialByteBufferReadIntoDirectBuffer() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocateDirect(16);
+
+            assertThat(in.read(buffer)).isEqualTo(16);
+
+            assertThat(bytesOf(buffer, 0, 16)).isEqualTo(slice(0, 16));
+            assertThat(in.getPos()).isEqualTo(16);
+        }
+    }
+
+    @Test
+    void sequentialByteBufferReadFillsHeapBufferAcrossShortReads() throws Exception {
+        StubS3Client client =
+                new StubS3Client(LARGE_DATA, Integer.MAX_VALUE, TricklingInputStream::new);
+        try (NativeS3InputStream in =
+                new NativeS3InputStream(client, BUCKET, KEY, LARGE_DATA.length)) {
+            in.seek(500);
+            ByteBuffer buffer = ByteBuffer.allocate(5_000);
+
+            assertThat(in.read(buffer)).isEqualTo(5_000);
+
+            assertThat(bytesOf(buffer, 0, 5_000))
+                    .isEqualTo(Arrays.copyOfRange(LARGE_DATA, 500, 5_500));
+            assertThat(in.getPos()).isEqualTo(5_500);
+        }
+    }
+
+    @Test
+    void sequentialByteBufferReadFillsDirectBufferLargerThanOneCopyChunk() throws Exception {
+        StubS3Client client =
+                new StubS3Client(LARGE_DATA, Integer.MAX_VALUE, TricklingInputStream::new);
+        try (NativeS3InputStream in =
+                new NativeS3InputStream(client, BUCKET, KEY, LARGE_DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocateDirect(150_000);
+
+            assertThat(in.read(buffer)).isEqualTo(150_000);
+
+            assertThat(bytesOf(buffer, 0, 150_000))
+                    .isEqualTo(Arrays.copyOfRange(LARGE_DATA, 0, 150_000));
+            assertThat(in.getPos()).isEqualTo(150_000);
+        }
+    }
+
+    @Test
+    void sequentialByteBufferReadStopsAtEndOfObject() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            in.seek(250);
+            ByteBuffer buffer = ByteBuffer.allocate(20);
+
+            assertThat(in.read(buffer)).isEqualTo(6);
+            assertThat(bytesOf(buffer, 0, 6)).isEqualTo(slice(250, 256));
+            assertThat(in.read(buffer)).isEqualTo(-1);
+            assertThat(in.getPos()).isEqualTo(DATA.length);
+        }
+    }
+
+    @Test
+    void sequentialByteBufferReadWithNoRemainingSpaceReturnsZero() throws Exception {
+        StubS3Client client = new StubS3Client(DATA);
+        try (NativeS3InputStream in = new NativeS3InputStream(client, BUCKET, KEY, DATA.length)) {
+            ByteBuffer buffer = ByteBuffer.allocate(4);
+            buffer.position(4);
+
+            assertThat(in.read(buffer)).isZero();
+            assertThat(client.getObjectCalls()).isZero();
+        }
+    }
+
+    @Test
+    void sequentialByteBufferReadOnClosedStreamFails() throws Exception {
+        NativeS3InputStream in =
+                new NativeS3InputStream(new StubS3Client(DATA), BUCKET, KEY, DATA.length);
+        in.close();
+
+        assertThatThrownBy(() -> in.read(ByteBuffer.allocate(1)))
+                .isInstanceOf(IOException.class)
+                .hasMessage("Stream is closed");
     }
 
     // --- argument validation ---
