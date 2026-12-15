@@ -46,6 +46,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -821,8 +822,11 @@ class KubernetesStateHandleStoreTest extends KubernetesHighAvailabilityTestBase 
                                     createFlinkKubeClientBuilder()
                                             .setCheckAndUpdateConfigMapFunction(
                                                     (configMapName, function) ->
+                                                            // the failure that the client reports
+                                                            // once its retries are used up
                                                             FutureUtils.completedExceptionally(
-                                                                    new PossibleInconsistentStateException()))
+                                                                    new FutureUtils.RetryException(
+                                                                            new PossibleInconsistentStateException())))
                                             .build();
                             final KubernetesStateHandleStore<
                                             TestingLongStateHandleHelper.LongStateHandle>
@@ -835,7 +839,8 @@ class KubernetesStateHandleStoreTest extends KubernetesHighAvailabilityTestBase 
                                                     LOCK_IDENTITY);
 
                             assertThatThrownBy(() -> store.existsConsistently(key))
-                                    .hasCauseInstanceOf(PossibleInconsistentStateException.class);
+                                    .isInstanceOf(ExecutionException.class)
+                                    .hasCauseInstanceOf(FutureUtils.RetryException.class);
                         });
             }
         };
