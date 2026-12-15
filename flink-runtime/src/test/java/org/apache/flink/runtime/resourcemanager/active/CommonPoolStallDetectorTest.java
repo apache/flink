@@ -21,6 +21,7 @@ package org.apache.flink.runtime.resourcemanager.active;
 import org.apache.flink.testutils.logging.LoggerAuditingExtension;
 import org.apache.flink.util.concurrent.ManuallyTriggeredScheduledExecutor;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,8 +33,6 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /** Tests for {@link CommonPoolStallDetector}. */
 class CommonPoolStallDetectorTest {
@@ -44,7 +43,12 @@ class CommonPoolStallDetectorTest {
 
     private final ManuallyTriggeredScheduledExecutor executor =
             new ManuallyTriggeredScheduledExecutor();
-    private final ForkJoinPool pool = mock(ForkJoinPool.class);
+    private final TestingForkJoinPool pool = new TestingForkJoinPool();
+
+    @AfterEach
+    void shutdownPool() {
+        pool.shutdown();
+    }
 
     @Test
     void warnsOnlyAfterFiveConsecutiveSamplesDespiteConcurrentTimeouts() {
@@ -89,10 +93,10 @@ class CommonPoolStallDetectorTest {
         "0, 32769, 1, 1"
     })
     void ignoresInconclusiveSamples(int size, int active, int running, int queued) {
-        when(pool.getPoolSize()).thenReturn(size);
-        when(pool.getActiveThreadCount()).thenReturn(active);
-        when(pool.getRunningThreadCount()).thenReturn(running);
-        when(pool.getQueuedSubmissionCount()).thenReturn(queued);
+        pool.size = size;
+        pool.active = active;
+        pool.running = running;
+        pool.queued = queued;
 
         new CommonPoolStallDetector(executor, pool, Runtime.Version.parse("17.0.15"))
                 .onRegistrationTimeout();
@@ -105,11 +109,11 @@ class CommonPoolStallDetectorTest {
     void recoveryStopsSamplingAndResetsTheCount() {
         final CommonPoolStallDetector detector = stalledPool("17.0.15");
         detector.onRegistrationTimeout();
-        when(pool.getQueuedSubmissionCount()).thenReturn(0);
+        pool.queued = 0;
         executor.triggerNonPeriodicScheduledTask();
         assertThat(executor.getActiveScheduledTasks()).isEmpty();
 
-        when(pool.getQueuedSubmissionCount()).thenReturn(10);
+        pool.queued = 10;
         detector.onRegistrationTimeout();
         for (int i = 0; i < 3; i++) {
             executor.triggerNonPeriodicScheduledTask();
@@ -132,9 +136,40 @@ class CommonPoolStallDetectorTest {
     }
 
     private CommonPoolStallDetector stalledPool(String version) {
-        when(pool.getParallelism()).thenReturn(2);
-        when(pool.getActiveThreadCount()).thenReturn(32769);
-        when(pool.getQueuedSubmissionCount()).thenReturn(2587);
+        pool.active = 32769;
+        pool.queued = 2587;
         return new CommonPoolStallDetector(executor, pool, Runtime.Version.parse(version));
+    }
+
+    /** Exposes deterministic counter values without submitting work to the JVM's shared pool. */
+    private static final class TestingForkJoinPool extends ForkJoinPool {
+        private int size;
+        private int active;
+        private int running;
+        private int queued;
+
+        private TestingForkJoinPool() {
+            super(2);
+        }
+
+        @Override
+        public int getPoolSize() {
+            return size;
+        }
+
+        @Override
+        public int getActiveThreadCount() {
+            return active;
+        }
+
+        @Override
+        public int getRunningThreadCount() {
+            return running;
+        }
+
+        @Override
+        public int getQueuedSubmissionCount() {
+            return queued;
+        }
     }
 }
