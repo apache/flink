@@ -89,6 +89,20 @@ class SourceOperatorDynamicRateRestoreTest {
     }
 
     @Test
+    void testSubsetOfEntriesFromEvenSplitRedistribution() {
+        // A regular list state is redistributed evenly, so a subtask may receive only some entries
+        // after a rescale from 4 to 2 subtasks: each gets two of the four, and averages them.
+        assertThat(
+                        SourceOperator.restoreDynamicRate(
+                                Arrays.asList(Tuple3.of(0, 4, 10.0), Tuple3.of(1, 4, 30.0)), 0, 2))
+                .isEqualTo(40.0);
+        assertThat(
+                        SourceOperator.restoreDynamicRate(
+                                Arrays.asList(Tuple3.of(2, 4, 20.0), Tuple3.of(3, 4, 20.0)), 1, 2))
+                .isEqualTo(40.0);
+    }
+
+    @Test
     void testRestoredRateIsClampedToTheConfiguredMax() {
         assertThat(SourceOperator.clampRestoredRate(500.0, 100.0)).isEqualTo(100.0);
         assertThat(SourceOperator.clampRestoredRate(50.0, 100.0)).isEqualTo(50.0);

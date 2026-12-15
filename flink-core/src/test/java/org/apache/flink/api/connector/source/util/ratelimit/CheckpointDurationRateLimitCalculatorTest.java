@@ -18,6 +18,8 @@
 
 package org.apache.flink.api.connector.source.util.ratelimit;
 
+import org.apache.flink.configuration.SourceOptions;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -31,6 +33,7 @@ import static org.assertj.core.api.Assertions.within;
 class CheckpointDurationRateLimitCalculatorTest {
 
     private static final double MAX_RECORDS_PER_SECOND = 1000.0;
+    private static final double PEAK_TARGET = 300.0;
     private static final double THROTTLE_DOWN_FACTOR = 0.5;
     private static final double RAMP_UP_FACTOR = 1.1;
     private static final double MIN_DURATION_FRACTION = 0.1;
@@ -43,26 +46,35 @@ class CheckpointDurationRateLimitCalculatorTest {
             new CheckpointDurationRateLimitCalculator();
 
     private static DynamicRateLimitParams params() {
-        return new DynamicRateLimitParams(
-                true,
-                10,
-                MAX_RECORDS_PER_SECOND,
-                THROTTLE_DOWN_FACTOR,
-                RAMP_UP_FACTOR,
-                MIN_DURATION_FRACTION,
-                TARGET_DURATION_FRACTION,
-                MAX_DURATION_FRACTION);
+        return params(SourceOptions.SOURCE_DYNAMIC_RATE_LIMIT_TREND_THROTTLE_RATIO.defaultValue());
+    }
+
+    private static DynamicRateLimitParams params(double trendThrottleRatio) {
+        return DynamicRateLimitParams.builder()
+                .enabled(true)
+                .rollingWindowSize(10)
+                .maxRecordsPerSecond(MAX_RECORDS_PER_SECOND)
+                .throttleDownFactor(THROTTLE_DOWN_FACTOR)
+                .rampUpFactor(RAMP_UP_FACTOR)
+                .minDurationFraction(MIN_DURATION_FRACTION)
+                .targetDurationFraction(TARGET_DURATION_FRACTION)
+                .maxDurationFraction(MAX_DURATION_FRACTION)
+                .trendThrottleRatio(trendThrottleRatio)
+                .build();
     }
 
     private double compute(List<Long> durations, double throughput, long intervalMs) {
-        return calculator.computeNewRate(durations, throughput, intervalMs, Double.NaN, params());
+        return calculator.computeNewRate(
+                durations, throughput, PEAK_TARGET, intervalMs, Double.NaN, params());
     }
 
     @Test
-    void testDurationBelowMinLeavesRateUnchanged() {
+    void testDurationBelowMinKeepsPeakTargetRegardlessOfThroughput() {
         // min = 0.1 * 1000ms = 100ms; the latest duration is below it despite the rising trend.
-        assertThat(compute(Arrays.asList(10L, 10L, 50L, 50L), 200.0, CHECKPOINT_INTERVAL_MS))
-                .isEqualTo(200.0);
+        final List<Long> durations = Arrays.asList(10L, 10L, 50L, 50L);
+        assertThat(compute(durations, 200.0, CHECKPOINT_INTERVAL_MS)).isEqualTo(PEAK_TARGET);
+        assertThat(compute(durations, 5.0, CHECKPOINT_INTERVAL_MS)).isEqualTo(PEAK_TARGET);
+        assertThat(compute(durations, 900.0, CHECKPOINT_INTERVAL_MS)).isEqualTo(PEAK_TARGET);
     }
 
     @Test
@@ -131,8 +143,6 @@ class CheckpointDurationRateLimitCalculatorTest {
 
     @Test
     void testUnchangedRateIsCappedAtConfiguredMax() {
-        assertThat(compute(Arrays.asList(10L, 10L), 4000.0, CHECKPOINT_INTERVAL_MS))
-                .isEqualTo(MAX_RECORDS_PER_SECOND);
         assertThat(compute(Collections.emptyList(), 4000.0, CHECKPOINT_INTERVAL_MS))
                 .isEqualTo(MAX_RECORDS_PER_SECOND);
         assertThat(compute(Collections.singletonList(100L), 4000.0, UNKNOWN_INTERVAL_MS))
@@ -159,6 +169,40 @@ class CheckpointDurationRateLimitCalculatorTest {
     }
 
     @Test
+    void testUnknownIntervalSmallIncreaseBelowRatioRampsUp() {
+        // older half avg = 100, recent half avg = 140: +40%, below the 50% ratio
+        assertThat(compute(Arrays.asList(100L, 100L, 140L, 140L), 200.0, UNKNOWN_INTERVAL_MS))
+                .isEqualTo(200.0 * RAMP_UP_FACTOR);
+        // older half avg = 100, recent half avg = 160: +60%, above the 50% ratio
+        assertThat(compute(Arrays.asList(100L, 100L, 160L, 160L), 200.0, UNKNOWN_INTERVAL_MS))
+                .isEqualTo(200.0 * THROTTLE_DOWN_FACTOR);
+    }
+
+    @Test
+    void testUnknownIntervalHonorsConfiguredTrendThrottleRatio() {
+        // +40% increase: ramps up with the default ratio, throttles with a stricter 0.2 ratio
+        List<Long> durations = Arrays.asList(100L, 100L, 140L, 140L);
+        assertThat(
+                        calculator.computeNewRate(
+                                durations,
+                                200.0,
+                                PEAK_TARGET,
+                                UNKNOWN_INTERVAL_MS,
+                                Double.NaN,
+                                params(0.2)))
+                .isEqualTo(200.0 * THROTTLE_DOWN_FACTOR);
+        assertThat(
+                        calculator.computeNewRate(
+                                durations,
+                                200.0,
+                                PEAK_TARGET,
+                                UNKNOWN_INTERVAL_MS,
+                                Double.NaN,
+                                params(1.0)))
+                .isEqualTo(200.0 * RAMP_UP_FACTOR);
+    }
+
+    @Test
     void testUnknownIntervalSingleSampleReturnsThroughputUnchanged() {
         assertThat(compute(Collections.singletonList(100L), 100.0, UNKNOWN_INTERVAL_MS))
                 .isEqualTo(100.0);
@@ -180,14 +224,16 @@ class CheckpointDurationRateLimitCalculatorTest {
 
     private double computeWithLag(
             List<Long> durations, double throughput, long intervalMs, double lagMillis) {
-        return calculator.computeNewRate(durations, throughput, intervalMs, lagMillis, params());
+        return calculator.computeNewRate(
+                durations, throughput, PEAK_TARGET, intervalMs, lagMillis, params());
     }
 
-    private static final double LAGGING = 120_000;
+    private static final double LAGGING = 600_000;
     private static final double LAGGING_RAMP_UP =
             1
                     + (RAMP_UP_FACTOR - 1)
-                            * CheckpointDurationRateLimitCalculator.LAGGING_RAMP_UP_MULTIPLIER;
+                            * SourceOptions.SOURCE_DYNAMIC_RATE_LIMIT_LAGGING_RAMP_UP_MULTIPLIER
+                                    .defaultValue();
 
     @Test
     void testLagCatchesUpFasterWhenCheckpointDurationIsHealthy() {
@@ -199,8 +245,39 @@ class CheckpointDurationRateLimitCalculatorTest {
 
     @Test
     void testLagRampsUpWhenCheckpointDurationIsBelowMin() {
-        assertThat(computeWithLag(Arrays.asList(10L, 10L), 100.0, CHECKPOINT_INTERVAL_MS, LAGGING))
-                .isCloseTo(100.0 * LAGGING_RAMP_UP, within(1e-9));
+        // the observed throughput is at the peak, so the peak may ramp up a full step
+        assertThat(computeWithLag(Arrays.asList(10L, 10L), 300.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isCloseTo(PEAK_TARGET * LAGGING_RAMP_UP, within(1e-9));
+    }
+
+    @Test
+    void testLagRampUpBelowMinIsBoundedByObservedThroughput() {
+        // 260 * 1.3 = 338 is below the 300 * 1.3 = 390 an unbounded ramp-up would give
+        assertThat(computeWithLag(Arrays.asList(10L, 10L), 260.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isCloseTo(260.0 * LAGGING_RAMP_UP, within(1e-9));
+    }
+
+    @Test
+    void testLagBelowMinKeepsPeakWhenSourceCannotUseTheRate() {
+        assertThat(computeWithLag(Arrays.asList(10L, 10L), 5.0, CHECKPOINT_INTERVAL_MS, LAGGING))
+                .isEqualTo(PEAK_TARGET);
+    }
+
+    @Test
+    void testRepeatedLaggingBelowMinDoesNotGrowWithoutBoundForAStuckSource() {
+        double target = PEAK_TARGET;
+        for (int i = 0; i < 50; i++) {
+            // the peak follows the target, as the source coordinator tracks it
+            target =
+                    calculator.computeNewRate(
+                            Arrays.asList(10L, 10L),
+                            50.0,
+                            target,
+                            CHECKPOINT_INTERVAL_MS,
+                            LAGGING,
+                            params());
+        }
+        assertThat(target).isEqualTo(PEAK_TARGET);
     }
 
     @Test
@@ -225,11 +302,11 @@ class CheckpointDurationRateLimitCalculatorTest {
     @Test
     void testLagBelowThresholdOrUnknownBehavesLikeNoLag() {
         assertThat(computeWithLag(Arrays.asList(10L, 10L), 100.0, CHECKPOINT_INTERVAL_MS, 1_000))
-                .isEqualTo(100.0);
+                .isEqualTo(PEAK_TARGET);
         assertThat(
                         computeWithLag(
                                 Arrays.asList(10L, 10L), 100.0, CHECKPOINT_INTERVAL_MS, Double.NaN))
-                .isEqualTo(100.0);
+                .isEqualTo(PEAK_TARGET);
         assertThat(
                         computeWithLag(
                                 Arrays.asList(200L, 200L),
@@ -277,7 +354,9 @@ class CheckpointDurationRateLimitCalculatorTest {
                                 Arrays.asList(200L, 200L),
                                 100.0,
                                 CHECKPOINT_INTERVAL_MS,
-                                CheckpointDurationRateLimitCalculator.LAGGING_THRESHOLD_MILLIS))
+                                SourceOptions.SOURCE_DYNAMIC_RATE_LIMIT_LAGGING_THRESHOLD
+                                        .defaultValue()
+                                        .toMillis()))
                 .isEqualTo(100.0 * RAMP_UP_FACTOR);
     }
 }

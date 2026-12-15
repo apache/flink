@@ -70,13 +70,21 @@ public class SourceTransformationTranslator<OUT, SplitT extends SourceSplit, Enu
         final String slotSharingGroup = context.getSlotSharingGroup();
         final int transformationId = transformation.getId();
         final ExecutionConfig executionConfig = streamGraph.getExecutionConfig();
-        final DynamicRateLimitParams dynamicRateLimitParams =
+        final DynamicRateLimitParams configuredRateLimitParams =
                 transformation
                         .getDynamicRateLimitParams()
                         .orElseGet(
                                 () ->
                                         DynamicRateLimitParams.fromConfiguration(
                                                 streamGraph.getJobConfiguration()));
+        // The coordinator context cannot reach the checkpoint coordinator, so the checkpoint
+        // interval is resolved here, where the checkpoint config is known. Without it the
+        // coordinator would never use the min / target / max duration band.
+        final DynamicRateLimitParams dynamicRateLimitParams =
+                configuredRateLimitParams.isEnabled()
+                        ? configuredRateLimitParams.withCheckpointIntervalMillis(
+                                streamGraph.getCheckpointConfig().getCheckpointInterval())
+                        : configuredRateLimitParams;
 
         SourceOperatorFactory<OUT> operatorFactory =
                 new SourceOperatorFactory<>(
