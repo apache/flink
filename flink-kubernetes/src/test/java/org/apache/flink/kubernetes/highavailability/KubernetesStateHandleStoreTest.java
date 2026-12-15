@@ -835,7 +835,7 @@ class KubernetesStateHandleStoreTest extends KubernetesHighAvailabilityTestBase 
                                                     LOCK_IDENTITY);
 
                             assertThatThrownBy(() -> store.existsConsistently(key))
-                                    .isInstanceOf(PossibleInconsistentStateException.class);
+                                    .hasCauseInstanceOf(PossibleInconsistentStateException.class);
                         });
             }
         };

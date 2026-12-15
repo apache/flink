@@ -50,7 +50,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -385,24 +384,18 @@ public class KubernetesStateHandleStore<T extends Serializable>
         checkNotNull(key, "Key in ConfigMap.");
 
         final AtomicReference<StringResourceVersion> resourceVersion = new AtomicReference<>();
-        final boolean updated;
-        try {
-            updated =
-                    updateConfigMap(
-                                    configMap -> {
-                                        resourceVersion.set(getResourceVersion(configMap, key));
-                                        configMap
-                                                .getAnnotations()
-                                                .put(
-                                                        CONSISTENT_READ_ANNOTATION_KEY,
-                                                        UUID.randomUUID().toString());
-                                        return Optional.of(configMap);
-                                    })
-                            .get();
-        } catch (ExecutionException e) {
-            ExceptionUtils.rethrowException(ExceptionUtils.stripExecutionException(e));
-            return false;
-        }
+        final boolean updated =
+                updateConfigMap(
+                                configMap -> {
+                                    resourceVersion.set(getResourceVersion(configMap, key));
+                                    configMap
+                                            .getAnnotations()
+                                            .put(
+                                                    CONSISTENT_READ_ANNOTATION_KEY,
+                                                    UUID.randomUUID().toString());
+                                    return Optional.of(configMap);
+                                })
+                        .get();
         if (!updated) {
             throw new KubernetesException(
                     String.format(

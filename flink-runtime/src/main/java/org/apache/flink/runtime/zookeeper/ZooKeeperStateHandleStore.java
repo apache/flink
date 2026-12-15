@@ -26,7 +26,6 @@ import org.apache.flink.runtime.persistence.RetrievableStateStorageHelper;
 import org.apache.flink.runtime.persistence.StateHandleStore;
 import org.apache.flink.runtime.state.RetrievableStateHandle;
 import org.apache.flink.util.ExceptionUtils;
-import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.function.FunctionWithException;
 
@@ -358,11 +357,7 @@ public class ZooKeeperStateHandleStore<T extends Serializable>
         try {
             resultCode = syncResultCode.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            throw new FlinkException(
-                    String.format(
-                            "The sync of ZooKeeper node %s was not answered within %d ms.",
-                            path, timeoutMs),
-                    e);
+            throw KeeperException.create(KeeperException.Code.OPERATIONTIMEOUT, path);
         }
         if (resultCode != KeeperException.Code.OK.intValue()) {
             throw KeeperException.create(KeeperException.Code.get(resultCode), path);
