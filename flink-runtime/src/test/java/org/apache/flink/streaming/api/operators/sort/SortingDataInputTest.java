@@ -30,6 +30,8 @@ import org.apache.flink.streaming.runtime.io.DataInputStatus;
 import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Arrays;
 
@@ -173,5 +175,61 @@ class SortingDataInputTest {
                         new StreamRecord<>(2, 1),
                         new StreamRecord<>(2, 2),
                         new StreamRecord<>(2, 3));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void timestampOrderingAcrossByteBoundaries(boolean fixedLength) throws Exception {
+        CollectingDataOutput<Integer> collectingDataOutput = new CollectingDataOutput<>();
+        CollectionDataInput<Integer> input =
+                new CollectionDataInput<>(
+                        Arrays.asList(
+                                new StreamRecord<>(1, Long.MAX_VALUE),
+                                new StreamRecord<>(1, 256),
+                                new StreamRecord<>(1, 255),
+                                new StreamRecord<>(1, 0),
+                                new StreamRecord<>(1, -1),
+                                new StreamRecord<>(1, Long.MIN_VALUE)));
+        try (MockEnvironment environment = MockEnvironment.builder().build();
+                SortingDataInput<Integer, ?> sortingDataInput =
+                        fixedLength
+                                ? new SortingDataInput<>(
+                                        input,
+                                        new IntSerializer(),
+                                        new IntSerializer(),
+                                        value -> value,
+                                        environment.getMemoryManager(),
+                                        environment.getIOManager(),
+                                        true,
+                                        1.0,
+                                        new Configuration(),
+                                        new DummyInvokable(),
+                                        new ExecutionConfig())
+                                : new SortingDataInput<>(
+                                        input,
+                                        new IntSerializer(),
+                                        new StringSerializer(),
+                                        value -> "" + value,
+                                        environment.getMemoryManager(),
+                                        environment.getIOManager(),
+                                        true,
+                                        1.0,
+                                        new Configuration(),
+                                        new DummyInvokable(),
+                                        new ExecutionConfig())) {
+            DataInputStatus inputStatus;
+            do {
+                inputStatus = sortingDataInput.emitNext(collectingDataOutput);
+            } while (inputStatus != DataInputStatus.END_OF_INPUT);
+        }
+
+        assertThat(collectingDataOutput.events)
+                .containsExactly(
+                        new StreamRecord<>(1, Long.MIN_VALUE),
+                        new StreamRecord<>(1, -1),
+                        new StreamRecord<>(1, 0),
+                        new StreamRecord<>(1, 255),
+                        new StreamRecord<>(1, 256),
+                        new StreamRecord<>(1, Long.MAX_VALUE));
     }
 }
