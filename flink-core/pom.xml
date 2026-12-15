@@ -223,8 +223,8 @@ under the License.
 						</goals>
 						<configuration>
 							<release combine.self="override"/>
-							<source>${target.java.version}</source>
-							<target>${target.java.version}</target>
+							<source>${java.release.version}</source>
+							<target>${java.release.version}</target>
 							<includes>
 								<include>**/management/jmx/JmxRegistry.java</include>
 								<include>**/management/jmx/JmxRegistryFactory.java</include>

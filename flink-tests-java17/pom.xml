@@ -33,10 +33,6 @@
 
 	<packaging>jar</packaging>
 
-	<properties>
-		<source.java.version>17</source.java.version>
-	</properties>
-
 	<dependencies>
 		<!-- For Java record (de)serialization -->
 		<dependency>
@@ -100,7 +96,7 @@
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
 				<configuration>
-					<source>${source.java.version}</source>
+					<release>17</release>
 				</configuration>
 			</plugin>
 		</plugins>

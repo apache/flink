@@ -27,7 +27,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import sun.security.krb5.KrbException;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 import static org.apache.flink.runtime.util.HadoopUtils.HDFS_DELEGATION_TOKEN_KIND;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,11 +39,31 @@ import static org.assertj.core.api.Assumptions.assumeThat;
 class HadoopUtilsTest {
 
     @BeforeAll
-    static void setPropertiesToEnableKerberosConfigInit() throws KrbException {
+    static void setPropertiesToEnableKerberosConfigInit() throws Exception {
         System.setProperty("java.security.krb5.realm", "EXAMPLE.COM");
         System.setProperty("java.security.krb5.kdc", "kdc");
         System.setProperty("java.security.krb5.conf", "/dev/null");
-        sun.security.krb5.Config.refresh();
+        refreshKerberosConfig();
+    }
+
+    /**
+     * Calls {@code sun.security.krb5.Config#refresh()} reflectively, so that the test compiles with
+     * {@code --release}, which forbids exporting packages of JDK modules to the compiler. The
+     * package is exported at runtime through {@code surefire.module.config} in the pom.
+     */
+    private static void refreshKerberosConfig() throws Exception {
+        Method refresh;
+        try {
+            refresh = Class.forName("sun.security.krb5.Config").getMethod("refresh");
+        } catch (ReflectiveOperationException e) {
+            assumeThat(e).as("sun.security.krb5.Config#refresh() is not available").isNull();
+            return;
+        }
+        try {
+            refresh.invoke(null);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof Exception ? (Exception) e.getCause() : e;
+        }
     }
 
     @AfterAll
