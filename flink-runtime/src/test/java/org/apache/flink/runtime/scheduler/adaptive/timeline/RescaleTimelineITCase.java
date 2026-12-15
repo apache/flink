@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.scheduler.adaptive.timeline;
 
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.JobManagerOptions;
 import org.apache.flink.configuration.WebOptions;
 import org.apache.flink.runtime.instance.SlotSharingGroupId;
 import org.apache.flink.runtime.jobgraph.JobGraph;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -331,6 +333,8 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
     @TestTemplate
     void testRecordNonTerminatedRescaleMergingWithNewRecoverableFailureTriggerCause()
             throws Exception {
+        restartClusterWithLongCooldown();
+
         final MiniCluster miniCluster = miniClusterResource.getMiniCluster();
         final JobGraph jobGraph = createBlockingJobGraph(PARALLELISM);
 
@@ -364,6 +368,8 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
 
     @TestTemplate
     void testRecordInProgressRescale() throws Exception {
+        restartClusterWithLongCooldown();
+
         final MiniCluster miniCluster = miniClusterResource.getMiniCluster();
         final JobGraph jobGraph = createBlockingJobGraph(PARALLELISM);
 
@@ -389,6 +395,21 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
     }
 
     // Private methods.
+    /**
+     * Restarts the cluster with an executing cooldown that outlasts the test. A requirements update
+     * that cannot change the parallelism opens a rescale that the scheduler closes as
+     * NO_RESOURCES_OR_PARALLELISMS_CHANGE when the cooldown ends, so with the short shared cooldown
+     * that timer races with the test's next action.
+     */
+    private void restartClusterWithLongCooldown() throws Exception {
+        miniClusterResource.after();
+        final Configuration longCooldown = new Configuration(configuration);
+        longCooldown.set(
+                JobManagerOptions.SCHEDULER_EXECUTING_COOLDOWN_AFTER_RESCALING,
+                Duration.ofSeconds(60));
+        startCluster(longCooldown);
+    }
+
     private void runAdaptedParameterizedAssertion(
             ExecutionGraphInfo executionGraphInfo,
             RunnableWithException assertionForEnabledRescaleHistory)
