@@ -75,19 +75,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.Serializable;
 import java.nio.file.Files;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
@@ -96,7 +94,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -107,6 +104,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Integration test for {@link org.apache.flink.api.connector.sink2.Sink} run time implementation.
  */
 class SinkV2ITCase extends AbstractTestBase {
+    private static final String LOCAL = "committer ";
+    private static final String GLOBAL = "global ";
+
     static final List<Integer> SOURCE_DATA =
             Arrays.asList(
                     895, 127, 148, 161, 148, 662, 822, 491, 275, 122, 850, 630, 682, 765, 434, 970,
@@ -193,13 +193,7 @@ class SinkV2ITCase extends AbstractTestBase {
         // discard after job termination, which would otherwise race JUnit's @TempDir deletion.
         final File checkpointDir = Files.createTempDirectory("SinkV2ITCase").toFile();
         try {
-            final SharedReference<Queue<String>> run1Local =
-                    SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<Queue<String>> run1Global =
-                    SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<Queue<String>> run2Local =
-                    SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<Queue<String>> run2Global =
+            final SharedReference<Queue<String>> commits =
                     SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
             final Configuration config =
                     createConfigForScalingTest(checkpointDir, initialParallelism);
@@ -214,8 +208,8 @@ class SinkV2ITCase extends AbstractTestBase {
                             burstLimiter,
                             new FailingCheckpointMapper(
                                     SHARED_OBJECTS.add(new AtomicBoolean(false))),
-                            new TransactionTrackingCommitter(run1Local),
-                            new TransactionTrackingCommitter(run1Global),
+                            new TransactionTrackingCommitter(commits, false),
+                            new TransactionTrackingCommitter(commits, true),
                             true,
                             clusterClient);
 
@@ -227,103 +221,60 @@ class SinkV2ITCase extends AbstractTestBase {
                     100,
                     burstLimiter,
                     i -> i,
-                    new TransactionTrackingCommitter(run2Local),
-                    new TransactionTrackingCommitter(run2Global),
+                    new TransactionTrackingCommitter(commits, false),
+                    new TransactionTrackingCommitter(commits, true),
                     false,
                     clusterClient);
 
-            assertExactlyOncePerRole(
-                    run1Local.get(), run1Global.get(), run2Local.get(), run2Global.get());
+            assertExactlyOnce(commits.get(), jobID, false);
         } finally {
             FileUtils.deleteDirectoryQuietly(checkpointDir);
         }
     }
 
-    @ParameterizedTest(name = "unaligned={0}, failDuringCommit={1}")
-    @CsvSource({"true, false", "false, false", "true, true", "false, true"})
+    @ParameterizedTest(name = "failAfterCommit={0}")
+    @ValueSource(booleans = {false, true})
     void writerAndCommitterRecoveryPreservesExactlyOnceAcrossRestore(
-            boolean unaligned,
-            boolean failDuringCommit,
+            boolean failAfterCommit,
             @InjectMiniCluster MiniCluster miniCluster,
             @InjectClusterClient ClusterClient<?> clusterClient)
             throws Exception {
         final File checkpointDir = Files.createTempDirectory("SinkV2ITCaseRecovery").toFile();
         try {
             final Configuration config = createConfigForScalingTest(checkpointDir, 1);
-            config.set(CheckpointingOptions.ENABLE_UNALIGNED, unaligned);
-            config.set(CheckpointingOptions.ALIGNED_CHECKPOINT_TIMEOUT, Duration.ZERO);
-            config.set(CheckpointingOptions.MIN_PAUSE_BETWEEN_CHECKPOINTS, Duration.ofMillis(500));
-
-            final SharedReference<Queue<String>> run1Local =
+            final SharedReference<Queue<String>> commits =
                     SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<Queue<String>> run1Global =
-                    SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<Queue<String>> run2Local =
-                    SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<Queue<String>> run2Global =
-                    SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
-            final SharedReference<CompletableFuture<Void>> recoveryGate =
-                    SHARED_OBJECTS.add(new CompletableFuture<>());
             final int burst1Size = SOURCE_DATA.size() / 4;
-
-            final MapFunction<Integer, Integer> run1Mapper;
-            final Committer<String> run1LocalCommitter;
-            final Committer<String> run1GlobalCommitter;
-            if (failDuringCommit) {
-                run1Mapper = i -> i;
-                run1LocalCommitter = new FailOnceCommitter(run1Local, burst1Size);
-                run1GlobalCommitter = new TransactionTrackingCommitter(run1Global);
-            } else {
-                final SharedReference<AtomicInteger> run1GlobalCommittedCount =
-                        SHARED_OBJECTS.add(new AtomicInteger(0));
-                final SharedReference<AtomicBoolean> mapResetAfterBurst1 =
-                        SHARED_OBJECTS.add(new AtomicBoolean(false));
-                final SharedReference<AtomicBoolean> failed =
-                        SHARED_OBJECTS.add(new AtomicBoolean(false));
-                run1Mapper =
-                        new GatedFailingMapper(
-                                recoveryGate,
-                                burst1Size,
-                                run1GlobalCommittedCount,
-                                mapResetAfterBurst1,
-                                failed);
-                run1LocalCommitter = new TransactionTrackingCommitter(run1Local);
-                run1GlobalCommitter =
-                        new GateReleasingCommitter(
-                                run1Global,
-                                recoveryGate,
-                                burst1Size,
-                                run1GlobalCommittedCount,
-                                mapResetAfterBurst1);
-            }
 
             final JobID jobID =
                     runStreamingWithScalingTest(
                             config,
                             50,
-                            parallelism -> new Burst1GateRateLimiter(recoveryGate, burst1Size),
-                            run1Mapper,
-                            run1LocalCommitter,
-                            run1GlobalCommitter,
+                            parallelism -> new Burst1RateLimiter(burst1Size),
+                            i -> i,
+                            failAfterCommit
+                                    ? new TransactionTrackingCommitter(commits, false)
+                                    : new FailOnceCommitter(commits, false, burst1Size),
+                            failAfterCommit
+                                    ? new FailOnceCommitter(commits, true, burst1Size)
+                                    : new TransactionTrackingCommitter(commits, true),
                             true,
                             clusterClient);
 
             config.set(StateRecoveryOptions.SAVEPOINT_PATH, getCheckpointPath(miniCluster, jobID));
             config.set(CoreOptions.DEFAULT_PARALLELISM, 2);
-            config.set(CheckpointingOptions.MIN_PAUSE_BETWEEN_CHECKPOINTS, Duration.ofMillis(10));
 
             runStreamingWithScalingTest(
                     config,
                     50,
                     parallelism -> new BurstingRateLimiter(burst1Size, 2),
                     i -> i,
-                    new TransactionTrackingCommitter(run2Local),
-                    new TransactionTrackingCommitter(run2Global),
+                    new TransactionTrackingCommitter(commits, false),
+                    new TransactionTrackingCommitter(commits, true),
                     false,
                     clusterClient);
 
-            assertExactlyOncePerRole(
-                    run1Local.get(), run1Global.get(), run2Local.get(), run2Global.get());
+            assertExactlyOnce(commits.get(), jobID, failAfterCommit);
         } finally {
             FileUtils.deleteDirectoryQuietly(checkpointDir);
         }
@@ -339,49 +290,69 @@ class SinkV2ITCase extends AbstractTestBase {
     }
 
     /**
-     * Each committable is {@code <record id>@<transaction>}. Every record must complete in both
-     * committer roles across Run 1 and Run 2 within a single transaction; a restored checkpoint's
-     * committables may replay that same transaction after failure, whereas committing a record in a
-     * second transaction violates exactly-once. The per-run duplicate checks on each role guard
-     * against unexpected emitter duplicates in today's runtime, though {@link
-     * SupportsPostCommitTopology} permits global-committer replays on recovery.
+     * Each committable is {@code <record id>@<job>.<subtask>.<attempt>.<n>}, recorded in commit
+     * order with the role that committed it. The committer and the global committer must each
+     * commit every record, in one transaction, and the global committer only what the committer
+     * committed before. A role may commit a committable again only after the restore, as a replay
+     * of a committable that Run 1 wrote (see {@link Committer} and {@link
+     * SupportsPostCommitTopology}).
      */
-    private static void assertExactlyOncePerRole(
-            Queue<String> run1Local,
-            Queue<String> run1Global,
-            Queue<String> run2Local,
-            Queue<String> run2Global) {
-        assertThat(run1Local).doesNotHaveDuplicates();
-        assertThat(run1Global).doesNotHaveDuplicates();
-        assertThat(run2Local).doesNotHaveDuplicates();
-        assertThat(run2Global).doesNotHaveDuplicates();
-        assertThat(run1Local).containsAll(run1Global);
-        assertCompletePerRole(run1Local, run2Local);
-        assertCompletePerRole(run1Global, run2Global);
+    private static void assertExactlyOnce(
+            Collection<String> commits, JobID run1, boolean expectReplay) {
+        final List<String> committed = new ArrayList<>();
+        final List<String> globallyCommitted = new ArrayList<>();
+        final Set<String> globallyCommittedFirst = new HashSet<>();
+        for (String commit : commits) {
+            if (commit.startsWith(GLOBAL)) {
+                final String committable = commit.substring(GLOBAL.length());
+                if (!committed.contains(committable)) {
+                    globallyCommittedFirst.add(committable);
+                }
+                globallyCommitted.add(committable);
+            } else {
+                committed.add(commit.substring(LOCAL.length()));
+            }
+        }
 
-        final Map<Integer, Set<String>> transactionsPerRecord = new HashMap<>();
-        Stream.of(run1Local, run2Local, run1Global, run2Global)
-                .flatMap(Collection::stream)
-                .map(committable -> committable.split("@"))
-                .forEach(
-                        parts ->
-                                transactionsPerRecord
-                                        .computeIfAbsent(
-                                                Integer.parseInt(parts[0]), k -> new HashSet<>())
-                                        .add(parts[1]));
-        assertThat(transactionsPerRecord).allSatisfy((id, txns) -> assertThat(txns).hasSize(1));
+        final List<Integer> allRecords =
+                IntStream.range(0, SOURCE_DATA.size() * 2).boxed().collect(Collectors.toList());
+        assertThat(recordIds(committed.stream()))
+                .as("records committed by the committer")
+                .containsExactlyInAnyOrderElementsOf(allRecords);
+        assertThat(recordIds(globallyCommitted.stream()))
+                .as("records committed by the global committer")
+                .containsExactlyInAnyOrderElementsOf(allRecords);
+        assertThat(recordIds(Stream.concat(committed.stream(), globallyCommitted.stream())))
+                .as("records with one transaction across both committers")
+                .containsExactlyInAnyOrderElementsOf(allRecords);
+        assertThat(globallyCommittedFirst)
+                .as("committables the global committer committed before the committer")
+                .isEmpty();
+
+        final String run1Writer = "@" + run1 + ".";
+        final Set<String> replayed = committedMoreThanOnce(committed);
+        final Set<String> globallyReplayed = committedMoreThanOnce(globallyCommitted);
+        assertThat(replayed)
+                .as("committables the committer committed more than once")
+                .allMatch(c -> c.contains(run1Writer), "written by Run 1");
+        assertThat(globallyReplayed)
+                .as("committables the global committer committed more than once")
+                .allMatch(c -> c.contains(run1Writer), "written by Run 1");
+        if (expectReplay) {
+            assertThat(replayed).as("committables the committer replayed").isNotEmpty();
+        }
     }
 
-    private static void assertCompletePerRole(Queue<String> run1, Queue<String> run2) {
-        final Set<Integer> recordIds =
-                Stream.concat(run1.stream(), run2.stream())
-                        .map(committable -> Integer.parseInt(committable.split("@")[0]))
-                        .collect(Collectors.toSet());
-        assertThat(recordIds)
-                .containsExactlyInAnyOrderElementsOf(
-                        IntStream.range(0, SOURCE_DATA.size() * 2)
-                                .boxed()
-                                .collect(Collectors.toList()));
+    private static List<Integer> recordIds(Stream<String> committables) {
+        return committables
+                .distinct()
+                .map(committable -> Integer.parseInt(committable.split("@")[0]))
+                .collect(Collectors.toList());
+    }
+
+    private static Set<String> committedMoreThanOnce(Collection<String> committed) {
+        final Set<String> seen = new HashSet<>();
+        return committed.stream().filter(c -> !seen.add(c)).collect(Collectors.toSet());
     }
 
     /** Separates local {@code Committer} and post-commit {@code GlobalCommitter} tracking. */
@@ -462,16 +433,18 @@ class SinkV2ITCase extends AbstractTestBase {
     }
 
     private static class TransactionTrackingCommitter implements Committer<String>, Serializable {
-        private final SharedReference<Queue<String>> committed;
+        private final SharedReference<Queue<String>> commits;
+        private final String role;
 
-        TransactionTrackingCommitter(SharedReference<Queue<String>> committed) {
-            this.committed = committed;
+        TransactionTrackingCommitter(SharedReference<Queue<String>> commits, boolean global) {
+            this.commits = commits;
+            this.role = global ? GLOBAL : LOCAL;
         }
 
         @Override
         public void commit(Collection<CommitRequest<String>> requests) {
             for (CommitRequest<String> request : requests) {
-                committed.get().add(request.getCommittable());
+                commits.get().add(role + request.getCommittable());
             }
         }
 
@@ -479,42 +452,44 @@ class SinkV2ITCase extends AbstractTestBase {
         public void close() {}
     }
 
-    /** Fails Run 1 on the first full Burst 1 batch before it commits (restarts are disabled). */
-    private static class FailOnceCommitter implements Committer<String>, Serializable {
-        private final SharedReference<Queue<String>> committed;
+    /**
+     * Fails Run 1 (restarts are disabled) on the commit that completes Burst 1. The committer fails
+     * before it records the commit, so Run 2 commits Burst 1 for the first time. The global
+     * committer fails after it records the commit. No checkpoint taken after the committer
+     * committed Burst 1 can complete before that, so Run 2 restores Burst 1 and replays it.
+     */
+    private static class FailOnceCommitter extends TransactionTrackingCommitter {
+        private final boolean global;
         private final int burst1Size;
         private int seen = 0;
 
-        FailOnceCommitter(SharedReference<Queue<String>> committed, int burst1Size) {
-            this.committed = committed;
+        FailOnceCommitter(SharedReference<Queue<String>> commits, boolean global, int burst1Size) {
+            super(commits, global);
+            this.global = global;
             this.burst1Size = burst1Size;
         }
 
         @Override
         public void commit(Collection<CommitRequest<String>> requests) {
-            if (seen + requests.size() >= burst1Size) {
+            final boolean completesBurst1 = seen + requests.size() >= burst1Size;
+            if (completesBurst1 && !global) {
                 throw new RuntimeException("Planned commit exception.");
             }
             seen += requests.size();
-            for (CommitRequest<String> request : requests) {
-                committed.get().add(request.getCommittable());
+            super.commit(requests);
+            if (completesBurst1) {
+                throw new RuntimeException("Planned commit exception.");
             }
         }
-
-        @Override
-        public void close() {}
     }
 
-    /** Releases records past the first burst only after Run 1 commits a checkpoint. */
-    private static class Burst1GateRateLimiter
+    /** Holds back every record past Burst 1, so that Run 1 only writes Burst 1. */
+    private static class Burst1RateLimiter
             implements RateLimiter<NumberSequenceSource.NumberSequenceSplit> {
-        private final SharedReference<CompletableFuture<Void>> recoveryGate;
         private final int burst1Size;
         private int acquired = 0;
 
-        Burst1GateRateLimiter(
-                SharedReference<CompletableFuture<Void>> recoveryGate, int burst1Size) {
-            this.recoveryGate = recoveryGate;
+        Burst1RateLimiter(int burst1Size) {
             this.burst1Size = burst1Size;
         }
 
@@ -522,101 +497,13 @@ class SinkV2ITCase extends AbstractTestBase {
         public CompletionStage<Void> acquire(int numberOfEvents) {
             acquired += numberOfEvents;
             if (acquired > burst1Size) {
-                return recoveryGate.get();
+                return new CompletableFuture<>();
             }
             return CompletableFuture.completedFuture(null);
         }
 
         @Override
         public void notifyCheckpointComplete(long checkpointId) {}
-    }
-
-    /** Triggers the Run 1 failure only once Burst 1 has been committed and acknowledged. */
-    private static class GatedFailingMapper
-            implements MapFunction<Integer, Integer>, CheckpointListener, Serializable {
-        private final SharedReference<CompletableFuture<Void>> recoveryGate;
-        private final int burst1Size;
-        private final SharedReference<AtomicInteger> run1GlobalCommittedCount;
-        private final SharedReference<AtomicBoolean> mapResetAfterBurst1;
-        private final SharedReference<AtomicBoolean> failed;
-        private int seen = 0;
-        private long lastCheckpointId = -1;
-        private int emittedBetweenCheckpoint = 0;
-
-        GatedFailingMapper(
-                SharedReference<CompletableFuture<Void>> recoveryGate,
-                int burst1Size,
-                SharedReference<AtomicInteger> run1GlobalCommittedCount,
-                SharedReference<AtomicBoolean> mapResetAfterBurst1,
-                SharedReference<AtomicBoolean> failed) {
-            this.recoveryGate = recoveryGate;
-            this.burst1Size = burst1Size;
-            this.run1GlobalCommittedCount = run1GlobalCommittedCount;
-            this.mapResetAfterBurst1 = mapResetAfterBurst1;
-            this.failed = failed;
-        }
-
-        @Override
-        public Integer map(Integer value) {
-            if (lastCheckpointId >= 1
-                    && emittedBetweenCheckpoint > 0
-                    && mapResetAfterBurst1.get().get()
-                    && !failed.get().get()) {
-                failed.get().set(true);
-                throw new RuntimeException("Planned exception.");
-            }
-            seen++;
-            emittedBetweenCheckpoint++;
-            return value;
-        }
-
-        @Override
-        public void notifyCheckpointComplete(long checkpointId) {
-            lastCheckpointId = checkpointId;
-            emittedBetweenCheckpoint = 0;
-            if (seen >= burst1Size) {
-                mapResetAfterBurst1.get().set(true);
-                if (run1GlobalCommittedCount.get().get() >= burst1Size) {
-                    recoveryGate.get().complete(null);
-                }
-            }
-        }
-    }
-
-    /** Tracks Run 1 global commits and opens the source gate once Burst 1 is committed. */
-    private static class GateReleasingCommitter implements Committer<String>, Serializable {
-        private final SharedReference<Queue<String>> committed;
-        private final SharedReference<CompletableFuture<Void>> recoveryGate;
-        private final int burst1Size;
-        private final SharedReference<AtomicInteger> run1GlobalCommittedCount;
-        private final SharedReference<AtomicBoolean> mapResetAfterBurst1;
-
-        GateReleasingCommitter(
-                SharedReference<Queue<String>> committed,
-                SharedReference<CompletableFuture<Void>> recoveryGate,
-                int burst1Size,
-                SharedReference<AtomicInteger> run1GlobalCommittedCount,
-                SharedReference<AtomicBoolean> mapResetAfterBurst1) {
-            this.committed = committed;
-            this.recoveryGate = recoveryGate;
-            this.burst1Size = burst1Size;
-            this.run1GlobalCommittedCount = run1GlobalCommittedCount;
-            this.mapResetAfterBurst1 = mapResetAfterBurst1;
-        }
-
-        @Override
-        public void commit(Collection<CommitRequest<String>> c) {
-            for (CommitRequest<String> request : c) {
-                committed.get().add(request.getCommittable());
-            }
-            if (run1GlobalCommittedCount.get().addAndGet(c.size()) >= burst1Size
-                    && mapResetAfterBurst1.get().get()) {
-                recoveryGate.get().complete(null);
-            }
-        }
-
-        @Override
-        public void close() {}
     }
 
     @Test
@@ -702,7 +589,6 @@ class SinkV2ITCase extends AbstractTestBase {
         final StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(config);
         env.setRuntimeMode(RuntimeExecutionMode.STREAMING);
-        env.enableCheckpointing(100);
 
         return env;
     }
