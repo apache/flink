@@ -53,8 +53,10 @@ public class MultiJoinUtil {
 
         final List<Integer> inputOffsets = inputOffsets(inputFieldCounts);
 
-        for (final RexNode condition : joinConditions) {
-            extractEqualityConditions(condition, inputOffsets, inputFieldCounts, joinAttributeMap);
+        for (int inputIndex = 0; inputIndex < joinConditions.size(); inputIndex++) {
+            for (final RexNode conjunct : RelOptUtil.conjunctions(joinConditions.get(inputIndex))) {
+                addJoinKey(conjunct, inputIndex, inputOffsets, inputFieldCounts, joinAttributeMap);
+            }
         }
         return joinAttributeMap;
     }
@@ -136,31 +138,18 @@ public class MultiJoinUtil {
         return IntStream.of(fields).boxed().collect(Collectors.toSet());
     }
 
-    private static void extractEqualityConditions(
+    private static void addJoinKey(
             final RexNode condition,
+            final int inputIndex,
             final List<Integer> inputOffsets,
             final List<Integer> inputFieldCounts,
             final Map<Integer, List<AttributeBasedJoinKeyExtractor.ConditionAttributeRef>>
                     joinAttributeMap) {
-        if (!(condition instanceof RexCall)) {
+        if (!(condition instanceof RexCall) || condition.getKind() != SqlKind.EQUALS) {
             return;
         }
 
         final RexCall call = (RexCall) condition;
-        final SqlKind kind = call.getOperator().getKind();
-
-        if (kind != SqlKind.EQUALS) {
-            // Only conjunctions (AND) can contain equality conditions that are valid for multijoin.
-            // All other condition types are deferred to the postJoinFilter.
-            if (kind == SqlKind.AND) {
-                for (final RexNode operand : call.getOperands()) {
-                    extractEqualityConditions(
-                            operand, inputOffsets, inputFieldCounts, joinAttributeMap);
-                }
-            }
-            return;
-        }
-
         if (call.getOperands().size() != 2) {
             return;
         }
@@ -189,6 +178,12 @@ public class MultiJoinUtil {
         } else {
             leftRef = inputRef2;
             rightRef = inputRef1;
+        }
+
+        // A later ON clause can compare two earlier inputs. Using that equality as a lookup key
+        // would discard valid matches at the earlier join.
+        if (rightRef.inputIndex != inputIndex || leftRef.inputIndex >= inputIndex) {
+            return;
         }
 
         // Special case for input 0:

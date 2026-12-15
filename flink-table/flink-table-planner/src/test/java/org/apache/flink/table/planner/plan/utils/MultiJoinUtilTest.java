@@ -20,10 +20,13 @@ package org.apache.flink.table.planner.plan.utils;
 
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.calcite.FlinkTypeSystem;
+import org.apache.flink.table.planner.utils.PlannerMocks;
+import org.apache.flink.table.runtime.operators.join.stream.keyselector.AttributeBasedJoinKeyExtractor.ConditionAttributeRef;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.RowType;
 
+import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
@@ -33,6 +36,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -65,6 +69,24 @@ class MultiJoinUtilTest {
                                         List.of(new int[] {0}),
                                         List.of(new int[] {0, 1}, new int[] {0}))))
                 .isEqualTo(new int[][] {{0, 1}, {}, {1}});
+    }
+
+    @Test
+    void testJoinKeysIgnoreConditionsOnEarlierInputs() {
+        final RelNode input =
+                PlannerMocks.create()
+                        .getPlannerContext()
+                        .createRelBuilder()
+                        .values(new String[] {"k", "v"}, 1, 2)
+                        .build();
+        final List<RexNode> conditions =
+                Arrays.asList(null, equals(0, 2), and(equals(4, 0), equals(1, 3)));
+
+        final Map<Integer, List<ConditionAttributeRef>> keys =
+                MultiJoinUtil.createJoinAttributeMap(List.of(input, input, input), conditions);
+
+        assertThat(keys.get(1)).containsExactly(new ConditionAttributeRef(0, 0, 1, 0));
+        assertThat(keys.get(2)).containsExactly(new ConditionAttributeRef(0, 0, 2, 0));
     }
 
     private static RexNode equals(final int left, final int right) {

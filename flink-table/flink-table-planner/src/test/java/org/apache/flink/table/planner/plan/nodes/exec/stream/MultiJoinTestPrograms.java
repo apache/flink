@@ -163,6 +163,35 @@ public class MultiJoinTestPrograms {
                                     + "WHERE u.name = 'Gus' AND p.price > 10")
                     .build();
 
+    static final TableTestProgram MULTI_JOIN_LEFT_JOIN_WITH_CONDITION_ON_EARLIER_INPUTS =
+            ordersAndPayments(
+                            "left-join-with-condition-on-earlier-inputs",
+                            "+I[1, order1, null]",
+                            "+I[2, order2, payment2]",
+                            "+I[2, order3, null]",
+                            "+I[3, null, null]")
+                    .runSql(
+                            "INSERT INTO sink "
+                                    + "SELECT u.user_id, o.order_id, p.payment_id "
+                                    + "FROM UserPreferences u "
+                                    + "LEFT JOIN Orders o ON u.user_id = o.user_id "
+                                    + "LEFT JOIN Payments p ON u.user_id = p.user_id AND u.product = o.product")
+                    .build();
+
+    static final TableTestProgram MULTI_JOIN_INNER_JOIN_WITH_CONDITION_ON_EARLIER_INPUTS =
+            ordersAndPayments(
+                            "inner-join-with-condition-on-earlier-inputs",
+                            "+I[1, order1, null]",
+                            "+I[2, order2, payment2]",
+                            "+I[2, order3, null]")
+                    .runSql(
+                            "INSERT INTO sink "
+                                    + "SELECT u.user_id, o.order_id, p.payment_id "
+                                    + "FROM UserPreferences u "
+                                    + "INNER JOIN Orders o ON u.user_id = o.user_id "
+                                    + "LEFT JOIN Payments p ON u.user_id = p.user_id AND u.product = o.product")
+                    .build();
+
     public static final TableTestProgram MULTI_JOIN_FOUR_WAY_COMPLEX =
             TableTestProgram.of("four-way-complex-updating-join", "four way complex updating join")
                     .setupTableSource(
@@ -2104,4 +2133,22 @@ public class MultiJoinTestPrograms {
                                     + "INNER JOIN Orders o ON u.user_id = o.user_id "
                                     + "INNER JOIN Payments p ON u.user_id = p.user_id")
                     .build();
+
+    private static TableTestProgram.Builder ordersAndPayments(String id, String... expectedRows) {
+        return TableTestProgram.of(
+                        id, "a condition on the payment join preserves all matching orders")
+                .setupSql(
+                        "CREATE VIEW UserPreferences AS "
+                                + "SELECT CAST(user_id AS STRING) AS user_id, product FROM (VALUES "
+                                + "('1', CAST(NULL AS STRING)), ('2', 'Product B'), ('3', 'Product C')"
+                                + ") AS T(user_id, product)")
+                .setupTableSource(ORDERS_SOURCE)
+                .setupTableSource(PAYMENTS_SOURCE)
+                .setupTableSink(
+                        SinkTestStep.newBuilder("sink")
+                                .addSchema("user_id STRING", "order_id STRING", "payment_id STRING")
+                                .consumedValues(expectedRows)
+                                .testMaterializedData()
+                                .build());
+    }
 }
