@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.source.coordinator;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.util.Preconditions;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -43,6 +44,8 @@ class CheckpointDurationTracker {
     private final int windowSize;
 
     CheckpointDurationTracker(int windowSize) {
+        Preconditions.checkArgument(
+                windowSize >= 0, "Expected window size >= 0 but was %s", windowSize);
         this.windowSize = windowSize;
     }
 

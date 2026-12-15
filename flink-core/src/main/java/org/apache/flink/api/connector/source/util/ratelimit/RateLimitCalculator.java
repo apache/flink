@@ -42,6 +42,8 @@ public interface RateLimitCalculator extends Serializable {
      * @param currentThroughput the current observed throughput (records/sec, summed across
      *     subtasks); callers fall back to the last target rate when no throughput has been observed
      *     yet.
+     * @param peakTargetRate the highest global target rate (records/sec) set since the last
+     *     throttle down, which is the maximum rate until the first adjustment.
      * @param checkpointIntervalMillis the checkpoint interval; non-positive or unbounded values
      *     mean there is no periodic checkpointing.
      * @param maxEmitTimeLagMillis the largest emit time lag in milliseconds reported by the
@@ -52,6 +54,7 @@ public interface RateLimitCalculator extends Serializable {
     double computeNewRate(
             List<Long> recentDurationsMillis,
             double currentThroughput,
+            double peakTargetRate,
             long checkpointIntervalMillis,
             double maxEmitTimeLagMillis,
             DynamicRateLimitParams params);

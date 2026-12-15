@@ -214,9 +214,11 @@ public class SourceOperator<OUT, SplitT extends SourceSplit> extends AbstractStr
     /**
      * Holds this subtask's index, the parallelism and its last dynamic rate limit, so that a
      * restarted subtask does not run unthrottled until the coordinator has re-learned the rate. It
-     * is a union list state so that a rescaled job can still recover the rate. It is only
-     * registered while the dynamic rate limit is enabled, so that a stale rate is not restored into
-     * a job that disabled the feature.
+     * is a regular (even-split) list state rather than a union list state, because union list state
+     * makes checkpoints fail once some source subtasks have finished while others still run. A
+     * rescaled job therefore recovers the rate only approximately, from the entries it receives. It
+     * is only registered while the dynamic rate limit is enabled, so that a stale rate is not
+     * restored into a job that disabled the feature.
      */
     private ListState<Tuple3<Integer, Integer, Double>> dynamicRateState;
 
@@ -789,8 +791,7 @@ public class SourceOperator<OUT, SplitT extends SourceSplit> extends AbstractStr
         if (dynamicRateLimitParams.isEnabled()) {
             dynamicRateState =
                     new SimpleVersionedListState<>(
-                            context.getOperatorStateStore()
-                                    .getUnionListState(DYNAMIC_RATE_STATE_DESC),
+                            context.getOperatorStateStore().getListState(DYNAMIC_RATE_STATE_DESC),
                             DynamicRateStateSerializer.INSTANCE);
             restoredDynamicRate =
                     clampRestoredRate(
@@ -869,7 +870,7 @@ public class SourceOperator<OUT, SplitT extends SourceSplit> extends AbstractStr
     }
 
     /**
-     * Recovers the rate for this subtask from the union of all subtasks' snapshotted rates. If the
+     * Recovers the rate for this subtask from the snapshotted rates it was handed. If the
      * parallelism is unchanged and the subtask snapshotted a rate, it gets its own rate back.
      * Otherwise the per-subtask allocation is meaningless, so the average rate of the snapshotted
      * subtasks is scaled to the new parallelism. Subtasks without a rate are not counted, so they

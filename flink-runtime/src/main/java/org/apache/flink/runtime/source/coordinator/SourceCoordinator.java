@@ -140,6 +140,11 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
     private double currentTargetRecordsPerSecond;
 
     /**
+     * The highest target rate set since the last throttle down; held while checkpoints are fast.
+     */
+    private double peakTargetRecordsPerSecond;
+
+    /**
      * Whether a rate was derived from checkpoint durations yet. Until then the target is just the
      * configured maximum, which must not override the rate a restored reader recovered itself.
      */
@@ -262,6 +267,7 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
         this.checkpointDurationTracker =
                 new CheckpointDurationTracker(dynamicRateLimitParams.getRollingWindowSize());
         this.currentTargetRecordsPerSecond = dynamicRateLimitParams.getMaxRecordsPerSecond();
+        this.peakTargetRecordsPerSecond = currentTargetRecordsPerSecond;
         if (dynamicRateLimitParams.isEnabled()) {
             LOG.info(
                     "Dynamic rate limit enabled for source {}: maxRecordsPerSecond={}, "
@@ -985,16 +991,46 @@ public class SourceCoordinator<SplitT extends SourceSplit, EnumChkT>
                 Double.isNaN(observedThroughput)
                         ? currentTargetRecordsPerSecond
                         : observedThroughput;
-        currentTargetRecordsPerSecond =
-                dynamicRateLimitParams
-                        .getRateLimitCalculator()
-                        .computeNewRate(
-                                checkpointDurationTracker.getRecentDurations(),
-                                baseline,
-                                context.getCheckpointIntervalMillis(),
-                                getMaxEmitTimeLag(),
-                                dynamicRateLimitParams);
+        // On a fresh run no rate was ever broadcast, so the readers still run at the rate they
+        // started with and the peak must reflect that, not the configured maximum. Otherwise the
+        // first fast checkpoint would hold the peak and jump straight to the maximum.
+        if (!dynamicRateAdjusted && !restoredFromCheckpoint && !Double.isNaN(observedThroughput)) {
+            peakTargetRecordsPerSecond = Math.min(peakTargetRecordsPerSecond, observedThroughput);
+        }
+        // Cap by the configured maximum here as well, so that a calculator that does not clamp
+        // itself can never push the target (and thereby the peak) above it.
+        final double newTargetRecordsPerSecond =
+                Math.min(
+                        dynamicRateLimitParams
+                                .getRateLimitCalculator()
+                                .computeNewRate(
+                                        checkpointDurationTracker.getRecentDurations(),
+                                        baseline,
+                                        peakTargetRecordsPerSecond,
+                                        getCheckpointIntervalMillis(),
+                                        getMaxEmitTimeLag(),
+                                        dynamicRateLimitParams),
+                        dynamicRateLimitParams.getMaxRecordsPerSecond());
+        // A throttle down starts a new peak, otherwise the peak only ever grows.
+        peakTargetRecordsPerSecond =
+                newTargetRecordsPerSecond < currentTargetRecordsPerSecond
+                        ? newTargetRecordsPerSecond
+                        : Math.max(peakTargetRecordsPerSecond, newTargetRecordsPerSecond);
+        currentTargetRecordsPerSecond = newTargetRecordsPerSecond;
         announceDynamicRateLimit();
+    }
+
+    /**
+     * Returns the checkpoint interval the duration band is resolved against. The coordinator
+     * context reports it when it can reach the checkpoint coordinator; otherwise (as on this
+     * branch) the interval configured at job graph generation time is used. Returns a non-positive
+     * value if neither is known, in which case the calculator falls back to the duration trend.
+     */
+    private long getCheckpointIntervalMillis() {
+        final long fromContext = context.getCheckpointIntervalMillis();
+        return fromContext > 0 && fromContext != Long.MAX_VALUE
+                ? fromContext
+                : dynamicRateLimitParams.getCheckpointIntervalMillis();
     }
 
     private void handleReportedRecords(int subtask, ReportedRecordsEvent event) {

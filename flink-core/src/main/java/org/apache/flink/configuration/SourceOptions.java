@@ -20,6 +20,8 @@ package org.apache.flink.configuration;
 
 import org.apache.flink.annotation.PublicEvolving;
 
+import java.time.Duration;
+
 import static org.apache.flink.configuration.ConfigOptions.key;
 
 /**
@@ -108,6 +110,39 @@ public class SourceOptions {
                                     + "checkpoint interval. While the latest checkpoint duration "
                                     + "is above this value the rate is throttled down "
                                     + "immediately.");
+
+    public static final ConfigOption<Double> SOURCE_DYNAMIC_RATE_LIMIT_TREND_THROTTLE_RATIO =
+            key("source.dynamic-rate-limit.trend-throttle-ratio")
+                    .doubleType()
+                    .defaultValue(0.5)
+                    .withDescription(
+                            "Only applies when the checkpoint interval is unknown. The rate is "
+                                    + "throttled down when the average checkpoint duration of the "
+                                    + "more recent half of the rolling window has increased by "
+                                    + "more than this ratio over the older half, e.g. 0.5 "
+                                    + "throttles down once checkpoints got more than 50% slower. "
+                                    + "Must be >= 0.");
+
+    public static final ConfigOption<Duration> SOURCE_DYNAMIC_RATE_LIMIT_LAGGING_THRESHOLD =
+            key("source.dynamic-rate-limit.lagging-threshold")
+                    .durationType()
+                    .defaultValue(Duration.ofMinutes(5))
+                    .withDescription(
+                            "An emit time lag above this means the source is behind and should "
+                                    + "catch up: whenever the rate is not throttled down it is "
+                                    + "then ramped up more strongly, see "
+                                    + "source.dynamic-rate-limit.lagging-ramp-up-multiplier.");
+
+    public static final ConfigOption<Double> SOURCE_DYNAMIC_RATE_LIMIT_LAGGING_RAMP_UP_MULTIPLIER =
+            key("source.dynamic-rate-limit.lagging-ramp-up-multiplier")
+                    .doubleType()
+                    .defaultValue(3.0)
+                    .withDescription(
+                            "How many times stronger than "
+                                    + SOURCE_DYNAMIC_RATE_LIMIT_RAMP_UP_FACTOR.key()
+                                    + " a lagging source ramps up, e.g. with a ramp-up factor of "
+                                    + "1.3 and a multiplier of 3.0 the rate is raised by 90%. "
+                                    + "Must be >= 1.0.");
 
     public static final ConfigOption<String> SOURCE_DYNAMIC_RATE_LIMIT_CALCULATOR =
             key("source.dynamic-rate-limit.calculator")

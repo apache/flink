@@ -22,8 +22,13 @@ import org.apache.flink.api.common.typeinfo.BasicTypeInfo;
 import org.apache.flink.api.connector.source.Boundedness;
 import org.apache.flink.api.connector.source.mocks.MockSource;
 import org.apache.flink.api.connector.source.util.ratelimit.DynamicRateLimitParams;
+import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.SourceOptions;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.streaming.api.functions.sink.legacy.SinkFunction;
 import org.apache.flink.streaming.api.functions.source.legacy.SourceFunction;
+import org.apache.flink.streaming.api.graph.StreamGraph;
+import org.apache.flink.streaming.api.operators.SourceOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamSource;
 import org.apache.flink.streaming.api.transformations.LegacySourceTransformation;
 import org.apache.flink.streaming.api.transformations.SourceTransformation;
@@ -58,13 +63,93 @@ class DataStreamSourceTest {
                 env.fromSource(mockSource, WatermarkStrategy.noWatermarks(), "TestingSource");
 
         DynamicRateLimitParams override =
-                new DynamicRateLimitParams(true, 5, 1000.0, 0.5, 1.5, 0.2, 0.5, 0.8);
+                DynamicRateLimitParams.builder()
+                        .enabled(true)
+                        .rollingWindowSize(5)
+                        .maxRecordsPerSecond(1000.0)
+                        .throttleDownFactor(0.5)
+                        .rampUpFactor(1.5)
+                        .minDurationFraction(0.2)
+                        .targetDurationFraction(0.5)
+                        .maxDurationFraction(0.8)
+                        .build();
         DataStreamSource<Integer> returned = stream.withDynamicRateLimitParams(override);
 
         assertThat(returned).isSameAs(stream);
         SourceTransformation<?, ?, ?> transformation =
                 (SourceTransformation<?, ?, ?>) stream.getTransformation();
         assertThat(transformation.getDynamicRateLimitParams()).contains(override);
+    }
+
+    @Test
+    void testCheckpointIntervalIsPassedToTheDynamicRateLimitParams() {
+        assertThat(sourceRateLimitParams(true, 120_000L, null).getCheckpointIntervalMillis())
+                .isEqualTo(120_000L);
+    }
+
+    @Test
+    void testCheckpointIntervalIsPassedToExplicitDynamicRateLimitParams() {
+        DynamicRateLimitParams override =
+                DynamicRateLimitParams.builder()
+                        .enabled(true)
+                        .rollingWindowSize(5)
+                        .maxRecordsPerSecond(1000.0)
+                        .throttleDownFactor(0.5)
+                        .rampUpFactor(1.5)
+                        .minDurationFraction(0.2)
+                        .targetDurationFraction(0.5)
+                        .maxDurationFraction(0.8)
+                        .build();
+
+        DynamicRateLimitParams params = sourceRateLimitParams(false, 60_000L, override);
+
+        assertThat(params.getCheckpointIntervalMillis()).isEqualTo(60_000L);
+        assertThat(params.getRollingWindowSize()).isEqualTo(5);
+        assertThat(params.getMaxRecordsPerSecond()).isEqualTo(1000.0);
+    }
+
+    @Test
+    void testCheckpointIntervalIsUnknownWhenCheckpointingIsDisabled() {
+        assertThat(sourceRateLimitParams(true, -1L, null).getCheckpointIntervalMillis())
+                .isEqualTo(DynamicRateLimitParams.UNKNOWN_CHECKPOINT_INTERVAL);
+    }
+
+    @Test
+    void testDisabledDynamicRateLimitParamsAreLeftUntouched() {
+        assertThat(sourceRateLimitParams(false, 120_000L, null))
+                .isSameAs(DynamicRateLimitParams.DISABLED);
+    }
+
+    /**
+     * Translates a job with a single FLIP-27 source and returns the dynamic rate limit params the
+     * source operator ends up with.
+     */
+    private static DynamicRateLimitParams sourceRateLimitParams(
+            boolean enabledInConfig,
+            long checkpointIntervalMillis,
+            DynamicRateLimitParams explicitParams) {
+        Configuration config = new Configuration();
+        config.set(SourceOptions.SOURCE_DYNAMIC_RATE_LIMIT_ENABLED, enabledInConfig);
+        StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment(config);
+        if (checkpointIntervalMillis > 0) {
+            env.enableCheckpointing(checkpointIntervalMillis);
+        }
+        DataStreamSource<Integer> stream =
+                env.fromSource(
+                        new MockSource(Boundedness.CONTINUOUS_UNBOUNDED, 2),
+                        WatermarkStrategy.noWatermarks(),
+                        "TestingSource");
+        if (explicitParams != null) {
+            stream.withDynamicRateLimitParams(explicitParams);
+        }
+        stream.addSink(new SinkFunction<Integer>() {});
+
+        StreamGraph streamGraph = env.getStreamGraph();
+        return ((SourceOperatorFactory<?>)
+                        streamGraph
+                                .getStreamNode(stream.getTransformation().getId())
+                                .getOperatorFactory())
+                .getDynamicRateLimitParams();
     }
 
     @Test
