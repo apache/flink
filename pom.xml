@@ -1132,17 +1132,8 @@ under the License.
 				<module>flink-tests-java17</module>
 			</modules>
 
-			<build>
-				<plugins>
-					<plugin>
-						<groupId>org.apache.maven.plugins</groupId>
-						<artifactId>maven-compiler-plugin</artifactId>
-						<configuration>
-							<release combine.self="override">17</release>
-						</configuration>
-					</plugin>
-				</plugins>
-			</build>
+			<!-- Keep the default Java 11 release to fail fast on newer syntax and APIs in CI.
+				 The flink-tests-java17 module explicitly opts into release 17. -->
 		</profile>
 
 		<profile>
