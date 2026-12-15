@@ -393,6 +393,7 @@ object FlinkBatchRuleSets {
     // merge calc after calc transpose
     FlinkCalcMergeRule.INSTANCE,
     // Extract after calc merging to preserve shared results, but before Python calc normalization.
+    AsyncCorrelateSplitRule.CORRELATE_SPLIT_ASYNC_SCALAR,
     AsyncCorrelateSplitRule.CORRELATE_SPLIT_ASYNC_TABLE,
     // remove the trivial calc that is produced by AsyncCorrelateSplitRule
     FlinkLogicalCalcRemoveRule.INSTANCE,

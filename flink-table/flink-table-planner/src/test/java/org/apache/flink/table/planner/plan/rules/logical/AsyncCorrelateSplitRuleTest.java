@@ -22,31 +22,11 @@ import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.planner.plan.common.AsyncCorrelateTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
 
-import org.junit.jupiter.api.Test;
-
 /** Test for {@link AsyncCorrelateSplitRule}. */
 public class AsyncCorrelateSplitRuleTest extends AsyncCorrelateTestBase {
 
     @Override
     protected TableTestUtil getTableTestUtil() {
         return streamTestUtil(TableConfig.getDefault());
-    }
-
-    @Test
-    public void testCorrelateImmediate() {
-        String sqlQuery = "select * FROM MyTable, LATERAL TABLE(tableFunc(func1(a)))";
-        util.verifyRelPlan(sqlQuery);
-    }
-
-    @Test
-    public void testCorrelateIndirect() {
-        String sqlQuery = "select * FROM MyTable, LATERAL TABLE(tableFunc(ABS(func1(a))))";
-        util.verifyRelPlan(sqlQuery);
-    }
-
-    @Test
-    public void testCorrelateIndirectOtherWay() {
-        String sqlQuery = "select * FROM MyTable, LATERAL TABLE(tableFunc(func1(ABS(a))))";
-        util.verifyRelPlan(sqlQuery);
     }
 }

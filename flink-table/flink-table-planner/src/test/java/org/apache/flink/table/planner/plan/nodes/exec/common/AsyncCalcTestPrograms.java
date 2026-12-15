@@ -27,6 +27,7 @@ import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecAsyncCalc;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecAsyncCalc;
 import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedScalarFunctions.AsyncDelayedFuncAdd10;
 import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedScalarFunctions.AsyncOutOfOrderFunc;
+import org.apache.flink.table.planner.runtime.utils.JavaUserDefinedTableFunctions.StringSplit;
 import org.apache.flink.table.test.program.SinkTestStep;
 import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
@@ -249,6 +250,30 @@ public class AsyncCalcTestPrograms {
                                     .consumedValues(Row.of(1), Row.of(2), Row.of(3))
                                     .build())
                     .runSql("INSERT INTO sink_t SELECT udf1(a) FROM source_t")
+                    .build();
+
+    public static final TableTestProgram ASYNC_CALC_UDF_CORRELATE =
+            TableTestProgram.of(
+                            "async-calc-correlate",
+                            "validates async calc node computing the argument of a table function")
+                    .setupTemporarySystemFunction("udf1", AsyncUdfWithOpen.class)
+                    .setupTemporarySystemFunction("STRING_SPLIT", StringSplit.class)
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("source_t")
+                                    .addSchema("c STRING")
+                                    .producedValues(Row.of("a,b"), Row.of("c"))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("c STRING", "s STRING")
+                                    .consumedValues(
+                                            Row.of("a,b", "$a"),
+                                            Row.of("a,b", "b"),
+                                            Row.of("c", "$c"))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t SELECT c, s "
+                                    + "FROM source_t, LATERAL STRING_SPLIT(udf1(c)) AS T(s)")
                     .build();
 
     public static final TableTestProgram ASYNC_CALC_UDF_AGG_ON_HASH_JOIN =

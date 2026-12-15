@@ -66,6 +66,24 @@ public abstract class AsyncCorrelateTestBase extends TableTestBase {
     }
 
     @Test
+    public void testCorrelateImmediate() {
+        String sqlQuery = "select * FROM MyTable, LATERAL TABLE(tableFunc(func1(a)))";
+        util.verifyRelPlan(sqlQuery);
+    }
+
+    @Test
+    public void testCorrelateIndirect() {
+        String sqlQuery = "select * FROM MyTable, LATERAL TABLE(tableFunc(ABS(func1(a))))";
+        util.verifyRelPlan(sqlQuery);
+    }
+
+    @Test
+    public void testCorrelateIndirectOtherWay() {
+        String sqlQuery = "select * FROM MyTable, LATERAL TABLE(tableFunc(func1(ABS(a))))";
+        util.verifyRelPlan(sqlQuery);
+    }
+
+    @Test
     public void testCorrelateWithSystem() {
         String sqlQuery = "select * FROM MyTable, LATERAL TABLE(asyncTableFunc(ABS(a)))";
         util.verifyRelPlan(sqlQuery);
