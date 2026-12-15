@@ -40,7 +40,6 @@ import org.apache.flink.util.MutableObjectIterator;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -351,9 +350,7 @@ class LargeRecordHandlerTest {
                     assertThat(record.f0).isGreaterThanOrEqualTo(previousKey);
                     int id = totalRecords - record.f0;
                     int expectedSize = (id % 2 == 0) ? spillingThreadRecordSize : gatewayRecordSize;
-                    assertThat(record.f1).hasSize(expectedSize);
-                    assertThat(record.f1[0]).isEqualTo((byte) id);
-                    assertThat(record.f1[expectedSize - 1]).isEqualTo((byte) (id ^ 0x5A));
+                    assertThat(record.f1).isEqualTo(createPayload(expectedSize, id));
                     previousKey = record.f0;
                     count++;
                 }
@@ -365,8 +362,9 @@ class LargeRecordHandlerTest {
 
     private static byte[] createPayload(int size, int id) {
         final byte[] payload = new byte[size];
-        Arrays.fill(payload, 0, 16, (byte) id);
-        payload[size - 1] = (byte) (id ^ 0x5A);
+        for (int i = 0; i < size; i++) {
+            payload[i] = (byte) (id * 31 + i);
+        }
         return payload;
     }
 }
