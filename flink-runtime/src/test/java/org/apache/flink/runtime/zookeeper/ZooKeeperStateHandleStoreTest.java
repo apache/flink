@@ -42,6 +42,7 @@ import org.apache.flink.shaded.zookeeper3.org.apache.zookeeper.data.Stat;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.InOrder;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -56,6 +57,7 @@ import static org.apache.flink.runtime.util.ZooKeeperUtils.generateZookeeperPath
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
@@ -780,6 +782,70 @@ class ZooKeeperStateHandleStoreTest {
 
         assertThat(zkStore.exists(generateZookeeperPath(markedForDeletionPath)).isExisting())
                 .isFalse();
+    }
+
+    @Test
+    void testExistsConsistently() throws Exception {
+        final CuratorFramework client =
+                ZooKeeperUtils.useNamespaceAndEnsurePath(
+                        getZooKeeperClient(), "/testExistsConsistently");
+        final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                new ZooKeeperStateHandleStore<>(client, new TestingLongStateHandleHelper());
+
+        final String existingPath = "existing";
+        final String markedForDeletionPath = "marked-for-deletion";
+        assertThat(store.existsConsistently(generateZookeeperPath(existingPath))).isFalse();
+
+        store.addAndLock(
+                generateZookeeperPath(existingPath),
+                new TestingLongStateHandleHelper.LongStateHandle(1L));
+        store.addAndLock(
+                generateZookeeperPath(markedForDeletionPath),
+                new TestingLongStateHandleHelper.LongStateHandle(2L));
+        markNodeForDeletion(client, markedForDeletionPath);
+
+        assertThat(store.existsConsistently(generateZookeeperPath(existingPath))).isTrue();
+        assertThat(store.existsConsistently(generateZookeeperPath(markedForDeletionPath)))
+                .isFalse();
+    }
+
+    @Test
+    void testExistsConsistentlySyncsBeforeReading() throws Exception {
+        final CuratorFramework client = spy(getZooKeeperClient());
+        final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                new ZooKeeperStateHandleStore<>(client, new TestingLongStateHandleHelper());
+
+        store.existsConsistently("/testExistsConsistentlySyncsBeforeReading");
+
+        final InOrder inOrder = inOrder(client);
+        inOrder.verify(client).sync();
+        inOrder.verify(client).checkExists();
+    }
+
+    @Test
+    void testExistsConsistentlyFailsIfZooKeeperDoesNotAnswer() throws Exception {
+        final Configuration configuration = new Configuration();
+        configuration.set(
+                HighAvailabilityOptions.HA_ZOOKEEPER_QUORUM, zooKeeperExtension.getConnectString());
+        configuration.set(
+                HighAvailabilityOptions.ZOOKEEPER_CONNECTION_TIMEOUT, Duration.ofSeconds(1));
+
+        try (CuratorFrameworkWithUnhandledErrorListener curatorFrameworkWrapper =
+                ZooKeeperUtils.startCuratorFramework(
+                        configuration,
+                        testingFatalErrorHandlerResource.getTestingFatalErrorHandler())) {
+            final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                    new ZooKeeperStateHandleStore<>(
+                            curatorFrameworkWrapper.asCuratorFramework(),
+                            new TestingLongStateHandleHelper());
+            final String pathInZooKeeper = "/testExistsConsistentlyFailsIfZooKeeperDoesNotAnswer";
+            store.addAndLock(pathInZooKeeper, new TestingLongStateHandleHelper.LongStateHandle(1L));
+
+            zooKeeperExtension.stop();
+
+            assertThatThrownBy(() -> store.existsConsistently(pathInZooKeeper))
+                    .isInstanceOf(Exception.class);
+        }
     }
 
     /** Tests that a non existing path throws an Exception. */

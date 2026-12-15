@@ -26,6 +26,7 @@ import org.apache.flink.runtime.persistence.RetrievableStateStorageHelper;
 import org.apache.flink.runtime.persistence.StateHandleStore;
 import org.apache.flink.runtime.state.RetrievableStateHandle;
 import org.apache.flink.util.ExceptionUtils;
+import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.function.FunctionWithException;
 
@@ -49,6 +50,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.apache.flink.runtime.util.StateHandleStoreUtils.deserialize;
 import static org.apache.flink.runtime.util.StateHandleStoreUtils.serializeOrDiscard;
@@ -324,6 +328,47 @@ public class ZooKeeperStateHandleStore<T extends Serializable>
                 .filter(ZooKeeperStateHandleStore::isNotMarkedForDeletion)
                 .map(stat -> IntegerResourceVersion.valueOf(stat.getVersion()))
                 .orElse(IntegerResourceVersion.notExisting());
+    }
+
+    /**
+     * Checks the existence after a {@code sync} of the path. A plain read may be answered by a
+     * server that lags behind the leader. After the {@code sync}, the server that serves this
+     * session has applied every write that the leader had accepted before, and requests of one
+     * session are processed in order, so a pending write of this client to the path is settled
+     * before the read as well. The client does not reconnect to a server that is behind the state
+     * it has already seen.
+     *
+     * @param pathInZooKeeper Path in ZooKeeper to check
+     * @return {@code true} if the ZNode exists and is not marked for deletion
+     * @throws Exception If the {@code sync} or the read fails or the {@code sync} is not answered
+     *     within the connection timeout of the client
+     */
+    @Override
+    public boolean existsConsistently(String pathInZooKeeper) throws Exception {
+        checkNotNull(pathInZooKeeper, "Path in ZooKeeper");
+        final String path = normalizePath(pathInZooKeeper);
+
+        final CompletableFuture<Integer> syncResultCode = new CompletableFuture<>();
+        client.sync()
+                .inBackground((ignored, event) -> syncResultCode.complete(event.getResultCode()))
+                .forPath(path);
+
+        final int timeoutMs = client.getZookeeperClient().getConnectionTimeoutMs();
+        final int resultCode;
+        try {
+            resultCode = syncResultCode.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new FlinkException(
+                    String.format(
+                            "The sync of ZooKeeper node %s was not answered within %d ms.",
+                            path, timeoutMs),
+                    e);
+        }
+        if (resultCode != KeeperException.Code.OK.intValue()) {
+            throw KeeperException.create(KeeperException.Code.get(resultCode), path);
+        }
+
+        return exists(pathInZooKeeper).isExisting();
     }
 
     private static boolean isNotMarkedForDeletion(Stat stat) {

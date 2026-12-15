@@ -98,6 +98,11 @@ public class TestingStateHandleStore<T extends Serializable>
     }
 
     @Override
+    public boolean existsConsistently(String name) throws Exception {
+        return existsFunction.apply(name).isExisting();
+    }
+
+    @Override
     @Nullable
     public RetrievableStateHandle<T> getAndLock(String name) throws Exception {
         return getFunction.apply(name);

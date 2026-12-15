@@ -87,6 +87,23 @@ public interface StateHandleStore<T extends Serializable, R extends ResourceVers
     R exists(String name) throws Exception;
 
     /**
+     * Checks whether a state handle with the given name exists, in a way that also settles a write
+     * to that name whose outcome is unknown, i.e. one that failed with a {@link
+     * PossibleInconsistentStateException}.
+     *
+     * <p>Unlike {@link #exists(String)}, the answer is not served from a stale copy of the
+     * underlying storage, and a write that this store sent before this call and that is not visible
+     * to it is not applied afterwards. The implementation may write to the underlying storage to
+     * achieve this. If the check cannot be completed, an exception is thrown and nothing can be
+     * concluded about the name.
+     *
+     * @param name Key name in ConfigMap or child path name in ZooKeeper
+     * @return {@code true} if the state handle exists and is not marked for deletion
+     * @throws Exception if the existence could not be determined consistently
+     */
+    boolean existsConsistently(String name) throws Exception;
+
+    /**
      * Gets the {@link RetrievableStateHandle} stored with the given name.
      *
      * @param name Key name in ConfigMap or child path name in ZooKeeper
