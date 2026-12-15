@@ -47,6 +47,7 @@ public class TestingStateHandleStore<T extends Serializable>
     private final ThrowingConsumer<Tuple3<String, IntegerResourceVersion, T>, Exception>
             replaceConsumer;
     private final FunctionWithException<String, IntegerResourceVersion, Exception> existsFunction;
+    private final FunctionWithException<String, Boolean, Exception> existsConsistentlyFunction;
     private final FunctionWithException<String, RetrievableStateHandle<T>, Exception> getFunction;
     private final SupplierWithException<List<Tuple2<RetrievableStateHandle<T>, String>>, Exception>
             getAllSupplier;
@@ -60,6 +61,7 @@ public class TestingStateHandleStore<T extends Serializable>
             BiFunctionWithException<String, T, RetrievableStateHandle<T>, Exception> addFunction,
             ThrowingConsumer<Tuple3<String, IntegerResourceVersion, T>, Exception> replaceConsumer,
             FunctionWithException<String, IntegerResourceVersion, Exception> existsFunction,
+            FunctionWithException<String, Boolean, Exception> existsConsistentlyFunction,
             FunctionWithException<String, RetrievableStateHandle<T>, Exception> getFunction,
             SupplierWithException<List<Tuple2<RetrievableStateHandle<T>, String>>, Exception>
                     getAllSupplier,
@@ -71,6 +73,7 @@ public class TestingStateHandleStore<T extends Serializable>
         this.addFunction = addFunction;
         this.replaceConsumer = replaceConsumer;
         this.existsFunction = existsFunction;
+        this.existsConsistentlyFunction = existsConsistentlyFunction;
         this.getFunction = getFunction;
         this.getAllSupplier = getAllSupplier;
         this.getAllHandlesSupplier = getAllHandlesSupplier;
@@ -99,7 +102,7 @@ public class TestingStateHandleStore<T extends Serializable>
 
     @Override
     public boolean existsConsistently(String name) throws Exception {
-        return existsFunction.apply(name).isExisting();
+        return existsConsistentlyFunction.apply(name);
     }
 
     @Override
@@ -151,6 +154,10 @@ public class TestingStateHandleStore<T extends Serializable>
                 replaceConsumer = ignore -> {};
         private FunctionWithException<String, IntegerResourceVersion, Exception> existsFunction =
                 ignore -> IntegerResourceVersion.notExisting();
+
+        @Nullable
+        private FunctionWithException<String, Boolean, Exception> existsConsistentlyFunction;
+
         private FunctionWithException<String, RetrievableStateHandle<T>, Exception> getFunction =
                 ignore -> null;
         private SupplierWithException<List<Tuple2<RetrievableStateHandle<T>, String>>, Exception>
@@ -182,6 +189,16 @@ public class TestingStateHandleStore<T extends Serializable>
         public Builder<T> setExistsFunction(
                 FunctionWithException<String, IntegerResourceVersion, Exception> existsFunction) {
             this.existsFunction = existsFunction;
+            return this;
+        }
+
+        /**
+         * Sets the answer of {@link StateHandleStore#existsConsistently(String)}. If it is not set,
+         * the answer is derived from the function for {@link StateHandleStore#exists(String)}.
+         */
+        public Builder<T> setExistsConsistentlyFunction(
+                FunctionWithException<String, Boolean, Exception> existsConsistentlyFunction) {
+            this.existsConsistentlyFunction = existsConsistentlyFunction;
             return this;
         }
 
@@ -227,10 +244,15 @@ public class TestingStateHandleStore<T extends Serializable>
         }
 
         public TestingStateHandleStore<T> build() {
+            final FunctionWithException<String, IntegerResourceVersion, Exception> exists =
+                    existsFunction;
             return new TestingStateHandleStore<>(
                     addFunction,
                     replaceConsumer,
                     existsFunction,
+                    existsConsistentlyFunction != null
+                            ? existsConsistentlyFunction
+                            : name -> exists.apply(name).isExisting(),
                     getFunction,
                     getAllSupplier,
                     getAllHandlesSupplier,
