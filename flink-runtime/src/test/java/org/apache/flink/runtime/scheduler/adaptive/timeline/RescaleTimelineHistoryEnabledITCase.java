@@ -89,7 +89,10 @@ class RescaleTimelineHistoryEnabledITCase extends RescaleTimelineITCaseBase {
 
     @Test
     void testRescaleTerminatedByJobCancelled() throws Exception {
-        startCluster(createEnabledConfiguration());
+        // The update below cannot change the parallelism, so the scheduler closes its rescale as
+        // NO_RESOURCES_OR_PARALLELISMS_CHANGE when the executing cooldown ends. A 60s cooldown
+        // keeps it open until the job is cancelled, however late the cooldown timer fires.
+        startCluster(Duration.ofSeconds(60), Duration.ofMillis(50));
 
         final MiniCluster miniCluster = miniClusterResource.getMiniCluster();
         final JobGraph jobGraph = createBlockingJobGraph(PARALLELISM);
@@ -113,7 +116,10 @@ class RescaleTimelineHistoryEnabledITCase extends RescaleTimelineITCaseBase {
 
     @Test
     void testRescaleTerminatedByJobFailed() throws Exception {
-        startCluster(createEnabledConfiguration());
+        // As in testRescaleTerminatedByJobCancelled, a 60s cooldown keeps the rescale of the
+        // update below open until the job fails. Restarts skip the cooldown, so the failover
+        // to one TaskManager is not delayed.
+        startCluster(Duration.ofSeconds(60), Duration.ofMillis(50));
 
         final MiniCluster miniCluster = miniClusterResource.getMiniCluster();
         final JobGraph jobGraph = createBlockingJobGraph(PARALLELISM);
@@ -164,6 +170,17 @@ class RescaleTimelineHistoryEnabledITCase extends RescaleTimelineITCaseBase {
                             TerminatedReason.NO_RESOURCES_OR_PARALLELISMS_CHANGE);
                 },
                 60000);
+
+        // That rescale was closed when the manager entered Idling. Another update that cannot
+        // change the parallelism must leave its rescale open there.
+        updateJobResourceRequirements(miniCluster, jobGraph, 1, PARALLELISM * 3);
+
+        waitUntilConditionWithTimeout(
+                () -> getRescaleHistory(miniCluster, jobGraph).size() == 3, 10000);
+        final Rescale idlingRescale = getRescaleHistory(miniCluster, jobGraph).get(0);
+        assertThat(idlingRescale.getTriggerCause()).isEqualTo(TriggerCause.UPDATE_REQUIREMENT);
+        assertThat(idlingRescale.getTerminatedReason()).isNull();
+        assertThat(idlingRescale.getTerminalState()).isNull();
     }
 
     @Test
