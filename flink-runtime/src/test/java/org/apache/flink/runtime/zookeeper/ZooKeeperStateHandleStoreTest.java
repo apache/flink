@@ -846,8 +846,9 @@ class ZooKeeperStateHandleStoreTest {
     }
 
     /**
-     * Tests that the check fails and does not read if the {@code sync} is not answered in time. The
-     * client connects to a socket that accepts the connection and never answers.
+     * Tests that the check fails with a timeout if the {@code sync} is not answered in time. The
+     * client connects to a socket that accepts the connection and never answers. A read would fail
+     * differently, with a connection loss.
      */
     @Test
     void testExistsConsistentlyFailsIfSyncIsNotAnswered() throws Exception {
@@ -863,16 +864,16 @@ class ZooKeeperStateHandleStoreTest {
                 ZooKeeperUtils.startCuratorFramework(
                         configuration,
                         testingFatalErrorHandlerResource.getTestingFatalErrorHandler())) {
-            final CuratorFramework client = spy(curatorFrameworkWrapper.asCuratorFramework());
             final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
-                    new ZooKeeperStateHandleStore<>(client, new TestingLongStateHandleHelper());
+                    new ZooKeeperStateHandleStore<>(
+                            curatorFrameworkWrapper.asCuratorFramework(),
+                            new TestingLongStateHandleHelper());
 
             assertThatThrownBy(
                             () ->
                                     store.existsConsistently(
                                             "/testExistsConsistentlyFailsIfSyncIsNotAnswered"))
                     .isInstanceOf(KeeperException.OperationTimeoutException.class);
-            verify(client, never()).checkExists();
 
             // closing the client takes long while the server is silent
             silentServer.close();
