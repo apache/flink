@@ -348,19 +348,26 @@ public class ZooKeeperStateHandleStore<T extends Serializable>
         final String path = normalizePath(pathInZooKeeper);
 
         final CompletableFuture<Integer> syncResultCode = new CompletableFuture<>();
-        client.sync()
-                .inBackground((ignored, event) -> syncResultCode.complete(event.getResultCode()))
-                .forPath(path);
+        // The sync is sent on the ZooKeeper handle and not through Curator: Curator retries a
+        // background request beyond the wait below and reports to the unhandled error listener,
+        // i.e. the fatal error handler, once the retries are used up.
+        client.getZookeeperClient()
+                .getZooKeeper()
+                .sync(
+                        ZKPaths.fixForNamespace(client.getNamespace(), path),
+                        (resultCode, ignoredPath, ignoredContext) ->
+                                syncResultCode.complete(resultCode),
+                        null);
 
         final int timeoutMs = client.getZookeeperClient().getConnectionTimeoutMs();
-        final int resultCode;
+        final int syncResult;
         try {
-            resultCode = syncResultCode.get(timeoutMs, TimeUnit.MILLISECONDS);
+            syncResult = syncResultCode.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             throw KeeperException.create(KeeperException.Code.OPERATIONTIMEOUT, path);
         }
-        if (resultCode != KeeperException.Code.OK.intValue()) {
-            throw KeeperException.create(KeeperException.Code.get(resultCode), path);
+        if (syncResult != KeeperException.Code.OK.intValue()) {
+            throw KeeperException.create(KeeperException.Code.get(syncResult), path);
         }
 
         return exists(pathInZooKeeper).isExisting();
