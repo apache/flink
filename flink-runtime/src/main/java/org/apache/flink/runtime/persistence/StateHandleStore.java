@@ -94,8 +94,9 @@ public interface StateHandleStore<T extends Serializable, R extends ResourceVers
      * <p>Unlike {@link #exists(String)}, the answer is not served from a stale copy of the
      * underlying storage, and a write that this store sent before this call and that is not visible
      * to it is not applied afterwards. The implementation may write to the underlying storage to
-     * achieve this. If the check cannot be completed, an exception is thrown and nothing can be
-     * concluded about the name.
+     * achieve this, and may retry that write. The call blocks until the underlying storage has
+     * answered or the check has failed. If the check cannot be completed, an exception is thrown
+     * and nothing can be concluded about the name.
      *
      * @param name Key name in ConfigMap or child path name in ZooKeeper
      * @return {@code true} if the state handle exists and is not marked for deletion
