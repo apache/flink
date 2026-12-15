@@ -71,6 +71,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -138,15 +139,22 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                 .hasMessage("One or more fetchers have encountered exception");
     }
 
-    @Test
-    void testExceptionInSplitReaderBetweenErrorCheckAndPoll() throws Exception {
+    @ParameterizedTest(name = "Empty batch queued before the failure: {0}")
+    @ValueSource(booleans = {false, true})
+    void testExceptionInSplitReaderBetweenErrorCheckAndPoll(boolean emptyBatchQueued)
+            throws Exception {
         final CompletableFuture<Void> failFetch = new CompletableFuture<>();
+        final AtomicInteger fetchCalls = new AtomicInteger();
         final AfterErrorCheckSplitFetcherManager<int[], MockSourceSplit> fetcherManager =
                 new AfterErrorCheckSplitFetcherManager<>(
                         () ->
                                 new SplitReader<int[], MockSourceSplit>() {
                                     @Override
                                     public RecordsWithSplitIds<int[]> fetch() {
+                                        if (emptyBatchQueued && fetchCalls.getAndIncrement() == 0) {
+                                            return new RecordsBySplits<>(
+                                                    Collections.emptyMap(), Collections.emptySet());
+                                        }
                                         failFetch.join();
                                         throw new RuntimeException("Testing Exception");
                                     }
@@ -169,7 +177,14 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
             reader.addSplits(
                     Collections.singletonList(
                             getSplit(0, NUM_RECORDS_PER_SPLIT, Boundedness.CONTINUOUS_UNBOUNDED)));
-            assertThat(reader.pollNext(output)).isEqualTo(InputStatus.NOTHING_AVAILABLE);
+            if (emptyBatchQueued) {
+                CommonTestUtils.waitUtil(
+                        () -> fetcherManager.getQueue().size() == 1,
+                        Duration.ofSeconds(30),
+                        "The empty batch was not queued.");
+            } else {
+                assertThat(reader.pollNext(output)).isEqualTo(InputStatus.NOTHING_AVAILABLE);
+            }
 
             fetcherManager.runAfterNextErrorCheck(
                     () -> {
