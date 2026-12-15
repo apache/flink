@@ -326,6 +326,31 @@ public class ZooKeeperStateHandleStore<T extends Serializable>
                 .orElse(IntegerResourceVersion.notExisting());
     }
 
+    /**
+     * Checks the existence with a transaction that only holds a check of the path. A plain read may
+     * be answered by a server that lags behind the leader, and a {@code sync} may be answered by a
+     * leader that has lost its quorum (ZOOKEEPER-1675). A transaction is agreed by a quorum like a
+     * write, and requests of one session are processed in order, so a pending write of this client
+     * to the path is settled before the check.
+     *
+     * @param pathInZooKeeper Path in ZooKeeper to check
+     * @return {@code true} if the ZNode exists and is not marked for deletion
+     * @throws Exception If the transaction or the read fails
+     */
+    @Override
+    public boolean existsConsistently(String pathInZooKeeper) throws Exception {
+        checkNotNull(pathInZooKeeper, "Path in ZooKeeper");
+        final String path = normalizePath(pathInZooKeeper);
+
+        try {
+            client.transaction().forOperations(client.transactionOp().check().forPath(path));
+        } catch (KeeperException.NoNodeException e) {
+            return false;
+        }
+
+        return exists(pathInZooKeeper).isExisting();
+    }
+
     private static boolean isNotMarkedForDeletion(Stat stat) {
         return stat.getNumChildren() > 0;
     }

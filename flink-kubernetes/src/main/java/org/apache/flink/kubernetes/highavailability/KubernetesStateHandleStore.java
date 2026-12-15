@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -80,6 +81,13 @@ public class KubernetesStateHandleStore<T extends Serializable>
         implements StateHandleStore<T, StringResourceVersion> {
 
     private static final Logger LOG = LoggerFactory.getLogger(KubernetesStateHandleStore.class);
+
+    /**
+     * Annotation of the ConfigMap that {@link #existsConsistently(String)} changes. Its value has
+     * no meaning.
+     */
+    @VisibleForTesting
+    static final String CONSISTENT_READ_ANNOTATION_KEY = "flink.apache.org/consistent-read";
 
     private static <T extends Serializable> StateHandleWithDeleteMarker<T> deserializeStateHandle(
             String content) throws IOException {
@@ -338,27 +346,65 @@ public class KubernetesStateHandleStore<T extends Serializable>
 
         return kubeClient
                 .getConfigMap(configMapName)
-                .map(
-                        configMap -> {
-                            final String content = configMap.getData().get(key);
-                            if (content != null) {
-                                try {
-                                    final StateHandleWithDeleteMarker<T> stateHandle =
-                                            deserializeStateHandle(content);
-                                    if (stateHandle.isMarkedForDeletion()) {
-                                        return StringResourceVersion.notExisting();
-                                    }
-                                } catch (IOException e) {
-                                    // Any calls to add or replace will try to remove this resource,
-                                    // so we can simply treat it as non-existent.
-                                    return StringResourceVersion.notExisting();
-                                }
-                                return StringResourceVersion.valueOf(
-                                        configMap.getResourceVersion());
-                            }
-                            return StringResourceVersion.notExisting();
-                        })
+                .map(configMap -> getResourceVersion(configMap, key))
                 .orElseThrow(this::getConfigMapNotExistException);
+    }
+
+    private StringResourceVersion getResourceVersion(KubernetesConfigMap configMap, String key) {
+        final String content = configMap.getData().get(key);
+        if (content != null) {
+            try {
+                final StateHandleWithDeleteMarker<T> stateHandle = deserializeStateHandle(content);
+                if (stateHandle.isMarkedForDeletion()) {
+                    return StringResourceVersion.notExisting();
+                }
+            } catch (IOException e) {
+                // Any calls to add or replace will try to remove this resource,
+                // so we can simply treat it as non-existent.
+                return StringResourceVersion.notExisting();
+            }
+            return StringResourceVersion.valueOf(configMap.getResourceVersion());
+        }
+        return StringResourceVersion.notExisting();
+    }
+
+    /**
+     * Checks the existence with an update of the ConfigMap that changes an annotation. The update
+     * only succeeds on the version of the ConfigMap that the answer is taken from. It moves the
+     * ConfigMap to a new version, so a write that was sent earlier and is still pending is rejected
+     * by Kubernetes, because every write of this store is bound to the version it has read. An
+     * update that does not change the ConfigMap would not create a new version.
+     *
+     * @param key Key in ConfigMap
+     * @return {@code true} if the key exists and is not marked for deletion
+     * @throws Exception if the update fails, or if leadership validation is enabled and this
+     *     instance is not the leader
+     */
+    @Override
+    public boolean existsConsistently(String key) throws Exception {
+        checkNotNull(key, "Key in ConfigMap.");
+
+        final AtomicReference<StringResourceVersion> resourceVersion = new AtomicReference<>();
+        final boolean updated =
+                updateConfigMap(
+                                configMap -> {
+                                    resourceVersion.set(getResourceVersion(configMap, key));
+                                    configMap
+                                            .getAnnotations()
+                                            .put(
+                                                    CONSISTENT_READ_ANNOTATION_KEY,
+                                                    UUID.randomUUID().toString());
+                                    return Optional.of(configMap);
+                                })
+                        .get();
+        if (!updated) {
+            throw new KubernetesException(
+                    String.format(
+                            "Could not check %s in ConfigMap %s consistently because this "
+                                    + "instance is not the leader.",
+                            key, configMapName));
+        }
+        return resourceVersion.get().isExisting();
     }
 
     /**
