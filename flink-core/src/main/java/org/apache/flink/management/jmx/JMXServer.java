@@ -30,9 +30,7 @@ import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.net.MalformedURLException;
 import java.rmi.NoSuchObjectException;
-import java.rmi.NotBoundException;
 import java.rmi.Remote;
-import java.rmi.RemoteException;
 import java.rmi.registry.Registry;
 import java.rmi.server.UnicastRemoteObject;
 import java.util.concurrent.atomic.AtomicReference;
@@ -92,7 +90,7 @@ class JMXServer {
         rmiServerReference.set(null);
 
         // this allows clients to lookup the JMX service
-        rmiRegistry = new JmxRegistry(port, "jmxrmi", rmiServerReference);
+        rmiRegistry = JmxRegistryFactory.create(port, "jmxrmi", rmiServerReference);
 
         String serviceUrl =
                 "service:jmx:rmi://localhost:" + port + "/jndi/rmi://localhost:" + port + "/jmxrmi";
@@ -116,53 +114,5 @@ class JMXServer {
         // - you can only create the stub after the connector was started
         // - you can only start the registry after the stub was created
         rmiServerReference.set(rmiServer.toStub());
-    }
-
-    /** A registry that only exposes a single remote object. */
-    @SuppressWarnings("restriction")
-    private static class JmxRegistry extends sun.rmi.registry.RegistryImpl {
-        private final String lookupName;
-        private final AtomicReference<Remote> remoteServerStub;
-
-        JmxRegistry(
-                final int port,
-                final String lookupName,
-                final AtomicReference<Remote> remoteServerStub)
-                throws RemoteException {
-            super(port);
-            this.lookupName = lookupName;
-            this.remoteServerStub = remoteServerStub;
-        }
-
-        @Override
-        public Remote lookup(String s) throws NotBoundException {
-            if (lookupName.equals(s)) {
-                final Remote remote = remoteServerStub.get();
-                if (remote != null) {
-                    return remote;
-                }
-            }
-            throw new NotBoundException("Not bound.");
-        }
-
-        @Override
-        public void bind(String s, Remote remote) {
-            // this is called from RMIConnectorServer#start; don't throw a general AccessException
-        }
-
-        @Override
-        public void unbind(String s) {
-            // this is called from RMIConnectorServer#stop; don't throw a general AccessException
-        }
-
-        @Override
-        public void rebind(String s, Remote remote) {
-            // might as well not throw an exception here given that the others don't
-        }
-
-        @Override
-        public String[] list() {
-            return new String[] {lookupName};
-        }
     }
 }

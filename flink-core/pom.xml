@@ -212,6 +212,39 @@ under the License.
 						</path>
 					</annotationProcessorPaths>
 				</configuration>
+				<executions>
+					<!-- JmxRegistry extends sun.rmi.registry.RegistryImpl, which javac only accepts without
+						the release option. Compile just these classes that way, before everything else. -->
+					<execution>
+						<id>compile-jmx-registry</id>
+						<phase>process-resources</phase>
+						<goals>
+							<goal>compile</goal>
+						</goals>
+						<configuration>
+							<release combine.self="override"/>
+							<source>${target.java.version}</source>
+							<target>${target.java.version}</target>
+							<includes>
+								<include>**/management/jmx/JmxRegistry.java</include>
+								<include>**/management/jmx/JmxRegistryFactory.java</include>
+							</includes>
+							<compilerArgs>
+								<arg>-Xpkginfo:always</arg>
+								<arg>--add-exports=java.rmi/sun.rmi.registry=ALL-UNNAMED</arg>
+							</compilerArgs>
+						</configuration>
+					</execution>
+					<execution>
+						<id>default-compile</id>
+						<configuration>
+							<excludes>
+								<exclude>**/management/jmx/JmxRegistry.java</exclude>
+								<exclude>**/management/jmx/JmxRegistryFactory.java</exclude>
+							</excludes>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 			<!-- publish some test base classes -->
 			<plugin>
