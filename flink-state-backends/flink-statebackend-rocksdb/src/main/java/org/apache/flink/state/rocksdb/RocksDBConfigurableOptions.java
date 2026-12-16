@@ -129,6 +129,19 @@ public class RocksDBConfigurableOptions implements Serializable {
                                             "There is no need to modify the RocksDB log level, unless for troubleshooting RocksDB.")
                                     .build());
 
+    public static final ConfigOption<MemorySize> MANIFEST_MAX_FILE_SIZE =
+            key("state.backend.rocksdb.manifest.max-file-size")
+                    .memoryType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "The maximum size of RocksDB's MANIFEST file (per stateful operator). "
+                                    + "Once exceeded, RocksDB starts a new MANIFEST that only describes the current state of the DB. "
+                                    + "Checkpoints and native savepoints upload the whole MANIFEST, so lowering this value bounds its share of the checkpoint size, "
+                                    + "which matters for jobs with small state. "
+                                    + "A value below the size of a newly started MANIFEST, which grows with the number of SST files, "
+                                    + "makes RocksDB start a new MANIFEST on every flush and compaction. "
+                                    + "If not set, RocksDB's default of 1 GB is used.");
+
     // --------------------------------------------------------------------------
     // Provided configurable ColumnFamilyOptions within Flink
     // --------------------------------------------------------------------------
@@ -362,6 +375,7 @@ public class RocksDBConfigurableOptions implements Serializable {
                 LOG_MAX_FILE_SIZE,
                 LOG_FILE_NUM,
                 LOG_DIR,
+                MANIFEST_MAX_FILE_SIZE,
 
                 // configurable ColumnFamilyOptions
                 COMPACTION_STYLE,
@@ -396,6 +410,7 @@ public class RocksDBConfigurableOptions implements Serializable {
     private static final Set<ConfigOption<?>> SIZE_CONFIG_SET =
             new HashSet<>(
                     Arrays.asList(
+                            MANIFEST_MAX_FILE_SIZE,
                             TARGET_FILE_SIZE_BASE,
                             MAX_SIZE_LEVEL_BASE,
                             WRITE_BUFFER_SIZE,
