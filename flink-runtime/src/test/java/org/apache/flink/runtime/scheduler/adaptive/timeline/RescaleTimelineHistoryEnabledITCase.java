@@ -226,8 +226,7 @@ class RescaleTimelineHistoryEnabledITCase extends RescaleTimelineITCaseBase {
         final ExecutionGraphInfo executionGraphInfo =
                 miniCluster.getExecutionGraphInfo(jobGraph.getJobID()).join();
         assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-        List<Rescale> rescaleHistory =
-                executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+        List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
         assertThat(rescaleHistory).hasSize(3);
         Rescale rescale = rescaleHistory.get(1);
         assertTerminalRelatedFields(rescale, TerminatedReason.RESOURCE_REQUIREMENTS_UPDATED);
@@ -285,6 +284,6 @@ class RescaleTimelineHistoryEnabledITCase extends RescaleTimelineITCaseBase {
             throws InterruptedException, ExecutionException {
         ExecutionGraphInfo executionGraphInfo =
                 miniCluster.getExecutionGraphInfo(jobGraph.getJobID()).get();
-        return executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+        return getRescaleHistory(executionGraphInfo);
     }
 }
