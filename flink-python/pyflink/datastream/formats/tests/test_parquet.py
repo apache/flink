@@ -20,7 +20,6 @@ import datetime
 import glob
 import os
 import tempfile
-import time
 import unittest
 from decimal import Decimal
 from typing import List, Tuple
@@ -49,7 +48,8 @@ from pyflink.datastream.tests.test_util import DataStreamTestSinkFunction
 from pyflink.datastream.utils import create_hadoop_configuration
 from pyflink.java_gateway import get_gateway
 from pyflink.table.types import RowType, DataTypes, _to_java_data_type
-from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, to_java_data_structure
+from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, run_with_config, \
+    to_java_data_structure
 
 
 @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
@@ -203,15 +203,15 @@ class FileSourceParquetColumnarRowInputFormatTests(PyFlinkStreamingTestCase):
         self.test_sink = DataStreamTestSinkFunction()
         self.parquet_file_name = tempfile.mktemp(suffix='.parquet', dir=self.tempdir)
 
+    @run_with_config({'table.local-time-zone': 'Asia/Shanghai'})
     def test_parquet_columnar_basic_read(self):
-        os.environ['TZ'] = 'Asia/Shanghai'
-        time.tzset()
         row_type, _, data = _create_parquet_basic_row_and_data()
         _write_row_data_to_parquet_file(self.parquet_file_name, row_type, data)
         self._build_parquet_columnar_job(row_type)
         self.env.execute('test_parquet_columnar_basic_read')
         results = self.test_sink.get_results(True, False)
         _check_parquet_basic_results(self, results)
+        self.assertEqual(results[0]['timestamp_ltz'].utcoffset(), datetime.timedelta(hours=8))
 
     def _build_parquet_columnar_job(self, row_type: RowType):
         source = FileSource.for_bulk_file_format(
@@ -233,8 +233,6 @@ class FileSinkParquetBulkWriterTests(PyFlinkStreamingTestCase):
         self.parquet_dir_name = tempfile.mkdtemp(dir=self.tempdir)
 
     def test_parquet_row_data_basic_write(self):
-        os.environ['TZ'] = 'Asia/Shanghai'
-        time.tzset()
         row_type, row_type_info, data = _create_parquet_basic_row_and_data()
         self._build_parquet_job(row_type, row_type_info, data)
         self.env.execute('test_parquet_row_data_basic_write')
@@ -318,10 +316,7 @@ def _create_parquet_basic_row_and_data() -> Tuple[RowType, RowTypeInfo, List[Row
     )
     datetime_ltz = datetime.datetime(1970, 2, 3, 4, 5, 6, 700000, tzinfo=pytz.timezone('UTC'))
     timestamp_ltz = Instant.of_epoch_milli(
-        (
-            calendar.timegm(datetime_ltz.utctimetuple()) +
-            calendar.timegm(time.localtime(0))
-        ) * 1000 + datetime_ltz.microsecond // 1000
+        calendar.timegm(datetime_ltz.utctimetuple()) * 1000 + datetime_ltz.microsecond // 1000
     )
     data = [Row(
         char='char',
@@ -360,10 +355,10 @@ def _check_parquet_basic_results(test, results):
     test.assertEqual(ts, datetime.datetime(1970, 1, 2, 3, 4, 5, 600000))
     ts_ltz = row['timestamp_ltz']
     if isinstance(ts_ltz, pd.Timestamp):
-        ts_ltz = pytz.timezone('Asia/Shanghai').localize(ts_ltz.to_pydatetime())
+        ts_ltz = pytz.utc.localize(ts_ltz.to_pydatetime())
     test.assertEqual(
         ts_ltz,
-        pytz.timezone('Asia/Shanghai').localize(datetime.datetime(1970, 2, 3, 12, 5, 6, 700000))
+        pytz.utc.localize(datetime.datetime(1970, 2, 3, 4, 5, 6, 700000))
     )
 
 
