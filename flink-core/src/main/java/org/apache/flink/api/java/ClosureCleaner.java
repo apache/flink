@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import java.io.Externalizable;
 import java.io.IOException;
 import java.io.ObjectOutputStream;
+import java.io.Serializable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.Collections;
@@ -102,7 +103,7 @@ public class ClosureCleaner {
         // be "this$x" depending on the nesting
         boolean closureAccessed = false;
 
-        for (Field f : cls.getDeclaredFields()) {
+        for (Field f : getAccessibleDeclaredFields(cls)) {
             if (f.getName().startsWith("this$")) {
                 // found a closure referencing field - now try to clean
                 closureAccessed |= cleanThis0(func, cls, f.getName());
@@ -173,10 +174,20 @@ public class ClosureCleaner {
     }
 
     private static boolean needsRecursion(Field f, Object fo) {
-        return (fo != null
+        // Java serialization rejects a value whose class is not Serializable whatever its fields
+        // hold, so cleaning such a value cannot make it serializable.
+        return (fo instanceof Serializable
                 && !Modifier.isStatic(f.getModifiers())
                 && !Modifier.isTransient(f.getModifiers())
                 && !canBeSerialized(fo));
+    }
+
+    // Reflective access into a package that its module does not open to Flink throws
+    // InaccessibleObjectException.
+    private static Field[] getAccessibleDeclaredFields(Class<?> cls) {
+        return cls.getModule().isOpen(cls.getPackageName(), ClosureCleaner.class.getModule())
+                ? cls.getDeclaredFields()
+                : new Field[0];
     }
 
     private static boolean canBeSerialized(Object o) {
