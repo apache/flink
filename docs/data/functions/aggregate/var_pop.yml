@@ -1,0 +1,101 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: VAR_POP
+summary: Returns the population variance of the values that aren't NULL.
+
+syntax:
+  sql: VAR_POP([ALL | DISTINCT] expr)
+  java: |
+    $("expr").varPop()
+    $("expr").varPop().distinct()
+  python: |
+    col("expr").var_pop
+    col("expr").var_pop.distinct
+
+arguments:
+  - name: expr
+    type: Any numeric type
+    required: true
+
+returns:
+  description: The average squared distance of the values from their mean, NULL values skipped. A single value gives `0`. With `DISTINCT`, the variance of the distinct values. For an integer type, the result is an integer of the same type and drops the fraction.
+  nulls: Returns NULL for an empty input or a group of only NULL values.
+  type: For a `DECIMAL(p, s)`, a `DECIMAL(38, s)`, or `DECIMAL(38, 6)` if `s` is below 6. Otherwise the type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - For an integer type, a variance too large for the type is wrong. An `INT` or `BIGINT` result stops at the greatest value of its type, and a `TINYINT` or `SMALLINT` result wraps around. Cast `expr` to `DOUBLE` to get the exact result, such as `VAR_POP(CAST(expr AS DOUBLE))`.
+  - A `DECIMAL` variance that needs more integer digits than its type holds returns NULL, such as for the values `-1e10` and `1e10` in a `DECIMAL(38, 18)` `expr`. In a GROUP BY over a NOT NULL `expr`, the job fails instead, while `IS NULL` on it returns FALSE.
+  - In an OVER window in SQL, the result can be wrong, even negative. This happens for `FLOAT` values close to each other, such as `10001`, `10002` and `10003`, and for large `DOUBLE` values close to each other. For an integer type, the result can be one more than in a GROUP BY even for small values, such as `1` instead of `0` for the `INT` values `10`, `10` and `12`, and is wrong once the values in the window add up to more than `11` for `TINYINT`, `181` for `SMALLINT`, `46340` for `INT` or `3037000499` for `BIGINT`. A GROUP BY over the same values isn't affected.
+  - In the Table API, `varPop()` fails in an OVER window.
+  - In streaming mode, `DISTINCT` has no effect in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), so a repeated value counts again.
+
+see_also:
+  - {name: STDDEV_POP, ref: aggregate/stddev-pop}
+  - {name: VAR_SAMP, ref: aggregate/var-samp}
+
+examples:
+  - title: Variance of each group
+    description: "`VAR_POP` returns `0.0` for a group of one value and NULL for a group of only NULL values."
+    sql: |
+      SELECT k, VAR_POP(x) AS `VAR_POP(x)`
+      FROM (VALUES ('a', 2.0e0), ('a', 4.0e0), ('a', 4.0e0), ('a', 6.0e0), ('b', 5.0e0), ('c', CAST(NULL AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | VAR_POP(x) |
+      |---|------------|
+      | a | 2.0        |
+      | b | 0.0        |
+      | c | NULL       |
+
+  - title: Integers drop the fraction
+    description: The variance of integers is an integer. Cast to `DOUBLE` to keep the fraction.
+    sql: |
+      SELECT
+        VAR_POP(x) AS `VAR_POP(x)`,
+        VAR_POP(CAST(x AS DOUBLE)) AS `VAR_POP(CAST(x AS DOUBLE))`
+      FROM (VALUES (1), (2), (4)) AS t(x);
+    result: |
+      | VAR_POP(x) | VAR_POP(CAST(x AS DOUBLE)) |
+      |------------|----------------------------|
+      | 1          | 1.5555555555555554         |
+
+  - title: Integer variance too large for its type
+    description: The `INT` result stops at `2147483647`, and the `SMALLINT` result wraps around to `16960`. The exact variances are `2.5E9` and `1000000`.
+    sql: |
+      SELECT
+        VAR_POP(i) AS `VAR_POP(i)`,
+        VAR_POP(CAST(i AS DOUBLE)) AS `VAR_POP(CAST(i AS DOUBLE))`,
+        VAR_POP(s) AS `VAR_POP(s)`
+      FROM (VALUES (50000, CAST(-1000 AS SMALLINT)), (150000, CAST(1000 AS SMALLINT))) AS t(i, s);
+    result: |
+      | VAR_POP(i) | VAR_POP(CAST(i AS DOUBLE)) | VAR_POP(s) |
+      |------------|----------------------------|------------|
+      | 2147483647 | 2.5E9                      | 16960      |
+
+  - title: Large values in an OVER window
+    description: In an OVER window, the variance of large values close to each other comes out negative. A GROUP BY over the first two rows returns `0.25`.
+    sql: |
+      SELECT id, x, VAR_POP(x) OVER w AS `VAR_POP(x) OVER w`
+      FROM (VALUES (1, 1e10 + 1), (2, 1e10 + 2), (3, 1e10 + 3)) AS t(id, x)
+      WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
+    result: |
+      | id | x               | VAR_POP(x) OVER w   |
+      |----|-----------------|---------------------|
+      | 1  | 1.0000000001E10 | 0.0                 |
+      | 2  | 1.0000000002E10 | -16384.0            |
+      | 3  | 1.0000000003E10 | -21845.333333333332 |

@@ -1,0 +1,69 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: VARIANCE
+summary: Returns the sample variance of the values that aren't NULL, the same as VAR_SAMP.
+
+syntax:
+  sql: VARIANCE([ALL | DISTINCT] expr)
+
+arguments:
+  - name: expr
+    type: Any numeric type
+    required: true
+
+returns:
+  description: The same as `VAR_SAMP(expr)`, the sum of the squared distances of the values from their mean, divided by one less than their number. For an integer type, the result is an integer of the same type and drops the fraction.
+  nulls: Returns NULL for an empty input, a group of only NULL values, or a single value. A single value can come back as `-1` instead, see the notes.
+  type: For a `DECIMAL(p, s)`, a `DECIMAL(38, s)`, or `DECIMAL(38, 6)` if `s` is below 6. Otherwise the type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - VARIANCE is another name for VAR_SAMP, and every note on the VAR_SAMP page holds for it, such as on integer types and OVER windows. The Table API has no method for it, so use `varSamp` there.
+  - If `expr` is NOT NULL, `VARIANCE` returns `-1` or `-1.0` instead of NULL for a single value in a GROUP BY, or in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, such as for a group of one row or the first row of the window. A `DECIMAL` `expr` fails the job there, also inside `COALESCE`, while `IS NULL` on it returns FALSE. Over an `expr` that can be NULL, or with a `FILTER` clause, it returns NULL for a single value.
+
+see_also:
+  - {name: VAR_POP, ref: aggregate/var-pop}
+  - {name: VAR_SAMP, ref: aggregate/var-samp}
+
+examples:
+  - title: Variance of each group
+    description: VARIANCE returns the same as VAR_SAMP.
+    sql: |
+      SELECT k,
+        VARIANCE(x) AS `VARIANCE(x)`,
+        VAR_SAMP(x) AS `VAR_SAMP(x)`
+      FROM (VALUES ('a', 2.0e0), ('a', 4.0e0), ('a', 4.0e0), ('a', 6.0e0), ('b', CAST(NULL AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | VARIANCE(x)        | VAR_SAMP(x)        |
+      |---|--------------------|--------------------|
+      | a | 2.6666666666666665 | 2.6666666666666665 |
+      | b | NULL               | NULL               |
+
+  - title: A single value
+    description: Over the NOT NULL column `x`, group `b` of one row returns `-1.0` instead of NULL. Over the nullable column `y`, it returns NULL.
+    sql: |
+      SELECT k,
+        VARIANCE(x) AS `VARIANCE(x)`,
+        VARIANCE(y) AS `VARIANCE(y)`
+      FROM (VALUES ('a', 10.0e0, 10.0e0), ('a', 20.0e0, 20.0e0), ('a', 30.0e0, CAST(NULL AS DOUBLE)), ('b', 40.0e0, 40.0e0)) AS t(k, x, y)
+      GROUP BY k;
+    result: |
+      | k | VARIANCE(x) | VARIANCE(y) |
+      |---|-------------|-------------|
+      | a | 100.0       | 50.0        |
+      | b | -1.0        | NULL        |

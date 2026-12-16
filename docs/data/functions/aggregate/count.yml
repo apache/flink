@@ -1,0 +1,92 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: COUNT
+summary: Returns the number of rows, or the number of rows where an expression isn't NULL.
+
+syntax:
+  sql: |
+    COUNT(*)
+    COUNT(1)
+    COUNT([ALL | DISTINCT] expr)
+  java: |
+    lit(1).count()
+    $("expr").count()
+    $("expr").count().distinct()
+  python: |
+    lit(1).count
+    col("expr").count
+    col("expr").count.distinct
+
+arguments:
+  - name: expr
+    type: Any type
+    required: true
+    description: Rows where it is NULL don't count. `COUNT(*)` and `COUNT(1)` count every row instead.
+
+returns:
+  description: For `COUNT(*)` and `COUNT(1)`, the number of rows. For `COUNT(expr)`, the number of rows where `expr` isn't NULL. With `DISTINCT`, the number of distinct values of `expr` that aren't NULL.
+  nulls: Never returns NULL. An empty input returns `0`, and so does `COUNT(expr)` for a group of only NULL values.
+  type: "`BIGINT NOT NULL`."
+
+notes:
+  - Pass a single argument. `COUNT(DISTINCT a, b)` fails at planning time, and so does `COUNT(a, b)` when both can be NULL.
+  - In the Table API, `$("expr").count()` skips NULL values, as `COUNT(expr)` does. To count every row, use `lit(1).count()`.
+  - In streaming mode, `DISTINCT` has no effect in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), so a repeated value counts again.
+
+see_also:
+  - {name: AVG, ref: aggregate/avg}
+  - {name: SUM, ref: aggregate/sum}
+
+examples:
+  - title: Count rows and values
+    description: Count the rows, the values that aren't NULL and the distinct values of each group. A group of only NULL values has no value to count.
+    sql: |
+      SELECT k,
+        COUNT(*) AS `COUNT(*)`,
+        COUNT(x) AS `COUNT(x)`,
+        COUNT(DISTINCT x) AS `COUNT(DISTINCT x)`
+      FROM (VALUES ('a', 1), ('a', 1), ('a', 2), ('a', CAST(NULL AS INT)), ('b', CAST(NULL AS INT))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | COUNT(*) | COUNT(x) | COUNT(DISTINCT x) |
+      |---|----------|----------|-------------------|
+      | a | 4        | 3        | 2                 |
+      | b | 1        | 0        | 0                 |
+
+  - title: COUNT(1) and ALL
+    description: Like `COUNT(*)`, `COUNT(1)` counts every row. `ALL` is the default, so `COUNT(ALL x)` is the same as `COUNT(x)`.
+    sql: |
+      SELECT COUNT(1) AS `COUNT(1)`, COUNT(ALL x) AS `COUNT(ALL x)`
+      FROM (VALUES (1), (CAST(NULL AS INT)), (3)) AS t(x);
+    result: |
+      | COUNT(1) | COUNT(ALL x) |
+      |----------|--------------|
+      | 3        | 2            |
+
+  - title: A running count
+    description: Count the values that aren't NULL up to each row.
+    sql: |
+      SELECT id, x, COUNT(x) OVER w AS `COUNT(x) OVER w`
+      FROM (VALUES (1, 10), (2, CAST(NULL AS INT)), (3, 30)) AS t(id, x)
+      WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
+    result: |
+      | id | x    | COUNT(x) OVER w |
+      |----|------|-----------------|
+      | 1  | 10   | 1               |
+      | 2  | NULL | 1               |
+      | 3  | 30   | 2               |

@@ -40,7 +40,7 @@ notes:
 
 see_also:
   - {name: LEAST, ref: conditional/least}
-  - {name: MAX, ref: aggregate}
+  - {name: MAX, ref: aggregate/max}
 
 examples:
   - title: Compare columns of a row

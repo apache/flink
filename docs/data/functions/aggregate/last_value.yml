@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: LAST_VALUE
+summary: Returns the last non-NULL value of a group or of an OVER window.
+
+syntax:
+  sql: LAST_VALUE(expr)
+  java: $("expr").lastValue()
+  python: col("expr").last_value
+
+arguments:
+  - name: expr
+    type: Any type
+    required: true
+
+returns:
+  description: The last non-NULL value of `expr` that reaches the aggregate. In an OVER window, the last non-NULL value of the window frame, by the `ORDER BY` of the window.
+  nulls: Returns NULL if every value is NULL, or if the group has no rows, such as with a `FILTER` clause that matches no row.
+  type: The type of `expr`. In a global aggregate, with a `FILTER` clause, or in an OVER window that starts at a bounded `PRECEDING`, such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`, it is nullable even if `expr` is NOT NULL.
+
+notes:
+  - In a group aggregation, the order of the rows isn't defined, so the last value is the one that reaches the aggregate last. In streaming mode, that is the order in which the rows arrive. In batch mode, the rows can reach it in another order than they have in the input, so the two modes can return different values. For a defined order, use LAST_VALUE in an [OVER aggregation]({{< ref "docs/sql/reference/queries/over-agg" >}}) with an `ORDER BY`.
+  - NULL values are always skipped, also in an OVER window. In a window frame that ends with a NULL value, LAST_VALUE returns the last non-NULL value before it. `IGNORE NULLS` and `RESPECT NULLS` aren't accepted.
+  - In streaming mode, LAST_VALUE fails the statement in `HOP`, `CUMULATE` and `SESSION` window aggregations. `TUMBLE` windows work.
+
+see_also:
+  - {name: ARRAY_AGG, ref: aggregate/array-agg}
+  - {name: FIRST_VALUE, ref: aggregate/first-value}
+  - {name: LAG, ref: window/lag}
+
+examples:
+  - title: The last value of each group
+    description: Return the last player of each team, in the order the rows arrive.
+    sql: |
+      SELECT team, FIRST_VALUE(player) AS `FIRST_VALUE(player)`, LAST_VALUE(player) AS `LAST_VALUE(player)`
+      FROM (VALUES ('red', 'Ann'), ('red', 'Bob'), ('blue', 'Cid'), ('red', 'Dee')) AS t(team, player)
+      GROUP BY team;
+    result: |
+      | team | FIRST_VALUE(player) | LAST_VALUE(player) |
+      |------|---------------------|--------------------|
+      | blue | Cid                 | Cid                |
+      | red  | Ann                 | Dee                |
+
+  - title: NULL values are skipped
+    description: The NULL value in the last row of `red` is skipped. The `blue` team has only a NULL value, so it gets NULL.
+    sql: |
+      SELECT team, FIRST_VALUE(score) AS `FIRST_VALUE(score)`, LAST_VALUE(score) AS `LAST_VALUE(score)`
+      FROM (VALUES ('red', CAST(NULL AS INT)), ('red', 7), ('red', 9), ('red', CAST(NULL AS INT)), ('blue', CAST(NULL AS INT))) AS t(team, score)
+      GROUP BY team;
+    result: |
+      | team | FIRST_VALUE(score) | LAST_VALUE(score) |
+      |------|--------------------|-------------------|
+      | blue | NULL               | NULL              |
+      | red  | 7                  | 9                 |
+
+  - title: In an ordered window
+    description: On day 2 the price is NULL, so LAST_VALUE returns the price of day 1.
+    sql: |
+      SELECT d, price,
+        FIRST_VALUE(price) OVER w AS `FIRST_VALUE(price) OVER w`,
+        LAST_VALUE(price) OVER w AS `LAST_VALUE(price) OVER w`
+      FROM (VALUES (1, 10), (2, CAST(NULL AS INT)), (3, 12)) AS t(d, price)
+      WINDOW w AS (ORDER BY d);
+    result: |
+      | d | price | FIRST_VALUE(price) OVER w | LAST_VALUE(price) OVER w |
+      |---|-------|---------------------------|--------------------------|
+      | 1 | 10    | 10                        | 10                       |
+      | 2 | NULL  | 10                        | 10                       |
+      | 3 | 12    | 10                        | 12                       |

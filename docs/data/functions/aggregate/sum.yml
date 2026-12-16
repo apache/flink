@@ -1,0 +1,96 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: SUM
+summary: Returns the sum of the values that aren't NULL.
+
+syntax:
+  sql: SUM([ALL | DISTINCT] expr)
+  java: |
+    $("expr").sum()
+    $("expr").sum().distinct()
+  python: |
+    col("expr").sum
+    col("expr").sum.distinct
+
+arguments:
+  - name: expr
+    type: Any numeric type
+    required: true
+
+returns:
+  description: The sum of the values that aren't NULL. With `DISTINCT`, each distinct value counts once.
+  nulls: Returns NULL for an empty input or a group of only NULL values.
+  type: For a `DECIMAL(p, s)`, a `DECIMAL(38, s)`. Otherwise the type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - A sum of an integer type wraps around without an error when it doesn't fit. Cast a `TINYINT`, `SMALLINT` or `INT` `expr` to `BIGINT`, and a `BIGINT` `expr` to `DECIMAL(38, 0)`, such as `SUM(CAST(expr AS BIGINT))`. A `FLOAT` or `DOUBLE` sum past the range of its type returns `Infinity` or `-Infinity`.
+  - A `DECIMAL` sum that needs more than 38 digits, such as a sum past `1e20` for a `DECIMAL(38, 18)` `expr`, returns NULL without an error, and a later row starts the sum again from its own value. In a GROUP BY or an OVER window over a NOT NULL `expr`, the job fails instead, also inside `COALESCE`, while `IS NULL` on it returns FALSE.
+  - To get `0` for an empty input or a group of only NULL values, use `COALESCE(SUM(expr), 0)`, or `sum0` in the Table API.
+  - In streaming mode, `DISTINCT` has no effect in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), so a repeated value counts again.
+
+see_also:
+  - {name: AVG, ref: aggregate/avg}
+  - {name: COUNT, ref: aggregate/count}
+  - {name: sum0, ref: aggregate/sum0}
+
+examples:
+  - title: Sum each group
+    description: NULL values are skipped, and `DISTINCT` adds each value once. `SUM` returns NULL for a group of only NULL values.
+    sql: |
+      SELECT k,
+        SUM(x) AS `SUM(x)`,
+        SUM(DISTINCT x) AS `SUM(DISTINCT x)`
+      FROM (VALUES ('a', 1), ('a', 1), ('a', 2), ('a', CAST(NULL AS INT)), ('b', CAST(NULL AS INT))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | SUM(x) | SUM(DISTINCT x) |
+      |---|--------|-----------------|
+      | a | 4      | 3               |
+      | b | NULL   | NULL            |
+
+  - title: Zero instead of NULL
+    description: COALESCE turns the NULL of a group without values into `0`.
+    sql: |
+      SELECT k, COALESCE(SUM(x), 0) AS `COALESCE(SUM(x), 0)`
+      FROM (VALUES ('a', 1), ('a', 2), ('b', CAST(NULL AS INT))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | COALESCE(SUM(x), 0) |
+      |---|---------------------|
+      | a | 3                   |
+      | b | 0                   |
+
+  - title: Integer overflow
+    description: The sum of two `INT` values is an `INT` and wraps around. Cast to `BIGINT` to get the right result.
+    sql: |
+      SELECT SUM(x) AS `SUM(x)`, SUM(CAST(x AS BIGINT)) AS `SUM(CAST(x AS BIGINT))`
+      FROM (VALUES (2147483647), (1)) AS t(x);
+    result: |
+      | SUM(x)      | SUM(CAST(x AS BIGINT)) |
+      |-------------|------------------------|
+      | -2147483648 | 2147483648             |
+
+  - title: A DECIMAL sum
+    description: The result has a precision of 38 and keeps the scale, so it holds more digits than the input.
+    sql: |
+      SELECT SUM(price) AS `SUM(price)`, TYPEOF(SUM(price)) AS `TYPEOF(SUM(price))`
+      FROM (VALUES (999.99), (999.99)) AS t(price);
+    result: |
+      | SUM(price) | TYPEOF(SUM(price)) |
+      |------------|--------------------|
+      | 1999.98    | DECIMAL(38, 2)     |

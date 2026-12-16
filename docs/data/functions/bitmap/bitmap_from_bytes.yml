@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: BITMAP_FROM_BYTES
+summary: Returns the bitmap that bytes in the portable RoaringBitmap format hold.
+
+syntax:
+  sql: BITMAP_FROM_BYTES(binary_str)
+  java: $("binaryStr").bitmapFromBytes()
+  python: col("binary_str").bitmap_from_bytes()
+
+arguments:
+  - name: binary_str
+    type: BINARY, VARBINARY, BYTES
+    required: true
+    description: A bitmap in the [portable 32-bit RoaringBitmap format](https://github.com/RoaringBitmap/RoaringFormatSpec), such as the result of `BITMAP_TO_BYTES`.
+
+returns:
+  description: The bitmap that `binary_str` holds.
+  nulls: Returns NULL if `binary_str` is NULL.
+  type: "`BITMAP`, NOT NULL if `binary_str` is NOT NULL."
+
+notes:
+  - Bytes without a bitmap header in this format, or with too few bytes, fail the job, also an empty binary string. The bytes of an empty bitmap are `X'3A30000000000000'`.
+  - A `BITMAP` in a query result shows as the text of `BITMAP_TO_STRING`, so a negative value shows as an unsigned number, such as `-1` as `4294967295`.
+
+see_also:
+  - {name: BITMAP_BUILD, ref: bitmap/bitmap-build}
+  - {name: BITMAP_TO_BYTES, ref: bitmap/bitmap-to-bytes}
+
+examples:
+  - title: Read a bitmap from its bytes
+    description: The first bytes hold the values `1`, `2` and `3`, the second ones an empty bitmap. `BITMAP_FROM_BYTES` returns NULL for a NULL `bin`.
+    sql: |
+      SELECT bin, BITMAP_FROM_BYTES(bin) AS `BITMAP_FROM_BYTES(bin)`
+      FROM (VALUES
+        (X'3A300000010000000000020010000000010002000300'),
+        (X'3A30000000000000'),
+        (CAST(NULL AS BYTES))) AS t(bin);
+    result: |
+      | bin                                             | BITMAP_FROM_BYTES(bin) |
+      |-------------------------------------------------|------------------------|
+      | x'3a300000010000000000020010000000010002000300' | {1,2,3}                |
+      | x'3a30000000000000'                             | {}                     |
+      | NULL                                            | NULL                   |
+
+  - title: A round trip through bytes
+    description: Read back the bytes that `BITMAP_TO_BYTES` writes.
+    sql: |
+      SELECT arr, BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr))) AS `BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr)))`
+      FROM (VALUES (ARRAY[7, 3, 1000000]), (ARRAY[1])) AS t(arr);
+    result: |
+      | arr             | BITMAP_FROM_BYTES(BITMAP_TO_BYTES(BITMAP_BUILD(arr))) |
+      |-----------------|-------------------------------------------------------|
+      | [7, 3, 1000000] | {3,7,1000000}                                         |
+      | [1]             | {1}                                                   |
+
+  - title: Combine stored bitmaps
+    description: The rows store the bitmaps `{1,2,3}` and `{2,5}` as bytes. Read them and combine them into one bitmap.
+    sql: |
+      SELECT BITMAP_OR_AGG(BITMAP_FROM_BYTES(bin)) AS `BITMAP_OR_AGG(BITMAP_FROM_BYTES(bin))`
+      FROM (VALUES
+        (X'3A300000010000000000020010000000010002000300'),
+        (X'3A30000001000000000001001000000002000500')) AS t(bin);
+    result: |
+      | BITMAP_OR_AGG(BITMAP_FROM_BYTES(bin)) |
+      |---------------------------------------|
+      | {1,2,3,5}                             |

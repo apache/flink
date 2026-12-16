@@ -1,0 +1,79 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: GROUP_ID
+summary: Returns a number that tells apart the copies of a grouping set that occurs more than once in a query.
+
+syntax:
+  sql: GROUP_ID()
+
+returns:
+  description: "`0` for the rows of the first copy of a grouping set, `1` for the rows of the second copy, and so on. In a query without a repeated grouping set, always `0`."
+  nulls: Never returns NULL.
+  type: "`BIGINT NOT NULL`."
+
+notes:
+  - A grouping set repeats when the query lists it twice, as in `GROUPING SETS ((a), (), ())`, or when a combination produces it twice, as in `GROUP BY a, ROLLUP (a)`.
+  - A query with a repeated grouping set can fail the statement, for example with SUM over a NOT NULL column.
+  - For `GROUPING SETS`, `ROLLUP` and `CUBE`, see [Group Aggregation]({{< ref "docs/sql/reference/queries/group-agg" >}}#grouping-sets).
+  - To tell which columns a row is grouped by, use `GROUPING`.
+
+see_also:
+  - {name: GROUPING, ref: aggregate/grouping}
+
+examples:
+  - title: A grouping set listed twice
+    description: The grand total `()` occurs twice, so its second copy gets `1`.
+    sql: |
+      SELECT region, COUNT(*) AS `COUNT(*)`, GROUP_ID() AS `GROUP_ID()`
+      FROM (VALUES ('EU', 10), ('EU', 20), ('US', 5)) AS t(region, sales)
+      GROUP BY GROUPING SETS ((region), (), ());
+    result: |
+      | region | COUNT(*) | GROUP_ID() |
+      |--------|----------|------------|
+      | NULL   | 3        | 0          |
+      | EU     | 2        | 0          |
+      | US     | 1        | 0          |
+      | NULL   | 3        | 1          |
+
+  - title: A grouping set repeated by ROLLUP
+    description: "`GROUP BY region, ROLLUP (region)` produces the set `(region)` twice."
+    sql: |
+      SELECT region, COUNT(*) AS `COUNT(*)`, GROUP_ID() AS `GROUP_ID()`
+      FROM (VALUES ('EU', 10), ('EU', 20), ('US', 5)) AS t(region, sales)
+      GROUP BY region, ROLLUP (region);
+    result: |
+      | region | COUNT(*) | GROUP_ID() |
+      |--------|----------|------------|
+      | EU     | 2        | 0          |
+      | US     | 1        | 0          |
+      | EU     | 2        | 1          |
+      | US     | 1        | 1          |
+
+  - title: Drop the copies
+    description: Keep only the rows of the first copy of each grouping set.
+    sql: |
+      SELECT region, COUNT(*) AS `COUNT(*)`
+      FROM (VALUES ('EU', 10), ('EU', 20), ('US', 5)) AS t(region, sales)
+      GROUP BY GROUPING SETS ((region), (), ())
+      HAVING GROUP_ID() = 0;
+    result: |
+      | region | COUNT(*) |
+      |--------|----------|
+      | NULL   | 3        |
+      | EU     | 2        |
+      | US     | 1        |

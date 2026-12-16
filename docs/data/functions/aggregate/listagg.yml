@@ -1,0 +1,122 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: LISTAGG
+summary: Returns the non-NULL strings of a group, joined by a separator.
+
+syntax:
+  sql: LISTAGG([ALL | DISTINCT] expr [, sep])
+  java: |
+    $("expr").listAgg()
+    $("expr").listAgg(sep)
+    $("expr").listAgg(sep).distinct()
+  python: |
+    col("expr").list_agg()
+    col("expr").list_agg(sep)
+    col("expr").list_agg(sep).distinct
+
+arguments:
+  - name: expr
+    type: CHAR, VARCHAR, STRING
+    required: true
+    description: Cast other types to `STRING` first.
+  - name: sep
+    type: A string literal
+    required: false
+    default: "`','`"
+    description: The text between two values. It can be empty.
+
+returns:
+  description: The values of `expr`, joined by `sep`, in the order in which the rows reach the aggregate. NULL values are skipped. With `DISTINCT`, each value occurs once.
+  nulls: Returns NULL if every value is NULL, or if the group has no rows, such as with a `FILTER` clause that matches no row.
+  type: In SQL, the type of `expr`, such as `VARCHAR(3)`, although the result can be longer, NOT NULL if `expr` is NOT NULL. In the Table API, a nullable `STRING`.
+
+notes:
+  - The order of the values isn't defined, and can differ between batch and streaming mode. `WITHIN GROUP (ORDER BY ...)` isn't supported.
+  - Over a NOT NULL `expr`, a group or a window frame without rows returns NULL although the type is NOT NULL. `IS NULL` then returns FALSE and `IS NOT NULL` TRUE, `COALESCE` doesn't replace it, and selecting the result can fail the job. `IFNULL` replaces it, but over a `CHAR(n)` `expr` it cuts the replacement to n characters.
+  - In batch mode, when the query has a DISTINCT aggregate next to another aggregate, such as `COUNT(DISTINCT name)` next to LISTAGG, or `LISTAGG(DISTINCT expr)` next to `COUNT(*)`, the result over a `CHAR(n)` input is cut to n characters. A `VARCHAR(n)` or `STRING` input isn't cut, so cast `expr` to `STRING` to avoid it. A string column of `VALUES` whose values all have the same length is a `CHAR(n)`.
+
+see_also:
+  - {name: ARRAY_AGG, ref: aggregate/array-agg}
+  - {name: COLLECT, ref: aggregate/collect}
+  - {name: JSON_ARRAYAGG, ref: aggregate/json-arrayagg}
+
+examples:
+  - title: Join the values of each group
+    description: Without a separator, the values are joined by a comma.
+    sql: |
+      SELECT team, LISTAGG(player) AS `LISTAGG(player)`, LISTAGG(player, '; ') AS `LISTAGG(player, '; ')`
+      FROM (VALUES ('red', 'Ann'), ('red', 'Bob'), ('blue', 'Cid'), ('red', 'Dee')) AS t(team, player)
+      GROUP BY team;
+    result: |
+      | team | LISTAGG(player) | LISTAGG(player, '; ') |
+      |------|-----------------|-----------------------|
+      | blue | Cid             | Cid                   |
+      | red  | Ann,Bob,Dee     | Ann; Bob; Dee         |
+
+  - title: NULL values are skipped
+    description: The `blue` team has only a NULL value, so it gets NULL.
+    sql: |
+      SELECT team, LISTAGG(tag) AS `LISTAGG(tag)`
+      FROM (VALUES ('red', 'fast'), ('red', CAST(NULL AS STRING)), ('red', 'tall'), ('blue', CAST(NULL AS STRING))) AS t(team, tag)
+      GROUP BY team;
+    result: |
+      | team | LISTAGG(tag) |
+      |------|--------------|
+      | blue | NULL         |
+      | red  | fast,tall    |
+
+  - title: Each value once
+    description: With `DISTINCT`, each value occurs once.
+    sql: |
+      SELECT team, LISTAGG(DISTINCT tag, '; ') AS `LISTAGG(DISTINCT tag, '; ')`
+      FROM (VALUES ('red', 'fast'), ('red', 'tall'), ('red', 'fast'), ('blue', 'slow')) AS t(team, tag)
+      GROUP BY team;
+    result: |
+      | team | LISTAGG(DISTINCT tag, '; ') |
+      |------|-----------------------------|
+      | blue | slow                        |
+      | red  | fast; tall                  |
+
+  - title: Next to a DISTINCT aggregate in batch mode
+    description: All values of `name` have 3 characters, so it is a `CHAR(3)`, and batch mode cuts its list to 3 characters. Streaming mode returns `Bob, Amy, Bob`. Cast to `STRING`, the list is whole in both modes.
+    sql: |
+      SELECT k,
+        LISTAGG(name, ', ') AS `LISTAGG(name, ', ')`,
+        LISTAGG(CAST(name AS STRING), ', ') AS `LISTAGG(CAST(name AS STRING), ', ')`,
+        COUNT(DISTINCT name) AS `COUNT(DISTINCT name)`
+      FROM (VALUES ('x', 'Bob'), ('x', 'Amy'), ('x', 'Bob'), ('y', 'Eve')) AS t(k, name)
+      GROUP BY k;
+    result: |
+      | k | LISTAGG(name, ', ') | LISTAGG(CAST(name AS STRING), ', ') | COUNT(DISTINCT name) |
+      |---|---------------------|-------------------------------------|----------------------|
+      | x | Bob                 | Bob, Amy, Bob                       | 2                    |
+      | y | Eve                 | Eve                                 | 1                    |
+
+  - title: A group without rows
+    description: In group `x`, no row passes the filter, so LISTAGG returns NULL. `IS NULL` still returns FALSE, because `s` is NOT NULL.
+    sql: |
+      SELECT k,
+        COUNT(s) FILTER (WHERE s > 'b') AS `COUNT(s) FILTER (WHERE s > 'b')`,
+        LISTAGG(s) FILTER (WHERE s > 'b') IS NULL AS `LISTAGG(s) FILTER (WHERE s > 'b') IS NULL`
+      FROM (VALUES ('x', 'a'), ('x', 'b'), ('y', 'c')) AS t(k, s)
+      GROUP BY k;
+    result: |
+      | k | COUNT(s) FILTER (WHERE s > 'b') | LISTAGG(s) FILTER (WHERE s > 'b') IS NULL |
+      |---|---------------------------------|-------------------------------------------|
+      | x | 0                               | FALSE                                     |
+      | y | 1                               | FALSE                                     |
