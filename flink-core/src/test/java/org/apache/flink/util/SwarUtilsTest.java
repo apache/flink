@@ -24,7 +24,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -107,6 +109,36 @@ class SwarUtilsTest {
                 .isEqualTo(index == LENGTH - 1 ? -1 : LENGTH - 1);
         assertThat(SwarUtils.indexOf(bytes, 0, index, b)).isEqualTo(-1);
         assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, (byte) (b ^ 2))).isEqualTo(-1);
+    }
+
+    @Test
+    void testFlipCaseAscii() {
+        final int offset = 3;
+        final byte[] src = new byte[offset + 131];
+        for (int i = offset; i < src.length; i++) {
+            src[i] = (byte) (i % 128);
+        }
+        final String ascii = new String(src, offset, 131, StandardCharsets.US_ASCII);
+        final byte[] upper = new byte[131];
+        final byte[] lower = new byte[131];
+
+        assertThat(SwarUtils.flipCaseAscii(src, offset, upper, 'a', 'z')).isTrue();
+        assertThat(new String(upper, StandardCharsets.US_ASCII))
+                .isEqualTo(ascii.toUpperCase(Locale.ROOT));
+        assertThat(SwarUtils.flipCaseAscii(src, offset, lower, 'A', 'Z')).isTrue();
+        assertThat(new String(lower, StandardCharsets.US_ASCII))
+                .isEqualTo(ascii.toLowerCase(Locale.ROOT));
+        // in place
+        assertThat(SwarUtils.flipCaseAscii(lower, 0, lower, 'a', 'z')).isTrue();
+        assertThat(lower).isEqualTo(upper);
+    }
+
+    @ParameterizedTest
+    @MethodSource("indices")
+    void testFlipCaseAsciiOnNonAscii(int index) {
+        final byte[] bytes = filled((byte) 'x');
+        bytes[index] = (byte) 0xC3;
+        assertThat(SwarUtils.flipCaseAscii(bytes, 0, new byte[LENGTH], 'a', 'z')).isFalse();
     }
 
     static IntStream indices() {

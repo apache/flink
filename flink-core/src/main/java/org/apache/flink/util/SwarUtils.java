@@ -138,6 +138,37 @@ public final class SwarUtils {
         return false;
     }
 
+    /**
+     * Copies {@code src[offset, offset + dst.length)} to {@code dst} with the case of the letters
+     * from {@code first} to {@code last} flipped, if all the bytes are ASCII. {@code first} and
+     * {@code last} must be {@code 'a', 'z'} for upper case or {@code 'A', 'Z'} for lower case.
+     * {@code src} may be {@code dst}.
+     *
+     * @return false, with {@code dst} partly written, if a byte is not ASCII
+     */
+    public static boolean flipCaseAscii(byte[] src, int offset, byte[] dst, char first, char last) {
+        int i = 0;
+        for (; dst.length - i >= Long.BYTES; i += Long.BYTES) {
+            final long word = readWord(src, offset + i);
+            if ((word & HIGH_BITS) != 0) {
+                return false;
+            }
+            // high bit of each byte >= first and not > last (ASCII, so the sums never carry);
+            // shifted down by 2 it is 0x20, the case bit
+            final long inRange =
+                    (word + ONES * (0x80 - first)) & ~(word + ONES * (0x80 - last - 1));
+            LONG_VIEW.set(dst, i, word ^ ((inRange & HIGH_BITS) >>> 2));
+        }
+        for (; i < dst.length; i++) {
+            final byte b = src[offset + i];
+            if (b < 0) {
+                return false;
+            }
+            dst[i] = b >= first && b <= last ? (byte) (b ^ 0x20) : b;
+        }
+        return true;
+    }
+
     private static long readWord(byte[] bytes, int index) {
         return (long) LONG_VIEW.get(bytes, index);
     }
