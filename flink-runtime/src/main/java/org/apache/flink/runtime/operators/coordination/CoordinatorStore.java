@@ -45,5 +45,14 @@ public interface CoordinatorStore {
 
     Object compute(Object key, BiFunction<Object, Object, Object> mappingFunction);
 
+    /**
+     * Applies {@code consumer} to the value mapped to {@code key}, or to {@code null} if there is
+     * none, without changing the mapping. It is atomic with {@link #compute} and {@link
+     * #computeIfPresent} on the same key.
+     *
+     * <p>The {@code consumer} runs under a lock that can also hold up operations on other keys, so
+     * it should be short and must not block. It may call {@link #get} or {@link #containsKey} on
+     * this store, but no other method.
+     */
     <R> R apply(Object key, Function<Object, R> consumer);
 }
