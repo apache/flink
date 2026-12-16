@@ -42,7 +42,7 @@ import org.apache.flink.table.planner.typeutils.LegacyDataViewUtils.useNullSeria
 import org.apache.flink.table.planner.utils.JavaScalaConversionUtil.toScala
 import org.apache.flink.table.planner.utils.ShortcutUtils.unwrapTypeFactory
 import org.apache.flink.table.runtime.dataview.{DataViewSpec, DataViewUtils}
-import org.apache.flink.table.runtime.functions.aggregate.BuiltInAggregateFunction
+import org.apache.flink.table.runtime.functions.aggregate.{BuiltInAggregateFunction, WelfordM2AggFunction}
 import org.apache.flink.table.runtime.groupwindow._
 import org.apache.flink.table.runtime.types.LogicalTypeDataTypeConverter.fromDataTypeToLogicalType
 import org.apache.flink.table.types.DataType
@@ -930,14 +930,23 @@ object AggregateUtil extends Enumeration {
   }
 
   /** Return true if all aggregates can be partially merged. False otherwise. */
-  def doAllSupportPartialMerge(aggInfos: Array[AggregateInfo]): Boolean = {
-    val supportMerge = aggInfos.map(_.function).forall {
+  def doAllSupportPartialMerge(aggInfoList: AggregateInfoList): Boolean = {
+    val aggInfos = aggInfoList.aggInfos
+    val supportMerge = aggInfos.iterator.map(_.function).forall {
       case _: DeclarativeAggregateFunction => true
       case a => ifMethodExistInFunction("merge", a)
     }
+    if (!supportMerge) {
+      return false
+    }
 
-    // it means grouping without aggregate functions
-    aggInfos.isEmpty || supportMerge
+    val distinctAggIndexes = aggInfoList.distinctInfos.iterator.flatMap(_.aggIndexes).toSet
+    val directlyMerged =
+      aggInfos.iterator.filterNot(info => distinctAggIndexes.contains(info.aggIndex))
+    // With retractions, a local Welford accumulator can lose moment contributions
+    // when its net count reaches zero or becomes negative.
+    !directlyMerged.exists(
+      info => info.consumeRetraction && info.function.isInstanceOf[WelfordM2AggFunction])
   }
 
   /**

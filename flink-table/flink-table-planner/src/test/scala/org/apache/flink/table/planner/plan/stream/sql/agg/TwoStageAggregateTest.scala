@@ -77,4 +77,25 @@ class TwoStageAggregateTest extends TableTestBase {
       "SELECT four, SUM(a) FROM " +
         "(SELECT b, 4 AS four, a FROM MyTable) GROUP BY b, four")
   }
+
+  @Test
+  def testVarianceWithAndWithoutDistinctOnRetractInput(): Unit = {
+    util.verifyExecPlan(
+      "SELECT VAR_POP(s), VAR_SAMP(s), STDDEV_POP(s), STDDEV_SAMP(s), VAR_POP(DISTINCT s) FROM " +
+        "(SELECT SUM(b) AS s FROM MyTable GROUP BY a)")
+  }
+
+  @Test
+  def testDistinctVarianceOnRetractInput(): Unit = {
+    util.verifyExecPlan(
+      "SELECT VAR_POP(DISTINCT s), VAR_SAMP(DISTINCT s), " +
+        "STDDEV_POP(DISTINCT s), STDDEV_SAMP(DISTINCT s) FROM " +
+        "(SELECT SUM(b) AS s FROM MyTable GROUP BY a)")
+  }
+
+  @Test
+  def testVarianceOnInsertOnlyInput(): Unit = {
+    util.verifyExecPlan(
+      "SELECT VAR_POP(b), VAR_SAMP(b), STDDEV_POP(b), STDDEV_SAMP(b) FROM MyTable GROUP BY a")
+  }
 }
