@@ -46,6 +46,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class CalciteParserTest {
 
     private static final String NON_QUERY = "Non-query expression encountered in illegal context";
+    private static final String INVALID_STATEMENT =
+            "Invalid SQL statement: query or other statement expected";
 
     private static final SqlParser.Config CONFIG =
             SqlParser.config()
@@ -66,7 +68,7 @@ class CalciteParserTest {
                 Arguments.of(
                         "misspelled keyword",
                         "ELECT 1",
-                        NON_QUERY
+                        INVALID_STATEMENT
                                 + ". From line 1, column 1 to line 1, column 5:\n"
                                 + "    ELECT 1\n"
                                 + "    ^^^^^"),
@@ -87,7 +89,7 @@ class CalciteParserTest {
                 Arguments.of(
                         "leading block comment",
                         "/*\ncomment\n*/  ELECT 1",
-                        NON_QUERY
+                        INVALID_STATEMENT
                                 + ". From line 3, column 5 to line 3, column 9:\n"
                                 + "    */  ELECT 1\n"
                                 + "        ^^^^^"),
@@ -159,7 +161,7 @@ class CalciteParserTest {
                 .isInstanceOf(SqlParserException.class)
                 .hasMessage(
                         "SQL parse failed. "
-                                + NON_QUERY
+                                + INVALID_STATEMENT
                                 + ". From line 20, column 3 to line 20, column 7:\n"
                                 + "      SELCT 2;\n"
                                 + "      ^^^^^");
@@ -216,7 +218,7 @@ class CalciteParserTest {
                 .isInstanceOf(SqlParserException.class)
                 .hasMessage(
                         "SQL parse failed. "
-                                + NON_QUERY
+                                + INVALID_STATEMENT
                                 + ". From line 1, column 1 to line 1, column 5:\n"
                                 + "    ELECT 1 FROM "
                                 + "a".repeat(60)

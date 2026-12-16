@@ -201,9 +201,7 @@ class NonDeterministicTest(isStreaming: Boolean) extends ExpressionTestBase(isSt
   def testRand(): Unit = {
     testSqlApi("RAND() <> RAND() or RAND() = RAND()", "TRUE")
     testSqlApi("RAND(1) <> RAND(1) or RAND(1) = RAND(1)", "TRUE")
-    testSqlApi(
-      "RAND_INTEGER(10) <> RAND_INTEGER(10) or RAND_INTEGER(10) = RAND_INTEGER(10)",
-      "TRUE")
+    testSqlApi("RAND_INTEGER(10) >= 0 AND RAND_INTEGER(10) < 10", "TRUE")
   }
 
   // ----------------------------------------------------------------------------------------------
