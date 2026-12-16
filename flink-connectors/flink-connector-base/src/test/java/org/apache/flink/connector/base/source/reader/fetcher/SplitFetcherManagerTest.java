@@ -314,6 +314,66 @@ class SplitFetcherManagerTest {
     }
 
     @Test
+    void testSingleThreadFetcherIsReusedUntilNoMoreSplitsAreAssigned() throws Exception {
+        final String firstSplitId = "firstSplit";
+        final String secondSplitId = "secondSplit";
+        final AwaitingReader<Integer, TestingSourceSplit> reader =
+                new AwaitingReader<>(
+                        new IOException("Should not happen"),
+                        new RecordsBySplits<>(
+                                Collections.emptyMap(), Collections.singleton(firstSplitId)),
+                        new RecordsBySplits<>(
+                                Collections.emptyMap(), Collections.singleton(secondSplitId)));
+        final SingleThreadFetcherManager<Integer, TestingSourceSplit> fetcherManager =
+                new SingleThreadFetcherManager<>(() -> reader, new Configuration());
+        final FutureCompletingBlockingQueue<RecordsWithSplitIds<Integer>> queue =
+                fetcherManager.getQueue();
+
+        try {
+            fetcherManager.addSplits(
+                    Collections.singletonList(new TestingSourceSplit(firstSplitId)));
+            queue.getAvailabilityFuture().get();
+
+            final int fetcherId = fetcherManager.fetchers.keySet().iterator().next();
+            final SplitFetcher<Integer, TestingSourceSplit> fetcher =
+                    fetcherManager.fetchers.get(fetcherId);
+            waitUntil(
+                    fetcher::isIdle,
+                    Duration.ofSeconds(10),
+                    "The first split should finish and leave the fetcher idle.");
+
+            assertThat(fetcherManager.maybeShutdownFinishedFetchers(false)).isFalse();
+            assertThat(fetcherManager.fetchers).containsOnlyKeys(fetcherId);
+            queue.poll().recycle();
+
+            // A later split assignment should reuse the same idle fetcher and SplitReader.
+            fetcherManager.addSplits(
+                    Collections.singletonList(new TestingSourceSplit(secondSplitId)));
+            waitUntil(
+                    () -> queue.size() == 1,
+                    Duration.ofSeconds(10),
+                    "The reused fetcher should emit the second split's batch.");
+            waitUntil(
+                    fetcher::isIdle,
+                    Duration.ofSeconds(10),
+                    "The second split should finish on the original fetcher.");
+            assertThat(fetcherManager.fetchers).containsOnlyKeys(fetcherId);
+
+            // Once the source confirms that no further splits will arrive, normal cleanup applies.
+            assertThat(fetcherManager.maybeShutdownFinishedFetchers(true)).isTrue();
+            waitUntil(
+                    () -> queue.size() == 2,
+                    Duration.ofSeconds(10),
+                    "The data and shutdown synchronization batches should be queued.");
+            queue.poll().recycle();
+            queue.poll().recycle();
+        } finally {
+            drainQueue(queue);
+            fetcherManager.close(30_000L);
+        }
+    }
+
+    @Test
     void testGetRunningFetcherSurvivesFetcherRemovalInToctouWindow() throws Exception {
         final SingleThreadFetcherManager<Object, TestingSourceSplit> fetcherManager =
                 new SingleThreadFetcherManager<>(TestingSplitReader::new, new Configuration());
