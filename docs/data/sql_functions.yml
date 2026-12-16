@@ -1293,3 +1293,13 @@ utility:
   - sql: UUID_V7()
     table: uuidV7()
     page: uuid-v7
+
+geography:
+  - sql: ST_ASTEXT(expr)
+    page: st-astext
+  - sql: ST_ASWKB(expr)
+    page: st-aswkb
+  - sql: ST_GEOGFROMTEXT(expr)
+    page: st-geogfromtext
+  - sql: ST_GEOGFROMWKB(expr)
+    page: st-geogfromwkb

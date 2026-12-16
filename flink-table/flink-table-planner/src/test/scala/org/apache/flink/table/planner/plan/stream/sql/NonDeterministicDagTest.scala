@@ -1237,7 +1237,7 @@ class NonDeterministicDagTest(nonDeterministicUpdateStrategy: NonDeterministicUp
             |    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) nd
             |FROM T1
       """.stripMargin))
-      .hasMessageContaining("OVER must be applied to aggregate function")
+      .hasMessageContaining("FILTER is not supported for OVER aggregates.")
       .isInstanceOf[ValidationException]
   }
 

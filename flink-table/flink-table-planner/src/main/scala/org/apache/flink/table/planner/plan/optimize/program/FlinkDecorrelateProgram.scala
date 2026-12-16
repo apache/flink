@@ -83,14 +83,9 @@ class FlinkDecorrelateProgram[OC <: FlinkOptimizeContext] extends FlinkOptimizeP
         super.visit(join)
       }
 
-      override def visit(other: RelNode): RelNode = {
-        other match {
-          // ignore Uncollect's inputs due to the correlate variables are from UNNEST directly,
-          // not from cases (project, filter and join) which RelDecorrelator handles
-          case r: Uncollect => r
-          case _ => super.visit(other)
-        }
-      }
+      // UNNEST inputs retain their correlation variables after decorrelation. Calcite dispatches
+      // Uncollect directly to this overload rather than visit(RelNode).
+      override def visit(uncollect: Uncollect): RelNode = uncollect
     }
     input.accept(shuttle)
   }

@@ -1,0 +1,46 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ST_ASWKB
+summary: Returns the WKB bytes stored in a GEOGRAPHY value.
+
+syntax:
+  sql: ST_ASWKB(expr)
+
+arguments:
+  - name: expr
+    type: GEOGRAPHY
+    required: true
+    description: The geography value whose bytes are returned.
+
+returns:
+  description: The WKB representation of `expr`.
+  nulls: Returns NULL if `expr` is NULL.
+  type: "`BYTES`, nullable if the argument is nullable."
+
+notes:
+  - The stored bytes are returned without changing their byte order or coordinates.
+
+examples:
+  - title: Convert a geography value
+    description: Returns the WKB bytes stored in a GEOGRAPHY value.
+    sql: |
+      SELECT ST_ASWKB(ST_GEOGFROMTEXT('POINT (1 2)')) = X'0101000000000000000000f03f0000000000000040' AS same_bytes;
+    result: |
+      | same_bytes |
+      |---|
+      | TRUE |

@@ -297,8 +297,9 @@ public abstract class MLPredictTableFunctionTestBase extends TableTestBase {
                                         "SELECT *\n"
                                                 + "FROM TABLE(ML_PREDICT(TABLE MyTable, MODEL MyModel, DESCRIPTOR(a, b), MAP['async', true]))"))
                 .isInstanceOf(ValidationException.class)
-                .hasRootCauseMessage(
-                        "Invalid argument type at position 3. Data type MAP<STRING, STRING> expected but MAP<CHAR(5) NOT NULL, BOOLEAN NOT NULL> NOT NULL passed.");
+                .hasMessageContaining("No match found for function signature ML_PREDICT(")
+                .hasMessageContaining("<(CHAR(5), BOOLEAN) MAP>")
+                .hasMessageContaining("CONFIG => MAP<STRING, STRING>");
 
         assertThatThrownBy(
                         () ->

@@ -158,7 +158,8 @@ public class SqlValidatorUtils {
             } else {
                 elementType = oddType;
             }
-            if (operandTypes.get(i).equalsSansFieldNames(elementType)) {
+            if (operandTypes.get(i).equalsSansFieldNames(elementType)
+                    || elementType.getSqlTypeName() == SqlTypeName.GEOGRAPHY) {
                 continue;
             }
             call.setOperand(i, castTo(operands.get(i), elementType));

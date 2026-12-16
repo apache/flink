@@ -18,16 +18,24 @@
 
 package org.apache.flink.table.planner.plan.rules.logical;
 
+import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.planner.plan.optimize.program.FlinkBatchProgram;
 import org.apache.flink.table.planner.utils.BatchTableTestUtil;
 import org.apache.flink.table.planner.utils.TableTestBase;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Plan tests for correlated subqueries over SQL VALUES. */
+import static org.apache.flink.table.api.DataTypes.BIGINT;
+import static org.apache.flink.table.api.DataTypes.DOUBLE;
+import static org.apache.flink.table.api.DataTypes.INT;
+import static org.apache.flink.table.api.DataTypes.STRING;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Plan tests for correlated subqueries. */
 class SubQueryValuesTest extends TableTestBase {
 
     private BatchTableTestUtil util;
@@ -48,6 +56,58 @@ class SubQueryValuesTest extends TableTestBase {
     @ValueSource(strings = {"EXISTS", "NOT EXISTS"})
     void testProjectAndFilter(String predicate) {
         util.verifyRelPlan(queryWithProjectAndFilter(predicate));
+    }
+
+    @Test
+    void testScalarAggregateOverJoinPreprocessing() {
+        util.replaceBatchProgram(FlinkBatchProgram.buildProgram(util.getTableEnv().getConfig()));
+        util.addTableSource(
+                "part",
+                Schema.newBuilder()
+                        .column("p_partkey", BIGINT())
+                        .column("p_type", STRING())
+                        .column("p_size", INT())
+                        .build());
+        util.addTableSource(
+                "supplier",
+                Schema.newBuilder()
+                        .column("s_suppkey", BIGINT())
+                        .column("s_nationkey", BIGINT())
+                        .build());
+        util.addTableSource(
+                "partsupp",
+                Schema.newBuilder()
+                        .column("ps_partkey", BIGINT())
+                        .column("ps_suppkey", BIGINT())
+                        .column("ps_supplycost", DOUBLE())
+                        .build());
+        util.addTableSource(
+                "nation",
+                Schema.newBuilder()
+                        .column("n_nationkey", BIGINT())
+                        .column("n_regionkey", BIGINT())
+                        .build());
+        util.addTableSource(
+                "region",
+                Schema.newBuilder()
+                        .column("r_regionkey", BIGINT())
+                        .column("r_name", STRING())
+                        .build());
+
+        final String query =
+                "SELECT p_partkey, ps_supplycost FROM part, supplier, partsupp, nation, region "
+                        + "WHERE p_partkey = ps_partkey AND s_suppkey = ps_suppkey "
+                        + "AND p_size = 15 AND p_type LIKE '%BRASS' "
+                        + "AND s_nationkey = n_nationkey AND n_regionkey = r_regionkey "
+                        + "AND r_name = 'EUROPE' AND ps_supplycost = "
+                        + "(SELECT MIN(ps_supplycost) FROM partsupp, supplier, nation, region "
+                        + "WHERE p_partkey = ps_partkey AND s_suppkey = ps_suppkey "
+                        + "AND s_nationkey = n_nationkey AND n_regionkey = r_regionkey "
+                        + "AND r_name = 'EUROPE')";
+        final String explanation = util.getTableEnv().explainSql(query);
+        final String optimizedPlan =
+                explanation.substring(explanation.indexOf("== Optimized Physical Plan =="));
+        assertThat(optimizedPlan).doesNotContain("$cor");
     }
 
     private static String query(String predicate) {
