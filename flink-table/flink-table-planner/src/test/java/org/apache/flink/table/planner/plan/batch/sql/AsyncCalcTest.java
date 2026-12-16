@@ -82,6 +82,16 @@ class AsyncCalcTest extends AsyncCalcSplitTestBase {
     }
 
     @Test
+    void testAsyncCallInCorrelateArgument() {
+        util.verifyExecPlan("SELECT * FROM MyTable, LATERAL tableFunc(func1(a))");
+    }
+
+    @Test
+    void testNestedAsyncCallInCorrelateArgument() {
+        util.verifyExecPlan("SELECT * FROM MyTable, LATERAL tableFunc(ABS(func1(a)))");
+    }
+
+    @Test
     void testSortAggPushesSortBelowAsyncCalc() {
         // The sort ends up below the async calc, so the aggregation relies on the async calc
         // keeping the input order. AsyncCalcTestPrograms#ASYNC_CALC_UDF_SORT_AGG checks the result.
