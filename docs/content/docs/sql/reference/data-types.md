@@ -1982,8 +1982,7 @@ you write it to a sink that uses a format.
 Data type of geography data.
 
 `GEOGRAPHY` represents geospatial values in the OGC:CRS84 coordinate reference system.
-The type itself does not define SQL constructors, accessors, or spatial predicate functions.
-Those functions are expected to be added separately.
+Use [geography functions]({{< ref "docs/sql/built-in-functions/geography" >}}) to construct values and convert them to WKT text or WKB bytes.
 
 Flink represents geography payloads as ISO WKB bytes. ISO WKB does not encode CRS or SRID
 metadata, so CRS validation, CRS transformation, and EWKB/SRID handling belong to
@@ -2016,7 +2015,7 @@ DataTypes.GEOGRAPHY()
 
 `GEOGRAPHY` values cannot be constructed with `CAST` from character or binary string
 types. Likewise, `GEOGRAPHY` values cannot be cast to character or binary string types.
-Use explicit geography functions for those conversions once such functions are available.
+Use the explicit geography functions for these conversions.
 
 #### `RAW`
 
