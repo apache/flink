@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.apache.flink.table.runtime.operators.calc.async.RetryPredicates.ANY_EXCEPTION;
-import static org.apache.flink.table.runtime.operators.calc.async.RetryPredicates.EMPTY_RESPONSE;
+import static org.apache.flink.table.runtime.operators.correlate.async.AsyncCorrelateRunner.EMPTY_OR_NULL_PADDED_RESPONSE;
 
 /** Contains utilities for {@link org.apache.flink.table.functions.AsyncTableFunction}. */
 public class AsyncTableUtil extends FunctionCallUtil {
@@ -63,7 +63,7 @@ public class AsyncTableUtil extends FunctionCallUtil {
         if (retryStrategy == ExecutionConfigOptions.RetryStrategy.FIXED_DELAY) {
             return new AsyncRetryStrategies.FixedDelayRetryStrategyBuilder<RowData>(
                             retryMaxAttempts, retryDelay.toMillis())
-                    .ifResult(EMPTY_RESPONSE)
+                    .ifResult(EMPTY_OR_NULL_PADDED_RESPONSE)
                     .ifException(ANY_EXCEPTION)
                     .build();
         }
