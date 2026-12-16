@@ -205,4 +205,50 @@ public class ChangelogKeyedStateBackendTest {
             backend.dispose();
         }
     }
+
+    @Test
+    public void testInitMaterializationWaitsForConfirmationAcrossNativeSavepoint()
+            throws Exception {
+        ChangelogKeyedStateBackend<Integer> backend = createChangelog(createMock());
+        try {
+            appendMockStateChange(backend);
+            Optional<MaterializationRunnable> runnable = backend.initMaterialization();
+            assertTrue("first materialization should be triggered", runnable.isPresent());
+
+            nativeSavepoint(backend, 1L);
+            appendMockStateChange(backend);
+            assertFalse(
+                    "materialization should wait for the previous one across a native savepoint",
+                    backend.initMaterialization().isPresent());
+
+            backend.handleMaterializationResult(
+                    SnapshotResult.empty(),
+                    runnable.get().getMaterializationID(),
+                    runnable.get().getMaterializedTo());
+            assertFalse(
+                    "materialization should wait until the previous one is confirmed",
+                    backend.initMaterialization().isPresent());
+
+            long checkpointId = 2L;
+            checkpoint(backend, checkpointId).get().discardState();
+            backend.notifyCheckpointComplete(checkpointId);
+            assertTrue(
+                    "materialization should be triggered after the previous one is confirmed",
+                    backend.initMaterialization().isPresent());
+        } finally {
+            backend.close();
+            backend.dispose();
+        }
+    }
+
+    private RunnableFuture<SnapshotResult<KeyedStateHandle>> nativeSavepoint(
+            ChangelogKeyedStateBackend<Integer> backend, long savepointId) throws Exception {
+        return backend.snapshot(
+                savepointId,
+                0L,
+                new MemCheckpointStreamFactory(1000),
+                new CheckpointOptions(
+                        SavepointType.savepoint(SavepointFormatType.NATIVE),
+                        CheckpointStorageLocationReference.getDefault()));
+    }
 }
