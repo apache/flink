@@ -49,6 +49,7 @@ Related subtasks: [FLINK-40813](https://issues.apache.org/jira/browse/FLINK-4081
 [FLINK-40815](https://issues.apache.org/jira/browse/FLINK-40815),
 [FLINK-40816](https://issues.apache.org/jira/browse/FLINK-40816),
 [FLINK-40817](https://issues.apache.org/jira/browse/FLINK-40817).
+Also affected: [FLINK-40008](https://issues.apache.org/jira/browse/FLINK-40008).
 
 Flink 2.4 no longer recognizes the deprecated configuration keys listed below. Replace them with
 their current keys before upgrading. If only an old key is configured, it is ignored and the
@@ -78,8 +79,23 @@ replacement option remains unset or uses its default value.
 | `yarn.per-job-cluster.include-user-jar` | `yarn.classpath.include-user-jar` |
 | `yarn.heartbeat-delay` | `yarn.heartbeat.interval` |
 | `yarn.ship-directories` | `yarn.ship-files` |
+| `security.kerberos.fetch.delegation-token` | `security.delegation.tokens.enabled` |
+| `security.kerberos.tokens.renewal.retry.backoff` | `security.delegation.tokens.renewal.retry.max.backoff` |
+| `security.kerberos.tokens.renewal.time-ratio` | `security.delegation.tokens.renewal.time-ratio` |
 
 ### Table SQL / API
+
+#### ON CONFLICT is no longer required by default
+
+##### [FLINK-41478](https://issues.apache.org/jira/browse/FLINK-41478)
+
+The default of `table.exec.sink.require-on-conflict` changes from `true` to `false`.
+Streaming inserts whose query upsert key differs from the sink table's primary key no longer
+require an explicit `ON CONFLICT` clause. When omitted, the clause behaves like
+`ON CONFLICT DO DEDUPLICATE`, which can produce non-deterministic results when multiple query
+keys map to the same sink primary key.
+
+Set the option to `true` to retain the requirement for an explicit conflict-handling clause.
 
 #### Upgrade Calcite to 1.41.0
 
@@ -318,6 +334,18 @@ execution. The API complements the Table API; it does not replace it or promise 
 compatibility with pandas or other DataFrame libraries.
 
 ### Connectors
+
+#### Removed savepoint SQL connector type options
+
+##### [FLINK-40177](https://issues.apache.org/jira/browse/FLINK-40177)
+
+The `savepoint` SQL connector no longer accepts `fields.#.state-type`, `fields.#.key-class`,
+`fields.#.key-type-factory`, `fields.#.value-class`, or `fields.#.value-type-factory`.
+These options were documented since Flink 2.1; `#` identifies the corresponding field.
+State and serializer types are now inferred from savepoint metadata and the table schema.
+
+Remove these options from existing table definitions before upgrading. Definitions that still
+specify them fail validation with an "Unsupported options" error.
 
 #### Job information on source contexts
 
