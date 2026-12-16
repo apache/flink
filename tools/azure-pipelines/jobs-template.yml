@@ -63,6 +63,15 @@ jobs:
     # do not use cache on the "Default" queue
     condition: not(eq('${{parameters.test_pool_definition.name}}', 'Default'))
     displayName: Cache Maven local repo
+  # Persist npm's download cache so 'npm ci' doesn't re-download packages on every compile.
+  - task: Cache@2
+    inputs:
+      key: 'npm | $(PIPELINE_START_YEAR) | flink-runtime-web/web-dashboard/package-lock.json'
+      restoreKeys: 'npm | $(PIPELINE_START_YEAR)'
+      path: $(Pipeline.Workspace)/.npm
+    continueOnError: true
+    condition: not(eq('${{parameters.test_pool_definition.name}}', 'Default'))
+    displayName: Cache npm download cache
   - script: |
       echo "##vso[task.setvariable variable=JAVA_HOME]$JAVA_HOME_${{parameters.jdk}}_X64"
       echo "##vso[task.setvariable variable=PATH]$JAVA_HOME_${{parameters.jdk}}_X64/bin:$PATH"
@@ -79,6 +88,8 @@ jobs:
       ./tools/ci/create_build_artifact.sh
     name: compile
     displayName: Compile
+    env:
+      npm_config_cache: $(Pipeline.Workspace)/.npm
 
   # upload artifacts for next stage
   - task: PublishPipelineArtifact@1
