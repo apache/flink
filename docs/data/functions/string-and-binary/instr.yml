@@ -1,0 +1,117 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: INSTR
+summary: Returns the position of an occurrence of a string in another string.
+
+syntax:
+  sql: INSTR(str, search_str [, start_pos [, occurrence]])
+  java: $("str").instr(searchStr)
+  python: col("str").instr(search_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to search.
+  - name: search_str
+    type: A character string
+    required: true
+    description: The string to look for.
+  - name: start_pos
+    type: TINYINT, SMALLINT, INT
+    required: false
+    default: "`1`"
+    description: The position to start the search at, 1 for the first character. A negative value counts from the end of `str`, and the search then runs backward, so a match must end at or before that position. `0` returns `0`. Not available in the Table API.
+  - name: occurrence
+    type: TINYINT, SMALLINT, INT
+    required: false
+    default: "`1`"
+    description: Which occurrence to return, 1 for the first. Not available in the Table API.
+
+returns:
+  description: The position of occurrence `occurrence` of `search_str` in `str`, searched from `start_pos`, counted in characters from the start of `str`. `0` if there is no such occurrence.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`INT`, NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - INSTR takes `str` first, while POSITION and LOCATE take `search_str` first.
+  - Characters are Unicode code points, so an emoji counts as one.
+  - Occurrences can overlap, so `INSTR('aaaa', 'aa', 1, 2)` returns `2`.
+  - An `occurrence` below 1 fails the job, also when it is a literal.
+  - An empty `search_str` returns `1` for a positive `start_pos`, and the length of `str` plus 1 for a negative one.
+  - A `BIGINT` `start_pos` or `occurrence` fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: POSITION, ref: string-and-binary/position}
+  - {name: LOCATE, ref: string-and-binary/locate}
+  - {name: REGEXP_INSTR, ref: regular-expressions/regexp-instr}
+
+examples:
+  - title: Find a substring
+    description: The search is case-sensitive, and `0` means that `str` doesn't contain `search_str`. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        INSTR(s, 'b') AS `INSTR(s, 'b')`,
+        INSTR(s, 'B') AS `INSTR(s, 'B')`
+      FROM (VALUES ('abcb'), ('xyz'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s    | INSTR(s, 'b') | INSTR(s, 'B') |
+      |------|---------------|---------------|
+      | abcb | 2             | 0             |
+      | xyz  | 0             | 0             |
+      | NULL | NULL          | NULL          |
+
+  - title: Search from a position
+    description: The search includes `start_pos`. A negative `start_pos` searches backward from that position, counted from the end, and `0` returns `0`.
+    sql: |
+      SELECT s, start_pos, INSTR(s, 'a', start_pos) AS `INSTR(s, 'a', start_pos)`
+      FROM (VALUES ('aXa', 2), ('aXa', -1), ('aXa', -2), ('aXa', 0)) AS t(s, start_pos);
+    result: |
+      | s   | start_pos | INSTR(s, 'a', start_pos) |
+      |-----|-----------|--------------------------|
+      | aXa | 2         | 3                        |
+      | aXa | -1        | 3                        |
+      | aXa | -2        | 1                        |
+      | aXa | 0         | 0                        |
+
+  - title: Find a later occurrence
+    description: From position 3, the first `or` is at position 5 and the second at 14. From position -3, the search runs backward, so the second occurrence is the `or` at position 2.
+    sql: |
+      SELECT s,
+        INSTR(s, 'or', 3) AS `INSTR(s, 'or', 3)`,
+        INSTR(s, 'or', 3, 2) AS `INSTR(s, 'or', 3, 2)`,
+        INSTR(s, 'or', -3, 2) AS `INSTR(s, 'or', -3, 2)`
+      FROM (VALUES ('Corporate Floor'), ('abc')) AS t(s);
+    result: |
+      | s               | INSTR(s, 'or', 3) | INSTR(s, 'or', 3, 2) | INSTR(s, 'or', -3, 2) |
+      |-----------------|-------------------|----------------------|-----------------------|
+      | Corporate Floor | 5                 | 14                   | 2                     |
+      | abc             | 0                 | 0                    | 0                     |
+
+  - title: Overlapping occurrences
+    description: Each search for the next occurrence starts one character after the previous one.
+    sql: |
+      SELECT s, occurrence, INSTR(s, 'aa', 1, occurrence) AS `INSTR(s, 'aa', 1, occurrence)`
+      FROM (VALUES ('aaaa', 1), ('aaaa', 2), ('aaaa', 3), ('aaaa', 4)) AS t(s, occurrence);
+    result: |
+      | s    | occurrence | INSTR(s, 'aa', 1, occurrence) |
+      |------|------------|-------------------------------|
+      | aaaa | 1          | 1                             |
+      | aaaa | 2          | 2                             |
+      | aaaa | 3          | 3                             |
+      | aaaa | 4          | 0                             |

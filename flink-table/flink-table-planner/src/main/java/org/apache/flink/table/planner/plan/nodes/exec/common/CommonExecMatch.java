@@ -34,6 +34,7 @@ import org.apache.flink.configuration.ReadableConfig;
 import org.apache.flink.streaming.api.operators.ChainingStrategy;
 import org.apache.flink.streaming.api.transformations.OneInputTransformation;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.planner.codegen.CodeGenUtils;
 import org.apache.flink.table.planner.codegen.CodeGeneratorContext;
@@ -51,6 +52,7 @@ import org.apache.flink.table.planner.plan.nodes.exec.spec.MatchSpec;
 import org.apache.flink.table.planner.plan.nodes.exec.spec.SortSpec;
 import org.apache.flink.table.planner.plan.nodes.exec.utils.ExecNodeUtil;
 import org.apache.flink.table.planner.plan.utils.KeySelectorUtil;
+import org.apache.flink.table.planner.plan.utils.MatchUtil;
 import org.apache.flink.table.planner.plan.utils.RexDefaultVisitor;
 import org.apache.flink.table.planner.utils.JavaScalaConversionUtil;
 import org.apache.flink.table.runtime.generated.GeneratedRecordComparator;
@@ -433,6 +435,17 @@ public abstract class CommonExecMatch extends ExecNodeBase<RowData>
                 Pattern<RowData, RowData> pattern, int startNum, int endNum, boolean greedy) {
             boolean isOptional = startNum == 0 && endNum == 1;
 
+            // backstop for plans loaded via loadPlan
+            if (MatchUtil.isOptionalQuantifier(startNum, endNum)
+                    && pattern.getPrevious() != null
+                    && pattern.getPrevious()
+                            .getQuantifier()
+                            .hasProperty(Quantifier.QuantifierProperty.GREEDY)) {
+                throw new ValidationException(
+                        MatchUtil.optionalAfterGreedyMessage(
+                                pattern.getName(), pattern.getPrevious().getName()));
+            }
+
             final Pattern<RowData, RowData> newPattern;
             if (startNum == 0 && endNum == -1) { // zero or more
                 newPattern = pattern.oneOrMore().optional().consecutive();
@@ -446,11 +459,9 @@ public abstract class CommonExecMatch extends ExecNodeBase<RowData>
                 newPattern = pattern.timesOrMore(startNum).consecutive();
             }
 
-            if (greedy && (isOptional || startNum == endNum)) {
-                return newPattern;
-            } else if (greedy) {
+            if (MatchUtil.isGreedyQuantifier(startNum, endNum, greedy)) {
                 return newPattern.greedy();
-            } else if (isOptional) {
+            } else if (!greedy && isOptional) {
                 throw new TableException("Reluctant optional variables are not supported yet.");
             } else {
                 return newPattern;

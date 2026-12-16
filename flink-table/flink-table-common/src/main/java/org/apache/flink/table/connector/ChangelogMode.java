@@ -89,7 +89,11 @@ public final class ChangelogMode {
      * Shortcut for an upsert changelog that describes idempotent updates on a key and thus does not
      * contain {@link RowKind#UPDATE_BEFORE} rows.
      *
-     * @param keyOnlyDeletes Tells the system the DELETEs contain just the key.
+     * @param keyOnlyDeletes Tells the system the DELETEs contain just the key. All other columns
+     *     may be null, and metadata columns describe the delete itself rather than the deleted row,
+     *     like the headers and timestamp of a tombstone in a compacted Kafka topic (see 'Log
+     *     Compaction' in the Apache Kafka documentation and KIP-82). Consumers must only rely on
+     *     the key.
      */
     public static ChangelogMode upsert(boolean keyOnlyDeletes) {
         if (keyOnlyDeletes) {

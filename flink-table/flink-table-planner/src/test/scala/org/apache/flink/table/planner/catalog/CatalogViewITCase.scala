@@ -176,6 +176,30 @@ class CatalogViewITCase(isStreamingMode: Boolean) extends TableITCaseBase {
   }
 
   @TestTemplate
+  def testCreateViewWithStarAndNaturalJoin(): Unit = {
+    val sourceData = List(
+      toRow(1, "1000", 2),
+      toRow(2, "1", 3),
+      toRow(3, "2000", 4),
+      toRow(1, "2", 2),
+      toRow(2, "3000", 3))
+
+    TestCollectionTableFactory.initData(sourceData.asJava)
+
+    tableEnv.executeSql(
+      "CREATE TABLE T1(a int, b varchar, c int) WITH ('connector' = 'COLLECTION')")
+    tableEnv.executeSql(
+      "CREATE TABLE T2(a int, b varchar, c int) WITH ('connector' = 'COLLECTION')")
+    tableEnv.executeSql(
+      "CREATE TABLE T3(a int, b varchar, c int) WITH ('connector' = 'COLLECTION')")
+    tableEnv.executeSql("CREATE VIEW V1 AS SELECT * FROM T1 NATURAL JOIN T2")
+
+    tableEnv.sqlQuery("SELECT * FROM V1").executeInsert("T3").await()
+    assertThatList(sourceData.asJava).containsExactlyInAnyOrderElementsOf(
+      TestCollectionTableFactory.RESULT)
+  }
+
+  @TestTemplate
   def testCreateTemporaryView(): Unit = {
     val sourceData = List(
       toRow(1, "1000", 2),

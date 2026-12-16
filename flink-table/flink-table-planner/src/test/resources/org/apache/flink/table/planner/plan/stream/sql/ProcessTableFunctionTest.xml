@@ -218,6 +218,28 @@ ProcessTableFunction(invocation=[f(DEFAULT(), _UTF-16LE'my-ptf')], uid=[my-ptf],
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testFullDeletesInputChangelogFunction">
+    <Resource name="sql">
+      <![CDATA[INSERT INTO t_key_only_delete_sink SELECT * FROM f(r => TABLE t_full_delete_upsert_source PARTITION BY name)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalSink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode])
++- LogicalProject(name=[$0], name0=[$1], count=[$2], mode=[$3])
+   +- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)])
+      +- LogicalProject(name=[$0], score=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, t_full_delete_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Sink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode], changelogMode=[NONE])
++- ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], uid=[f], select=[name,name0,count,mode], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)], changelogMode=[I,UA,D])
+   +- Exchange(distribution=[hash[name]], changelogMode=[I,UA,D])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_full_delete_upsert_source]], fields=[name, score], changelogMode=[I,UA,D])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testFunctionWithMultipleTableArgs">
     <Resource name="sql">
       <![CDATA[SELECT * FROM v]]>
@@ -327,6 +349,28 @@ ProcessTableFunction(invocation=[f(12:INTERVAL YEAR, DEFAULT(), DEFAULT())], uid
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testKeyOnlyDeletesInputChangelogFunction">
+    <Resource name="sql">
+      <![CDATA[INSERT INTO t_key_only_delete_sink SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalSink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode])
++- LogicalProject(name=[$0], name0=[$1], count=[$2], mode=[$3])
+   +- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)])
+      +- LogicalProject(name=[$0], score=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, t_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Sink(table=[default_catalog.default_database.t_key_only_delete_sink], fields=[name, name0, count, mode], changelogMode=[NONE])
++- ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], uid=[f], select=[name,name0,count,mode], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) name0, BIGINT count, VARCHAR(2147483647) mode)], changelogMode=[I,UA,PD])
+   +- Exchange(distribution=[hash[name]], changelogMode=[I,UA,PD])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_upsert_source]], fields=[name, score], changelogMode=[I,UA,PD])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testOnTime">
     <Resource name="sql">
       <![CDATA[SELECT `out`, `rowtime` FROM f(r => TABLE t_watermarked, on_time => DESCRIPTOR(ts))]]>
@@ -368,6 +412,28 @@ Calc(select=[out, rowtime])
    +- Exchange(distribution=[hash[name]])
       +- WatermarkAssigner(rowtime=[ts], watermark=[ts])
          +- TableSourceScan(table=[[default_catalog, default_database, t_watermarked]], fields=[name, score, ts])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testPartitionByTimeAttributeIsNotForwardedAsTimeAttribute">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM f(r => TABLE t_watermarked PARTITION BY ts, i => 42)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(ts=[$0], out=[$1])
++- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($2), 42, DEFAULT(), DEFAULT())], rowType=[RecordType(TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) ts, VARCHAR(2147483647) out)])
+   +- LogicalProject(name=[$0], score=[$1], ts=[$2])
+      +- LogicalWatermarkAssigner(rowtime=[ts], watermark=[$2])
+         +- LogicalTableScan(table=[[default_catalog, default_database, t_watermarked]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($2), 42, DEFAULT(), DEFAULT())], uid=[f], select=[ts,out], rowType=[RecordType(TIMESTAMP_WITH_LOCAL_TIME_ZONE(3) ts, VARCHAR(2147483647) out)])
++- Exchange(distribution=[hash[ts]])
+   +- WatermarkAssigner(rowtime=[ts], watermark=[ts])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_watermarked]], fields=[name, score, ts])
 ]]>
     </Resource>
   </TestCase>
@@ -661,6 +727,72 @@ LogicalProject(out=[$0])
       <![CDATA[
 ProcessTableFunction(invocation=[f(1, true, DEFAULT(), DEFAULT())], uid=[null], select=[out], rowType=[RecordType(VARCHAR(2147483647) out)])
 +- Values(tuples=[[{  }]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testUpsertInputIgnoringRetractions">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM f(r => TABLE v)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(out=[$0])
++- LogicalTableFunctionScan(invocation=[f(TABLE(#0), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) out)])
+   +- LogicalProject(score=[$0])
+      +- LogicalProject(score=[$1])
+         +- LogicalFilter(condition=[>($1, 1)])
+            +- LogicalTableScan(table=[[default_catalog, default_database, t_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[f(TABLE(#0), DEFAULT(), DEFAULT())], uid=[null], select=[out], rowType=[RecordType(VARCHAR(2147483647) out)], changelogMode=[I])
++- Calc(select=[score], changelogMode=[I,UA])
+   +- Calc(select=[name, score], where=[>(score, 1)], changelogMode=[I,UA])
+      +- ChangelogFilter(keep=[I,UA], changelogMode=[I,UA])
+         +- TableSourceScan(table=[[default_catalog, default_database, t_upsert_source]], fields=[name, score], changelogMode=[I,UA,PD])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testUpsertInputIgnoringRetractionsPartitionedByKey">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$0], EXPR$0=[$1])
++- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) EXPR$0)])
+   +- LogicalProject(name=[$0], score=[$1])
+      +- LogicalTableScan(table=[[default_catalog, default_database, t_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($0), DEFAULT(), DEFAULT())], uid=[f], select=[name,EXPR$0], rowType=[RecordType(VARCHAR(2147483647) name, VARCHAR(2147483647) EXPR$0)], changelogMode=[I])
++- Exchange(distribution=[hash[name]], changelogMode=[I,UA])
+   +- ChangelogFilter(keep=[I,UA], changelogMode=[I,UA])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_upsert_source]], fields=[name, score], changelogMode=[I,UA,PD])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testUpsertInputIgnoringRetractionsPartitionedByNonKey">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY score)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(score=[$0], EXPR$0=[$1])
++- LogicalTableFunctionScan(invocation=[f(TABLE(#0) PARTITION BY($1), DEFAULT(), DEFAULT())], rowType=[RecordType(INTEGER score, VARCHAR(2147483647) EXPR$0)])
+   +- LogicalProject(name=[$0], score=[$1])
+      +- LogicalTableScan(table=[[default_catalog, default_database, t_upsert_source]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+ProcessTableFunction(invocation=[f(TABLE(#0) PARTITION BY($1), DEFAULT(), DEFAULT())], uid=[f], select=[score,EXPR$0], rowType=[RecordType(INTEGER score, VARCHAR(2147483647) EXPR$0)], changelogMode=[I])
++- Exchange(distribution=[hash[score]], changelogMode=[I,UA])
+   +- ChangelogFilter(keep=[I,UA], changelogMode=[I,UA])
+      +- TableSourceScan(table=[[default_catalog, default_database, t_upsert_source]], fields=[name, score], changelogMode=[I,UA,PD])
 ]]>
     </Resource>
   </TestCase>

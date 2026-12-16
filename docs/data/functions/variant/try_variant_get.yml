@@ -51,8 +51,8 @@ notes:
   - A malformed `path` literal still fails the statement.
 
 see_also:
-  - {name: VARIANT_GET, ref: variant/variant-get}
   - {name: TRY_CAST, ref: cast/try-cast}
+  - {name: VARIANT_GET, ref: variant/variant-get}
 
 examples:
   - title: A value that doesn't cast

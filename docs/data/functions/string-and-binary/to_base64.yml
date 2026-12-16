@@ -1,0 +1,68 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: TO_BASE64
+summary: Returns the base64 encoding of a string.
+
+syntax:
+  sql: TO_BASE64(expr)
+  java: $("expr").toBase64()
+  python: col("expr").to_base64
+
+arguments:
+  - name: expr
+    type: A character string. In SQL, also a binary string
+    required: true
+    description: The value to encode.
+
+returns:
+  description: The base64 encoding of `expr`, with the standard alphabet of `+` and `/`, padded with `=` to a multiple of 4 characters. A character string is encoded as its UTF-8 bytes, a binary string as its bytes.
+  nulls: Returns NULL if `expr` is NULL.
+  type: "`STRING`, NOT NULL if `expr` is NOT NULL."
+
+notes:
+  - The result has no line breaks, however long it is.
+
+see_also:
+  - {name: FROM_BASE64, ref: string-and-binary/from-base64}
+  - {name: HEX, ref: string-and-binary/hex}
+  - {name: ENCODE, ref: string-and-binary/encode}
+
+examples:
+  - title: Encode strings
+    description: A string is encoded as its UTF-8 bytes, so `é` gives two bytes. A NULL string returns NULL.
+    sql: |
+      SELECT str, TO_BASE64(str) AS `TO_BASE64(str)`
+      FROM (VALUES ('hello world'), ('é'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str         | TO_BASE64(str)   |
+      |-------------|------------------|
+      | hello world | aGVsbG8gd29ybGQ= |
+      | é           | w6k=             |
+      | NULL        | NULL             |
+
+  - title: Encode binary strings
+    description: In SQL, a binary string is encoded as its bytes.
+    sql: |
+      SELECT b, TO_BASE64(b) AS `TO_BASE64(b)`
+      FROM (VALUES (x'48656C6C6F'), (x'FF00')) AS t(b);
+    result: |
+      | b             | TO_BASE64(b) |
+      |---------------|--------------|
+      | x'48656c6c6f' | SGVsbG8=     |
+      | x'ff00'       | /wA=         |

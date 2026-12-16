@@ -281,6 +281,24 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
     getMonotonicity(rel.getInput, mq, rel.getRowType.getFieldCount)
   }
 
+  /**
+   * If the filter keeps UPDATE_BEFORE rows, the same as for DropUpdateBefore. Otherwise dropping
+   * rows can't change the order of the remaining updates of a key (1, 2, 3, 4 stays ordered, and so
+   * does 1, 3, 4 after a dropped delete), so the monotonicity is known:
+   *   - CONSTANT for an insert-only input, whose rows never change.
+   *   - NOT_MONOTONIC otherwise.
+   */
+  def getRelModifiedMonotonicity(
+      rel: StreamPhysicalChangelogFilter,
+      mq: RelMetadataQuery): RelModifiedMonotonicity = {
+    if (rel.getKeptRowKinds.contains(RowKind.UPDATE_BEFORE)) {
+      getMonotonicity(rel.getInput, mq, rel.getRowType.getFieldCount)
+    } else {
+      val monotonicity = if (allAppend(mq, rel.getInput)) CONSTANT else NOT_MONOTONIC
+      new RelModifiedMonotonicity(Array.fill(rel.getRowType.getFieldCount)(monotonicity))
+    }
+  }
+
   def getRelModifiedMonotonicity(
       rel: StreamPhysicalWatermarkAssigner,
       mq: RelMetadataQuery): RelModifiedMonotonicity = {

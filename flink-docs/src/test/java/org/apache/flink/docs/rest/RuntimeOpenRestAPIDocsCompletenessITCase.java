@@ -22,6 +22,9 @@ import org.apache.flink.docs.util.Utils;
 import org.apache.flink.runtime.rest.util.DocumentingDispatcherRestEndpoint;
 import org.apache.flink.runtime.rest.versioning.RuntimeRestAPIVersion;
 
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
+
+import io.swagger.v3.core.util.Yaml;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,6 +41,30 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>This acts as a freshness check to ensure the documentation stays in sync with the code.
  */
 class RuntimeOpenRestAPIDocsCompletenessITCase {
+
+    @Test
+    void testExternalCoordinationDocumentsArbitraryJson(@TempDir Path tempDir) throws Exception {
+        final Path generatedYaml = tempDir.resolve("rest_v1_dispatcher.yml");
+        OpenApiSpecGenerator.createDocumentationFile(
+                RUNTIME_OPEN_API_TITLE,
+                new DocumentingDispatcherRestEndpoint(),
+                RuntimeRestAPIVersion.V1,
+                generatedYaml);
+
+        final JsonNode document = Yaml.mapper().readTree(generatedYaml.toFile());
+        final JsonNode operation =
+                document.path("paths")
+                        .path("/jobs/{jobid}/coordinators/{operatorUid}/external")
+                        .path("post");
+        final String componentRef = "#/components/schemas/ExternalCoordinationBody";
+        assertThat(operation.at("/requestBody/content/application~1json/schema/$ref").asText())
+                .isEqualTo(componentRef);
+        assertThat(operation.at("/responses/200/content/application~1json/schema/$ref").asText())
+                .isEqualTo(componentRef);
+        assertThat(document.at("/components/schemas/ExternalCoordinationBody").toString())
+                .as("the request and response share an unconstrained schema")
+                .isEqualTo("{}");
+    }
 
     @Test
     void testRuntimeRestApiDocsUpToDate(@TempDir Path tempDir) throws Exception {

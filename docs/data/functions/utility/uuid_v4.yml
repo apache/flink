@@ -32,8 +32,8 @@ notes:
   - The result has the `UUID` type. Cast it to `STRING` for its 36-character text, or to `BINARY(16)` for its bytes. Both casts convert back without loss.
 
 see_also:
-  - {name: UUID_V7, ref: utility/uuid-v7}
   - {name: UUID, ref: utility/uuid}
+  - {name: UUID_V7, ref: utility/uuid-v7}
 
 examples:
   - title: The type and the version

@@ -45,10 +45,10 @@ notes:
   - A literal `regex` that doesn't compile fails the statement at planning time. For any other `regex`, such as a column, the function returns `FALSE` if it doesn't compile, and the job keeps running.
 
 see_also:
+  - {name: LIKE, ref: comparison}
   - {name: REGEXP_COUNT, ref: regular-expressions/regexp-count}
   - {name: REGEXP_INSTR, ref: regular-expressions/regexp-instr}
   - {name: REGEXP_SUBSTR, ref: regular-expressions/regexp-substr}
-  - {name: LIKE, ref: comparison}
   - {name: SIMILAR TO, ref: comparison}
 
 examples:
@@ -86,7 +86,7 @@ examples:
       |     | ^$    | TRUE               |
 
   - title: NULL arguments
-    description: A NULL argument returns NULL.
+    description: "`REGEXP` returns NULL if any argument is NULL."
     sql: |
       SELECT str, regex, REGEXP(str, regex) AS `REGEXP(str, regex)`
       FROM (VALUES

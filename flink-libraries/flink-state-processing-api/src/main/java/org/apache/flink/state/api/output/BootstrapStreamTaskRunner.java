@@ -19,14 +19,20 @@
 package org.apache.flink.state.api.output;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.configuration.Configuration;
+import org.apache.flink.core.memory.ManagedMemoryUseCase;
 import org.apache.flink.runtime.checkpoint.OperatorSubtaskState;
 import org.apache.flink.state.api.runtime.SavepointEnvironment;
+import org.apache.flink.state.api.runtime.StateBackendManagedMemory;
 import org.apache.flink.streaming.api.graph.StreamConfig;
 import org.apache.flink.streaming.api.operators.AbstractStreamOperator;
 import org.apache.flink.streaming.api.operators.BoundedOneInput;
 import org.apache.flink.streaming.api.operators.OneInputStreamOperator;
+import org.apache.flink.streaming.api.operators.StreamingRuntimeContext;
 import org.apache.flink.streaming.runtime.streamrecord.StreamElement;
 import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
+import org.apache.flink.util.ExceptionUtils;
+import org.apache.flink.util.FlinkException;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -56,6 +62,9 @@ public class BootstrapStreamTaskRunner<IN>
 
     private transient BlockingQueue<StreamElement> input;
 
+    /** The failure of the nested task thread, which must fail this operator and with it the job. */
+    private transient volatile Throwable taskFailure;
+
     /**
      * Create a new {@link BootstrapStreamTaskRunner}.
      *
@@ -74,7 +83,7 @@ public class BootstrapStreamTaskRunner<IN>
         SavepointEnvironment env =
                 new SavepointEnvironment.Builder(
                                 getRuntimeContext(), getExecutionConfig(), maxParallelism)
-                        .setConfiguration(streamConfig.getConfiguration())
+                        .setConfiguration(getNestedTaskConfiguration())
                         .build();
 
         this.task =
@@ -83,22 +92,42 @@ public class BootstrapStreamTaskRunner<IN>
                             BootstrapStreamTask boundedStreamTask;
                             try {
                                 boundedStreamTask = new BootstrapStreamTask(env, input, output);
-                            } catch (Exception e) {
-                                throw new RuntimeException(
-                                        "Failed to construct bootstrap stream task", e);
+                            } catch (Throwable t) {
+                                taskFailure =
+                                        new RuntimeException(
+                                                "Failed to construct bootstrap stream task", t);
+                                failContainingTask(taskFailure);
+                                // The failure is recorded first, so the operator thread fails the
+                                // task with it either way. The rethrow only reaches the uncaught
+                                // exception handler of the process, which decides whether the JVM
+                                // goes down (cluster.uncaught-exception-handling).
+                                ExceptionUtils.rethrowIfFatalError(t);
+                                return;
                             }
 
                             Throwable error = null;
                             try {
                                 boundedStreamTask.invoke();
-                            } catch (Exception e) {
-                                error = e;
+                            } catch (Throwable t) {
+                                error = t;
+                                taskFailure = t;
+                                failContainingTask(t);
                             }
 
                             try {
                                 boundedStreamTask.cleanUp(error);
-                            } catch (Exception e) {
-                                throw new RuntimeException("Failed to cleanup task", e);
+                            } catch (Throwable t) {
+                                if (taskFailure == null) {
+                                    taskFailure = new RuntimeException("Failed to cleanup task", t);
+                                    failContainingTask(taskFailure);
+                                } else {
+                                    taskFailure.addSuppressed(t);
+                                }
+                                ExceptionUtils.rethrowIfFatalError(t);
+                            }
+
+                            if (error != null) {
+                                ExceptionUtils.rethrowIfFatalError(error);
                             }
                         });
         this.task.setName(
@@ -108,8 +137,38 @@ public class BootstrapStreamTaskRunner<IN>
         this.task.start();
     }
 
+    /**
+     * The configuration of the nested task, in which the keyed state backend requests the fraction
+     * of the managed memory this runner is assigned instead of all managed memory of the slot. A
+     * nested operator without keyed state creates no keyed state backend, so it requests no managed
+     * memory.
+     */
+    private Configuration getNestedTaskConfiguration() {
+        final Configuration nestedConfiguration =
+                new Configuration(streamConfig.getConfiguration());
+        final StreamConfig nestedConfig = new StreamConfig(nestedConfiguration);
+        final StreamingRuntimeContext context = getRuntimeContext();
+
+        final boolean stateBackendUsesManagedMemory =
+                StateBackendManagedMemory.usesManagedMemory(
+                        nestedConfiguration,
+                        nestedConfig.getStateBackend(context.getUserCodeClassLoader()),
+                        context.getUserCodeClassLoader());
+        final boolean keyed =
+                nestedConfig.getStateKeySerializer(context.getUserCodeClassLoader()) != null;
+        if (stateBackendUsesManagedMemory && keyed) {
+            nestedConfig.setManagedMemoryFractionOperatorOfUseCase(
+                    ManagedMemoryUseCase.STATE_BACKEND,
+                    StateBackendManagedMemory.getAssignedFraction(
+                            context, "the state bootstrap task"));
+        }
+        return nestedConfiguration;
+    }
+
     @Override
     public void processElement(StreamRecord<IN> element) throws Exception {
+        // A plain put is enough: a failure of the nested task thread fails and cancels this task,
+        // which interrupts a put that waits on the full queue.
         input.put(element);
     }
 
@@ -117,5 +176,21 @@ public class BootstrapStreamTaskRunner<IN>
     public void endInput() throws Exception {
         input.put(EndOfDataMarker.INSTANCE);
         task.join();
+        failIfTaskFailed();
+    }
+
+    /**
+     * Fails the task of this operator from the nested task thread, so a producer blocked on the
+     * full queue is released instead of waiting for a consumer that is gone.
+     */
+    private void failContainingTask(Throwable failure) {
+        getContainingTask().handleAsyncException("The nested bootstrap task failed", failure);
+    }
+
+    private void failIfTaskFailed() throws FlinkException {
+        final Throwable failure = taskFailure;
+        if (failure != null) {
+            throw new FlinkException("The nested bootstrap task failed", failure);
+        }
     }
 }

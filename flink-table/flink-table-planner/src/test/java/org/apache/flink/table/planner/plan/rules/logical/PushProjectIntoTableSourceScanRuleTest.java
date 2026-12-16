@@ -185,6 +185,18 @@ class PushProjectIntoTableSourceScanRuleTest extends TableTestBase {
                         + " 'bounded' = 'true'\n"
                         + ")";
         util.tableEnv().executeSql(ddl7);
+
+        String ddl8 =
+                "CREATE TABLE NullableNestedTable (\n"
+                        + "  id INT,\n"
+                        + "  ns ROW<v INT NOT NULL, w STRING, u INT>,\n"
+                        + "  deep ROW<mid ROW<v INT NOT NULL, w STRING> NOT NULL, x INT>\n"
+                        + ") WITH (\n"
+                        + " 'connector' = 'values',\n"
+                        + " 'nested-projection-supported' = 'true',"
+                        + " 'bounded' = 'true'\n"
+                        + ")";
+        util.tableEnv().executeSql(ddl8);
     }
 
     @Test
@@ -315,6 +327,16 @@ class PushProjectIntoTableSourceScanRuleTest extends TableTestBase {
                         + "`Result`.`Mid`.data_map['item'].`value`, "
                         + "`Result`.`Mid` "
                         + "FROM NestedItemTable");
+    }
+
+    @Test
+    void testNestedProjectNotNullFieldOfNullableRow() {
+        util.verifyRelPlanWithType("SELECT id, ns.v, ns.w FROM NullableNestedTable");
+    }
+
+    @Test
+    void testNestedProjectNotNullFieldBelowNullableRow() {
+        util.verifyRelPlanWithType("SELECT id, deep.mid.v, deep.mid.w FROM NullableNestedTable");
     }
 
     @Test

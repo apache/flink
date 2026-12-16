@@ -411,6 +411,31 @@ class GenericCsvInputFormatTest {
     }
 
     @Test
+    void testSparseParseWithIndicesRepeatedByteDelimiter() throws IOException {
+        // the skipped "a|b" has a '|' that doesn't start the delimiter, and the skipped "x" ends
+        // with the delimiter at the end of the record
+        final FileInputSplit split = createTempFile("1||a|b||2||x||\n");
+
+        format.setFieldDelimiter("||");
+        format.setFieldsGeneric(
+                new int[] {0, 2, 4},
+                new Class[] {IntValue.class, IntValue.class, StringValue.class});
+        format.configure(new Configuration());
+        format.open(split);
+
+        Value[] values = new Value[] {new IntValue(), new IntValue(), new StringValue()};
+
+        values = format.nextRecord(values);
+        assertThat(values).isNotNull();
+        assertThat(((IntValue) values[0]).getValue()).isEqualTo(1);
+        assertThat(((IntValue) values[1]).getValue()).isEqualTo(2);
+        assertThat(((StringValue) values[2]).getValue()).isEmpty();
+
+        assertThat(format.nextRecord(values)).isNull();
+        assertThat(format.reachedEnd()).isTrue();
+    }
+
+    @Test
     void testReadTooShortInput() throws IOException {
 
         final String fileContent = "111|222|333|444\n666|777|888|999";

@@ -222,7 +222,7 @@ class EitherSerializerTest {
      * that the type of the created instance is the same as the type class parameter. Since we
      * arbitrarily create always create a Left instance we override this test.
      */
-    private class EitherSerializerTestInstance<T> extends SerializerTestInstance<T> {
+    private static class EitherSerializerTestInstance<T> extends SerializerTestInstance<T> {
 
         public EitherSerializerTestInstance(
                 TypeSerializer<T> serializer, Class<T> typeClass, int length, T[] testData) {

@@ -21,8 +21,10 @@ package org.apache.flink.configuration;
 import org.apache.flink.core.testutils.CommonTestUtils;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 
 import java.io.IOException;
+import java.util.Locale;
 
 import static org.apache.flink.configuration.MemorySize.MemoryUnit.MEGA_BYTES;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOfType;
 
 /** Tests for the {@link MemorySize} class. */
+@Isolated
 class MemorySizeTest {
 
     @Test
@@ -87,6 +90,19 @@ class MemorySizeTest {
     }
 
     @Test
+    void testToStringRoundTripWithLocalizedDigits() {
+        final Locale originalLocale = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+        try {
+            final MemorySize size = MemorySize.parse("2 mb");
+
+            assertThat(MemorySize.parse(size.toString())).isEqualTo(size);
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, originalLocale);
+        }
+    }
+
+    @Test
     void testParseBytes() {
         assertThat(MemorySize.parseBytes("1234")).isEqualTo(1234);
         assertThat(MemorySize.parseBytes("1234b")).isEqualTo(1234);
@@ -103,6 +119,18 @@ class MemorySizeTest {
         assertThat(MemorySize.parse("667766 kb").getKibiBytes()).isEqualTo(667766);
         assertThat(MemorySize.parse("667766kibibytes").getKibiBytes()).isEqualTo(667766);
         assertThat(MemorySize.parse("667766 kibibytes").getKibiBytes()).isEqualTo(667766);
+    }
+
+    @Test
+    void testUnitAliasesAreIndependent() {
+        final String[] units = MEGA_BYTES.getUnits();
+        final String original = units[0];
+        try {
+            units[0] = "changed";
+            assertThat(MemorySize.parseBytes("1m")).isEqualTo(MEGA_BYTES.getMultiplier());
+        } finally {
+            units[0] = original;
+        }
     }
 
     @Test
@@ -238,5 +266,16 @@ class MemorySizeTest {
                 .isEqualTo("931.323gb (1000000000000 bytes)");
         assertThat(new MemorySize(1_000_000_000_000_000L).toHumanReadableString())
                 .isEqualTo("909.495tb (1000000000000000 bytes)");
+    }
+
+    @Test
+    void testOfMebiBytesRange() {
+        final long maxMebiBytes = Long.MAX_VALUE / MEGA_BYTES.getMultiplier();
+        assertThat(MemorySize.ofMebiBytes(maxMebiBytes).getBytes())
+                .isEqualTo(maxMebiBytes * MEGA_BYTES.getMultiplier());
+        assertThatExceptionOfType(IllegalArgumentException.class)
+                .isThrownBy(() -> MemorySize.ofMebiBytes(1L << 44));
+        assertThatExceptionOfType(IllegalArgumentException.class)
+                .isThrownBy(() -> MemorySize.ofMebiBytes(Long.MIN_VALUE));
     }
 }

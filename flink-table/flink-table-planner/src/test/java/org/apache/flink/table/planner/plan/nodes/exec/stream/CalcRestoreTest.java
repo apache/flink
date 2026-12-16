@@ -45,6 +45,8 @@ public class CalcRestoreTest extends RestoreTestBase {
                 CalcTestPrograms.CALC_UDF_COMPLEX,
                 CalcTestPrograms.CALC_CURRENT_TIMESTAMP,
                 CalcTestPrograms.COALESCE,
-                CalcTestPrograms.CALC_VARIANT);
+                CalcTestPrograms.CALC_VARIANT,
+                CalcTestPrograms.CALC_ITEM_V1,
+                CalcTestPrograms.CALC_ELEMENT_V1);
     }
 }

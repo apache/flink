@@ -100,7 +100,11 @@ public class ArrayObjectArrayConverter<E> implements DataStructureConverter<Arra
             if (genericArray.isPrimitiveArray()) {
                 return genericToJavaArrayConverter.convert((GenericArrayData) internal);
             }
-            return (E[]) genericArray.toObjectArray();
+            final Object[] objects = genericArray.toObjectArray();
+            // Built-in functions such as ARRAY_SORT back their result with an Object[]
+            if (elementClass.isAssignableFrom(objects.getClass().getComponentType())) {
+                return (E[]) objects;
+            }
         }
         return toJavaArray(internal);
     }

@@ -21,8 +21,8 @@ summary: Parses a JSON string into a `VARIANT`, and fails on invalid JSON.
 syntax:
   sql: PARSE_JSON(json_string [, allow_duplicate_keys])
   java: |
-    $("json_string").parseJson()
-    $("json_string").parseJson(allowDuplicateKeys)
+    $("jsonString").parseJson()
+    $("jsonString").parseJson(allowDuplicateKeys)
   python: |
     col("json_string").parse_json()
     col("json_string").parse_json(allow_duplicate_keys)
@@ -48,11 +48,12 @@ notes:
   - Only the first JSON value is read, and content after it is ignored, so `PARSE_JSON('{"a":1} xyz')` returns `{"a":1}`.
   - An object doesn't keep the order of its fields. `JSON_STRING` returns them sorted by name.
   - A value larger than 16 MiB fails.
+  - If a query only reads fields, such as `CAST(PARSE_JSON(doc)['a'] AS INT)`, the 16 MiB limit applies to those fields only, so a larger document can succeed. A query that uses the whole value, such as `JSON_STRING(PARSE_JSON(doc))`, fails on it.
 
 see_also:
+  - {name: JSON_STRING, ref: json/json-string}
   - {name: TRY_PARSE_JSON, ref: variant/try-parse-json}
   - {name: VARIANT_GET, ref: variant/variant-get}
-  - {name: JSON_STRING, ref: json/json-string}
 
 examples:
   - title: Parse JSON and read its fields
@@ -69,7 +70,7 @@ examples:
       | {"user": "ada", "items": [{"qty": 2}, {"qty": 5}]} | ada                       | 2                                 |
 
   - title: Parse each row
-    description: Any JSON value works, the fields of an object come back sorted, and a NULL input returns NULL.
+    description: Any JSON value works, the fields of an object come back sorted, and `PARSE_JSON` returns NULL for a NULL `json_string`.
     sql: |
       SELECT doc, JSON_STRING(PARSE_JSON(doc)) AS `JSON_STRING(PARSE_JSON(doc))`
       FROM (VALUES ('{"b": 1, "a": [true, null]}'), ('42'), (CAST(NULL AS STRING))) AS t(doc);

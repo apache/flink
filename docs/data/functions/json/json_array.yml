@@ -44,9 +44,9 @@ notes:
   - A SQL `ARRAY` value becomes one nested JSON array, so `JSON_ARRAY(ARRAY[1, 2])` returns `[[1,2]]`. To write a SQL `ARRAY` as a JSON array, use `JSON_STRING`.
 
 see_also:
-  - {name: JSON_OBJECT, ref: json/json-object}
   - {name: JSON, ref: json/json}
   - {name: JSON_ARRAYAGG, ref: aggregate}
+  - {name: JSON_OBJECT, ref: json/json-object}
 
 examples:
   - title: Build an array

@@ -107,8 +107,11 @@ public abstract class StreamingJoinOperatorTestBase {
     protected static final RuntimeChangelogMode UPSERT_WITH_FULL_DELETES =
             RuntimeChangelogMode.serialize(ChangelogMode.upsert(false));
 
-    /** Only rows whose last field is neither null nor {@link #UNKNOWN} join. */
-    protected static GeneratedJoinCondition knownValuesNonEquiCondition() {
+    /**
+     * Only rows whose last field is neither null nor {@link #UNKNOWN} join. As that is symmetric,
+     * the condition also checks that it gets the left row first, which generated conditions assume.
+     */
+    protected GeneratedJoinCondition knownValuesNonEquiCondition() {
         final String code =
                 "public class KnownValuesNonEquiCondition extends org.apache.flink.api.common.functions.AbstractRichFunction "
                         + "implements org.apache.flink.table.runtime.generated.JoinCondition {\n"
@@ -121,6 +124,13 @@ public abstract class StreamingJoinOperatorTestBase {
                         + "    }\n"
                         + "    @Override\n"
                         + "    public boolean apply(org.apache.flink.table.data.RowData in1, org.apache.flink.table.data.RowData in2) {\n"
+                        + "        if (in1.getArity() != "
+                        + leftTypeInfo.toRowType().getFieldCount()
+                        + " || in2.getArity() != "
+                        + rightTypeInfo.toRowType().getFieldCount()
+                        + ") {\n"
+                        + "            throw new IllegalArgumentException(\"The left row must come first.\");\n"
+                        + "        }\n"
                         + "        return isKnown(in1) && isKnown(in2);\n"
                         + "    }\n"
                         + "}\n";

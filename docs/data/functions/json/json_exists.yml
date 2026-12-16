@@ -55,9 +55,9 @@ notes:
   - Only the first JSON value is read, and content after it is ignored. So `JSON_EXISTS('{"a":1} x', '$.a')` is TRUE.
 
 see_also:
-  - {name: JSON_VALUE, ref: json/json-value}
-  - {name: JSON_QUERY, ref: json/json-query}
   - {name: IS JSON, ref: json/is-json}
+  - {name: JSON_QUERY, ref: json/json-query}
+  - {name: JSON_VALUE, ref: json/json-value}
 
 examples:
   - title: Check whether a path exists
@@ -88,7 +88,7 @@ examples:
       | {"a": true} | TRUE                                  | FALSE                                     | NULL                                     |
 
   - title: Check each row
-    description: A NULL input returns NULL.
+    description: "`JSON_EXISTS` returns NULL for a NULL `json_string`."
     sql: |
       SELECT doc, JSON_EXISTS(doc, '$.a') AS `JSON_EXISTS(doc, '$.a')`
       FROM (VALUES ('{"a": 1}'), ('{"b": 2}'), (CAST(NULL AS STRING))) AS t(doc);

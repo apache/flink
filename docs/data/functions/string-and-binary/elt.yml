@@ -1,0 +1,96 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ELT
+summary: Returns the expression at a given position in a list of expressions.
+
+syntax:
+  sql: ELT(n, expr1 [, expr2]*)
+  java: $("n").elt(expr1, expr2, ...)
+  python: col("n").elt(expr1, expr2, ...)
+
+arguments:
+  - name: "n"
+    type: INT
+    required: true
+    description: The position of the expression to return, 1 for `expr1`.
+  - name: expr1, expr2, ...
+    type: Character strings, or binary strings
+    required: true
+    description: The expressions to choose from. Either all of them are character strings, or all are binary strings.
+
+returns:
+  description: The expression at position `n` of the list.
+  nulls: Returns NULL if `n` is NULL, below 1 or greater than the number of expressions, or if the chosen expression is NULL.
+  type: The common type of the expressions, nullable.
+
+notes:
+  - A `TINYINT`, `SMALLINT` or `BIGINT` `n` fails the query when it is between 1 and the number of expressions. Cast it to `INT` first.
+
+see_also:
+  - {name: CASE, ref: conditional/case}
+  - {name: COALESCE, ref: conditional/coalesce}
+
+examples:
+  - title: Pick an expression by position
+    description: A position out of range and a NULL position return NULL.
+    sql: |
+      SELECT n, ELT(n, 'scala-1', 'java-2', 'go-3') AS `ELT(n, 'scala-1', 'java-2', 'go-3')`
+      FROM (VALUES (1), (2), (3), (4), (0), (CAST(NULL AS INT))) AS t(n);
+    result: |
+      | n    | ELT(n, 'scala-1', 'java-2', 'go-3') |
+      |------|-------------------------------------|
+      | 1    | scala-1                             |
+      | 2    | java-2                              |
+      | 3    | go-3                                |
+      | 4    | NULL                                |
+      | 0    | NULL                                |
+      | NULL | NULL                                |
+
+  - title: A NULL expression
+    description: A NULL expression returns NULL only when it is chosen.
+    sql: |
+      SELECT n, ELT(n, 'a', CAST(NULL AS STRING), 'c') AS `ELT(n, 'a', CAST(NULL AS STRING), 'c')`
+      FROM (VALUES (1), (2), (3)) AS t(n);
+    result: |
+      | n | ELT(n, 'a', CAST(NULL AS STRING), 'c') |
+      |---|----------------------------------------|
+      | 1 | a                                      |
+      | 2 | NULL                                   |
+      | 3 | c                                      |
+
+  - title: Binary strings
+    description: The result has the common type of the expressions, here `VARBINARY(2)`.
+    sql: |
+      SELECT n, ELT(n, x'01', x'0203') AS `ELT(n, x'01', x'0203')`
+      FROM (VALUES (1), (2)) AS t(n);
+    result: |
+      | n | ELT(n, x'01', x'0203') |
+      |---|------------------------|
+      | 1 | x'01'                  |
+      | 2 | x'0203'                |
+
+  - title: A BIGINT position needs a cast
+    description: A `BIGINT` `n` fails the query, so cast it to `INT`.
+    sql: |
+      SELECT n, ELT(CAST(n AS INT), 'a', 'b') AS `ELT(CAST(n AS INT), 'a', 'b')`
+      FROM (VALUES (CAST(1 AS BIGINT)), (CAST(2 AS BIGINT))) AS t(n);
+    result: |
+      | n | ELT(CAST(n AS INT), 'a', 'b') |
+      |---|-------------------------------|
+      | 1 | a                             |
+      | 2 | b                             |

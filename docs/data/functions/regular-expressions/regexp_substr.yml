@@ -45,8 +45,8 @@ notes:
 
 see_also:
   - {name: REGEXP_EXTRACT, ref: regular-expressions/regexp-extract}
-  - {name: REGEXP_INSTR, ref: regular-expressions/regexp-instr}
   - {name: REGEXP_EXTRACT_ALL, ref: regular-expressions/regexp-extract-all}
+  - {name: REGEXP_INSTR, ref: regular-expressions/regexp-instr}
 
 examples:
   - title: Return the first match
@@ -72,7 +72,7 @@ examples:
       | order 17 | NULL                    |
 
   - title: NULL arguments
-    description: A NULL argument returns NULL.
+    description: "`REGEXP_SUBSTR` returns NULL if any argument is NULL."
     sql: |
       SELECT str, regex,
         REGEXP_SUBSTR(str, regex) AS `REGEXP_SUBSTR(str, regex)`

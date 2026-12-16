@@ -48,12 +48,12 @@ notes:
   - An object with a duplicate key is valid JSON here, although `PARSE_JSON` fails on it by default.
 
 see_also:
-  - {name: TRY_PARSE_JSON, ref: variant/try-parse-json}
   - {name: JSON_TYPE, ref: json/json-type}
+  - {name: TRY_PARSE_JSON, ref: variant/try-parse-json}
 
 examples:
   - title: Check whether a string is JSON
-    description: Any JSON value returns TRUE, other text returns FALSE, and NULL returns NULL.
+    description: "`IS JSON` returns TRUE for any JSON value, FALSE for other text, and NULL for NULL."
     sql: |
       SELECT s,
         s IS JSON AS `s IS JSON`,

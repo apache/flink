@@ -46,6 +46,7 @@ public class MiscSemanticTests extends SemanticTestBase {
                 CalcTestPrograms.SEARCH_ON_PROJECTED_VALUE_STAYS_LAZY,
                 CalcTestPrograms.TIME_ATTRIBUTES_IN_TWO_BRANCHES,
                 CalcTestPrograms.FIELD_ACCESS_IN_FILTER_MEMOIZED_VALUE,
+                CalcTestPrograms.CALC_MAP_ITEM_ACCESS,
                 WatermarkAssignerTestPrograms.WATERMARK_ASSIGNER_PUSHDOWN_DECODE);
     }
 }
