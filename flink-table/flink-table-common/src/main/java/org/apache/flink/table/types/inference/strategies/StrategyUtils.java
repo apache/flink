@@ -34,9 +34,11 @@ import org.apache.flink.table.types.logical.VarBinaryType;
 import org.apache.flink.table.types.logical.VarCharType;
 import org.apache.flink.table.types.logical.utils.LogicalTypeCasts;
 import org.apache.flink.table.types.utils.TypeConversions;
+import org.apache.flink.table.utils.DateTimeUtils;
 
 import javax.annotation.Nullable;
 
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -249,6 +251,55 @@ final class StrategyUtils {
                     callContext.getName(),
                     e.getMessage());
         }
+    }
+
+    /**
+     * Validates that the argument at {@code patternArgPos} is a valid {@link DateTimeFormatter}
+     * pattern, if it is a literal. A pattern that is not a literal is left to runtime.
+     *
+     * @param typeName the parsed type that the error message names
+     * @return {@code false} after calling {@link CallContext#fail} if the literal is {@code NULL}
+     *     or not a valid pattern, {@code true} otherwise
+     */
+    static boolean validateLiteralDateTimePattern(
+            final CallContext callContext,
+            final int patternArgPos,
+            final String typeName,
+            final boolean throwOnFailure) {
+        if (!callContext.isArgumentLiteral(patternArgPos)) {
+            return true;
+        }
+        final Optional<String> pattern = callContext.getArgumentValue(patternArgPos, String.class);
+        if (pattern.isEmpty()) {
+            callContext.fail(throwOnFailure, "Pattern can not be a null literal");
+            return false;
+        }
+        try {
+            DateTimeFormatter.ofPattern(pattern.get());
+            return true;
+        } catch (IllegalArgumentException e) {
+            callContext.fail(
+                    throwOnFailure, "Invalid pattern for parsing %s: %s", typeName, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Infers the precision of a timestamp parsed with the format at {@code formatArgPos}, see
+     * {@link DateTimeUtils#precisionFromFormat(String)}.
+     *
+     * <p>The output type is fixed at planning time, so only a literal format can set it. A format
+     * that is not a literal, or a {@code NULL} literal, gives {@code defaultPrecision}.
+     */
+    static int inferPrecisionFromFormatLiteral(
+            final CallContext callContext, final int formatArgPos, final int defaultPrecision) {
+        if (!callContext.isArgumentLiteral(formatArgPos)) {
+            return defaultPrecision;
+        }
+        return callContext
+                .getArgumentValue(formatArgPos, String.class)
+                .map(DateTimeUtils::precisionFromFormat)
+                .orElse(defaultPrecision);
     }
 
     private StrategyUtils() {

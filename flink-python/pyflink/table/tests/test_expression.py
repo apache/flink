@@ -351,9 +351,9 @@ class PyFlinkBatchExpressionTests(PyFlinkTestCase):
                          str(to_timestamp_ltz(expr1, "MM/dd/yyyy HH:mm:ss")))
         self.assertEqual("TO_TIMESTAMP_LTZ(a, 'MM/dd/yyyy HH:mm:ss', 'UTC')",
                          str(to_timestamp_ltz(expr1, "MM/dd/yyyy HH:mm:ss", "UTC")))
-        self.assertEqual("toTimestamp('1970-01-01 08:01:40')",
+        self.assertEqual("TO_TIMESTAMP('1970-01-01 08:01:40')",
                          str(to_timestamp('1970-01-01 08:01:40')))
-        self.assertEqual("toTimestamp('1970-01-01 08:01:40', 'yyyy-MM-dd HH:mm:ss')",
+        self.assertEqual("TO_TIMESTAMP('1970-01-01 08:01:40', 'yyyy-MM-dd HH:mm:ss')",
                          str(to_timestamp('1970-01-01 08:01:40', 'yyyy-MM-dd HH:mm:ss')))
         self.assertEqual("temporalOverlaps(cast('2:55:00', TIME(0)), 3600000, "
                          "cast('3:30:00', TIME(0)), 7200000)",

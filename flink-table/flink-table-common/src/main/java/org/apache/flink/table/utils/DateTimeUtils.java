@@ -460,9 +460,8 @@ public class DateTimeUtils {
     // Parsing functions
     // --------------------------------------------------------------------------------------------
 
+    /** Parses a timestamp string in the default format, truncating to millisecond precision. */
     public static TimestampData parseTimestampData(String dateStr) throws DateTimeException {
-        // Precision is hardcoded to match signature of TO_TIMESTAMP
-        //  https://issues.apache.org/jira/browse/FLINK-14925
         return parseTimestampData(dateStr, 3);
     }
 
@@ -480,12 +479,7 @@ public class DateTimeUtils {
                         .toInstant());
     }
 
-    /**
-     * Parses a timestamp string with the given format, truncating to millisecond precision.
-     * Precision is hardcoded to match signature of TO_TIMESTAMP.
-     *
-     * @see <a href="https://issues.apache.org/jira/browse/FLINK-14925">FLINK-14925</a>
-     */
+    /** Parses a timestamp string with the given format, truncating to millisecond precision. */
     public static TimestampData parseTimestampData(String dateStr, String format) {
         return parseTimestampData(dateStr, format, 3);
     }
@@ -508,8 +502,10 @@ public class DateTimeUtils {
                 dateStr = dateStr.trim();
                 int space = dateStr.indexOf(' ');
                 if (space >= 0) {
+                    // Timestamp.valueOf keeps up to nine fractional digits, more than the
+                    // format may ask for.
                     Timestamp ts = Timestamp.valueOf(dateStr);
-                    return TimestampData.fromTimestamp(ts);
+                    return truncate(TimestampData.fromTimestamp(ts), precision);
                 } else {
                     java.sql.Date dt = java.sql.Date.valueOf(dateStr);
                     return TimestampData.fromLocalDateTime(
