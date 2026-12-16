@@ -83,7 +83,7 @@ class LimitTest extends TableTestBase {
 
   @Test
   def testLimitWithNegativeOffset(): Unit = {
-    assertThatExceptionOfType(classOf[SqlParserException])
+    assertThatExceptionOfType(classOf[ValidationException])
       .isThrownBy(() => util.verifyExecPlan("SELECT a, c FROM MyTable LIMIT 10 OFFSET -1"))
   }
 
