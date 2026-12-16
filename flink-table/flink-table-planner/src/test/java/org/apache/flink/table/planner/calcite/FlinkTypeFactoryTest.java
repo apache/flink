@@ -65,6 +65,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.DayOfWeek;
+import java.time.Month;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -261,9 +262,125 @@ class FlinkTypeFactoryTest {
     @MethodSource("testLeastRestrictive")
     @ParameterizedTest
     void testLeastRestrictive(List<LogicalType> input, LogicalType expected) {
-        FlinkTypeFactory typeFactory =
-                new FlinkTypeFactory(
-                        Thread.currentThread().getContextClassLoader(), FlinkTypeSystem.INSTANCE);
+        assertLeastRestrictive(input, expected);
+    }
+
+    static Stream<Arguments> testLeastRestrictiveGeographyCases() {
+        return Stream.of(
+                Arguments.of(
+                        Arrays.asList(new GeographyType(false), new GeographyType(false)),
+                        new GeographyType(false)),
+                Arguments.of(
+                        Arrays.asList(new GeographyType(false), new GeographyType(true)),
+                        new GeographyType(true)),
+                Arguments.of(
+                        Arrays.asList(new GeographyType(false), new NullType()),
+                        new GeographyType(true)),
+                Arguments.of(
+                        Arrays.asList(new NullType(), new GeographyType(false)),
+                        new GeographyType(true)));
+    }
+
+    @MethodSource("testLeastRestrictiveGeographyCases")
+    @ParameterizedTest
+    void testLeastRestrictiveGeographyCases(List<LogicalType> input, LogicalType expected) {
+        assertLeastRestrictive(input, expected);
+    }
+
+    static Stream<Arguments> testLeastRestrictiveIncompatibleGeographyCases() {
+        return Stream.of(
+                Arguments.of(Arrays.asList(new GeographyType(), new BitmapType())),
+                Arguments.of(Arrays.asList(new GeographyType(), new IntType())));
+    }
+
+    static Stream<Arguments> testRowNullCommonType() {
+        return Stream.of(
+                Arguments.of(false, new GeographyType(false)),
+                Arguments.of(true, new GeographyType(false)),
+                Arguments.of(false, new IntType(false)),
+                Arguments.of(true, new IntType(false)));
+    }
+
+    @MethodSource("testRowNullCommonType")
+    @ParameterizedTest
+    void testRowNullCommonType(boolean nullFirst, LogicalType leaf) {
+        final FlinkTypeFactory typeFactory = createTypeFactory();
+        final RelDataType record =
+                typeFactory.createFieldTypeFromLogicalType(RowType.of(false, leaf));
+        final RelDataType nullType = typeFactory.createFieldTypeFromLogicalType(new NullType());
+        final RelDataType result =
+                typeFactory.leastRestrictive(
+                        nullFirst
+                                ? Arrays.asList(nullType, record)
+                                : Arrays.asList(record, nullType));
+        assertThat(result).isNotNull();
+        assertThat(result.isStruct()).isTrue();
+        assertThat(result.isNullable()).isTrue();
+        final RelDataType field = result.getFieldList().get(0).getType();
+        assertThat(field.getSqlTypeName())
+                .isEqualTo(record.getFieldList().get(0).getType().getSqlTypeName());
+        assertThat(field.isNullable())
+                .isEqualTo(record.getFieldList().get(0).getType().isNullable());
+        final FlinkRexBuilder rex = new FlinkRexBuilder(typeFactory);
+        final RelDataType accessType =
+                rex.makeFieldAccess(rex.makeInputRef(result, 0), 0).getType();
+        assertThat(accessType.isNullable()).isTrue();
+        assertThat(accessType.getSqlTypeName()).isEqualTo(field.getSqlTypeName());
+    }
+
+    @MethodSource("testLeastRestrictiveIncompatibleGeographyCases")
+    @ParameterizedTest
+    void testLeastRestrictiveIncompatibleGeographyCases(List<LogicalType> input) {
+        assertLeastRestrictiveIsNull(input);
+    }
+
+    static Stream<Arguments> testLeastRestrictiveBitmapRegressionCases() {
+        return Stream.of(
+                Arguments.of(
+                        Arrays.asList(new BitmapType(false), new BitmapType(false)),
+                        new BitmapType(false)),
+                Arguments.of(Arrays.asList(new BitmapType(false), new BitmapType(true)), null),
+                Arguments.of(Arrays.asList(new BitmapType(false), new NullType()), null));
+    }
+
+    @MethodSource("testLeastRestrictiveBitmapRegressionCases")
+    @ParameterizedTest
+    void testLeastRestrictiveBitmapRegressionCases(List<LogicalType> input, LogicalType expected) {
+        if (expected == null) {
+            assertLeastRestrictiveIsNull(input);
+        } else {
+            assertLeastRestrictive(input, expected);
+        }
+    }
+
+    static Stream<Arguments> testLeastRestrictiveRawRegressionCases() {
+        return Stream.of(
+                Arguments.of(
+                        Arrays.asList(
+                                rawType(DayOfWeek.class, false), rawType(DayOfWeek.class, false)),
+                        rawType(DayOfWeek.class, false)),
+                Arguments.of(
+                        Arrays.asList(
+                                rawType(DayOfWeek.class, false), rawType(DayOfWeek.class, true)),
+                        null),
+                Arguments.of(Arrays.asList(rawType(DayOfWeek.class, false), new NullType()), null),
+                Arguments.of(
+                        Arrays.asList(rawType(DayOfWeek.class, false), rawType(Month.class, false)),
+                        null));
+    }
+
+    @MethodSource("testLeastRestrictiveRawRegressionCases")
+    @ParameterizedTest
+    void testLeastRestrictiveRawRegressionCases(List<LogicalType> input, LogicalType expected) {
+        if (expected == null) {
+            assertLeastRestrictiveIsNull(input);
+        } else {
+            assertLeastRestrictive(input, expected);
+        }
+    }
+
+    private static void assertLeastRestrictive(List<LogicalType> input, LogicalType expected) {
+        FlinkTypeFactory typeFactory = createTypeFactory();
 
         assertThat(
                         typeFactory.leastRestrictive(
@@ -302,6 +419,28 @@ class FlinkTypeFactoryTest {
                                         .map(typeFactory::createFieldTypeFromLogicalType)
                                         .collect(Collectors.toList())))
                 .isNull();
+    }
+
+    private static void assertLeastRestrictiveIsNull(List<LogicalType> input) {
+        FlinkTypeFactory typeFactory = createTypeFactory();
+
+        assertThat(
+                        typeFactory.leastRestrictive(
+                                input.stream()
+                                        .map(typeFactory::createFieldTypeFromLogicalType)
+                                        .collect(Collectors.toList())))
+                .isNull();
+    }
+
+    private static FlinkTypeFactory createTypeFactory() {
+        return new FlinkTypeFactory(
+                Thread.currentThread().getContextClassLoader(), FlinkTypeSystem.INSTANCE);
+    }
+
+    private static <T> RawType<T> rawType(Class<T> clazz, boolean nullable) {
+        return (RawType<T>)
+                new RawType<>(clazz, new KryoSerializer<>(clazz, new SerializerConfigImpl()))
+                        .copy(nullable);
     }
 
     public static class TestClass {

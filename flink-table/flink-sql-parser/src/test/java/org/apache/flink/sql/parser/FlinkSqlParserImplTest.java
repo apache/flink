@@ -21,6 +21,7 @@ package org.apache.flink.sql.parser;
 import org.apache.flink.sql.parser.ddl.view.SqlCreateView;
 import org.apache.flink.sql.parser.error.SqlValidateException;
 import org.apache.flink.sql.parser.impl.FlinkSqlParserImpl;
+import org.apache.flink.sql.parser.validate.FlinkSqlConformance;
 
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.parser.SqlParseException;
@@ -2464,7 +2465,8 @@ class FlinkSqlParserImplTest extends SqlParserTest {
                         + "SELECT `COL3`, `COL4`\n"
                         + "FROM `TBL`";
         final SqlNode node = sql(sql).parser().parseQuery();
-        assertThat(node).isInstanceOf(SqlCreateView.class).hasToString(expected);
+        assertThat(node).isInstanceOf(SqlCreateView.class);
+        assertThat(node.toString()).isEqualToNormalizingNewlines(expected);
     }
 
     @Test
@@ -3472,7 +3474,7 @@ class FlinkSqlParserImplTest extends SqlParserTest {
                     }
 
                     String actual = item.toSqlString(null, true).getSql();
-                    return actual.equals(validatedSql);
+                    return actual.replace("\r\n", "\n").equals(validatedSql.replace("\r\n", "\n"));
                 }
                 mismatchDescription.appendText(
                         "This matcher can be applied only to ExtendedSqlNode.");
@@ -4213,6 +4215,26 @@ class FlinkSqlParserImplTest extends SqlParserTest {
         // BITMAP is a reserved keyword and cannot be used as an identifier without escaping
         sql("CREATE TABLE t (\n" + "^bitmap^ INT" + "\n)")
                 .fails("(?s).*Encountered \"bitmap\" at line 2, column 1.\n.*");
+    }
+
+    @Test
+    void testGeographyConformance() {
+        // Flink exposes GEOGRAPHY through its custom data-type extension in every mode.
+        for (SqlConformanceEnum conformance : SqlConformanceEnum.values()) {
+            expr("cast(null as geography)")
+                    .withConformance(conformance)
+                    .ok("CAST(NULL AS GEOGRAPHY)");
+        }
+        expr("cast(null as geography)")
+                .withConformance(FlinkSqlConformance.DEFAULT)
+                .ok("CAST(NULL AS GEOGRAPHY)");
+    }
+
+    @Test
+    void testGeographyUnsupportedSyntax() {
+        expr("cast(null as geography^(^4326))").fails("(?s).*Encountered.*");
+        expr("cast(null as geography^(^2, 1))").fails("(?s).*Encountered.*");
+        expr("^geography^ 'POINT(1 2)'").fails("(?s).*Encountered.*");
     }
 
     @Test
