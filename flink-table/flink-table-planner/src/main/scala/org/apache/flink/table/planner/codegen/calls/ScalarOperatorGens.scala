@@ -360,15 +360,12 @@ object ScalarOperatorGens {
   }
 
   private def wrapExpressionIfNonEq(
+      ctx: CodeGeneratorContext,
       isNonEq: Boolean,
       equalsExpr: GeneratedExpression,
       resultType: LogicalType): GeneratedExpression = {
     if (isNonEq) {
-      GeneratedExpression(
-        s"(!${equalsExpr.resultTerm})",
-        equalsExpr.nullTerm,
-        equalsExpr.code,
-        resultType)
+      generateNot(ctx, equalsExpr, resultType)
     } else {
       equalsExpr
     }
@@ -408,6 +405,7 @@ object ScalarOperatorGens {
     // array types
     else if (isArray(left.resultType) && canEqual) {
       wrapExpressionIfNonEq(
+        ctx,
         nonEq,
         generateArrayComparison(ctx, left, right, resultType),
         resultType)
@@ -416,6 +414,7 @@ object ScalarOperatorGens {
     else if (isMap(left.resultType) && canEqual) {
       val mapType = left.resultType.asInstanceOf[MapType]
       wrapExpressionIfNonEq(
+        ctx,
         nonEq,
         generateMapComparison(
           ctx,
@@ -428,7 +427,11 @@ object ScalarOperatorGens {
     }
     // row types
     else if (isRow(left.resultType) && canEqual) {
-      wrapExpressionIfNonEq(nonEq, generateRowComparison(ctx, left, right, resultType), resultType)
+      wrapExpressionIfNonEq(
+        ctx,
+        nonEq,
+        generateRowComparison(ctx, left, right, resultType),
+        resultType)
     }
     // structured types
     else if (isStructuredType(left.resultType)) {
@@ -439,6 +442,7 @@ object ScalarOperatorGens {
             s"Equality is not supported on structured type ${left.resultType}.")
         }
         wrapExpressionIfNonEq(
+          ctx,
           nonEq,
           generateRowComparison(ctx, left, right, resultType),
           resultType)
@@ -454,6 +458,7 @@ object ScalarOperatorGens {
     else if (isMultiset(left.resultType) && canEqual) {
       val multisetType = left.resultType.asInstanceOf[MultisetType]
       wrapExpressionIfNonEq(
+        ctx,
         nonEq,
         generateMapComparison(
           ctx,
@@ -1160,7 +1165,8 @@ object ScalarOperatorGens {
 
   def generateDot(
       ctx: CodeGeneratorContext,
-      operands: Seq[GeneratedExpression]): GeneratedExpression = {
+      operands: Seq[GeneratedExpression],
+      resultType: LogicalType): GeneratedExpression = {
 
     // due to https://issues.apache.org/jira/browse/CALCITE-2162, expression such as
     // "array[1].a.b" won't work now.
@@ -1200,12 +1206,7 @@ object ScalarOperatorGens {
          |}
          |""".stripMargin
 
-    GeneratedExpression(
-      resultTerm,
-      nullTerm,
-      resultCode,
-      access.resultType
-    )
+    GeneratedExpression(resultTerm, nullTerm, resultCode, resultType)
   }
 
   // ----------------------------------------------------------------------------------------
@@ -1475,40 +1476,42 @@ object ScalarOperatorGens {
   def generateArrayElementAt(
       ctx: CodeGeneratorContext,
       array: GeneratedExpression,
-      index: GeneratedExpression): GeneratedExpression = {
+      index: GeneratedExpression,
+      resultType: LogicalType): GeneratedExpression = {
     val Seq(resultTerm, nullTerm) = newNames(ctx, "result", "isNull")
     val componentInfo = array.resultType.asInstanceOf[ArrayType].getElementType
     val resultTypeTerm = primitiveTypeTermForType(componentInfo)
     val defaultTerm = primitiveDefaultValue(componentInfo)
 
     validateLiteralArrayIndex(index)
-    val idxStr = s"${index.resultTerm} - 1"
-    val arrayIsNull = s"${array.resultTerm}.isNullAt($idxStr)"
-    val arrayGet =
-      rowFieldReadAccess(idxStr, array.resultTerm, componentInfo)
+    val idx = newName(ctx, "idx")
+    val arrayIsNull = s"${array.resultTerm}.isNullAt($idx)"
+    val arrayGet = rowFieldReadAccess(idx, array.resultTerm, componentInfo)
 
     val arrayAccessCode =
       s"""
          |${array.code}
          |${index.code}
+         |int $idx = ${index.resultTerm} - 1;
          |boolean $nullTerm = ${array.nullTerm} || ${index.nullTerm} ||
-         |   $idxStr < 0 || $idxStr >= ${array.resultTerm}.size() || $arrayIsNull;
+         |   $idx < 0 || $idx >= ${array.resultTerm}.size() || $arrayIsNull;
          |$resultTypeTerm $resultTerm = $nullTerm ? $defaultTerm : $arrayGet;
          |""".stripMargin
-    GeneratedExpression(resultTerm, nullTerm, arrayAccessCode, componentInfo)
+    GeneratedExpression(resultTerm, nullTerm, arrayAccessCode, resultType)
   }
 
   def generateArrayElement(
       ctx: CodeGeneratorContext,
-      array: GeneratedExpression): GeneratedExpression = {
+      array: GeneratedExpression,
+      resultType: LogicalType): GeneratedExpression = {
     val Seq(resultTerm, nullTerm) = newNames(ctx, "result", "isNull")
-    val resultType = array.resultType.asInstanceOf[ArrayType].getElementType
-    val resultTypeTerm = primitiveTypeTermForType(resultType)
-    val defaultValue = primitiveDefaultValue(resultType)
+    val elementType = array.resultType.asInstanceOf[ArrayType].getElementType
+    val resultTypeTerm = primitiveTypeTermForType(elementType)
+    val defaultValue = primitiveDefaultValue(elementType)
 
     val arrayLengthCode = s"${array.nullTerm} ? 0 : ${array.resultTerm}.size()"
 
-    val arrayGet = rowFieldReadAccess(0, array.resultTerm, resultType)
+    val arrayGet = rowFieldReadAccess(0, array.resultTerm, elementType)
     val arrayAccessCode =
       s"""
          |${array.code}
@@ -1662,7 +1665,8 @@ object ScalarOperatorGens {
   def generateMapGet(
       ctx: CodeGeneratorContext,
       map: GeneratedExpression,
-      key: GeneratedExpression): GeneratedExpression = {
+      key: GeneratedExpression,
+      resultType: LogicalType): GeneratedExpression = {
     val Seq(resultTerm, nullTerm) = newNames(ctx, "result", "isNull")
     val tmpKey = newName(ctx, "key")
     val length = newName(ctx, "length")
@@ -1680,7 +1684,6 @@ object ScalarOperatorGens {
     val keyTypeTerm = primitiveTypeTermForType(keyType)
     val valueTypeTerm = primitiveTypeTermForType(valueType)
     val valueDefault = primitiveDefaultValue(valueType)
-    val binaryMapTerm = newName(ctx, "binaryMap")
     val genericMapTerm = newName(ctx, "genericMap")
     val boxedValueTypeTerm = boxedTypeTermForType(valueType)
 
@@ -1697,11 +1700,19 @@ object ScalarOperatorGens {
     )
     val code =
       s"""
-         |if ($mapTerm instanceof $BINARY_MAP) {
-         |  $BINARY_MAP $binaryMapTerm = ($BINARY_MAP) $mapTerm;
-         |  final int $length = $binaryMapTerm.size();
-         |  final $BINARY_ARRAY $keys = $binaryMapTerm.keyArray();
-         |  final $BINARY_ARRAY $values = $binaryMapTerm.valueArray();
+         |if ($mapTerm instanceof $GENERIC_MAP) {
+         |  $GENERIC_MAP $genericMapTerm = ($GENERIC_MAP) $mapTerm;
+         |  $boxedValueTypeTerm $tmpValue =
+         |    ($boxedValueTypeTerm) $genericMapTerm.get(($keyTypeTerm) ${key.resultTerm});
+         |  if ($tmpValue == null) {
+         |    $nullTerm = true;
+         |  } else {
+         |    $resultTerm = $tmpValue;
+         |  }
+         |} else {
+         |  final int $length = $mapTerm.size();
+         |  final $ARRAY_DATA $keys = $mapTerm.keyArray();
+         |  final $ARRAY_DATA $values = $mapTerm.valueArray();
          |
          |  int $index = 0;
          |  boolean $found = false;
@@ -1730,15 +1741,6 @@ object ScalarOperatorGens {
          |  } else {
          |    $resultTerm = ${rowFieldReadAccess(index, values, valueType)};
          |  }
-         |} else {
-         |  $GENERIC_MAP $genericMapTerm = ($GENERIC_MAP) $mapTerm;
-         |  $boxedValueTypeTerm $tmpValue =
-         |    ($boxedValueTypeTerm) $genericMapTerm.get(($keyTypeTerm) ${key.resultTerm});
-         |  if ($tmpValue == null) {
-         |    $nullTerm = true;
-         |  } else {
-         |    $resultTerm = $tmpValue;
-         |  }
          |}
         """.stripMargin
 
@@ -1753,7 +1755,7 @@ object ScalarOperatorGens {
          |}
         """.stripMargin
 
-    GeneratedExpression(resultTerm, nullTerm, accessCode, valueType)
+    GeneratedExpression(resultTerm, nullTerm, accessCode, resultType)
   }
 
   def generateMapCardinality(

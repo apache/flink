@@ -33,8 +33,8 @@ notes:
   - The function returns a new value for every call and every row. To use one value twice, compute it in a subquery.
 
 see_also:
-  - {name: UUID_V4, ref: utility/uuid-v4}
   - {name: UUID, ref: utility/uuid}
+  - {name: UUID_V4, ref: utility/uuid-v4}
 
 examples:
   - title: The type and the version

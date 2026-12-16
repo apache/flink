@@ -77,7 +77,7 @@ examples:
       | apple | Banana | Banana        |
 
   - title: A NULL argument
-    description: Any NULL argument returns NULL.
+    description: "`LEAST` returns NULL if any argument is NULL."
     sql: |
       SELECT x, y, z, LEAST(x, y, z) AS `LEAST(x, y, z)`
       FROM (VALUES (1, CAST(NULL AS INT), 3)) AS t(x, y, z);

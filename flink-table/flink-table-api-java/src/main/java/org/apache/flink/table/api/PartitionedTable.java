@@ -183,6 +183,12 @@ public interface PartitionedTable {
      * <p>For row semantics (each row processed independently), use {@link Table#toChangelog} on the
      * unpartitioned table.
      *
+     * <p>The optional {@code produces_full_deletes} boolean controls how DELETE rows are emitted.
+     * When {@code true} (default), the planner inserts a {@code ChangelogNormalize} operator for
+     * upsert sources that emit key-only deletes so the function emits fully populated DELETE rows
+     * downstream. When {@code false}, the function emits partial DELETE rows that preserve the
+     * partition key and null the rest.
+     *
      * <p>Examples:
      *
      * <pre>{@code
@@ -205,9 +211,7 @@ public interface PartitionedTable {
      *         map("INSERT, UPDATE_AFTER", "false", "DELETE", "true").asArgument("op_mapping")
      *     );
      *
-     * // Opt out of full-delete semantics. When `true` (default), DELETE rows carry the full
-     * // pre-image. When `false`, only the identifying key columns are preserved and the rest
-     * // are nulled. See in documentation for more details.
+     * // Opt out of full-delete semantics to emit partial DELETE rows.
      * Table result = table
      *     .partitionBy($("id"))
      *     .toChangelog(lit(false).asArgument("produces_full_deletes"));
@@ -290,4 +294,37 @@ public interface PartitionedTable {
      * @see #orderBy(Expression...)
      */
     Table fromChangelog(Expression... arguments);
+
+    /**
+     * Keeps one row per partition key using the built-in {@code DEDUPLICATE} process table
+     * function. The result is an updating table with the partition columns as its upsert key. Over
+     * an insert-only input with {@code keep => 'first'} and no {@code sequence_by}, the result only
+     * contains inserts.
+     *
+     * <p>{@code keep => 'first'} (default) keeps the earliest arrival or the lowest {@code
+     * sequence_by} value, {@code keep => 'last'} keeps the latest arrival or the highest value.
+     *
+     * <p>Examples:
+     *
+     * <pre>{@code
+     * // Keep the first delivery of each payment
+     * Table result = payments
+     *     .partitionBy($("payment_id"))
+     *     .deduplicate();
+     *
+     * // Keep the version with the highest 'lsn' per customer, with bounded state retention
+     * Table result = customerChanges
+     *     .partitionBy($("customer_id"))
+     *     .deduplicate(
+     *         lit("last").asArgument("keep"),
+     *         descriptor("lsn").asArgument("sequence_by"),
+     *         lit(Duration.ofDays(1)).asArgument("state_ttl"));
+     * }</pre>
+     *
+     * @param arguments optional named arguments for {@code keep}, {@code sequence_by}, {@code
+     *     state_ttl}, {@code on_time}, and {@code uid}
+     * @return a {@link Table} with output schema {@code [partition_keys,
+     *     non_partition_input_columns]}
+     */
+    Table deduplicate(Expression... arguments);
 }

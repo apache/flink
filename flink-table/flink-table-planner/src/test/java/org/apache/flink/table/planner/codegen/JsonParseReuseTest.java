@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -50,8 +51,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Tests that multiple JSON function calls on the same input reuse the parsed JSON. */
 class JsonParseReuseTest {
 
+    // the shared parse of a JSON function input, in full or by a JsonPathReader
     private static final Pattern JSON_PARSE_PATTERN =
-            Pattern.compile("\\b" + Pattern.quote(BuiltInMethods.JSON_PARSE().getName()) + "\\(");
+            Pattern.compile(
+                    "\\b(?:"
+                            + Pattern.quote(BuiltInMethods.JSON_PARSE().getName())
+                            + "|jsonPathReader\\$i?\\d+\\.parse)\\(");
+
+    // a parse of a JSON function input by a JsonPathReader, see SelectiveJsonFunctionCodeGen
+    private static final Pattern JSON_PATH_READ_PATTERN =
+            Pattern.compile("\\bjsonPathReader\\$i?\\d+\\.parse\\(");
 
     private static final Pattern PARSE_JSON_PATTERN =
             Pattern.compile("\\b" + Pattern.quote(BuiltInMethods.PARSE_JSON().getName()) + "\\(");
@@ -62,6 +71,10 @@ class JsonParseReuseTest {
 
     private static final Pattern JSON_VALUE_PATTERN =
             Pattern.compile("\\b" + Pattern.quote(BuiltInMethods.JSON_VALUE().getName()) + "\\(");
+
+    // a parse by a VariantPathReader, see SelectiveParseJsonCodeGen
+    private static final Pattern PATH_READ_PATTERN =
+            Pattern.compile("\\bvariantPathReader\\$i?\\d+\\.parse\\(");
 
     static final String LIKE_X = "other_json LIKE '%x%'";
 
@@ -173,17 +186,19 @@ class JsonParseReuseTest {
     void testThreeJsonFunctionCalls() {
         final String sql =
                 "SELECT JSON_VALUE(json_data, '$.type'), "
-                        + "JSON_VALUE(json_data, '$.age'), "
+                        + "JSON_EXISTS(json_data, '$.address.city'), "
                         + "JSON_QUERY(json_data, '$.address') FROM json_src";
         final List<Row> rows = collect(sql);
         assertThat(rows)
                 .containsExactlyInAnyOrder(
-                        Row.of("account", "42", "{\"city\":\"Munich\"}"),
-                        Row.of("admin", "30", "{\"city\":\"Berlin\"}"));
+                        Row.of("account", true, "{\"city\":\"Munich\"}"),
+                        Row.of("admin", true, "{\"city\":\"Berlin\"}"));
         final String code = extractGeneratedCode(sql);
         assertThat(countJsonParse(code))
                 .as("Three JSON function calls on the same input should parse once")
                 .isOne();
+        // simple paths only, so the parse is by the reader
+        assertThat(count(JSON_PATH_READ_PATTERN, code)).isOne();
     }
 
     @Test
@@ -464,14 +479,54 @@ class JsonParseReuseTest {
     }
 
     @Test
+    void testPathThatIsNotSimpleParsesFully() {
+        // a wildcard makes every call on the input use the full parse
+        final String sql =
+                "SELECT JSON_VALUE(json_data, '$.type'), JSON_QUERY(json_data, '$.roles[*]') "
+                        + "FROM json_src";
+        assertThat(collect(sql))
+                .containsExactlyInAnyOrder(
+                        Row.of("account", "[\"user\",\"viewer\"]"), Row.of("admin", "[\"admin\"]"));
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(JSON_PATH_READ_PATTERN, code)).isZero();
+        assertThat(countJsonParse(code)).isOne();
+    }
+
+    @Test
+    void testJsonExistsReadsSelectively() {
+        final String sql =
+                "SELECT JSON_EXISTS(json_data, '$.address.city'), "
+                        + "JSON_EXISTS(json_data, 'strict $.missing'), "
+                        + "JSON_EXISTS(json_data, 'lax $.missing'), "
+                        + "JSON_VALUE(json_data, '$.type') FROM json_src";
+        assertThat(collect(sql))
+                .containsExactlyInAnyOrder(
+                        Row.of(true, false, false, "account"), Row.of(true, false, false, "admin"));
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(JSON_PATH_READ_PATTERN, code)).isOne();
+        assertThat(countJsonParse(code)).isOne();
+    }
+
+    @Test
+    void testVariantInputHasNoReader() {
+        // JSON_LENGTH of a VARIANT doesn't parse JSON text
+        final String sql = "SELECT JSON_LENGTH(PARSE_JSON(json_data), '$.roles') FROM json_src";
+        assertThat(collect(sql)).hasSize(2);
+        assertThat(count(JSON_PATH_READ_PATTERN, extractGeneratedCode(sql))).isZero();
+    }
+
+    @Test
     void testTwoJsonLengthCalls() {
         final String sql =
                 "SELECT JSON_LENGTH(json_data), JSON_LENGTH(json_data, '$.address') FROM json_src";
         final List<Row> rows = collect(sql);
         assertThat(rows).containsExactlyInAnyOrder(Row.of(4, 1), Row.of(4, 1));
-        assertThat(countJsonParse(extractGeneratedCode(sql)))
+        final String code = extractGeneratedCode(sql);
+        assertThat(countJsonParse(code))
                 .as("Two JSON_LENGTH calls on the same input should parse once")
                 .isOne();
+        // the whole document is read, so the input is parsed in full
+        assertThat(count(JSON_PATH_READ_PATTERN, code)).isZero();
     }
 
     @Test
@@ -505,9 +560,12 @@ class JsonParseReuseTest {
                         + "FROM json_src";
         final List<Row> rows = collect(sql);
         assertThat(rows).containsExactlyInAnyOrder(Row.of(2, "number"), Row.of(1, "number"));
-        assertThat(countJsonParse(extractGeneratedCode(sql)))
+        final String code = extractGeneratedCode(sql);
+        assertThat(countJsonParse(code))
                 .as("JSON_LENGTH + JSON_TYPE on the same input should parse once")
                 .isOne();
+        // simple paths only, so the parse is by the reader
+        assertThat(count(JSON_PATH_READ_PATTERN, code)).isOne();
     }
 
     @Test
@@ -597,6 +655,91 @@ class JsonParseReuseTest {
     }
 
     @Test
+    void testDifferentAllowDuplicateKeysReadSeparately() {
+        final String sql =
+                "SELECT CAST(PARSE_JSON(json_data, TRUE)['type'] AS STRING), "
+                        + "CAST(PARSE_JSON(json_data, FALSE)['age'] AS STRING) FROM json_src";
+        assertThat(collect(sql))
+                .containsExactlyInAnyOrder(Row.of("account", "42"), Row.of("admin", "30"));
+        assertSelectiveReads(sql, 2);
+    }
+
+    @Test
+    void testPathsInFilterAndProjectionShareRead() {
+        final String sql =
+                "SELECT CAST(PARSE_JSON(json_data)['age'] AS STRING) FROM json_src "
+                        + "WHERE CAST(PARSE_JSON(json_data)['type'] AS STRING) = 'admin'";
+        assertThat(collect(sql)).containsExactly(Row.of("30"));
+        assertSelectiveReads(sql, 1);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                // the whole document, also for the parse with a path
+                "JSON_STRING(TRY_PARSE_JSON(json_data))",
+                // a key that isn't a literal
+                "CAST(PARSE_JSON(json_data)[other_json] AS STRING)",
+                // a VARIANT result, alone or in a type
+                "PARSE_JSON(json_data)['age']",
+                "CAST(PARSE_JSON(json_data)['roles'] AS ARRAY<VARIANT>)",
+                "VARIANT_GET(PARSE_JSON(json_data), '$.roles', 'ARRAY<VARIANT>')",
+                // a VARIANT_GET path that isn't a literal
+                "VARIANT_GET(PARSE_JSON(json_data), IF(other_json = '{}', '$.type', '$.age'), "
+                        + "'STRING')"
+            })
+    void testFullParse(String expression) {
+        // next to a path that alone would use the reader
+        final String sql =
+                "SELECT CAST(PARSE_JSON(json_data)['type'] AS STRING), "
+                        + expression
+                        + " FROM json_src";
+        assertThat(collect(sql)).hasSize(2);
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(PATH_READ_PATTERN, code)).isZero();
+        assertThat(countParseJson(code)).isPositive();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                // built-ins whose result has no VARIANT
+                "PARSE_JSON(json_data)['age'] IS NULL",
+                "JSON_STRING(PARSE_JSON(json_data)['address'])",
+                // VARIANT_GET and TRY_VARIANT_GET with a literal path, typed or followed by more
+                "VARIANT_GET(PARSE_JSON(json_data), '$.address.city', 'STRING')",
+                "TRY_VARIANT_GET(PARSE_JSON(json_data), '$.type', 'INT')",
+                "CAST(VARIANT_GET(PARSE_JSON(json_data), '$.address')['city'] AS STRING)"
+            })
+    void testSelectiveParse(String expression) {
+        // next to a path that alone would use the reader
+        final String sql =
+                "SELECT CAST(PARSE_JSON(json_data)['type'] AS STRING), "
+                        + expression
+                        + " FROM json_src";
+        assertThat(collect(sql)).hasSize(2);
+        assertSelectiveReads(sql, 1);
+    }
+
+    @Test
+    void testNonLiteralAllowDuplicateKeysParsesFully() {
+        final String sql =
+                "SELECT CAST(PARSE_JSON(json_data, other_json = '{}')['age'] AS STRING) "
+                        + "FROM json_src";
+        assertThat(collect(sql)).containsExactlyInAnyOrder(Row.of("42"), Row.of("30"));
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(PATH_READ_PATTERN, code)).isZero();
+        assertThat(countParseJson(code)).isPositive();
+    }
+
+    // reader parses, and no full parse
+    private void assertSelectiveReads(final String sql, final int reads) {
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(PATH_READ_PATTERN, code)).isEqualTo(reads);
+        assertThat(countParseJson(code)).isZero();
+    }
+
+    @Test
     void testParseJsonDifferentInputsParseSeparately() {
         final String sql =
                 "SELECT JSON_STRING(PARSE_JSON(json_data)), "
@@ -627,7 +770,8 @@ class JsonParseReuseTest {
                         "JSON_VALUE(<input>, '$.address.city')",
                         "Munich",
                         "admin",
-                        JSON_PARSE_PATTERN),
+                        // both branches share the reader's parse
+                        JSON_PATH_READ_PATTERN),
                 Arguments.of(
                         "JSON_TYPE(<input>)",
                         "JSON_TYPE(<input>, '$.roles')",
@@ -642,6 +786,16 @@ class JsonParseReuseTest {
                         JSON_PARSE_PATTERN),
                 Arguments.of(
                         "CAST(PARSE_JSON(<input>)['type'] AS STRING)",
+                        "CAST(TRY_PARSE_JSON(<input>)['address']['city'] AS STRING)",
+                        "Munich",
+                        "admin",
+                        // PARSE_JSON and TRY_PARSE_JSON share the reader's parse
+                        PATH_READ_PATTERN),
+                Arguments.of(
+                        // a key that isn't a literal needs the full parse, shared with
+                        // TRY_PARSE_JSON; the key is missing, so the type is returned
+                        "CASE WHEN PARSE_JSON(<input>)[other_json] IS NULL "
+                                + "THEN CAST(PARSE_JSON(<input>)['type'] AS STRING) END",
                         "CAST(TRY_PARSE_JSON(<input>)['address']['city'] AS STRING)",
                         "Munich",
                         "admin",
@@ -678,9 +832,16 @@ class JsonParseReuseTest {
                         .replace("<input>", "TRIM(BTRIM(json_data))");
         assertThat(collect(sql))
                 .containsExactlyInAnyOrder(Row.of(expectedRow1), Row.of(expectedRow2));
-        assertThat(count(parsePattern, extractGeneratedCode(sql)))
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(parsePattern, code))
                 .as("Calls on the same computed input in different CASE branches share one parse")
                 .isOne();
+        // and not the other kind of parse
+        if (parsePattern == PATH_READ_PATTERN) {
+            assertThat(countParseJson(code)).isZero();
+        } else {
+            assertThat(count(PATH_READ_PATTERN, code)).isZero();
+        }
     }
 
     @Test
@@ -802,7 +963,29 @@ class JsonParseReuseTest {
         assertThat(collect(sql))
                 .containsExactlyInAnyOrder(
                         Row.of("x", null, null), Row.of("y", "Q", null), Row.of("z", "R", "R"));
-        assertThat(countParseJson(extractGeneratedCode(sql))).isOne();
+        assertSelectiveReads(sql, 1);
+    }
+
+    @Test
+    void testFullParseOfRawColumnInsideAndOutsideMemoizedValue() {
+        createIdJsonTable(
+                Row.of(1, "{\"a\":\"x\",\"b\":\"p\"}"),
+                Row.of(2, "{\"a\":\"y\",\"b\":\"q\"}"),
+                Row.of(3, "{\"a\":\"z\",\"b\":\"r\"}"));
+        // a key that isn't a literal needs the full parse, shared with the memoized values; the
+        // key is missing, so a is returned
+        final String sql =
+                "SELECT CASE WHEN PARSE_JSON(j)[CAST(id AS STRING)] IS NULL "
+                        + "THEN CAST(PARSE_JSON(j)['a'] AS STRING) END, "
+                        + "CASE WHEN id > 1 THEN UPPER(CAST(TRY_PARSE_JSON(j)['b'] AS STRING)) END, "
+                        + "CASE WHEN id > 2 THEN UPPER(CAST(TRY_PARSE_JSON(j)['b'] AS STRING)) END "
+                        + "FROM t";
+        assertThat(collect(sql))
+                .containsExactlyInAnyOrder(
+                        Row.of("x", null, null), Row.of("y", "Q", null), Row.of("z", "R", "R"));
+        final String code = extractGeneratedCode(sql);
+        assertThat(count(PATH_READ_PATTERN, code)).isZero();
+        assertThat(countParseJson(code)).isOne();
     }
 
     @Test

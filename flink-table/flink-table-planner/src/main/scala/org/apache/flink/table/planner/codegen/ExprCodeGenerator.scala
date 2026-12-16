@@ -173,6 +173,24 @@ class ExprCodeGenerator(
    */
   private lazy val rootAlwaysEvaluatedRefs: Set[Int] = roots.flatMap(alwaysEvaluatedRefs).toSet
 
+  /** Decides which PARSE_JSON calls parse with a reader, see [[SelectiveParseJsonCodeGen]]. */
+  private lazy val selectiveParseJson: SelectiveParseJsonCodeGen =
+    if (rexProgram == null || input1Type == null) null
+    else new SelectiveParseJsonCodeGen(ctx, rexProgram)
+
+  /** The reader term for a PARSE_JSON call, or null for the full parse. */
+  private def parseJsonReader(call: RexCall): String =
+    if (selectiveParseJson == null) null else selectiveParseJson.readerOf(call)
+
+  /** Decides which JSON function inputs use a reader, see [[SelectiveJsonFunctionCodeGen]]. */
+  private lazy val selectiveJsonFunctions: SelectiveJsonFunctionCodeGen =
+    if (rexProgram == null || input1Type == null) null
+    else new SelectiveJsonFunctionCodeGen(ctx, rexProgram)
+
+  /** The reader term for the input of a JSON function call, or null for the full parse. */
+  private def jsonFunctionReader(call: RexCall): String =
+    if (selectiveJsonFunctions == null) null else selectiveJsonFunctions.readerOf(call)
+
   /** The projection columns and the filter. */
   private lazy val roots: Seq[RexNode] =
     rexProgram.getProjectList.toSeq ++ Option(rexProgram.getCondition).toSeq
@@ -866,6 +884,49 @@ class ExprCodeGenerator(
     case _ => 1
   }
 
+  private def generateItem(
+      ctx: CodeGeneratorContext,
+      operands: Seq[GeneratedExpression],
+      resultType: LogicalType): GeneratedExpression = {
+    operands.head.resultType.getTypeRoot match {
+      case LogicalTypeRoot.ARRAY =>
+        val array = operands.head
+        val index = operands(1)
+        requireInteger(index)
+        generateArrayElementAt(ctx, array, index, resultType)
+
+      case LogicalTypeRoot.MAP =>
+        val key = operands(1)
+        generateMapGet(ctx, operands.head, key, resultType)
+
+      case LogicalTypeRoot.ROW | LogicalTypeRoot.STRUCTURED_TYPE =>
+        generateDot(ctx, operands, resultType)
+
+      case LogicalTypeRoot.VARIANT =>
+        val key = operands(1)
+        generateVariantGet(ctx, operands.head, key)
+
+      case _ => throw new CodeGenException("Expect an array, a map, a row or a variant.")
+    }
+  }
+
+  /**
+   * Returns the result type of version 1 of ITEM, ELEMENT and DOT, so that restored plans keep
+   * their results. It is the type of the accessed element, so a missing element of a NOT NULL type
+   * gives the placeholder of generated code for a NULL, such as -1 for INT, instead of NULL.
+   * VARIANT access ignores the result type.
+   */
+  private def elementTypeV1(
+      operands: Seq[GeneratedExpression],
+      resultType: LogicalType): LogicalType = {
+    operands.head.resultType match {
+      case array: ArrayType => array.getElementType
+      case map: MapType => map.getValueType
+      case row: RowType => row.getTypeAt(row.getFieldIndex(operands(1).literalValue.get.toString))
+      case _ => resultType
+    }
+  }
+
   private def isCoalesceLike(operator: SqlOperator): Boolean = operator match {
     case bsf: BridgingSqlFunction =>
       bsf.getDefinition == BuiltInFunctionDefinitions.COALESCE ||
@@ -1140,26 +1201,10 @@ class ExprCodeGenerator(
         generateMap(ctx, resultType, operands)
 
       case ITEM =>
-        operands.head.resultType.getTypeRoot match {
-          case LogicalTypeRoot.ARRAY =>
-            val array = operands.head
-            val index = operands(1)
-            requireInteger(index)
-            generateArrayElementAt(ctx, array, index)
+        generateItem(ctx, operands, resultType)
 
-          case LogicalTypeRoot.MAP =>
-            val key = operands(1)
-            generateMapGet(ctx, operands.head, key)
-
-          case LogicalTypeRoot.ROW | LogicalTypeRoot.STRUCTURED_TYPE =>
-            generateDot(ctx, operands)
-
-          case LogicalTypeRoot.VARIANT =>
-            val key = operands(1)
-            generateVariantGet(ctx, operands.head, key)
-
-          case _ => throw new CodeGenException("Expect an array, a map, a row or a variant.")
-        }
+      case ITEM_V1 =>
+        generateItem(ctx, operands, elementTypeV1(operands, resultType))
 
       case CARDINALITY =>
         operands.head.resultType match {
@@ -1177,10 +1222,18 @@ class ExprCodeGenerator(
       case ELEMENT =>
         val array = operands.head
         requireArray(array)
-        generateArrayElement(ctx, array)
+        generateArrayElement(ctx, array, resultType)
+
+      case ELEMENT_V1 =>
+        val array = operands.head
+        requireArray(array)
+        generateArrayElement(ctx, array, elementTypeV1(operands, resultType))
 
       case DOT =>
-        generateDot(ctx, operands)
+        generateDot(ctx, operands, resultType)
+
+      case DOT_V1 =>
+        generateDot(ctx, operands, elementTypeV1(operands, resultType))
 
       case PROCTIME =>
         // attribute is proctime indicator.
@@ -1193,9 +1246,17 @@ class ExprCodeGenerator(
       case STREAMRECORD_TIMESTAMP =>
         generateRowtimeAccess(ctx, contextTerm, false)
 
-      case JSON_VALUE => new JsonValueCallGen().generate(ctx, operands, resultType)
+      // the signatures FunctionGenerator has; any other fails there as before
+      case JSON_EXISTS
+          if operands.head.resultType.is(LogicalTypeFamily.CHARACTER_STRING)
+            && operands(1).resultType.is(LogicalTypeRoot.CHAR) =>
+        JsonCodeGenUtils.generateJsonExists(ctx, resultType, operands, jsonFunctionReader(call))
 
-      case JSON_QUERY => new JsonQueryCallGen().generate(ctx, operands, resultType)
+      case JSON_VALUE =>
+        new JsonValueCallGen(jsonFunctionReader(call)).generate(ctx, operands, resultType)
+
+      case JSON_QUERY =>
+        new JsonQueryCallGen(jsonFunctionReader(call)).generate(ctx, operands, resultType)
 
       case JSON_OBJECT =>
         new JsonObjectCallGen(call, rexProgram).generate(ctx, operands, resultType)
@@ -1243,16 +1304,26 @@ class ExprCodeGenerator(
             new JsonStringCallGen(call, rexProgram).generate(ctx, operands, resultType)
 
           case BuiltInFunctionDefinitions.PARSE_JSON =>
-            JsonCodeGenUtils.generateParseJson(ctx, resultType, operands, false)
+            JsonCodeGenUtils.generateParseJson(
+              ctx,
+              resultType,
+              operands,
+              false,
+              parseJsonReader(call))
 
           case BuiltInFunctionDefinitions.TRY_PARSE_JSON =>
-            JsonCodeGenUtils.generateParseJson(ctx, resultType, operands, true)
+            JsonCodeGenUtils.generateParseJson(
+              ctx,
+              resultType,
+              operands,
+              true,
+              parseJsonReader(call))
 
           case BuiltInFunctionDefinitions.JSON_LENGTH =>
-            JsonCodeGenUtils.generateJsonLength(ctx, resultType, operands)
+            JsonCodeGenUtils.generateJsonLength(ctx, resultType, operands, jsonFunctionReader(call))
 
           case BuiltInFunctionDefinitions.JSON_TYPE =>
-            JsonCodeGenUtils.generateJsonType(ctx, resultType, operands)
+            JsonCodeGenUtils.generateJsonType(ctx, resultType, operands, jsonFunctionReader(call))
 
           case BuiltInFunctionDefinitions.PARSE_XML =>
             XmlCodeGenUtils.generateParseXml(ctx, resultType, operands)

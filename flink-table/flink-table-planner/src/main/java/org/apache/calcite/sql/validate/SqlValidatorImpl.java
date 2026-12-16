@@ -227,6 +227,9 @@ import static org.apache.calcite.util.Util.first;
  * <p>Lines 8220-8237, CALCITE-7486 should be removed after upgrading Calcite to 1.42.0.
  *
  * <p>Lines 8282-8290, CALCITE-7486 should be removed after upgrading Calcite to 1.42.0.
+ *
+ * <p>Lines 8420-8429, CALCITE-8012 should be removed after upgrading Calcite to a version that
+ * includes it.
  */
 public class SqlValidatorImpl implements SqlValidatorWithHints {
     // ~ Static fields/initializers ---------------------------------------------
@@ -10265,14 +10268,16 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
                                                     + currentType
                                                     + " and "
                                                     + type1);
+                    // ----- FLINK MODIFICATION BEGIN -----
                     selectItem =
                             SqlStdOperatorTable.AS.createCall(
                                     SqlParserPos.ZERO,
                                     SqlStdOperatorTable.COALESCE.createCall(
                                             SqlParserPos.ZERO,
-                                            maybeCast(selectItem, type, type2),
-                                            maybeCast(selectItem1, type1, type2)),
+                                            maybeCast(stripAs(selectItem), type, type2),
+                                            maybeCast(stripAs(selectItem1), type1, type2)),
                                     new SqlIdentifier(name, SqlParserPos.ZERO));
+                    // ----- FLINK MODIFICATION END -----
                     type = typeFactory.createTypeWithNullability(type2, nullable);
                 }
                 fields.add(name, type);

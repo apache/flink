@@ -55,6 +55,7 @@ import org.apache.flink.core.testutils.AllCallbackWrapper;
 import org.apache.flink.runtime.clusterframework.ApplicationStatus;
 import org.apache.flink.runtime.clusterframework.TaskExecutorProcessUtils;
 import org.apache.flink.runtime.highavailability.ApplicationResultStoreOptions;
+import org.apache.flink.runtime.highavailability.FileSystemApplicationResultStore;
 import org.apache.flink.runtime.highavailability.HighAvailabilityServices;
 import org.apache.flink.runtime.highavailability.HighAvailabilityServicesFactory;
 import org.apache.flink.runtime.highavailability.JobResultStoreOptions;
@@ -113,6 +114,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -202,6 +204,7 @@ class MiniClusterJobEntryPointITCase {
             assertThat(first.isAlive())
                     .as("the process stays up after the application finishes")
                     .isTrue();
+            awaitApplicationResultCommitted(first, "first");
         } finally {
             // SIGTERM is what Kubernetes sends when pods are deleted
             stop(first);
@@ -231,6 +234,7 @@ class MiniClusterJobEntryPointITCase {
         try {
             awaitJobState(first, "first", "FAILED");
             assertStaysUp(first, "first");
+            awaitApplicationResultCommitted(first, "first");
         } finally {
             stop(first);
         }
@@ -274,6 +278,7 @@ class MiniClusterJobEntryPointITCase {
                 assertThat(first.isAlive())
                         .as("the process stays up after the application finishes")
                         .isTrue();
+                awaitApplicationResultCommitted(first, "first");
             } finally {
                 stop(first);
             }
@@ -702,7 +707,8 @@ class MiniClusterJobEntryPointITCase {
                                                 SlowCleanupHaServicesFactory.MARKER_DIR,
                                                 tempDir))));
         try {
-            awaitFile(process, "process", tempDir.resolve(SlowCleanupHaServicesFactory.STARTED));
+            final Path started = tempDir.resolve(SlowCleanupHaServicesFactory.STARTED);
+            awaitCondition(process, "process", started.toString(), () -> Files.exists(started));
             process.destroy();
             awaitExit(process, "process");
 
@@ -1306,22 +1312,40 @@ class MiniClusterJobEntryPointITCase {
         return process.exitValue();
     }
 
-    private void awaitFile(Process process, String name, Path file) throws Exception {
+    private void awaitCondition(
+            Process process, String name, String description, Callable<Boolean> condition)
+            throws Exception {
         final long deadline = System.nanoTime() + TIMEOUT.toNanos();
         while (System.nanoTime() < deadline) {
-            if (Files.exists(file)) {
+            if (condition.call()) {
                 return;
             }
             if (!process.isAlive()) {
                 printLog(name);
                 fail(
                         "The %s process exited with code %d while waiting for %s.",
-                        name, process.exitValue(), file);
+                        name, process.exitValue(), description);
             }
             Thread.sleep(POLL_INTERVAL.toMillis());
         }
         printLog(name);
-        fail("%s was not created by the %s process within %s.", file, name, TIMEOUT);
+        fail("The %s process did not produce %s within %s.", name, description, TIMEOUT);
+    }
+
+    /** Waits until the application result is persisted, which a restart reads to skip main(). */
+    private void awaitApplicationResultCommitted(Process process, String name) throws Exception {
+        final Path resultStore =
+                Path.of(
+                        FileSystemApplicationResultStore.createDefaultApplicationResultStorePath(
+                                tempDir.resolve("ha").toString(), haClusterId));
+        awaitCondition(
+                process,
+                name,
+                "its application result",
+                () -> {
+                    final String[] entries = resultStore.toFile().list();
+                    return entries != null && entries.length > 0;
+                });
     }
 
     private boolean zooKeeperNodeExists(String path) throws Exception {

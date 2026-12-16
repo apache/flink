@@ -53,8 +53,8 @@ notes:
   - A subscript on the wrong kind of value fails the job, such as an `n` on an object or a `field_name` on a string. So does a `field_name` on a JSON `null` in a chain, such as `v['a']['b']` when `a` is `null`. `VARIANT_GET` returns NULL in these cases.
 
 see_also:
-  - {name: VARIANT_GET, ref: variant/variant-get}
   - {name: PARSE_JSON, ref: variant/parse-json}
+  - {name: VARIANT_GET, ref: variant/variant-get}
 
 examples:
   - title: Read fields and elements

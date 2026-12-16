@@ -55,7 +55,7 @@ examples:
       | "say \"hi\" a\/b \u00e9" | say "hi" a/b é  |
 
   - title: Values that aren't quoted JSON strings
-    description: They come back unchanged, and NULL returns NULL.
+    description: They come back unchanged, and `JSON_UNQUOTE` returns NULL for NULL.
     sql: |
       SELECT s, JSON_UNQUOTE(s) AS `JSON_UNQUOTE(s)`
       FROM (VALUES ('[1, 2]'), ('abc'), ('"abc'), ('"a\qb"'), ('42'), (CAST(NULL AS STRING))) AS t(s);

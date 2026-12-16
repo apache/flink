@@ -24,6 +24,7 @@ import org.apache.flink.core.memory.MemorySegment;
 import org.apache.flink.core.memory.MemorySegmentFactory;
 import org.apache.flink.table.api.TableRuntimeException;
 import org.apache.flink.table.data.StringData;
+import org.apache.flink.util.SwarUtils;
 
 import javax.annotation.Nonnull;
 
@@ -207,20 +208,12 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         ensureMaterialized();
         other.ensureMaterialized();
         if (binarySection.segments.length == 1 && other.binarySection.segments.length == 1) {
-
-            int len = Math.min(binarySection.sizeInBytes, other.binarySection.sizeInBytes);
-            MemorySegment seg1 = binarySection.segments[0];
-            MemorySegment seg2 = other.binarySection.segments[0];
-
-            for (int i = 0; i < len; i++) {
-                int res =
-                        (seg1.get(binarySection.offset + i) & 0xFF)
-                                - (seg2.get(other.binarySection.offset + i) & 0xFF);
-                if (res != 0) {
-                    return res;
-                }
-            }
-            return binarySection.sizeInBytes - other.binarySection.sizeInBytes;
+            return binarySection.segments[0].compare(
+                    other.binarySection.segments[0],
+                    binarySection.offset,
+                    other.binarySection.offset,
+                    binarySection.sizeInBytes,
+                    other.binarySection.sizeInBytes);
         }
 
         // if there are multi segments.
@@ -266,11 +259,9 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
 
         while (needCompare > 0) {
             // compare in one segment.
-            for (int i = 0; i < needCompare; i++) {
-                int res = (seg1.get(offset1 + i) & 0xFF) - (seg2.get(offset2 + i) & 0xFF);
-                if (res != 0) {
-                    return res;
-                }
+            int res = seg1.compare(seg2, offset1, offset2, needCompare);
+            if (res != 0) {
+                return res;
             }
             if (needCompare == len) {
                 break;
@@ -311,10 +302,16 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
 
     /** Returns the number of UTF-8 code points in the string. */
     public int numChars() {
-        ensureMaterialized();
+        if (binarySection == null) {
+            // the count of the UTF-8 bytes without encoding them: a lone surrogate is encoded as
+            // '?', so it is one character, like a surrogate pair. Once there are bytes, they are
+            // counted, since a string decoded from invalid UTF-8 can have a different count
+            return javaObject.codePointCount(0, javaObject.length());
+        }
         if (inFirstSegment()) {
-            int len = 0;
-            for (int i = 0;
+            // the ASCII prefix is one character per byte
+            int len = asciiPrefixOneSegment(binarySection.sizeInBytes);
+            for (int i = len;
                     i < binarySection.sizeInBytes;
                     i += numBytesForFirstByte(getByteOneSegment(i))) {
                 len++;
@@ -433,22 +430,28 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         }
         if (inFirstSegment()) {
             MemorySegment segment = binarySection.segments[0];
-            int i = 0;
-            int c = 0;
-            while (i < binarySection.sizeInBytes && c < beginIndex) {
-                i += numBytesForFirstByte(segment.get(i + binarySection.offset));
-                c += 1;
+            // the ASCII prefix up to endIndex is one char per byte
+            final int asciiPrefixLength =
+                    asciiPrefixOneSegment(Math.min(binarySection.sizeInBytes, endIndex));
+            int byteIndex = asciiPrefixLength;
+            int charIndex = asciiPrefixLength;
+            int beginByte = Math.max(0, beginIndex);
+            if (beginIndex > asciiPrefixLength) {
+                while (byteIndex < binarySection.sizeInBytes && charIndex < beginIndex) {
+                    byteIndex +=
+                            numBytesForFirstByte(segment.get(byteIndex + binarySection.offset));
+                    charIndex += 1;
+                }
+                beginByte = byteIndex;
+            }
+            while (byteIndex < binarySection.sizeInBytes && charIndex < endIndex) {
+                byteIndex += numBytesForFirstByte(segment.get(byteIndex + binarySection.offset));
+                charIndex += 1;
             }
 
-            int j = i;
-            while (i < binarySection.sizeInBytes && c < endIndex) {
-                i += numBytesForFirstByte(segment.get(i + binarySection.offset));
-                c += 1;
-            }
-
-            if (i > j) {
-                byte[] bytes = new byte[i - j];
-                segment.get(binarySection.offset + j, bytes, 0, i - j);
+            if (byteIndex > beginByte) {
+                byte[] bytes = new byte[byteIndex - beginByte];
+                segment.get(binarySection.offset + beginByte, bytes, 0, byteIndex - beginByte);
                 return fromBytes(bytes);
             } else {
                 return EMPTY_UTF8;
@@ -611,69 +614,83 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         if (str.binarySection.sizeInBytes == 0) {
             return 0;
         }
-        if (inFirstSegment()) {
-            // position in byte
-            int byteIdx = 0;
-            // position is char
-            int charIdx = 0;
-            while (byteIdx < binarySection.sizeInBytes && charIdx < fromIndex) {
-                byteIdx += numBytesForFirstByte(getByteOneSegment(byteIdx));
-                charIdx++;
-            }
-            do {
-                if (byteIdx + str.binarySection.sizeInBytes > binarySection.sizeInBytes) {
-                    return -1;
-                }
-                if (BinarySegmentUtils.equals(
-                        binarySection.segments,
-                        binarySection.offset + byteIdx,
-                        str.binarySection.segments,
-                        str.binarySection.offset,
-                        str.binarySection.sizeInBytes)) {
-                    return charIdx;
-                }
-                byteIdx += numBytesForFirstByte(getByteOneSegment(byteIdx));
-                charIdx++;
-            } while (byteIdx < binarySection.sizeInBytes);
-
+        final int size = binarySection.sizeInBytes;
+        // before the segment index below: for an empty off-heap string its segment can have no
+        // bytes, and the segment index divides by the segment size
+        if (size == 0) {
             return -1;
-        } else {
-            return indexOfMultiSegs(str, fromIndex);
         }
-    }
-
-    private int indexOfMultiSegs(BinaryStringData str, int fromIndex) {
+        final MemorySegment[] segments = binarySection.segments;
+        final int base = binarySection.offset;
+        // the heap array, when the string is in one heap segment: its bytes are read directly and
+        // a run of ASCII is skipped at once, being one character per byte
+        final byte[] bytes = inFirstSegment() ? segments[0].getHeapMemory() : null;
+        // otherwise the segment and the offset in it, which move without dividing
+        final int segSize = bytes == null ? segments[0].size() : 0;
+        int segIndex = bytes == null ? base / segSize : 0;
+        int segOffset = bytes == null ? base - segIndex * segSize : 0;
         // position in byte
         int byteIdx = 0;
         // position is char
         int charIdx = 0;
-        int segSize = binarySection.segments[0].size();
-        BinaryStringData.SegmentAndOffset index = firstSegmentAndOffset(segSize);
-        while (byteIdx < binarySection.sizeInBytes && charIdx < fromIndex) {
-            int charBytes = numBytesForFirstByte(index.value());
-            byteIdx += charBytes;
-            charIdx++;
-            index.skipBytes(charBytes, segSize);
+        // the byte of the next match, once fromIndex is reached
+        int found = -1;
+        while (byteIdx < size) {
+            if (charIdx >= fromIndex) {
+                // the first search, or the last match was inside a character
+                if (found < byteIdx) {
+                    found = byteIndexOf(str, byteIdx);
+                    if (found < 0) {
+                        return -1;
+                    }
+                }
+                if (found == byteIdx) {
+                    return charIdx;
+                }
+            }
+            if (bytes != null) {
+                final byte b = bytes[base + byteIdx];
+                if (b >= 0) {
+                    // the most ASCII bytes to skip: the characters left before fromIndex, or the
+                    // bytes left before the match. It is above 0: before fromIndex there are
+                    // characters left, and after it found > byteIdx, since found == byteIdx has
+                    // returned
+                    final int maxAscii =
+                            charIdx < fromIndex
+                                    ? Math.min(size - byteIdx, fromIndex - charIdx)
+                                    : found - byteIdx;
+                    final int ascii = SwarUtils.asciiPrefix(bytes, base + byteIdx, maxAscii);
+                    byteIdx += ascii;
+                    charIdx += ascii;
+                } else {
+                    byteIdx += numBytesForFirstByte(b);
+                    charIdx++;
+                }
+            } else {
+                final int charBytes = numBytesForFirstByte(segments[segIndex].get(segOffset));
+                byteIdx += charBytes;
+                charIdx++;
+                segOffset += charBytes;
+                while (segOffset >= segSize) {
+                    segOffset -= segSize;
+                    segIndex++;
+                }
+            }
         }
-        do {
-            if (byteIdx + str.binarySection.sizeInBytes > binarySection.sizeInBytes) {
-                return -1;
-            }
-            if (BinarySegmentUtils.equals(
-                    binarySection.segments,
-                    binarySection.offset + byteIdx,
-                    str.binarySection.segments,
-                    str.binarySection.offset,
-                    str.binarySection.sizeInBytes)) {
-                return charIdx;
-            }
-            int charBytes = numBytesForFirstByte(index.segment.get(index.offset));
-            byteIdx += charBytes;
-            charIdx++;
-            index.skipBytes(charBytes, segSize);
-        } while (byteIdx < binarySection.sizeInBytes);
-
         return -1;
+    }
+
+    /** The byte of the first occurrence of {@code str} from byte {@code fromByte}, or -1. */
+    private int byteIndexOf(BinaryStringData str, int fromByte) {
+        final int position =
+                BinarySegmentUtils.find(
+                        binarySection.segments,
+                        binarySection.offset + fromByte,
+                        binarySection.sizeInBytes - fromByte,
+                        str.binarySection.segments,
+                        str.binarySection.offset,
+                        str.binarySection.sizeInBytes);
+        return position < 0 ? -1 : position - binarySection.offset;
     }
 
     /**
@@ -760,6 +777,12 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
 
     boolean inFirstSegment() {
         return binarySection.sizeInBytes + binarySection.offset <= binarySection.segments[0].size();
+    }
+
+    /** The number of leading ASCII bytes among the first {@code len}, or 0 when off-heap. */
+    private int asciiPrefixOneSegment(int len) {
+        final byte[] array = binarySection.segments[0].getHeapMemory();
+        return array == null ? 0 : SwarUtils.asciiPrefix(array, binarySection.offset, len);
     }
 
     private boolean matchAt(final BinaryStringData s, int pos) {

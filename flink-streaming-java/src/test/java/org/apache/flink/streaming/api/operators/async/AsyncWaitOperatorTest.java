@@ -1459,6 +1459,45 @@ public class AsyncWaitOperatorTest {
         }
     }
 
+    /** A timeout after a fired retry must not leave the element in the in-flight retry set. */
+    @Test
+    void testTimeoutAfterRetryIsNotRetriedOnEndInput() throws Exception {
+        final FailOnceThenHangFunction function = new FailOnceThenHangFunction();
+        try (OneInputStreamOperatorTestHarness<Integer, Integer> testHarness =
+                createTestHarnessWithRetry(
+                        function,
+                        TIMEOUT,
+                        1,
+                        AsyncDataStream.OutputMode.UNORDERED,
+                        exceptionRetryStrategy)) {
+            testHarness.open();
+            testHarness.setProcessingTime(0L);
+            testHarness.processElement(new StreamRecord<>(1, 1L));
+            drainMailbox(testHarness);
+
+            // fires the retry and then the timeout
+            testHarness.setProcessingTime(TIMEOUT + 1L);
+            drainMailbox(testHarness);
+
+            testHarness.endInput();
+
+            assertThat(function.getTryCount(1)).isEqualTo(2);
+            assertThat(testHarness.getOutput()).containsExactly(new StreamRecord<>(-1, 1L));
+        }
+    }
+
+    private static class FailOnceThenHangFunction
+            extends AlwaysTimeoutWithDefaultValueAsyncFunction {
+        private static final long serialVersionUID = 3L;
+
+        @Override
+        public void asyncInvoke(Integer input, ResultFuture<Integer> resultFuture) {
+            if (tryCounts.merge(input, 1, Integer::sum) == 1) {
+                resultFuture.completeExceptionally(new Exception("Dummy error"));
+            }
+        }
+    }
+
     /**
      * Test the AsyncWaitOperator with an always-timeout async function under ordered mode and
      * processing time.

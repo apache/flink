@@ -105,7 +105,7 @@ Prerequisites for building Flink:
 * Git
 * unzip (used by the Maven wrapper)
 * Maven (we require version 3.9.16)
-* Java (version 11, 17, or 21)
+* Java (version 11, 17, 21, or 25)
 
 ### Basic Build Instructions
 
@@ -134,6 +134,12 @@ Then, choose one of the following commands based on your preferred Java version:
 
 ```
 ./mvnw clean package -DskipTests -Djdk21 -Pjava21-target
+```
+
+**For Java 25**
+
+```
+./mvnw clean package -DskipTests -Djdk25 -Pjava25-target
 ```
 
 The build process will take approximately 10 minutes to complete.

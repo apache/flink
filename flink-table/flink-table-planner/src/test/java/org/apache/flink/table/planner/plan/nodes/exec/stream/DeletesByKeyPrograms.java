@@ -120,6 +120,43 @@ public final class DeletesByKeyPrograms {
                     .runSql("INSERT INTO sink_t SELECT id, name, v + 2 FROM source_t")
                     .build();
 
+    public static final TableTestProgram DELETE_BY_KEY_DELETE_BY_KEY_WITH_METADATA =
+            TableTestProgram.of(
+                            "delete-by-key-delete-by-key-with-metadata",
+                            "No ChangelogNormalize: a delete by key keeps its own metadata")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("source_t")
+                                    .addSchema(
+                                            "id INT PRIMARY KEY NOT ENFORCED",
+                                            "name STRING",
+                                            "`offset` BIGINT METADATA")
+                                    .addOption("changelog-mode", "I,UA,D")
+                                    .addOption("source.produces-delete-by-key", "true")
+                                    .addOption("readable-metadata", "offset:BIGINT")
+                                    .producedValues(
+                                            Row.ofKind(RowKind.INSERT, 1, "Alice", 1L),
+                                            Row.ofKind(RowKind.INSERT, 2, "Bob", 2L),
+                                            // Delete by key
+                                            Row.ofKind(RowKind.DELETE, 1, null, 3L),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, 2, "Bob", 4L))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema(
+                                            "id INT PRIMARY KEY NOT ENFORCED",
+                                            "name STRING",
+                                            "`offset` BIGINT")
+                                    .addOption("changelog-mode", "I,UA,D")
+                                    .addOption("sink.supports-delete-by-key", "true")
+                                    .consumedValues(
+                                            "+I[1, Alice, 1]",
+                                            "+I[2, Bob, 2]",
+                                            "-D[1, null, 3]",
+                                            "+U[2, Bob, 4]")
+                                    .build())
+                    .runSql("INSERT INTO sink_t SELECT id, name, `offset` FROM source_t")
+                    .build();
+
     public static final TableTestProgram DELETE_BY_KEY_FULL_DELETE =
             TableTestProgram.of(
                             "delete-by-key-full-delete",

@@ -59,6 +59,7 @@ import static org.apache.flink.runtime.checkpoint.InflightDataRescalingDescripto
 import static org.apache.flink.runtime.checkpoint.InflightDataRescalingDescriptorUtil.rescalingDescriptor;
 import static org.apache.flink.runtime.checkpoint.InflightDataRescalingDescriptorUtil.set;
 import static org.apache.flink.runtime.checkpoint.InflightDataRescalingDescriptorUtil.to;
+import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.buildBuffer;
 import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.createBufferBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -208,6 +209,37 @@ class DemultiplexingRecordDeserializerTest {
 
             assertThat(memorySegment.isFreed()).isTrue();
         }
+    }
+
+    /** Tests that a record spanning two buffers of a virtual channel counts as partial data. */
+    @Test
+    void testHasPartialDataWhileRecordSpansBuffers() throws IOException {
+        DemultiplexingRecordDeserializer<Long> deserializer =
+                DemultiplexingRecordDeserializer.create(
+                        new InputChannelInfo(0, 0),
+                        rescalingDescriptor(to(0, 1), array(mappings(to(0, 1))), emptySet()),
+                        unused ->
+                                new SpillingAdaptiveSpanningRecordDeserializer<>(
+                                        ioManager.getSpillingDirectoriesPaths()),
+                        unused -> RecordFilter.acceptAll());
+        byte[] bytes;
+        try (BufferBuilder bufferBuilder = createBufferBuilder(allocateUnpooledSegment(128))) {
+            Buffer buffer = writeLongs(bufferBuilder, 1L, 2L);
+            bytes = new byte[buffer.readableBytes()];
+            buffer.getNioBufferReadable().get(bytes);
+            buffer.recycleBuffer();
+        }
+        // the second record is 13 bytes long: split it after its first 8 bytes
+        int split = bytes.length - 5;
+
+        deserializer.select(new SubtaskConnectionDescriptor(0, 0));
+        deserializer.setNextBuffer(buildBuffer(bytes, 0, split));
+        assertThat(readLongs(deserializer)).containsExactly(1L);
+        assertThat(deserializer.hasPartialData()).isTrue();
+
+        deserializer.setNextBuffer(buildBuffer(bytes, split, bytes.length));
+        assertThat(readLongs(deserializer)).containsExactly(2L);
+        assertThat(deserializer.hasPartialData()).isFalse();
     }
 
     private Buffer writeLongs(BufferBuilder bufferBuilder, long... elements) throws IOException {

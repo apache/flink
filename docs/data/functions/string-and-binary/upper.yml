@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: UPPER
+summary: Returns a string with every letter in upper case.
+
+syntax:
+  sql: UPPER(str)
+  java: $("str").upperCase()
+  python: col("str").upper_case
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to convert.
+
+returns:
+  description: "`str` with every letter in upper case, also letters outside ASCII such as `é`."
+  nulls: Returns NULL if `str` is NULL.
+  type: The type of `str`, such as `VARCHAR(10)`, although the result can be longer. NOT NULL if `str` is NOT NULL.
+
+notes:
+  - Some letters become two in upper case, so the result can be longer than `str`. `ß` becomes `SS`.
+  - With a literal argument, a longer result is cut to the length of the literal. Cast the literal to `STRING` to get the whole result.
+
+see_also:
+  - {name: LOWER, ref: string-and-binary/lower}
+  - {name: INITCAP, ref: string-and-binary/initcap}
+
+examples:
+  - title: Convert to upper case
+    description: Letters outside ASCII convert too. A NULL string returns NULL.
+    sql: |
+      SELECT str, UPPER(str) AS `UPPER(str)`
+      FROM (VALUES ('Hello World'), ('Élan vital'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str         | UPPER(str)  |
+      |-------------|-------------|
+      | Hello World | HELLO WORLD |
+      | Élan vital  | ÉLAN VITAL  |
+      | NULL        | NULL        |
+
+  - title: A letter that becomes two
+    description: "`ß` becomes `SS`, so the result has one character more."
+    sql: |
+      SELECT str, UPPER(str) AS `UPPER(str)`, CHAR_LENGTH(UPPER(str)) AS `CHAR_LENGTH(UPPER(str))`
+      FROM (VALUES ('straße'), ('street')) AS t(str);
+    result: |
+      | str    | UPPER(str) | CHAR_LENGTH(UPPER(str)) |
+      |--------|------------|-------------------------|
+      | straße | STRASSE    | 7                       |
+      | street | STREET     | 6                       |
+
+  - title: A literal argument
+    description: The upper case of the literal `'straße'` is cut to the 6 characters of the literal. Cast to `STRING`, it keeps all 7.
+    sql: |
+      SELECT str,
+        UPPER(str) AS `UPPER(str)`,
+        UPPER('straße') AS `UPPER('straße')`,
+        UPPER(CAST('straße' AS STRING)) AS `UPPER(CAST('straße' AS STRING))`
+      FROM (VALUES ('straße'), ('Straße')) AS t(str);
+    result: |
+      | str    | UPPER(str) | UPPER('straße') | UPPER(CAST('straße' AS STRING)) |
+      |--------|------------|-----------------|---------------------------------|
+      | straße | STRASSE    | STRASS          | STRASSE                         |
+      | Straße | STRASSE    | STRASS          | STRASSE                         |

@@ -1,0 +1,96 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: SPLIT_INDEX
+summary: Returns one part of a string split at a delimiter, chosen by its index from 0.
+
+syntax:
+  sql: SPLIT_INDEX(str, delim, n)
+  java: $("str").splitIndex(delim, n)
+  python: col("str").split_index(delim, n)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to split.
+  - name: delim
+    type: A character string
+    required: true
+    description: The delimiter. It is matched as written, not as a pattern.
+  - name: "n"
+    type: TINYINT, SMALLINT, INT
+    required: true
+    description: The index of the part to return, 0 for the first part. The elements of the array that SPLIT returns start at 1 instead.
+
+returns:
+  description: Part `n` of `str` split at each `delim`. A `delim` at the start or the end of `str`, or two in a row, give an empty part. Without `delim` in `str`, `str` is part 0.
+  nulls: Returns NULL if any argument is NULL, if `n` is negative or past the last part, or if `str` is empty.
+  type: "`STRING`, nullable."
+
+notes:
+  - An empty `delim` splits `str` at whitespace, such as spaces, tabs and line breaks. Each whitespace character ends a part, so two spaces in a row give an empty part.
+  - A `BIGINT` `n` fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: SPLIT, ref: string-and-binary/split}
+  - {name: STR_TO_MAP, ref: string-and-binary/str-to-map}
+  - {name: SUBSTRING, ref: string-and-binary/substring}
+
+examples:
+  - title: Pick a part
+    description: Parts count from 0. Two delimiters in a row give an empty part, and an index past the last part returns NULL. An empty string and a NULL string return NULL.
+    sql: |
+      SELECT s,
+        SPLIT_INDEX(s, ',', 0) AS `SPLIT_INDEX(s, ',', 0)`,
+        SPLIT_INDEX(s, ',', 1) AS `SPLIT_INDEX(s, ',', 1)`,
+        SPLIT_INDEX(s, ',', 3) AS `SPLIT_INDEX(s, ',', 3)`
+      FROM (VALUES ('a,b,c'), ('a,,c'), ('abc'), (''), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s     | SPLIT_INDEX(s, ',', 0) | SPLIT_INDEX(s, ',', 1) | SPLIT_INDEX(s, ',', 3) |
+      |-------|------------------------|------------------------|------------------------|
+      | a,b,c | a                      | b                      | NULL                   |
+      | a,,c  | a                      |                        | NULL                   |
+      | abc   | abc                    | NULL                   | NULL                   |
+      |       | NULL                   | NULL                   | NULL                   |
+      | NULL  | NULL                   | NULL                   | NULL                   |
+
+  - title: The delimiter is literal text
+    description: A `.` splits only at dots, and a delimiter can have more than one character.
+    sql: |
+      SELECT s,
+        SPLIT_INDEX(s, '.', 1) AS `SPLIT_INDEX(s, '.', 1)`,
+        SPLIT_INDEX(s, '::', 1) AS `SPLIT_INDEX(s, '::', 1)`
+      FROM (VALUES ('www.apache.org'), ('a::b::c')) AS t(s);
+    result: |
+      | s              | SPLIT_INDEX(s, '.', 1) | SPLIT_INDEX(s, '::', 1) |
+      |----------------|------------------------|-------------------------|
+      | www.apache.org | apache                 | NULL                    |
+      | a::b::c        | NULL                   | b                       |
+
+  - title: An empty delimiter
+    description: An empty delimiter splits at each whitespace character, so the two spaces in the second row enclose an empty part.
+    sql: |
+      SELECT s,
+        SPLIT_INDEX(s, '', 1) AS `SPLIT_INDEX(s, '', 1)`,
+        SPLIT_INDEX(s, '', 2) AS `SPLIT_INDEX(s, '', 2)`
+      FROM (VALUES ('hello big world'), ('a  b')) AS t(s);
+    result: |
+      | s               | SPLIT_INDEX(s, '', 1) | SPLIT_INDEX(s, '', 2) |
+      |-----------------|-----------------------|-----------------------|
+      | hello big world | big                   | world                 |
+      | a  b            |                       | b                     |

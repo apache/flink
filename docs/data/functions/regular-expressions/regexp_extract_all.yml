@@ -54,8 +54,8 @@ notes:
   - A `regex` that doesn't compile returns NULL, even a literal one.
 
 see_also:
-  - {name: REGEXP_EXTRACT, ref: regular-expressions/regexp-extract}
   - {name: REGEXP_COUNT, ref: regular-expressions/regexp-count}
+  - {name: REGEXP_EXTRACT, ref: regular-expressions/regexp-extract}
   - {name: SPLIT, ref: string-and-binary}
 
 examples:
@@ -111,7 +111,7 @@ examples:
       | b xb | [NULL, x]                        |
 
   - title: NULL arguments
-    description: A NULL argument returns NULL.
+    description: "`REGEXP_EXTRACT_ALL` returns NULL if any argument is NULL."
     sql: |
       SELECT str, regex, n,
         REGEXP_EXTRACT_ALL(str, regex, n) AS `REGEXP_EXTRACT_ALL(str, regex, n)`

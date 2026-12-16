@@ -23,6 +23,7 @@ import org.apache.flink.table.planner.plan.logical.MatchRecognize;
 import org.apache.flink.table.planner.plan.nodes.FlinkConvention;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalMatch;
 import org.apache.flink.table.planner.plan.trait.FlinkRelDistribution;
+import org.apache.flink.table.planner.plan.utils.MatchUtil;
 import org.apache.flink.table.planner.plan.utils.MatchUtil.AggregationPatternVariableFinder;
 import org.apache.flink.table.planner.plan.utils.RexDefaultVisitor;
 import org.apache.flink.table.planner.utils.ShortcutUtils;
@@ -36,13 +37,17 @@ import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.convert.ConverterRule;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexCall;
+import org.apache.calcite.rex.RexLiteral;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexNodeAndFieldIndex;
 import org.apache.calcite.sql.SqlAggFunction;
+import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.util.ImmutableBitSet;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -64,6 +69,7 @@ public abstract class CommonPhysicalMatchRule extends ConverterRule {
         validateAggregations(logicalMatch.getPatternDefinitions().values());
         // This check might be obsolete once CALCITE-2747 is resolved
         validateAmbiguousColumns(logicalMatch);
+        validateOptionalAfterGreedy(logicalMatch.getPattern());
         return true;
     }
 
@@ -133,6 +139,39 @@ public abstract class CommonPhysicalMatchRule extends ConverterRule {
                     logicalMatch.getMeasures().keySet(),
                     logicalMatch.getInput().getRowType(),
                     logicalMatch.getRowType());
+        }
+    }
+
+    // CEP rejects an optional pattern after a greedy one
+    private static void validateOptionalAfterGreedy(RexNode pattern) {
+        final List<RexNode> variables = new ArrayList<>();
+        flattenConcat(pattern, variables);
+        // the name of the previous variable if it is greedy, otherwise null
+        String previousGreedy = null;
+        for (RexNode variable : variables) {
+            if (!variable.isA(SqlKind.PATTERN_QUANTIFIER)
+                    || !(((RexCall) variable).getOperands().get(0) instanceof RexLiteral)) {
+                previousGreedy = null;
+                continue;
+            }
+            final List<RexNode> operands = ((RexCall) variable).getOperands();
+            final String name = ((RexLiteral) operands.get(0)).getValueAs(String.class);
+            final long start = ((RexLiteral) operands.get(1)).getValueAs(Long.class);
+            final long end = ((RexLiteral) operands.get(2)).getValueAs(Long.class);
+            final boolean greedy = !((RexLiteral) operands.get(3)).getValueAs(Boolean.class);
+            if (previousGreedy != null && MatchUtil.isOptionalQuantifier(start, end)) {
+                throw new ValidationException(
+                        MatchUtil.optionalAfterGreedyMessage(name, previousGreedy));
+            }
+            previousGreedy = MatchUtil.isGreedyQuantifier(start, end, greedy) ? name : null;
+        }
+    }
+
+    private static void flattenConcat(RexNode node, List<RexNode> variables) {
+        if (node.isA(SqlKind.PATTERN_CONCAT)) {
+            ((RexCall) node).getOperands().forEach(o -> flattenConcat(o, variables));
+        } else {
+            variables.add(node);
         }
     }
 

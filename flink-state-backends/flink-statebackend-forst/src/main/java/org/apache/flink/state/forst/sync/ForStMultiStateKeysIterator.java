@@ -128,7 +128,10 @@ public class ForStMultiStateKeysIterator<K> implements AutoCloseable, Iterator<K
             if (iteratorKey != null) {
                 boolean update = smallestIteratorKey == null;
                 if (!update) {
-                    int cmp = Arrays.compare(iteratorKey, smallestIteratorKey);
+                    // ForSt iterates keys in unsigned lexicographic byte order, so the heads of
+                    // the iterators must be compared the same way. Arrays.compare would treat
+                    // bytes >= 0x80 as negative and merge the entries out of order.
+                    int cmp = Arrays.compareUnsigned(iteratorKey, smallestIteratorKey);
                     if (cmp < 0) {
                         update = true;
                     } else if (cmp == 0) {

@@ -19,6 +19,7 @@
 package org.apache.flink.table.planner.plan.rules.logical;
 
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.planner.hint.FlinkHints;
 
 import org.apache.calcite.plan.RelOptRuleCall;
 import org.apache.calcite.plan.RelOptUtil;
@@ -60,6 +61,9 @@ import java.util.Map;
  * <p>An input is not flattened if the input is a null generating input in an outer join, i.e.,
  * either input in a full outer join, semi join, anti join, the right side of a left outer join, or
  * the left side of a right outer join.
+ *
+ * <p>A join with query hints is not flattened either, because a {@link MultiJoin} carries no hints.
+ * It keeps its two inputs and becomes a single input of the {@link MultiJoin} above it.
  *
  * <p>Join conditions are pulled up from the inputs into the topmost {@link MultiJoin}.
  *
@@ -114,7 +118,8 @@ public class JoinToMultiJoinForReorderRule extends RelRule<JoinToMultiJoinForReo
     @Override
     public boolean matches(RelOptRuleCall call) {
         final Join origJoin = call.rel(0);
-        return origJoin.getJoinType().projectsRight();
+        return origJoin.getJoinType().projectsRight()
+                && FlinkHints.getAllQueryHints(origJoin.getHints()).isEmpty();
     }
 
     @Override

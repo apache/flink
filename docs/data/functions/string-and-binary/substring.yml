@@ -1,0 +1,104 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: SUBSTRING
+summary: Returns the part of a string that starts at a position, with a given number of characters or up to the end.
+
+syntax:
+  sql: |
+    SUBSTRING(str FROM pos [FOR len])
+    SUBSTRING(str, pos [, len])
+  java: |
+    $("str").substring(pos)
+    $("str").substring(pos, len)
+  python: |
+    col("str").substring(pos)
+    col("str").substring(pos, len)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to take the part from.
+  - name: pos
+    type: TINYINT, SMALLINT, INT
+    required: true
+    description: The position of the first character to return, 1 for the first character of `str`. A negative value counts from the end, so `-1` is the last character. `0` acts as `1`.
+  - name: len
+    type: TINYINT, SMALLINT, INT
+    required: false
+    description: The number of characters to return.
+
+returns:
+  description: The `len` characters of `str` from position `pos`, or fewer if `str` ends first. Without `len`, the characters from `pos` to the end of `str`. An empty string if `pos` is past the end of `str` or before its start.
+  nulls: Returns NULL if any argument is NULL, or if `len` is negative.
+  type: "`VARCHAR(n)` for a `CHAR(n)` or `VARCHAR(n)` `str`, `STRING` for a `STRING`, nullable."
+
+notes:
+  - Characters are Unicode code points, so an emoji counts as one.
+  - A `BIGINT` `pos` or `len` fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: SUBSTR, ref: string-and-binary/substr}
+  - {name: LEFT, ref: string-and-binary/left}
+  - {name: RIGHT, ref: string-and-binary/right}
+  - {name: OVERLAY, ref: string-and-binary/overlay}
+  - {name: REGEXP_SUBSTR, ref: regular-expressions/regexp-substr}
+
+examples:
+  - title: Both syntaxes
+    description: The `FROM` ... `FOR` syntax and the comma syntax return the same. An emoji such as `😀` counts as one character, and a NULL string returns NULL.
+    sql: |
+      SELECT s,
+        SUBSTRING(s FROM 2) AS `SUBSTRING(s FROM 2)`,
+        SUBSTRING(s FROM 2 FOR 3) AS `SUBSTRING(s FROM 2 FOR 3)`,
+        SUBSTRING(s, 2, 3) AS `SUBSTRING(s, 2, 3)`
+      FROM (VALUES ('abcdef'), ('a😀bcd'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s      | SUBSTRING(s FROM 2) | SUBSTRING(s FROM 2 FOR 3) | SUBSTRING(s, 2, 3) |
+      |--------|---------------------|---------------------------|--------------------|
+      | abcdef | bcdef               | bcd                       | bcd                |
+      | a😀bcd | 😀bcd               | 😀bc                      | 😀bc               |
+      | NULL   | NULL                | NULL                      | NULL               |
+
+  - title: Start positions
+    description: "`0` acts as `1`, and a negative position counts from the end. A position past the end or before the start returns an empty string."
+    sql: |
+      SELECT s, pos, SUBSTRING(s, pos, 2) AS `SUBSTRING(s, pos, 2)`
+      FROM (VALUES ('abcde', 1), ('abcde', 0), ('abcde', 4), ('abcde', 6), ('abcde', -2), ('abcde', -6)) AS t(s, pos);
+    result: |
+      | s     | pos | SUBSTRING(s, pos, 2) |
+      |-------|-----|----------------------|
+      | abcde | 1   | ab                   |
+      | abcde | 0   | ab                   |
+      | abcde | 4   | de                   |
+      | abcde | 6   |                      |
+      | abcde | -2  | de                   |
+      | abcde | -6  |                      |
+
+  - title: Lengths
+    description: A length past the end stops at the end, and a negative length returns NULL.
+    sql: |
+      SELECT s, len, SUBSTRING(s, 2, len) AS `SUBSTRING(s, 2, len)`
+      FROM (VALUES ('abcde', 2), ('abcde', 10), ('abcde', 0), ('abcde', -1)) AS t(s, len);
+    result: |
+      | s     | len | SUBSTRING(s, 2, len) |
+      |-------|-----|----------------------|
+      | abcde | 2   | bc                   |
+      | abcde | 10  | bcde                 |
+      | abcde | 0   |                      |
+      | abcde | -1  | NULL                 |

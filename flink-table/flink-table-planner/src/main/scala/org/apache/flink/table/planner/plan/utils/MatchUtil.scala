@@ -124,4 +124,16 @@ object MatchUtil {
       case _ => false
     }
   }
+
+  def optionalAfterGreedyMessage(optional: String, greedy: String): String =
+    s"The pattern variable '$optional' with the quantifier ?, ??, * or *? directly after " +
+      s"the greedy pattern variable '$greedy' is not supported yet."
+
+  // ? and *, which CEP builds with optional()
+  def isOptionalQuantifier(start: Long, end: Long): Boolean =
+    start == 0 && (end == 1 || end == -1)
+
+  // the quantifiers CEP builds with greedy()
+  def isGreedyQuantifier(start: Long, end: Long, greedy: Boolean): Boolean =
+    greedy && start != end && !(start == 0 && end == 1)
 }

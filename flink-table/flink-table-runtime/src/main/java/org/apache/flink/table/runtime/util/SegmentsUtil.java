@@ -21,6 +21,7 @@ package org.apache.flink.table.runtime.util;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.core.memory.DataOutputView;
 import org.apache.flink.core.memory.MemorySegment;
+import org.apache.flink.table.data.binary.BinarySegmentUtils;
 
 import java.io.IOException;
 import java.nio.ByteOrder;
@@ -991,40 +992,7 @@ public class SegmentsUtil {
             MemorySegment[] segments2,
             int offset2,
             int numBytes2) {
-        if (numBytes2 == 0) { // quick way 1.
-            return offset1;
-        }
-        if (inFirstSegment(segments1, offset1, numBytes1)
-                && inFirstSegment(segments2, offset2, numBytes2)) {
-            byte first = segments2[0].get(offset2);
-            int end = numBytes1 - numBytes2 + offset1;
-            for (int i = offset1; i <= end; i++) {
-                // quick way 2: equal first byte.
-                if (segments1[0].get(i) == first
-                        && segments1[0].equalTo(segments2[0], i, offset2, numBytes2)) {
-                    return i;
-                }
-            }
-            return -1;
-        } else {
-            return findInMultiSegments(
-                    segments1, offset1, numBytes1, segments2, offset2, numBytes2);
-        }
-    }
-
-    private static int findInMultiSegments(
-            MemorySegment[] segments1,
-            int offset1,
-            int numBytes1,
-            MemorySegment[] segments2,
-            int offset2,
-            int numBytes2) {
-        int end = numBytes1 - numBytes2 + offset1;
-        for (int i = offset1; i <= end; i++) {
-            if (equalsMultiSegments(segments1, i, segments2, offset2, numBytes2)) {
-                return i;
-            }
-        }
-        return -1;
+        return BinarySegmentUtils.find(
+                segments1, offset1, numBytes1, segments2, offset2, numBytes2);
     }
 }

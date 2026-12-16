@@ -31,9 +31,9 @@ notes:
   - "In streaming mode, `ROW_NUMBER` runs in three forms: a [Top-N]({{< ref \"docs/sql/reference/queries/topn\" >}}) query that filters the number with an upper bound, such as `rn <= 3`, a [deduplication]({{< ref \"docs/sql/reference/queries/deduplication\" >}}) query that keeps `rn = 1` ordered by a time attribute, and a plain column ordered by one ascending column. A filter without an upper bound, such as `rn > 1`, fails at planning time."
 
 see_also:
-  - {name: RANK, ref: window/rank}
   - {name: DENSE_RANK, ref: window/dense-rank}
   - {name: NTILE, ref: window/ntile}
+  - {name: RANK, ref: window/rank}
 
 examples:
   - title: Number the rows

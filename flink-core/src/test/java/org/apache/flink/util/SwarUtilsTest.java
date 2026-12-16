@@ -33,25 +33,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Tests for {@link SwarUtils}. */
 class SwarUtilsTest {
 
-    // Longer than two words, with a tail, so every byte is checked by the word and the tail loop.
-    private static final int LENGTH = 19;
+    // Longer than four words, one word and a tail, so every byte is checked by each loop.
+    private static final int LENGTH = 43;
 
     @Test
     void testIsAsciiOnAsciiRange() {
         final byte[] bytes = filled((byte) 'x');
         assertThat(SwarUtils.isAscii(bytes, 0, LENGTH)).isTrue();
         assertThat(SwarUtils.isAscii(bytes, 0, 0)).isTrue();
+        assertThat(SwarUtils.asciiPrefix(bytes, 0, LENGTH)).isEqualTo(LENGTH);
     }
 
     @ParameterizedTest
     @MethodSource("indices")
-    void testIsAscii(int index) {
+    void testAsciiPrefix(int index) {
         final byte[] bytes = filled((byte) 'x');
         bytes[index] = (byte) 0x80;
-        assertThat(SwarUtils.isAscii(bytes, 0, LENGTH)).isFalse();
-        // an unaligned start still finds the byte, unless it's before the start
-        assertThat(SwarUtils.isAscii(bytes, 1, LENGTH - 1)).isEqualTo(index == 0);
-        assertThat(SwarUtils.isAscii(bytes, index + 1, LENGTH - index - 1)).isTrue();
+        assertThat(SwarUtils.asciiPrefix(bytes, 0, LENGTH)).isEqualTo(index);
+        // an unaligned start counts from the start, up to the byte unless it's before the start
+        assertThat(SwarUtils.asciiPrefix(bytes, 1, LENGTH - 1))
+                .isEqualTo(index == 0 ? LENGTH - 1 : index - 1);
+        assertThat(SwarUtils.asciiPrefix(bytes, index + 1, LENGTH - index - 1))
+                .isEqualTo(LENGTH - index - 1);
     }
 
     // bytes next to the ones searched for, and bytes of 0x80 and above
@@ -91,8 +94,29 @@ class SwarUtilsTest {
                 .isFalse();
     }
 
+    // the other bytes differ from b in the lowest bit, as the byte after a match, which the word
+    // check can flag too
+    @ParameterizedTest
+    @MethodSource("searchedBytesAtEveryIndex")
+    void testIndexOf(byte b, int index) {
+        final byte[] bytes = filled((byte) (b ^ 1));
+        bytes[index] = b;
+        bytes[LENGTH - 1] = b;
+        assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, b)).isEqualTo(index);
+        assertThat(SwarUtils.indexOf(bytes, index + 1, LENGTH, b))
+                .isEqualTo(index == LENGTH - 1 ? -1 : LENGTH - 1);
+        assertThat(SwarUtils.indexOf(bytes, 0, index, b)).isEqualTo(-1);
+        assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, (byte) (b ^ 2))).isEqualTo(-1);
+    }
+
     static IntStream indices() {
         return IntStream.range(0, LENGTH);
+    }
+
+    // bytes of 0x80 and above are negative as Java bytes
+    static Stream<Arguments> searchedBytesAtEveryIndex() {
+        return atEveryIndex(
+                (byte) 0x00, (byte) 'x', (byte) 0x7F, (byte) 0x80, (byte) 0xA4, (byte) 0xFF);
     }
 
     static Stream<Arguments> escapesAtEveryIndex() {

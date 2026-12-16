@@ -27,6 +27,9 @@ import org.apache.flink.types.Row;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.apache.flink.table.api.config.TableConfigOptions.LOCAL_TIME_ZONE;
 
@@ -445,6 +448,142 @@ public class OverAggregateTestPrograms {
                                     + " AND CURRENT ROW)"
                                     + " FROM timestamp_ltz_range_source")
                     .build();
+
+    /**
+     * Includes NOT NULL keys, because the last order key in the buffer starts as NULL for them too.
+     */
+    public static final TableTestProgram OVER_AGGREGATE_RANK_ORDER_KEY_TYPES =
+            getRankTestProgram(
+                    "over-aggregate-batch-rank-order-key-types",
+                    "RANK, DENSE_RANK and PERCENT_RANK with order keys of various types",
+                    "CAST(TO_TIMESTAMP_LTZ(b, 3) AS TIMESTAMP_LTZ(3))",
+                    "CAST(CAST(b AS STRING) AS BYTES)",
+                    "b * INTERVAL '1' SECOND",
+                    "b * INTERVAL '1' MONTH",
+                    "ARRAY[b]",
+                    "CAST(ROW(b, b) AS ROW<x INT, y INT>)",
+                    "COALESCE(b, 0)",
+                    "COALESCE(CAST(b AS STRING), '')",
+                    "CAST(COALESCE(b, 0) AS DECIMAL(20, 0))",
+                    "CAST(TO_TIMESTAMP_LTZ(COALESCE(b, 0), 3) AS TIMESTAMP_LTZ(9))");
+
+    /**
+     * One partition, so the NULL key can only replace a non-NULL one in the buffer when a row is
+     * accumulated, not when the next partition starts.
+     */
+    public static final TableTestProgram OVER_AGGREGATE_RANK_NULLABLE_ARRAY_AND_ROW =
+            TableTestProgram.of(
+                            "over-aggregate-batch-rank-nullable-array-and-row",
+                            "RANK, DENSE_RANK and PERCENT_RANK with nullable ARRAY and ROW"
+                                    + " ORDER BY ... NULLS LAST")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("rank_nullable_source")
+                                    .addSchema("a INT", "b INT")
+                                    .producedValues(Row.of(1, 1000), Row.of(1, null))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("rank_nullable_sink")
+                                    .addSchema(
+                                            "b INT",
+                                            "r0 BIGINT",
+                                            "d0 BIGINT",
+                                            "p0 DOUBLE",
+                                            "r1 BIGINT",
+                                            "d1 BIGINT",
+                                            "p1 DOUBLE")
+                                    .consumedValues(
+                                            Row.of(1000, 1L, 1L, 0.0, 1L, 1L, 0.0),
+                                            Row.of(null, 2L, 2L, 1.0, 2L, 2L, 1.0))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO rank_nullable_sink SELECT b,"
+                                    + " RANK() OVER w0, DENSE_RANK() OVER w0, PERCENT_RANK() OVER w0,"
+                                    + " RANK() OVER w1, DENSE_RANK() OVER w1, PERCENT_RANK() OVER w1"
+                                    + " FROM rank_nullable_source"
+                                    + " WINDOW w0 AS (PARTITION BY a ORDER BY"
+                                    + " CASE WHEN b IS NULL THEN CAST(NULL AS ARRAY<INT>)"
+                                    + " ELSE ARRAY[b] END NULLS LAST),"
+                                    + " w1 AS (PARTITION BY a ORDER BY"
+                                    + " CASE WHEN b IS NULL THEN CAST(NULL AS ROW<x INT, y INT>)"
+                                    + " ELSE CAST(ROW(b, b) AS ROW<x INT, y INT>) END NULLS LAST)")
+                    .build();
+
+    /** One row per partition, because rows of a partition may or may not tie on PROCTIME(). */
+    public static final TableTestProgram OVER_AGGREGATE_RANK_PROCTIME =
+            TableTestProgram.of(
+                            "over-aggregate-batch-rank-proctime",
+                            "RANK, DENSE_RANK and PERCENT_RANK with PROCTIME() ORDER BY")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("rank_proctime_source")
+                                    .addSchema("a INT")
+                                    .producedValues(Row.of(1), Row.of(2))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("rank_proctime_sink")
+                                    .addSchema("a INT", "r BIGINT", "d BIGINT", "p DOUBLE")
+                                    .consumedValues(Row.of(1, 1L, 1L, 0.0), Row.of(2, 1L, 1L, 0.0))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO rank_proctime_sink SELECT a,"
+                                    + " RANK() OVER w, DENSE_RANK() OVER w, PERCENT_RANK() OVER w"
+                                    + " FROM rank_proctime_source"
+                                    + " WINDOW w AS (PARTITION BY a ORDER BY PROCTIME())")
+                    .build();
+
+    /** Every order key has to order the rows of a partition like b, with NULL first. */
+    private static TableTestProgram getRankTestProgram(
+            final String id, final String description, final String... orderKeys) {
+        final List<String> sinkSchema = new ArrayList<>(List.of("a INT", "b INT"));
+        final StringBuilder select = new StringBuilder("a, b");
+        for (int i = 0; i < orderKeys.length; i++) {
+            sinkSchema.addAll(
+                    List.of("r" + i + " BIGINT", "d" + i + " BIGINT", "p" + i + " DOUBLE"));
+            for (String function : List.of("RANK", "DENSE_RANK", "PERCENT_RANK")) {
+                select.append(
+                        String.format(
+                                ", %s() OVER (PARTITION BY a ORDER BY %s)",
+                                function, orderKeys[i]));
+            }
+        }
+
+        return TableTestProgram.of(id, description)
+                .setupTableSource(
+                        SourceTestStep.newBuilder("rank_source")
+                                .addSchema("a INT", "b INT")
+                                .producedValues(
+                                        Row.of(1, 1000),
+                                        Row.of(1, 1000),
+                                        Row.of(1, 2000),
+                                        Row.of(2, null),
+                                        Row.of(2, 3000))
+                                .build())
+                .setupTableSink(
+                        SinkTestStep.newBuilder("rank_sink")
+                                .addSchema(sinkSchema.toArray(new String[0]))
+                                .consumedValues(
+                                        rankRow(orderKeys.length, 1, 1000, 1L, 1L, 0.0),
+                                        rankRow(orderKeys.length, 1, 1000, 1L, 1L, 0.0),
+                                        rankRow(orderKeys.length, 1, 2000, 3L, 2L, 1.0),
+                                        rankRow(orderKeys.length, 2, null, 1L, 1L, 0.0),
+                                        rankRow(orderKeys.length, 2, 3000, 2L, 2L, 1.0))
+                                .build())
+                .runSql("INSERT INTO rank_sink SELECT " + select + " FROM rank_source")
+                .build();
+    }
+
+    private static Row rankRow(
+            final int orderKeyCount,
+            final Integer a,
+            final Integer b,
+            final long rank,
+            final long denseRank,
+            final double percentRank) {
+        final List<Object> fields = new ArrayList<>(Arrays.asList(a, b));
+        for (int i = 0; i < orderKeyCount; i++) {
+            fields.addAll(List.of(rank, denseRank, percentRank));
+        }
+        return Row.of(fields.toArray());
+    }
 
     private static SourceTestStep getSourceTestStep(Row[] data, Row[] afterData) {
         return SourceTestStep.newBuilder("MyTable")

@@ -313,6 +313,19 @@ DataStream<KeyedState> firstKeys = savepoint.readKeyedState(
     new UpToKeyFilter(100));
 ```
 
+#### 托管内存 Managed memory
+
+当状态后端使用托管内存（例如 RocksDB）时，读取和写入 keyed state 会与同一作业中的其他算子共享 task slot 的托管内存。一个 slot 中的所有 RocksDB 实例共用同一块托管内存，读取和写入如何获得其中的一部分，取决于作业自身的状态保存在哪里：
+
+- 在流作业中，如果作业自身的状态后端是同一类型（例如 RocksDB），读取会与作业的 keyed state 共用这块内存。这块内存的大小由 [`taskmanager.memory.managed.consumer-weights`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-managed-consumer-weights) 中 `STATE_BACKEND` 的权重决定。
+- 否则（例如在批作业中），读取和写入会以固定的权重 `128mb` 获得属于自己的一部分，与批作业中排序或哈希算子的默认权重相同。与其他使用托管内存的算子的权重一样，它只是一个提示：它决定读取或写入相对于其他算子可以获得 slot 中多大比例的托管内存，而不是实际使用的内存大小。
+
+读取和写入在创建时做出这一决定，因此请在创建它们之前设置作业的执行模式和状态后端，否则它们可能会因为没有分配到托管内存而报错失败。在 `AUTOMATIC` 执行模式下，它们会获得属于自己的一部分。
+
+读取和写入 operator state 或 broadcast state 不需要托管内存，使用不需要托管内存的状态后端（例如 `hashmap`）时也不需要。如果 slot 中没有其他算子使用托管内存，则读取或写入会获得全部托管内存。
+
+**注意：** 即使 RocksDB 被配置为不使用托管内存（`state.backend.rocksdb.memory.managed: false` 或 `state.backend.rocksdb.memory.fixed-per-slot`），它仍会报告自己使用托管内存。这种情况下，slot 中会为读取或写入规划一部分托管内存，但这部分内存始终不会被使用。
+
 ### 窗口状态 Window State
 
 State Processor API 支持读取[窗口算子]({{< ref "docs/dev/datastream/operators/windows" >}})的状态，当读取窗口状态时，需要指定算子 id，窗口分配器和聚合类型。
@@ -771,3 +784,167 @@ then it can be overridden with the two mentioned config parameters on a per-colu
 
 SHORTCUT: When a complex java class is defined in a column with STRING SQL type then the class instance
 `toString` method result will be the column value. This can be useful when a quick explanatory query is required.
+
+## State Catalog
+
+The `state` catalog is a read-only catalog that finds savepoints and checkpoints in one or more directories and exposes their state as tables.
+Table schemas are inferred from the snapshot, so you don't need `CREATE TABLE` statements or the job's POJO or Avro classes on the classpath.
+
+The catalog is part of `flink-state-processor-api`. For the SQL Client, copy the jar from `${FLINK_HOME}/opt/` to `${FLINK_HOME}/lib/`.
+
+```sql
+SET 'execution.runtime-mode' = 'batch';
+LOAD MODULE state;  -- needed for the metadata view
+
+CREATE CATALOG state WITH (
+  'type' = 'state',
+  'directory.my-app' = 's3://my-bucket/flink/my-app',
+  'directory.staging' = '/savepoints/staging'
+);
+```
+
+### Catalog Options
+
+| Option                  | Required | Default | Type    | Description |
+|-------------------------|----------|---------|---------|-------------|
+| type                    | required | (none)  | String  | Must be `'state'`. |
+| directory.&lt;label&gt; | required | (none)  | String  | A directory to search for savepoints and checkpoints, on any file system Flink supports. `<label>` becomes the first part of the database names. Set at least one. A directory can't be configured twice or be inside another configured directory. |
+| listing-parallelism     | optional | 10      | Integer | Maximum number of concurrent directory listings while searching for snapshots. Increase it for remote file systems such as S3. |
+| db-name.include-ts      | optional | true    | Boolean | Whether database names include the snapshot creation time, for example `my-app/2026-07-22T10:30:45Z/savepoint-acce1c-1a2b3c4d5e6f` instead of `my-app/savepoint-acce1c-1a2b3c4d5e6f`. |
+
+The directories are searched again every time databases are listed, for example on `SHOW DATABASES`, so new snapshots show up without recreating the catalog.
+
+### Catalog Layout
+
+Each directory that contains a `_metadata` file becomes a database, and each operator state becomes a table:
+
+- `state` (catalog)
+  - `my-app/2026-07-22T10:30:45Z/checkpoints/a1b2c3d4e5f6/chk-42` (database: a checkpoint)
+    - `metadata` (view: one row per operator)
+    - `uid_counter_keyed` (all keyed state of the operator with UID `counter`)
+    - `uid_counter_events_keyed_flat` (keyed `ListState` `events`, one row per element)
+    - `uid_session-window_windowed` (window state of the operator with UID `session-window`)
+    - `uid_source_offsets_list` (operator `ListState` `offsets`)
+    - ...
+  - `my-app/2026-07-23T08:00:00Z/savepoints/savepoint-acce1c-1a2b3c4d5e6f` (database: a savepoint)
+    - ...
+  - `staging/2026-07-21T12:15:00Z/savepoint-bd31a2-6f5e4d3c2b1a` (database from the second directory)
+    - ...
+
+Database names are `<label>/<creation time>/<path relative to the directory>`. The creation time is the modification time of the `_metadata` file in UTC.
+Names contain characters such as `/`, `:` and `-`, so quote them with backticks:
+
+```sql
+USE CATALOG state;
+SHOW DATABASES;
+
+USE `my-app/2026-07-22T10:30:45Z/checkpoints/a1b2c3d4e5f6/chk-42`;
+SHOW TABLES;
+
+SELECT * FROM metadata;
+SELECT * FROM `uid_counter_keyed` WHERE state_key = 42;
+```
+
+### State Type to Table Mapping
+
+`<op>` is `uid_<operator uid>`, or `id_<operator uid hash>` for operators without a UID. `<state>` is the name in the state descriptor.
+
+| State type | Table | Columns | Primary key |
+|------------|-------|---------|-------------|
+| Keyed state | `<op>_keyed` | `state_key`, then one column per state, for example `my_val_state` (`ValueState<T>` as `T`), `my_list_state` (`ListState<T>` as `ARRAY<T>`), `my_map_state` (`MapState<K, V>` as `MAP<K, V>`) | `state_key` |
+| Keyed `ListState`, flattened | `<op>_<state>_keyed_flat` | `state_key`, `list_index`, `list_value` | `state_key`, `list_index` |
+| Keyed `MapState`, flattened | `<op>_<state>_keyed_flat` | `state_key`, `map_key`, `map_value` | `state_key`, `map_key` |
+| Window state | `<op>_windowed` | `state_key`, `state_window`, then one column per state, for example `my_val_state` (`ValueState<T>` as `T`), `my_list_state` (`ListState<T>` as `ARRAY<T>`), `my_map_state` (`MapState<K, V>` as `MAP<K, V>`) | `state_key`, `state_window` |
+| Window `ListState`, flattened | `<op>_<state>_windowed_flat` | `state_key`, `state_window`, `list_index`, `list_value` | `state_key`, `state_window`, `list_index` |
+| Window `MapState`, flattened | `<op>_<state>_windowed_flat` | `state_key`, `state_window`, `map_key`, `map_value` | `state_key`, `state_window`, `map_key` |
+| Operator `ListState` | `<op>_<state>_list` | one row per element | none |
+| Operator union `ListState` | `<op>_<state>_union` | one row per element | none |
+| `BroadcastState` | `<op>_<state>_broadcast` | `map_key`, `map_value` | `map_key` |
+| Snapshot metadata | `metadata` (view) | same as [`savepoint_metadata`](#metadata) | none |
+
+### Examples
+
+**Keyed state**
+
+```java
+stream.keyBy(e -> e.id)
+    .process(new MyKeyedFunction())  // ValueState<Long> "count", ListState<Long> "events", MapState<Long, Long> "attributes"
+    .uid("counter");
+```
+
+```sql
+-- One row per key, ListState and MapState as ARRAY and MAP columns
+SELECT state_key, `count`, events, attributes FROM `uid_counter_keyed`;
+
+-- One row per list element of key 3
+SELECT state_key, list_index, list_value FROM `uid_counter_events_keyed_flat` WHERE state_key = 3;
+
+-- One row per map entry
+SELECT state_key, map_key, map_value FROM `uid_counter_attributes_keyed_flat`;
+```
+
+**Window state**
+
+```java
+stream.keyBy(t -> t.f0)
+    .window(EventTimeSessionWindows.withGap(Duration.ofSeconds(5)))
+    .reduce((a, b) -> Tuple2.of(a.f0, a.f1 + b.f1))
+    .uid("session-window");
+
+stream.keyBy(t -> t.f0)
+    .window(TumblingEventTimeWindows.of(Duration.ofSeconds(5)))
+    .process(new MyProcessWindowFunction())
+    .uid("tumbling-window");
+```
+
+```sql
+-- The reduced value of each open window
+SELECT state_key, state_window, `window-contents` FROM `uid_session-window_windowed`;
+
+-- The buffered elements of each window, one row per element
+SELECT * FROM `uid_tumbling-window_window-contents_windowed_flat` ORDER BY list_index;
+```
+
+**Operator and broadcast state**
+
+```java
+public class MyStatefulMap extends RichMapFunction<Integer, Integer> implements CheckpointedFunction {
+  @Override
+  public void initializeState(FunctionInitializationContext context) throws Exception {
+    OperatorStateStore store = context.getOperatorStateStore();
+    listState = store.getListState(new ListStateDescriptor<>("list-values", Integer.class));
+    unionState = store.getUnionListState(new ListStateDescriptor<>("union-values", MyPojo.class));  // fields: name, score
+    broadcastState = store.getBroadcastState(new MapStateDescriptor<>("broadcast-values", Integer.class, String.class));
+  }
+  ...
+}
+
+stream.map(new MyStatefulMap()).uid("operator-state-writer");
+```
+
+```sql
+SELECT * FROM `uid_operator-state-writer_list-values_list`;
+-- +-------------+
+-- | list-values |
+-- +-------------+
+-- |          10 |
+-- |          20 |
+-- |          30 |
+-- +-------------+
+
+SELECT * FROM `uid_operator-state-writer_union-values_union`;
+-- +------+-------+
+-- | name | score |
+-- +------+-------+
+-- |    a |   100 |
+-- |    b |   200 |
+-- +------+-------+
+
+SELECT * FROM `uid_operator-state-writer_broadcast-values_broadcast` ORDER BY map_key;
+-- +---------+-----------+
+-- | map_key | map_value |
+-- +---------+-----------+
+-- |       1 |       one |
+-- |       2 |       two |
+-- +---------+-----------+
+```

@@ -94,6 +94,33 @@ class TableSourceITCase extends BatchTestBase {
   }
 
   @Test
+  def testNestedProjectionOfNotNullFieldOfNullableRow(): Unit = {
+    val dataId = TestValuesTableFactory.registerData(
+      Seq(row(1, null, null), row(2, row(5, "x"), row(row(7, "p"), 1)), row(3, row(6, "y"), null)))
+    tEnv.executeSql(s"""
+                       |CREATE TABLE NullableNestedTable (
+                       |  id INT,
+                       |  ns ROW<v INT NOT NULL, w STRING>,
+                       |  deep ROW<mid ROW<v INT NOT NULL, w STRING> NOT NULL, x INT>
+                       |) WITH (
+                       |  'connector' = 'values',
+                       |  'nested-projection-supported' = 'true',
+                       |  'data-id' = '$dataId',
+                       |  'bounded' = 'true'
+                       |)
+                       |""".stripMargin)
+
+    checkResult(
+      "SELECT id, ns.v, ns.v IS NULL, COALESCE(ns.v, -1), ns.w FROM NullableNestedTable",
+      Seq(row(1, null, true, -1, null), row(2, 5, false, 5, "x"), row(3, 6, false, 6, "y"))
+    )
+    checkResult(
+      "SELECT id, deep.mid.v, deep.mid.v IS NULL, deep.x FROM NullableNestedTable",
+      Seq(row(1, null, true, null), row(2, 7, false, 1), row(3, null, true, null))
+    )
+  }
+
+  @Test
   def testSimpleProjectWithProcTime(): Unit = {
     checkResult(
       "SELECT a, c, CHAR_LENGTH(DATE_FORMAT(PROCTIME(), 'yyyy-MM-dd HH:mm')) FROM MyTable",

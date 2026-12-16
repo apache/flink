@@ -435,6 +435,24 @@ class DelimitedInputFormatTest {
     }
 
     @Test
+    void testDelimiterStartAtBufferEnd() throws IOException {
+        // with 4-byte buffers, the first buffer ends with "#" followed by "d", which isn't the
+        // delimiter, and the second one with "#" followed by "#", which is
+        final FileInputSplit split = createTempFile("abc#de##fg#h##i");
+
+        format.setBufferSize(4);
+        format.setDelimiter("##");
+        format.configure(new Configuration());
+        format.open(split);
+
+        assertThat(format.nextRecord(null)).isEqualTo("abc#de");
+        assertThat(format.nextRecord(null)).isEqualTo("fg#h");
+        assertThat(format.nextRecord(null)).isEqualTo("i");
+        assertThat(format.nextRecord(null)).isNull();
+        assertThat(format.reachedEnd()).isTrue();
+    }
+
+    @Test
     void testDelimiterOnBufferBoundary() throws IOException {
 
         testDelimiterOnBufferBoundary(DelimitedInputFormatTest::createTempFile);

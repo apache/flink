@@ -73,7 +73,7 @@ examples:
       | Flink | TRUE                         | TRUE                         |
 
   - title: NULL arguments
-    description: A NULL string or a NULL length returns NULL.
+    description: "`SHA2` returns NULL if any argument is NULL."
     sql: |
       SELECT str, bits, SHA2(str, bits) AS `SHA2(str, bits)`
       FROM (VALUES (CAST(NULL AS STRING), 256), ('Flink', CAST(NULL AS INT))) AS t(str, bits);

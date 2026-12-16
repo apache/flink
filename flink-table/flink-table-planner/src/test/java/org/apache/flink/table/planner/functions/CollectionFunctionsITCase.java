@@ -27,6 +27,7 @@ import org.apache.flink.types.Row;
 import org.apache.flink.util.CollectionUtil;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -1536,6 +1537,13 @@ class CollectionFunctionsITCase extends BuiltInFunctionTestBase {
                                 "ARRAY_SORT(f0, false, null)",
                                 null,
                                 DataTypes.ARRAY(DataTypes.INT()))
+                        // The function's Integer[] argument converts the result of ARRAY_SORT
+                        .withFunction(IntegerArrayToString.class)
+                        .testResult(
+                                call("IntegerArrayToString", call("ARRAY_SORT", $("f0"))),
+                                "IntegerArrayToString(ARRAY_SORT(f0))",
+                                "[null, 1, 2, 2]",
+                                DataTypes.STRING())
                         .testResult(
                                 call("ARRAY_SORT", $("f1"), true),
                                 "ARRAY_SORT(f1, true)",
@@ -1600,6 +1608,13 @@ class CollectionFunctionsITCase extends BuiltInFunctionTestBase {
                                     LocalDate.of(2012, 5, 16)
                                 },
                                 DataTypes.ARRAY(DataTypes.DATE())));
+    }
+
+    /** Takes the {@code Integer[]} that Flink converts an {@code ARRAY<INT>} argument to. */
+    public static class IntegerArrayToString extends ScalarFunction {
+        public String eval(Integer[] array) {
+            return Arrays.toString(array);
+        }
     }
 
     private Stream<TestSetSpec> arrayExceptTestCases() {
@@ -1886,18 +1901,28 @@ class CollectionFunctionsITCase extends BuiltInFunctionTestBase {
         return Stream.of(
                 TestSetSpec.forFunction(BuiltInFunctionDefinitions.ARRAY_ELEMENT)
                         .onFieldsWithData(
-                                new Integer[] {1}, new Integer[] {1, 2}, new float[] {4.0F}, null)
+                                new Integer[] {1},
+                                new Integer[] {1, 2},
+                                new float[] {4.0F},
+                                null,
+                                new int[] {1})
                         .andDataTypes(
                                 DataTypes.ARRAY(DataTypes.INT()),
                                 DataTypes.ARRAY(DataTypes.INT()),
                                 DataTypes.ARRAY(DataTypes.FLOAT()),
-                                DataTypes.ARRAY(DataTypes.INT()))
+                                DataTypes.ARRAY(DataTypes.INT()),
+                                DataTypes.ARRAY(DataTypes.INT().notNull()))
                         .testResult($("f0").element(), "ELEMENT(f0)", 1, DataTypes.INT())
                         .testSqlRuntimeError(
                                 "ELEMENT(f1)",
                                 TableRuntimeException.class,
                                 "Array has more than one element.")
                         .testResult($("f2").element(), "ELEMENT(f2)", 4.0F, DataTypes.FLOAT())
-                        .testResult($("f3").element(), "ELEMENT(f3)", null, DataTypes.INT()));
+                        .testResult($("f3").element(), "ELEMENT(f3)", null, DataTypes.INT())
+                        .testResult(
+                                $("f4").arrayRemove(1).element(),
+                                "ELEMENT(ARRAY_REMOVE(f4, 1))",
+                                null,
+                                DataTypes.INT()));
     }
 }

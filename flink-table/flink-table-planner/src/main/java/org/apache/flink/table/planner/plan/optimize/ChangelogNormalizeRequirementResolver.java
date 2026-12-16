@@ -29,6 +29,7 @@ import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalT
 import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalWatermarkAssigner;
 import org.apache.flink.table.planner.plan.optimize.program.FlinkChangelogModeInferenceProgram;
 import org.apache.flink.table.planner.plan.schema.TableSourceTable;
+import org.apache.flink.table.planner.plan.trait.DeleteKind;
 import org.apache.flink.table.planner.plan.trait.UpdateKindTrait$;
 import org.apache.flink.table.planner.plan.trait.UpdateKindTraitDef$;
 import org.apache.flink.table.planner.plan.utils.FlinkRelUtil;
@@ -54,13 +55,19 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>if there is no filter pushed into the changelog normalize
  *   <li>if we don't need to produce UPDATE_BEFORE
- *   <li>we don't access any metadata columns
+ *   <li>if it is not asked to deduplicate ({@code table.exec.source.cdc-events-duplicate})
+ *   <li>if the consumer requires full deletes, we don't access any metadata columns
  * </ul>
  */
 public class ChangelogNormalizeRequirementResolver {
 
-    /** Checks if it is safe to remove ChangelogNormalize. */
-    public static boolean isRequired(StreamPhysicalChangelogNormalize normalize) {
+    /**
+     * Returns whether ChangelogNormalize must be kept.
+     *
+     * @param requiredDeleteKind the delete kind required by the consumer of the ChangelogNormalize
+     */
+    public static boolean isRequired(
+            StreamPhysicalChangelogNormalize normalize, DeleteKind requiredDeleteKind) {
         if (normalize.filterCondition() != null) {
             return true;
         }
@@ -74,6 +81,14 @@ public class ChangelogNormalizeRequirementResolver {
         if (ShortcutUtils.unwrapTableConfig(normalize)
                 .get(ExecutionConfigOptions.TABLE_EXEC_SOURCE_CDC_EVENTS_DUPLICATE)) {
             return true;
+        }
+
+        // ChangelogNormalize changes the metadata of deletes only: it replaces each delete with the
+        // last stored row, which carries the metadata of the last upsert. This matters only to a
+        // consumer of full deletes. Any other consumer relies only on the key of a delete, whose
+        // metadata describes the delete itself (see DeleteKind#DELETE_BY_KEY).
+        if (requiredDeleteKind != DeleteKind.FULL_DELETE) {
+            return false;
         }
 
         // check if metadata columns are accessed

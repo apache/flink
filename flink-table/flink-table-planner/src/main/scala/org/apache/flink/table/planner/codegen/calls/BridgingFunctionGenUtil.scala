@@ -27,13 +27,15 @@ import org.apache.flink.table.data.binary.{BinaryRawValueData, BinaryStringData}
 import org.apache.flink.table.expressions.ApiExpressionUtils.{typeLiteral, unresolvedCall, unresolvedRef}
 import org.apache.flink.table.expressions.Expression
 import org.apache.flink.table.functions._
-import org.apache.flink.table.functions.SpecializedFunction.{ExpressionEvaluator, ExpressionEvaluatorFactory}
+import org.apache.flink.table.functions.SpecializedFunction.{ExpressionEvaluator, ExpressionEvaluatorFactory, GeneratedComparator}
+import org.apache.flink.table.functions.TableSemantics.SortDirection
 import org.apache.flink.table.functions.UserDefinedFunctionHelper._
 import org.apache.flink.table.planner.calcite.{FlinkTypeFactory, RexFactory}
 import org.apache.flink.table.planner.codegen._
 import org.apache.flink.table.planner.codegen.AsyncCodeGenerator.DEFAULT_DELEGATING_FUTURE_TERM
 import org.apache.flink.table.planner.codegen.CodeGenUtils._
 import org.apache.flink.table.planner.codegen.GeneratedExpression.{NEVER_NULL, NO_CODE}
+import org.apache.flink.table.planner.codegen.sort.ComparatorCodeGenerator
 import org.apache.flink.table.planner.delegation.PlannerBase
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction
 import org.apache.flink.table.planner.functions.inference.OperatorBindingCallContext
@@ -603,7 +605,9 @@ object BridgingFunctionGenUtil {
   private def udfMetricsTermIfEnabled(
       ctx: CodeGeneratorContext,
       udfMetricName: Option[String]): Option[String] = udfMetricName match {
-    case Some(name) if ctx.tableConfig.get(ExecutionConfigOptions.TABLE_EXEC_UDF_METRIC_ENABLED) =>
+    case Some(name)
+        if ctx.tableConfig.get(ExecutionConfigOptions.TABLE_EXEC_UDF_METRIC_ENABLED) &&
+          ctx.supportsUdfMetrics =>
       val sampleInterval =
         ctx.tableConfig
           .get(ExecutionConfigOptions.TABLE_EXEC_UDF_METRIC_SAMPLE_INTERVAL)
@@ -852,6 +856,12 @@ object BridgingFunctionGenUtil {
       }
     }
 
+    override def createComparator(
+        dataType: DataType,
+        direction: SortDirection): GeneratedComparator = {
+      ComparatorCodeGenerator.genComparator(tableConfig, classLoader, dataType, direction)
+    }
+
     /**
      * This method generates code and wraps it into a [[DefaultExpressionEvaluator]].
      *
@@ -1032,5 +1042,8 @@ object BridgingFunctionGenUtil {
         classOf[FunctionContext],
         Seq("null, this.getClass().getClassLoader()", "null"))
     }
+
+    // The generated evaluator is opened without a runtime context.
+    override def supportsUdfMetrics: Boolean = false
   }
 }

@@ -72,7 +72,7 @@ jobs:
     name: "Compile"
     runs-on: ubuntu-26.04
     container:
-      image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v2
+      image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v3
       # --init makes the process in the container being started as an init process which will clean up any daemon processes during shutdown
       # --privileged allows writing coredumps in docker (FLINK-16973)
       options: --init --privileged
@@ -137,8 +137,9 @@ jobs:
     name: "Test packaging/licensing"
     needs: compile
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     container:
-      image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v2
+      image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v3
       # --init makes the process in the container being started as an init process which will clean up any daemon processes during shutdown
       # --privileged allows writing coredumps in docker (FLINK-16973)
       options: --init --privileged
@@ -191,7 +192,7 @@ jobs:
     needs: compile
     runs-on: ubuntu-26.04
     container:
-      image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v2
+      image: apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v3
       # --init makes the process in the container being started as an init process which will clean up any daemon processes during shutdown
       # --privileged allows writing coredumps in docker (FLINK-16973)
       options: --init --privileged
@@ -394,12 +395,8 @@ jobs:
              curl -sSL -o kubectl "https://dl.k8s.io/release/$(curl -sSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" &&
              sudo install -m 0755 kubectl /usr/local/bin/kubectl
 
-      # netty-tcnative requires OpenSSL v1.0.0
-      - name: "Install OpenSSL"
-        run: |
-          sudo apt-get install -y bc libapr1
-          wget -r --no-parent -nd --accept=libssl1.0.0_*ubuntu5.*_amd64.deb http://security.ubuntu.com/ubuntu/pool/main/o/openssl1.0/
-          sudo apt install ./libssl1.0.0_*.deb
+      - name: "Install required software for netty-tcnative"
+        run: sudo apt-get install -y bc libapr1
 
       - name: "Download build artifacts from compile job"
         uses: actions/download-artifact@v8

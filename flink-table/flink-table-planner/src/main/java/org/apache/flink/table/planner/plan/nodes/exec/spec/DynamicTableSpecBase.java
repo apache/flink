@@ -21,7 +21,7 @@ package org.apache.flink.table.planner.plan.nodes.exec.spec;
 import org.apache.flink.table.api.config.TableConfigOptions;
 import org.apache.flink.table.catalog.CatalogBaseTable;
 import org.apache.flink.table.catalog.ContextResolvedTable;
-import org.apache.flink.table.catalog.ResolvedCatalogTable;
+import org.apache.flink.table.catalog.ResolvedCatalogBaseTable;
 import org.apache.flink.table.planner.calcite.FlinkContext;
 
 import java.util.Collections;
@@ -46,7 +46,7 @@ class DynamicTableSpecBase {
 
         return context.getCatalogManager()
                 .getTable(contextResolvedTable.getIdentifier())
-                .map(ContextResolvedTable::<ResolvedCatalogTable>getResolvedTable)
+                .map(ContextResolvedTable::<ResolvedCatalogBaseTable<?>>getResolvedTable)
                 .map(CatalogBaseTable::getOptions)
                 .orElse(Collections.emptyMap());
     }

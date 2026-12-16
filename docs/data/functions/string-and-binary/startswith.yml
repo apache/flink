@@ -1,0 +1,71 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: STARTSWITH
+summary: Returns whether a string or a binary string starts with another one.
+
+syntax:
+  sql: STARTSWITH(expr, start_expr)
+  java: $("expr").startsWith(startExpr)
+  python: col("expr").starts_with(start_expr)
+
+arguments:
+  - name: expr
+    type: A character string or a binary string
+    required: true
+    description: The value to test.
+  - name: start_expr
+    type: A character string if `expr` is one, a binary string if `expr` is one
+    required: true
+    description: The start to look for.
+
+returns:
+  description: TRUE if `expr` starts with `start_expr`, FALSE otherwise. TRUE for an empty `start_expr`.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`BOOLEAN`, NOT NULL if both arguments are NOT NULL."
+
+see_also:
+  - {name: ENDSWITH, ref: string-and-binary/endswith}
+  - {name: LIKE, ref: comparison/like}
+  - {name: POSITION, ref: string-and-binary/position}
+
+examples:
+  - title: Test strings
+    description: The test is case-sensitive, and an empty `start_expr` returns TRUE. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        STARTSWITH(s, 'ab') AS `STARTSWITH(s, 'ab')`,
+        STARTSWITH(s, '') AS `STARTSWITH(s, '')`
+      FROM (VALUES ('abc'), ('cab'), ('ABC'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s    | STARTSWITH(s, 'ab') | STARTSWITH(s, '') |
+      |------|---------------------|-------------------|
+      | abc  | TRUE                | TRUE              |
+      | cab  | FALSE               | TRUE              |
+      | ABC  | FALSE               | TRUE              |
+      | NULL | NULL                | NULL              |
+
+  - title: Test binary strings
+    description: Both arguments are binary strings.
+    sql: |
+      SELECT b, STARTSWITH(b, x'01') AS `STARTSWITH(b, x'01')`
+      FROM (VALUES (x'010203'), (x'0402')) AS t(b);
+    result: |
+      | b         | STARTSWITH(b, x'01') |
+      |-----------|----------------------|
+      | x'010203' | TRUE                 |
+      | x'0402'   | FALSE                |

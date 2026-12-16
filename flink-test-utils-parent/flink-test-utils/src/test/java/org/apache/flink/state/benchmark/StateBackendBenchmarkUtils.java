@@ -98,11 +98,11 @@ public class StateBackendBenchmarkUtils {
             case HEAP_CHANGELOG:
                 rootDir = prepareDirectory(rootDirName, baseDir);
                 return createChangelogKeyedStateBackend(
-                        createHeapKeyedStateBackend(rootDir, ttlTimeProvider));
+                        createHeapKeyedStateBackend(rootDir, ttlTimeProvider), ttlTimeProvider);
             case ROCKSDB_CHANGELOG:
                 rootDir = prepareDirectory(rootDirName, baseDir);
                 return createChangelogKeyedStateBackend(
-                        createRocksDBKeyedStateBackend(rootDir, ttlTimeProvider));
+                        createRocksDBKeyedStateBackend(rootDir, ttlTimeProvider), ttlTimeProvider);
             case BATCH_EXECUTION:
                 return createBatchExecutionStateBackend(ttlTimeProvider);
             default:
@@ -134,7 +134,6 @@ public class StateBackendBenchmarkUtils {
                                 new LongSerializer(),
                                 2,
                                 keyGroupRange,
-                                null,
                                 ttlTimeProvider,
                                 new UnregisteredMetricsGroup(),
                                 Collections.emptyList(),
@@ -142,14 +141,16 @@ public class StateBackendBenchmarkUtils {
     }
 
     private static ChangelogKeyedStateBackend<Long> createChangelogKeyedStateBackend(
-            AbstractKeyedStateBackend<Long> delegatedKeyedStateBackend) throws IOException {
+            AbstractKeyedStateBackend<Long> delegatedKeyedStateBackend,
+            TtlTimeProvider ttlTimeProvider)
+            throws IOException {
         File cpPathFile = prepareDirectory(checkpointDirName, rootDir);
         File changelogPathFile = prepareDirectory(changelogDirName, rootDir);
         return new ChangelogKeyedStateBackend<>(
                 delegatedKeyedStateBackend,
                 "Test",
                 new ExecutionConfig(),
-                TtlTimeProvider.DEFAULT,
+                ttlTimeProvider,
                 UnregisteredMetricGroups.createUnregisteredOperatorMetricGroup(),
                 Preconditions.checkNotNull(
                                 StateChangelogStorageLoader.load(
@@ -183,7 +184,6 @@ public class StateBackendBenchmarkUtils {
                         dbPathFile,
                         resourceContainer,
                         stateName -> resourceContainer.getColumnOptions(),
-                        null,
                         LongSerializer.INSTANCE,
                         2,
                         new KeyGroupRange(0, 1),
@@ -217,7 +217,6 @@ public class StateBackendBenchmarkUtils {
                 new HeapPriorityQueueSetFactory(keyGroupRange, numberOfKeyGroups, 128);
         HeapKeyedStateBackendBuilder<Long> backendBuilder =
                 new HeapKeyedStateBackendBuilder<>(
-                        null,
                         new LongSerializer(),
                         Thread.currentThread().getContextClassLoader(),
                         numberOfKeyGroups,
