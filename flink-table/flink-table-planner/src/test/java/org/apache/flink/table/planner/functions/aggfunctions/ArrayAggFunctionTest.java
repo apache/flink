@@ -37,15 +37,18 @@ import org.apache.flink.table.types.logical.FloatType;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.table.types.logical.TinyIntType;
+import org.apache.flink.table.types.logical.VarBinaryType;
 import org.apache.flink.table.types.logical.VarCharType;
 import org.apache.flink.testutils.serialization.types.ShortType;
 import org.apache.flink.types.RowKind;
 
 import org.junit.jupiter.api.Nested;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Test case for built-in ARRAY_AGG with retraction aggregate function. */
 final class ArrayAggFunctionTest {
@@ -272,6 +275,46 @@ final class ArrayAggFunctionTest {
         protected AggregateFunction<ArrayData, ArrayAggFunction.ArrayAggAccumulator<StringData>>
                 getAggregator() {
             return new ArrayAggFunction<>(DataTypes.STRING().getLogicalType(), true);
+        }
+    }
+
+    /** Test for {@link VarBinaryType}. */
+    @Nested
+    final class VarBinaryArrayAggFunctionTest extends ArrayAggFunctionTestBase<byte[]> {
+
+        @Override
+        protected List<List<byte[]>> getInputValueSets() {
+            return Arrays.asList(
+                    Arrays.asList(new byte[] {1}, null, new byte[] {2}, new byte[] {3}, null),
+                    Arrays.asList(null, null),
+                    Arrays.asList(null, new byte[] {4}, null, new byte[] {4}));
+        }
+
+        @Override
+        protected List<ArrayData> getExpectedResults() {
+            return Arrays.asList(
+                    new GenericArrayData(
+                            new Object[] {new byte[] {1}, new byte[] {2}, new byte[] {3}}),
+                    null,
+                    new GenericArrayData(new Object[] {new byte[] {4}, new byte[] {4}}));
+        }
+
+        /** The base class retracts the accumulated instances, a job retracts equal copies. */
+        @Override
+        protected void retractValues(
+                ArrayAggFunction.ArrayAggAccumulator<byte[]> accumulator, List<byte[]> values)
+                throws NoSuchMethodException, InvocationTargetException, IllegalAccessException {
+            super.retractValues(
+                    accumulator,
+                    values.stream()
+                            .map(value -> value == null ? null : value.clone())
+                            .collect(Collectors.toList()));
+        }
+
+        @Override
+        protected AggregateFunction<ArrayData, ArrayAggFunction.ArrayAggAccumulator<byte[]>>
+                getAggregator() {
+            return new ArrayAggFunction<>(DataTypes.BYTES().getLogicalType(), true);
         }
     }
 

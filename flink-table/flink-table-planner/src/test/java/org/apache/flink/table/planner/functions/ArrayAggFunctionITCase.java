@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.stream.Stream;
 
 import static org.apache.flink.table.api.DataTypes.ARRAY;
+import static org.apache.flink.table.api.DataTypes.BYTES;
 import static org.apache.flink.table.api.DataTypes.INT;
 import static org.apache.flink.table.api.DataTypes.ROW;
 import static org.apache.flink.table.api.DataTypes.STRING;
@@ -86,6 +87,30 @@ class ArrayAggFunctionITCase extends BuiltInAggregateFunctionTestBase {
                                         Row.of("B", new Integer[] {2, 3}),
                                         Row.of("C", new Integer[] {3}),
                                         Row.of("D", null),
-                                        Row.of("E", new Integer[] {6}))));
+                                        Row.of("E", new Integer[] {6}))),
+                TestSpec.forFunction(BuiltInFunctionDefinitions.ARRAY_AGG)
+                        .withDescription("BYTES changelog stream aggregation")
+                        .withSource(
+                                ROW(STRING(), BYTES()),
+                                Arrays.asList(
+                                        Row.ofKind(INSERT, "A", new byte[] {1}),
+                                        Row.ofKind(INSERT, "A", new byte[] {2}),
+                                        Row.ofKind(UPDATE_BEFORE, "A", new byte[] {1}),
+                                        Row.ofKind(UPDATE_AFTER, "A", new byte[] {3}),
+                                        Row.ofKind(INSERT, "B", new byte[] {4}),
+                                        Row.ofKind(INSERT, "B", new byte[] {4}),
+                                        Row.ofKind(DELETE, "B", new byte[] {4})))
+                        .testResult(
+                                source ->
+                                        "SELECT f0, array_agg(f1) FROM " + source + " GROUP BY f0",
+                                TableApiAggSpec.groupBySelect(
+                                        Collections.singletonList($("f0")),
+                                        $("f0"),
+                                        $("f1").arrayAgg()),
+                                ROW(STRING(), ARRAY(BYTES())),
+                                ROW(STRING(), ARRAY(BYTES())),
+                                Arrays.asList(
+                                        Row.of("A", new byte[][] {{2}, {3}}),
+                                        Row.of("B", new byte[][] {{4}}))));
     }
 }
