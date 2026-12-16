@@ -26,6 +26,7 @@ import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.data.GenericArrayData;
 import org.apache.flink.table.data.GenericMapData;
 import org.apache.flink.table.data.GenericRowData;
+import org.apache.flink.table.data.GeographyData;
 import org.apache.flink.table.data.RawValueData;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.runtime.typeutils.InternalSerializers;
@@ -39,6 +40,8 @@ import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.types.bitmap.Bitmap;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.SplittableRandom;
@@ -119,6 +122,7 @@ public class RowDataSerializationTypeMatrixBenchmark {
                 DataTypes.RAW(String.class, StringSerializer.INSTANCE),
                 (r, b) -> RawValueData.fromObject(new String(bytes(r, 16, 48))),
                 true),
+        GEOGRAPHY(DataTypes.GEOGRAPHY(), TypeCase::geography),
         VARIANT(DataTypes.VARIANT(), (r, b) -> SqlSerializationBenchmarkData.variant(r)),
         BITMAP(DataTypes.BITMAP(), TypeCase::bitmap);
 
@@ -153,6 +157,17 @@ public class RowDataSerializationTypeMatrixBenchmark {
                 counts.put(string(random, backing, ASCII, 4, 12), 1 + random.nextInt(5));
             }
             return new GenericMapData(counts);
+        }
+
+        private static Object geography(SplittableRandom random, StringBacking backing) {
+            return GeographyData.fromBytes(
+                    ByteBuffer.allocate(21)
+                            .order(ByteOrder.LITTLE_ENDIAN)
+                            .put((byte) 1)
+                            .putInt(1)
+                            .putDouble(random.nextDouble(-180, 180))
+                            .putDouble(random.nextDouble(-90, 90))
+                            .array());
         }
 
         private static Object bitmap(SplittableRandom random, StringBacking backing) {

@@ -52,6 +52,7 @@ object FlinkStreamRuleSets {
    * create new plan nodes.
    */
   val EXPAND_PLAN_RULES: RuleSet = RuleSets.ofList(
+    CorrelateValuesTransposeRule.INSTANCE,
     LogicalCorrelateToJoinFromTemporalTableRule.LOOKUP_JOIN_WITH_FILTER,
     LogicalCorrelateToJoinFromTemporalTableRule.LOOKUP_JOIN_WITHOUT_FILTER,
     LogicalCorrelateToJoinFromTemporalTableRule.WITH_FILTER,

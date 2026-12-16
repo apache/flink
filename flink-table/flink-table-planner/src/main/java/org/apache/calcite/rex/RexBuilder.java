@@ -21,6 +21,7 @@ import com.google.common.collect.ImmutableRangeSet;
 import com.google.common.collect.Range;
 import com.google.common.collect.RangeSet;
 import com.google.common.collect.TreeRangeSet;
+import org.apache.calcite.annotations.Contract;
 import org.apache.calcite.avatica.util.ByteString;
 import org.apache.calcite.avatica.util.DateTimeUtils;
 import org.apache.calcite.avatica.util.Spaces;
@@ -31,21 +32,27 @@ import org.apache.calcite.rel.core.CorrelationId;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
 import org.apache.calcite.rel.type.RelDataTypeField;
+import org.apache.calcite.rel.type.RelDataTypeSystemImpl;
 import org.apache.calcite.runtime.FlatLists;
+import org.apache.calcite.sql.SqlAbstractDateTimeLiteral;
 import org.apache.calcite.sql.SqlAggFunction;
 import org.apache.calcite.sql.SqlCollation;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlSpecialOperator;
+import org.apache.calcite.sql.SqlTimeLiteral;
+import org.apache.calcite.sql.SqlTimestampLiteral;
 import org.apache.calcite.sql.SqlUtil;
 import org.apache.calcite.sql.fun.SqlCountAggFunction;
 import org.apache.calcite.sql.fun.SqlLibraryOperators;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
+import org.apache.calcite.sql.parser.SqlParserUtil;
 import org.apache.calcite.sql.type.ArraySqlType;
 import org.apache.calcite.sql.type.MapSqlType;
 import org.apache.calcite.sql.type.MultisetSqlType;
+import org.apache.calcite.sql.type.SqlTypeFactoryImpl;
 import org.apache.calcite.sql.type.SqlTypeFamily;
 import org.apache.calcite.sql.type.SqlTypeName;
 import org.apache.calcite.sql.type.SqlTypeUtil;
@@ -59,8 +66,7 @@ import org.apache.calcite.util.TimestampString;
 import org.apache.calcite.util.TimestampWithTimeZoneString;
 import org.apache.calcite.util.Util;
 import org.apache.calcite.util.UuidValue;
-import org.checkerframework.checker.nullness.qual.Nullable;
-import org.checkerframework.checker.nullness.qual.PolyNull;
+import org.jspecify.annotations.Nullable;
 import org.locationtech.jts.geom.Geometry;
 
 import java.math.BigDecimal;
@@ -95,6 +101,11 @@ import static org.apache.calcite.linq4j.Nullness.castNonNull;
  * 1.43.0.
  */
 public class RexBuilder {
+
+    /** Default builder, retained from Calcite 1.41 for copied planner classes. */
+    public static final RexBuilder DEFAULT =
+            new RexBuilder(new SqlTypeFactoryImpl(RelDataTypeSystemImpl.DEFAULT));
+
     /**
      * Special operator that accesses an unadvertised field of an input record. This operator cannot
      * be used in SQL queries; it is introduced temporarily during sql-to-rel translation, then
@@ -125,7 +136,6 @@ public class RexBuilder {
      *
      * @param typeFactory Type factory
      */
-    @SuppressWarnings("method.invocation.invalid")
     public RexBuilder(RelDataTypeFactory typeFactory) {
         this.typeFactory = typeFactory;
         this.booleanTrue =
@@ -427,6 +437,7 @@ public class RexBuilder {
             boolean distinct,
             boolean ignoreNulls) {
         return makeOver(
+                SqlParserPos.ZERO,
                 type,
                 operator,
                 exprs,
@@ -457,9 +468,42 @@ public class RexBuilder {
             boolean nullWhenCountZero,
             boolean distinct,
             boolean ignoreNulls) {
+        return makeOver(
+                SqlParserPos.ZERO,
+                type,
+                operator,
+                exprs,
+                partitionKeys,
+                orderKeys,
+                lowerBound,
+                upperBound,
+                exclude,
+                rows,
+                allowPartial,
+                nullWhenCountZero,
+                distinct,
+                ignoreNulls);
+    }
+
+    /** Creates a call to a windowed agg. */
+    public RexNode makeOver(
+            SqlParserPos pos,
+            RelDataType type,
+            SqlAggFunction operator,
+            List<RexNode> exprs,
+            List<RexNode> partitionKeys,
+            ImmutableList<RexFieldCollation> orderKeys,
+            RexWindowBound lowerBound,
+            RexWindowBound upperBound,
+            RexWindowExclusion exclude,
+            boolean rows,
+            boolean allowPartial,
+            boolean nullWhenCountZero,
+            boolean distinct,
+            boolean ignoreNulls) {
         final RexWindow window =
                 makeWindow(partitionKeys, orderKeys, lowerBound, upperBound, rows, exclude);
-        RexNode result = new RexOver(type, operator, exprs, window, distinct, ignoreNulls);
+        RexNode result = new RexOver(pos, type, operator, exprs, window, distinct, ignoreNulls);
 
         // This should be correct but need time to go over test results.
         // Also want to look at combing with section below.
@@ -471,6 +515,7 @@ public class RexBuilder {
                             makeCall(
                                     SqlStdOperatorTable.GREATER_THAN,
                                     new RexOver(
+                                            pos,
                                             bigintType,
                                             SqlStdOperatorTable.COUNT,
                                             exprs,
@@ -481,6 +526,7 @@ public class RexBuilder {
                             ensureType(
                                     type, // SUM0 is non-nullable, thus need a cast
                                     new RexOver(
+                                            pos,
                                             typeFactory.createTypeWithNullability(type, false),
                                             operator,
                                             exprs,
@@ -500,6 +546,7 @@ public class RexBuilder {
                             makeCall(
                                     SqlStdOperatorTable.GREATER_THAN_OR_EQUAL,
                                     new RexOver(
+                                            pos,
                                             bigintType,
                                             SqlStdOperatorTable.COUNT,
                                             ImmutableList.of(),
@@ -729,6 +776,11 @@ public class RexBuilder {
                     && SqlTypeUtil.isExactNumeric(type)) {
                 return makeCastBooleanToExact(type, exp);
             }
+            final RexNode literalCast =
+                    makeCastForTemporalLiteral(pos, type, literal, matchNullability, safe, format);
+            if (literalCast != null) {
+                return literalCast;
+            }
             if (canRemoveCastFromLiteral(type, value, typeName)) {
                 switch (typeName) {
                     case INTERVAL_YEAR:
@@ -795,6 +847,125 @@ public class RexBuilder {
             return makeCastBooleanToExact(type, exp);
         }
         return makeAbstractCast(pos, type, exp, safe, format);
+    }
+
+    private @Nullable RexNode makeCastForTemporalLiteral(
+            SqlParserPos pos,
+            RelDataType type,
+            RexLiteral literal,
+            boolean matchNullability,
+            boolean safe,
+            RexLiteral format) {
+        if (!format.isNull()) {
+            return null;
+        }
+        if (SqlTypeUtil.isCharacter(literal.getType())) {
+            return makeCastFromCharacterLiteralToTemporal(
+                    pos, type, literal, matchNullability, safe, format);
+        }
+        if (SqlTypeUtil.isCharacter(type)) {
+            return makeCharacterLiteralFromTemporalLiteral(type, literal);
+        }
+        return null;
+    }
+
+    private @Nullable RexNode makeCastFromCharacterLiteralToTemporal(
+            SqlParserPos pos,
+            RelDataType type,
+            RexLiteral literal,
+            boolean matchNullability,
+            boolean safe,
+            RexLiteral format) {
+        final NlsString nlsString = literal.getValueAs(NlsString.class);
+        if (nlsString == null) {
+            return null;
+        }
+        final String value = nlsString.getValue().trim();
+        final RexNode temporalLiteral;
+        try {
+            switch (type.getSqlTypeName()) {
+                case TIME:
+                    final SqlTimeLiteral timeLiteral = SqlParserUtil.parseTimeLiteral(value, pos);
+                    if (!isExactFractionalSecondLiteral(timeLiteral, value)) {
+                        return null;
+                    }
+                    final TimeString time =
+                            requireNonNull(
+                                    timeLiteral.getValueAs(TimeString.class),
+                                    "timeLiteral.getValueAs(TimeString.class)");
+                    temporalLiteral = makeTimeLiteral(time, type.getPrecision());
+                    break;
+                case TIMESTAMP:
+                    final SqlTimestampLiteral timestampLiteral =
+                            SqlParserUtil.parseTimestampLiteral(value, pos);
+                    if (!isExactFractionalSecondLiteral(timestampLiteral, value)) {
+                        return null;
+                    }
+                    final TimestampString timestamp =
+                            requireNonNull(
+                                    timestampLiteral.getValueAs(TimestampString.class),
+                                    "timestampLiteral.getValueAs(TimestampString.class)");
+                    temporalLiteral = makeTimestampLiteral(timestamp, type.getPrecision());
+                    break;
+                default:
+                    return null;
+            }
+        } catch (RuntimeException e) {
+            return safe ? makeNullLiteral(type) : null;
+        }
+        if (type.isNullable() && !temporalLiteral.getType().isNullable() && matchNullability) {
+            return makeAbstractCast(pos, type, temporalLiteral, safe, format);
+        }
+        return temporalLiteral;
+    }
+
+    /**
+     * Converts a TIME or TIMESTAMP literal to a character literal.
+     *
+     * <p>Returns null if the literal is not a TIME or TIMESTAMP, the literal cannot be read as the
+     * corresponding temporal string value, or the formatted temporal value does not fit in the
+     * target character type.
+     */
+    private @Nullable RexNode makeCharacterLiteralFromTemporalLiteral(
+            RelDataType type, RexLiteral literal) {
+        // Format temporal literals directly so they do not go through generated
+        // code, whose TIME/TIMESTAMP runtime values have millisecond precision.
+        final String value;
+        final int precision = literal.getType().getPrecision();
+        switch (literal.getType().getSqlTypeName()) {
+            case TIME:
+                final TimeString time = literal.getValueAs(TimeString.class);
+                if (time == null) {
+                    return null;
+                }
+                value = time.toString(precision);
+                break;
+            case TIMESTAMP:
+                final TimestampString timestamp = literal.getValueAs(TimestampString.class);
+                if (timestamp == null) {
+                    return null;
+                }
+                value = timestamp.toString(precision);
+                break;
+            default:
+                return null;
+        }
+        // Only create a character literal if the formatted temporal value fits in
+        // the target type.
+        return SqlTypeUtil.comparePrecision(type.getPrecision(), value.length()) >= 0
+                ? makeLiteral(value, type, true)
+                : null;
+    }
+
+    /**
+     * Returns whether a parsed TIME or TIMESTAMP literal has fractional-second precision high
+     * enough to preserve the original character value exactly.
+     */
+    private static boolean isExactFractionalSecondLiteral(
+            SqlAbstractDateTimeLiteral literal, String value) {
+        return literal.getPrec() != 0
+                && literal.getPrec() != RelDataType.PRECISION_NOT_SPECIFIED
+                && literal.toFormattedString().equals(value);
     }
 
     /**
@@ -891,7 +1062,24 @@ public class RexBuilder {
         return makeCall(
                 toType,
                 SqlStdOperatorTable.NOT_EQUALS,
-                ImmutableList.of(exp, makeZeroLiteral(exp.getType())));
+                ImmutableList.of(exp, makeZeroValue(exp.getType())));
+    }
+
+    /**
+     * Some data types do not have literals; this creates an expression that evaluates to a zero of
+     * the specified type.
+     *
+     * @param type A numeric type.
+     * @return An expression that evaluates to 0 of the specified type.
+     */
+    public RexNode makeZeroValue(RelDataType type) {
+        if (SqlTypeUtil.hasLiterals(type)) {
+            return makeZeroLiteral(type);
+        } else {
+            // This is e.g., an unsigned type
+            RelDataType i = typeFactory.createSqlType(SqlTypeName.INTEGER);
+            return makeAbstractCast(type, makeZeroValue(i), false);
+        }
     }
 
     private RexNode makeCastBooleanToExact(RelDataType toType, RexNode exp) {
@@ -900,7 +1088,7 @@ public class RexBuilder {
                         SqlStdOperatorTable.CASE,
                         exp,
                         makeExactLiteral(BigDecimal.ONE, toType),
-                        makeZeroLiteral(toType));
+                        makeZeroValue(toType));
         if (!exp.getType().isNullable()) {
             return casted;
         }
@@ -965,11 +1153,19 @@ public class RexBuilder {
      *     particular value as the decimal type. A check usually not required for arithmetic, but is
      *     often required for rounding and explicit casts.
      * @return the integer reinterpreted as an opaque decimal type
+     * @deprecated The REINTERPRET operator is deprecated
      */
+    @Deprecated // to be removed before 2.0
     public RexNode encodeIntervalOrDecimal(RexNode value, RelDataType type, boolean checkOverflow) {
         return encodeIntervalOrDecimal(SqlParserPos.ZERO, value, type, checkOverflow);
     }
 
+    /**
+     * Encodes an interval or decimal, with an explicit parser position.
+     *
+     * @deprecated The REINTERPRET operator is deprecated
+     */
+    @Deprecated // to be removed before 2.0
     public RexNode encodeIntervalOrDecimal(
             SqlParserPos pos, RexNode value, RelDataType type, boolean checkOverflow) {
         RelDataType bigintType = typeFactory.createSqlType(SqlTypeName.BIGINT);
@@ -982,11 +1178,19 @@ public class RexBuilder {
      *
      * @param node the interval or decimal value as an opaque type
      * @return an integer representation of the decimal value
+     * @deprecated The REINTERPRET operator is deprecated
      */
+    @Deprecated // to be removed before 2.0
     public RexNode decodeIntervalOrDecimal(RexNode node) {
         return decodeIntervalOrDecimal(SqlParserPos.ZERO, node);
     }
 
+    /**
+     * Decodes an interval or decimal, with an explicit parser position.
+     *
+     * @deprecated The REINTERPRET operator is deprecated
+     */
+    @Deprecated // to be removed before 2.0
     public RexNode decodeIntervalOrDecimal(SqlParserPos pos, RexNode node) {
         assert SqlTypeUtil.isDecimal(node.getType()) || SqlTypeUtil.isInterval(node.getType());
         RelDataType bigintType = typeFactory.createSqlType(SqlTypeName.BIGINT);
@@ -1067,7 +1271,11 @@ public class RexBuilder {
      * @param exp expression to be casted
      * @param checkOverflow whether an overflow check is required
      * @return a RexCall with two operands and a special return type
+     * @deprecated The REINTERPRET operator is deprecated; its semantics depend on the physical
+     *     representation of values, which only an adapter or calling convention knows. Use {@link
+     *     #makeCast(RelDataType, RexNode)} instead
      */
+    @Deprecated // to be removed before 2.0
     public RexNode makeReinterpretCast(RelDataType type, RexNode exp, RexNode checkOverflow) {
         return makeReinterpretCast(SqlParserPos.ZERO, type, exp, checkOverflow);
     }
@@ -1080,7 +1288,11 @@ public class RexBuilder {
      * @param exp expression to be cast
      * @param checkOverflow whether an overflow check is required
      * @return a RexCall with two operands and a special return type
+     * @deprecated The REINTERPRET operator is deprecated; its semantics depend on the physical
+     *     representation of values, which only an adapter or calling convention knows. Use {@link
+     *     #makeCast(SqlParserPos, RelDataType, RexNode)} instead
      */
+    @Deprecated // to be removed before 2.0
     public RexNode makeReinterpretCast(
             SqlParserPos pos, RelDataType type, RexNode exp, RexNode checkOverflow) {
         List<RexNode> args;
@@ -1291,6 +1503,14 @@ public class RexBuilder {
                 } else if (type.getScale() != RelDataType.SCALE_NOT_SPECIFIED) {
                     o = ((BigDecimal) o).setScale(type.getScale(), typeFactory.getTypeSystem().roundingMode());
                     if (type.getScale() < 0) {
+                        if (!SqlUtil.isBoundedDecimal((BigDecimal) o)) {
+                            throw new IllegalArgumentException(
+                                    "Cannot convert "
+                                            + o
+                                            + " to "
+                                            + type
+                                            + ": plain-notation expansion exceeds the configured bound");
+                        }
                         o = new BigDecimal(((BigDecimal) o).toPlainString());
                     }
                 }
@@ -1815,8 +2035,41 @@ public class RexBuilder {
         return makeLiteral(zeroValue(type), type);
     }
 
+    public RexNode makeZeroRexNode(RelDataType type) {
+        switch (type.getSqlTypeName()) {
+            case ARRAY:
+                return makeCast(
+                        type,
+                        makeCall(
+                                type,
+                                SqlStdOperatorTable.ARRAY_VALUE_CONSTRUCTOR,
+                                ImmutableList.of()));
+            case MULTISET:
+                return makeCast(
+                        type,
+                        makeCall(type, SqlStdOperatorTable.MULTISET_VALUE, ImmutableList.of()));
+            case MAP:
+                return makeCast(
+                        type,
+                        makeCall(
+                                type,
+                                SqlStdOperatorTable.MAP_VALUE_CONSTRUCTOR,
+                                ImmutableList.of()));
+            case ROW:
+                List<RexNode> zeroFields =
+                        type.getFieldList().stream()
+                                .map(field -> makeZeroRexNode(field.getType()))
+                                .collect(Collectors.toList());
+                return makeCall(type, SqlStdOperatorTable.ROW, zeroFields);
+            default:
+                return makeZeroValue(type);
+        }
+    }
+
     private static Comparable zeroValue(RelDataType type) {
         switch (type.getSqlTypeName()) {
+            case GEOGRAPHY:
+                throw new UnsupportedOperationException("GEOGRAPHY has no non-null default value");
             case CHAR:
                 return new NlsString(Spaces.of(type.getPrecision()), null, null);
             case VARCHAR:
@@ -1900,6 +2153,10 @@ public class RexBuilder {
             @Nullable Object value, RelDataType type, boolean allowCast, boolean trim) {
         if (value == null) {
             return makeCast(type, constantNull);
+        }
+        if (type.getSqlTypeName() == SqlTypeName.GEOGRAPHY) {
+            throw new UnsupportedOperationException(
+                    "Non-null GEOGRAPHY literals are not supported");
         }
         if (type.isNullable()) {
             final RelDataType typeNotNull = typeFactory.createTypeWithNullability(type, false);
@@ -2047,7 +2304,6 @@ public class RexBuilder {
                 } else {
                     return makeUuidLiteral((UuidValue) value);
                 }
-            // FLINK MODIFICATION END
             default:
                 throw new IllegalArgumentException(
                         "Cannot create literal for type '" + sqlTypeName + "'");
@@ -2071,7 +2327,8 @@ public class RexBuilder {
      *
      * <p>Returns null if and only if {@code o} is null.
      */
-    private @PolyNull Object clean(@PolyNull Object o, RelDataType type) {
+    @Contract("!null, _ -> !null")
+    private @Nullable Object clean(@Nullable Object o, RelDataType type) {
         if (o == null) {
             return o;
         }
