@@ -19,7 +19,6 @@
 package org.apache.flink.table.planner.functions.utils;
 
 import org.apache.flink.table.api.ValidationException;
-import org.apache.flink.table.planner.plan.schema.GeographyRelDataType;
 import org.apache.flink.types.Either;
 
 import org.apache.calcite.rel.type.RelDataType;
@@ -160,7 +159,7 @@ public class SqlValidatorUtils {
                 elementType = oddType;
             }
             if (operandTypes.get(i).equalsSansFieldNames(elementType)
-                    || elementType instanceof GeographyRelDataType) {
+                    || elementType.getSqlTypeName() == SqlTypeName.GEOGRAPHY) {
                 continue;
             }
             call.setOperand(i, castTo(operands.get(i), elementType));

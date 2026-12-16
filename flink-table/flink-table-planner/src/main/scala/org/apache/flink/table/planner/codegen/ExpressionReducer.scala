@@ -145,9 +145,9 @@ class ExpressionReducer(
           case _ =>
             unreduced.getType.getSqlTypeName match {
               // we insert the original expression for object literals
-              case SqlTypeName.ANY | SqlTypeName.OTHER | SqlTypeName.ROW | SqlTypeName.STRUCTURED |
-                  SqlTypeName.ARRAY | SqlTypeName.MAP | SqlTypeName.MULTISET | SqlTypeName.VARIANT |
-                  SqlTypeName.UUID =>
+              case SqlTypeName.ANY | SqlTypeName.OTHER | SqlTypeName.GEOGRAPHY | SqlTypeName.ROW |
+                  SqlTypeName.STRUCTURED | SqlTypeName.ARRAY | SqlTypeName.MAP |
+                  SqlTypeName.MULTISET | SqlTypeName.VARIANT | SqlTypeName.UUID =>
                 reducedValues.add(unreduced)
               case SqlTypeName.VARCHAR | SqlTypeName.CHAR =>
                 val escapeVarchar = BinaryStringDataUtil.safeToString(
@@ -273,8 +273,9 @@ class ExpressionReducer(
 
         // we don't support object literals yet, we skip those constant expressions
         case (SqlTypeName.ANY, _) | (SqlTypeName.OTHER, _) | (SqlTypeName.ROW, _) |
-            (SqlTypeName.STRUCTURED, _) | (SqlTypeName.ARRAY, _) | (SqlTypeName.MAP, _) |
-            (SqlTypeName.MULTISET, _) | (SqlTypeName.VARIANT, _) | (SqlTypeName.UUID, _) =>
+            (SqlTypeName.GEOGRAPHY, _) | (SqlTypeName.STRUCTURED, _) | (SqlTypeName.ARRAY, _) |
+            (SqlTypeName.MAP, _) | (SqlTypeName.MULTISET, _) | (SqlTypeName.VARIANT, _) |
+            (SqlTypeName.UUID, _) =>
           None
 
         case (_, call: RexCall) => {

@@ -49,18 +49,6 @@ public class FlinkTypeSystem extends RelDataTypeSystemImpl {
     private FlinkTypeSystem() {}
 
     @Override
-    public int getMaxNumericPrecision() {
-        // set the maximum precision of a NUMERIC or DECIMAL type to DecimalType.MAX_PRECISION.
-        return DecimalType.MAX_PRECISION;
-    }
-
-    @Override
-    public int getMaxNumericScale() {
-        // the max scale can't be greater than precision
-        return DecimalType.MAX_PRECISION;
-    }
-
-    @Override
     public int getDefaultPrecision(SqlTypeName typeName) {
         switch (typeName) {
             case VARCHAR:
@@ -81,6 +69,8 @@ public class FlinkTypeSystem extends RelDataTypeSystemImpl {
     @Override
     public int getMaxPrecision(SqlTypeName typeName) {
         switch (typeName) {
+            case DECIMAL:
+                return DecimalType.MAX_PRECISION;
             case VARCHAR:
             case CHAR:
             case VARBINARY:
@@ -98,6 +88,14 @@ public class FlinkTypeSystem extends RelDataTypeSystemImpl {
                 return LocalZonedTimestampType.MAX_PRECISION;
         }
         return super.getMaxPrecision(typeName);
+    }
+
+    @Override
+    public int getMaxScale(SqlTypeName typeName) {
+        if (typeName == SqlTypeName.DECIMAL) {
+            return DecimalType.MAX_PRECISION;
+        }
+        return super.getMaxScale(typeName);
     }
 
     @Override
