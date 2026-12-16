@@ -1358,6 +1358,15 @@ class TemporalTypesTest extends ExpressionTestBase {
       s"${timestampLtz("1970-02-01 00:00:00.123456789")} - INTERVAL '1' SECOND",
       "1970-01-31 23:59:59.123456789")
 
+    // INTERVAL + TIMESTAMP_LTZ should be equivalent to TIMESTAMP_LTZ + INTERVAL
+    testSqlApi(
+      s"INTERVAL '1' YEAR + ${timestampLtz("1970-02-01 00:00:00.123456789")}",
+      "1971-02-01 00:00:00.123456789")
+
+    testSqlApi(
+      s"INTERVAL '1' DAY + ${timestampLtz("1970-02-01 00:00:00.123456789")}",
+      "1970-02-02 00:00:00.123456789")
+
     // test TIMESTAMPDIFF for TIMESTAMP_LTZ type
     testSqlApi(
       s"TIMESTAMPDIFF(YEAR, ${timestampLtz("1970-01-01 00:00:00.123456789")}," +
