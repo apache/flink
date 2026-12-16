@@ -39,6 +39,7 @@ class MathFunctionsITCase extends BuiltInFunctionTestBase {
                         divideTestCases(),
                         timesTestCases(),
                         modTestCases(),
+                        ceilFloorTestCases(),
                         roundTestCases(),
                         truncateTestCases(),
                         unhexTestCases())
@@ -165,6 +166,28 @@ class MathFunctionsITCase extends BuiltInFunctionTestBase {
                                 "ROUND(f0, 2)",
                                 new BigDecimal("12345.12"),
                                 DataTypes.DECIMAL(8, 2).notNull()));
+    }
+
+    private Stream<TestSetSpec> ceilFloorTestCases() {
+        return Stream.of(
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.FLOOR)
+                        .onFieldsWithData(new BigDecimal("1.5"))
+                        .andDataTypes(DataTypes.DECIMAL(2, 1))
+                        // FLOOR(DECIMAL(2, 1)) => DECIMAL(2, 0)
+                        .testResult(
+                                $("f0").floor(),
+                                "FLOOR(f0)",
+                                new BigDecimal("1"),
+                                DataTypes.DECIMAL(2, 0)),
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.CEIL)
+                        .onFieldsWithData(new BigDecimal("1.5"))
+                        .andDataTypes(DataTypes.DECIMAL(2, 1))
+                        // CEIL(DECIMAL(2, 1)) => DECIMAL(2, 0)
+                        .testResult(
+                                $("f0").ceil(),
+                                "CEIL(f0)",
+                                new BigDecimal("2"),
+                                DataTypes.DECIMAL(2, 0)));
     }
 
     private Stream<TestSetSpec> truncateTestCases() {
