@@ -65,6 +65,7 @@ import org.apache.flink.runtime.state.PhysicalStateHandleID;
 import org.apache.flink.runtime.state.PlaceholderStreamStateHandle;
 import org.apache.flink.runtime.state.SharedStateRegistry;
 import org.apache.flink.runtime.state.SharedStateRegistryImpl;
+import org.apache.flink.runtime.state.SharedStateRegistryKey;
 import org.apache.flink.runtime.state.StreamStateHandle;
 import org.apache.flink.runtime.state.TestingStreamStateHandle;
 import org.apache.flink.runtime.state.filesystem.FileStateHandle;
@@ -2006,6 +2007,115 @@ class CheckpointCoordinatorTest {
     @Test
     void testMaxConcurrentAttempts5() {
         testMaxConcurrentAttempts(5);
+    }
+
+    /**
+     * An incremental final savepoint is a savepoint that stops the job and in which a task reuses
+     * files of earlier checkpoints. The coordinator must register the shared state of all its
+     * tasks, also of a task that acknowledged before the first task with reused files, and must add
+     * the savepoint to the store.
+     */
+    @Test
+    void testIncrementalFinalSavepointIsRegisteredAndStored() throws Exception {
+        JobVertexID jobVertexID1 = new JobVertexID();
+        JobVertexID jobVertexID2 = new JobVertexID();
+
+        ExecutionGraph graph =
+                new CheckpointCoordinatorTestingUtils.CheckpointExecutionGraphBuilder()
+                        .addJobVertex(jobVertexID1)
+                        .addJobVertex(jobVertexID2)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+
+        ExecutionVertex vertex1 = graph.getJobVertex(jobVertexID1).getTaskVertices()[0];
+        ExecutionVertex vertex2 = graph.getJobVertex(jobVertexID2).getTaskVertices()[0];
+        ExecutionAttemptID attemptID1 = vertex1.getCurrentExecutionAttempt().getAttemptId();
+        ExecutionAttemptID attemptID2 = vertex2.getCurrentExecutionAttempt().getAttemptId();
+        OperatorID opID1 = vertex1.getJobVertex().getOperatorIDs().get(0).getGeneratedOperatorID();
+        OperatorID opID2 = vertex2.getJobVertex().getOperatorIDs().get(0).getGeneratedOperatorID();
+
+        CheckpointCoordinator checkpointCoordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setTimer(manuallyTriggeredScheduledExecutor)
+                        .build(graph);
+
+        String savepointDir = TempDirUtils.newFolder(tmpFolder).getAbsolutePath();
+        CompletableFuture<CompletedCheckpoint> savepointFuture =
+                checkpointCoordinator.triggerSynchronousSavepoint(
+                        false, savepointDir, SavepointFormatType.NATIVE);
+        manuallyTriggeredScheduledExecutor.triggerAll();
+        long savepointId =
+                checkpointCoordinator.getPendingCheckpoints().entrySet().iterator().next().getKey();
+
+        // An earlier checkpoint registered the file that the second task reuses.
+        StreamStateHandle reusedFile = new ByteStreamStateHandle("reused", new byte[] {0});
+        checkpointCoordinator
+                .getCheckpointStore()
+                .getSharedStateRegistry()
+                .registerReference(
+                        SharedStateRegistryKey.forStreamStateHandle(reusedFile),
+                        reusedFile,
+                        savepointId - 1);
+
+        // The first task uploaded all its files. The second task sends a placeholder for the
+        // file that it reuses.
+        OperatorSubtaskState stateWithNewFiles =
+                spy(
+                        OperatorSubtaskState.builder()
+                                .setManagedKeyedState(
+                                        incrementalKeyedStateHandle(
+                                                savepointId,
+                                                new ByteStreamStateHandle("new", new byte[] {1})))
+                                .build());
+        OperatorSubtaskState stateWithReusedFiles =
+                spy(
+                        OperatorSubtaskState.builder()
+                                .setManagedKeyedState(
+                                        incrementalKeyedStateHandle(
+                                                savepointId,
+                                                new PlaceholderStreamStateHandle(
+                                                        reusedFile.getStreamStateHandleID(),
+                                                        reusedFile.getStateSize(),
+                                                        false)))
+                                .build());
+
+        checkpointCoordinator.receiveAcknowledgeMessage(
+                new AcknowledgeCheckpoint(
+                        graph.getJobID(),
+                        attemptID1,
+                        savepointId,
+                        new CheckpointMetrics(),
+                        new TaskStateSnapshot(singletonMap(opID1, stateWithNewFiles))),
+                TASK_MANAGER_LOCATION_INFO);
+        // Without a task that reuses files, this is a standard savepoint for the coordinator.
+        verify(stateWithNewFiles, never())
+                .registerSharedStates(any(SharedStateRegistry.class), anyLong());
+
+        checkpointCoordinator.receiveAcknowledgeMessage(
+                new AcknowledgeCheckpoint(
+                        graph.getJobID(),
+                        attemptID2,
+                        savepointId,
+                        new CheckpointMetrics(),
+                        new TaskStateSnapshot(singletonMap(opID2, stateWithReusedFiles))),
+                TASK_MANAGER_LOCATION_INFO);
+
+        assertThat(savepointFuture).isCompleted();
+        verify(stateWithNewFiles)
+                .registerSharedStates(any(SharedStateRegistry.class), eq(savepointId));
+        verify(stateWithReusedFiles)
+                .registerSharedStates(any(SharedStateRegistry.class), eq(savepointId));
+        assertThat(checkpointCoordinator.getNumberOfRetainedSuccessfulCheckpoints()).isOne();
+    }
+
+    private static IncrementalRemoteKeyedStateHandle incrementalKeyedStateHandle(
+            long checkpointId, StreamStateHandle sharedFile) {
+        return new IncrementalRemoteKeyedStateHandle(
+                UUID.randomUUID(),
+                KeyGroupRange.of(0, 9),
+                checkpointId,
+                Collections.singletonList(HandleAndLocalPath.of(sharedFile, "file.sst")),
+                Collections.emptyList(),
+                new ByteStreamStateHandle("meta", new byte[] {2}));
     }
 
     @Test

@@ -44,6 +44,8 @@ import org.apache.flink.runtime.state.CheckpointStorage;
 import org.apache.flink.runtime.state.CheckpointStorageCoordinatorView;
 import org.apache.flink.runtime.state.CheckpointStorageLocation;
 import org.apache.flink.runtime.state.CompletedCheckpointStorageLocation;
+import org.apache.flink.runtime.state.IncrementalRemoteKeyedStateHandle;
+import org.apache.flink.runtime.state.PlaceholderStreamStateHandle;
 import org.apache.flink.runtime.state.memory.ByteStreamStateHandle;
 import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.FlinkRuntimeException;
@@ -1238,8 +1240,23 @@ public class CheckpointCoordinator {
                 // 1. kept if the message is late or state will be used by the task otherwise
                 // 2. removed eventually upon checkpoint subsumption (or job cancellation)
                 // Do not register savepoints' shared state, as Flink is not in charge of
-                // savepoints' lifecycle
-                if (checkpoint == null || !checkpoint.getProps().isSavepoint()) {
+                // savepoints' lifecycle. The exception is an incremental final savepoint, in
+                // which a task reuses files of earlier checkpoints: these files must stay as
+                // long as the savepoint is in the store.
+                if (isIncrementalFinalSavepoint(checkpoint, message.getSubtaskState())
+                        && !checkpoint.isIncrementalFinalSavepoint()) {
+                    checkpoint.markAsIncrementalFinalSavepoint();
+                    LOG.info("Marking {} an incremental final savepoint for {}", checkpointId, job);
+                    // Tasks that acknowledged before can have state without reused files, which
+                    // was not registered. Register it now, so that the registry owns the shared
+                    // state of the whole savepoint.
+                    completedCheckpointStore
+                            .getSharedStateRegistry()
+                            .registerAll(checkpoint.getOperatorStates().values(), checkpointId);
+                }
+                if (checkpoint == null
+                        || !checkpoint.getProps().isSavepoint()
+                        || checkpoint.isIncrementalFinalSavepoint()) {
                     message.getSubtaskState()
                             .registerSharedStates(
                                     completedCheckpointStore.getSharedStateRegistry(),
@@ -1375,7 +1392,9 @@ public class CheckpointCoordinator {
             // the pending checkpoint must be discarded after the finalization
             Preconditions.checkState(pendingCheckpoint.isDisposed() && completedCheckpoint != null);
 
-            if (!props.isSavepoint()) {
+            // An incremental final savepoint must be in the store: the store then keeps the
+            // shared state that the savepoint refers to when the job terminates.
+            if (!props.isSavepoint() || pendingCheckpoint.isIncrementalFinalSavepoint()) {
                 lastSubsumed =
                         addCompletedCheckpointToStoreAndSubsumeOldest(
                                 checkpointId, completedCheckpoint, pendingCheckpoint);
@@ -1397,6 +1416,32 @@ public class CheckpointCoordinator {
 
         cleanupAfterCompletedCheckpoint(
                 pendingCheckpoint, checkpointId, completedCheckpoint, lastSubsumed, props);
+    }
+
+    /**
+     * Whether the state is part of an incremental final savepoint: a savepoint that stops the job
+     * and reuses files of earlier checkpoints.
+     */
+    private static boolean isIncrementalFinalSavepoint(
+            @Nullable PendingCheckpoint checkpoint, TaskStateSnapshot state) {
+        return checkpoint != null
+                && checkpoint.getProps().isSynchronous()
+                && reusesCheckpointFiles(state);
+    }
+
+    /**
+     * Whether the state refers to files that the task did not upload, because an earlier checkpoint
+     * already has them.
+     */
+    private static boolean reusesCheckpointFiles(TaskStateSnapshot state) {
+        return state.getSubtaskStateMappings().stream()
+                .flatMap(entry -> entry.getValue().getManagedKeyedState().stream())
+                .filter(IncrementalRemoteKeyedStateHandle.class::isInstance)
+                .flatMap(
+                        handle ->
+                                ((IncrementalRemoteKeyedStateHandle) handle)
+                                        .getSharedState().stream())
+                .anyMatch(file -> file.getHandle() instanceof PlaceholderStreamStateHandle);
     }
 
     private void reportCompletedCheckpoint(CompletedCheckpoint completedCheckpoint) {
