@@ -27,6 +27,8 @@ The built documentation is published at:
 
 ## Prerequisites
 
+Building the docs requires Python 3.12 or newer. This requirement applies only to the documentation toolchain, not to PyFlink itself.
+
 The docs directory has its own `pyproject.toml` with all Sphinx dependencies. You can install them with either [uv](https://docs.astral.sh/uv/) (recommended) or pip.
 
 ### Using uv (recommended)
