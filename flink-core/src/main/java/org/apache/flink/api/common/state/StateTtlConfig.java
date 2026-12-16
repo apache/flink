@@ -18,6 +18,7 @@
 
 package org.apache.flink.api.common.state;
 
+import org.apache.flink.annotation.Internal;
 import org.apache.flink.annotation.PublicEvolving;
 import org.apache.flink.util.Preconditions;
 
@@ -494,16 +495,17 @@ public class StateTtlConfig implements Serializable {
          * Periodic compaction could speed up expired state entries cleanup, especially for state
          * entries rarely accessed. Files older than this value will be picked up for compaction,
          * and re-written to the same level as they were before. It makes sure a file goes through
-         * compaction filters periodically. 0 means turning off periodic compaction.
+         * compaction filters periodically. 0 means turning off periodic compaction. {@code null} if
+         * not set, in which case the configuration of the state backend applies.
          */
-        private final Duration periodicCompactionTime;
+        @Nullable private final Duration periodicCompactionTime;
 
         private RocksdbCompactFilterCleanupStrategy(long queryTimeAfterNumEntries) {
-            this(queryTimeAfterNumEntries, DEFAULT_PERIODIC_COMPACTION_TIME);
+            this(queryTimeAfterNumEntries, null);
         }
 
         private RocksdbCompactFilterCleanupStrategy(
-                long queryTimeAfterNumEntries, Duration periodicCompactionTime) {
+                long queryTimeAfterNumEntries, @Nullable Duration periodicCompactionTime) {
             this.queryTimeAfterNumEntries = queryTimeAfterNumEntries;
             this.periodicCompactionTime = periodicCompactionTime;
         }
@@ -513,7 +515,19 @@ public class StateTtlConfig implements Serializable {
         }
 
         public Duration getPeriodicCompactionTime() {
-            return periodicCompactionTime;
+            return periodicCompactionTime != null
+                    ? periodicCompactionTime
+                    : DEFAULT_PERIODIC_COMPACTION_TIME;
+        }
+
+        /**
+         * Whether the periodic compaction time was set with {@link
+         * Builder#cleanupInRocksdbCompactFilter(long, Duration)}. If not, the state backend keeps
+         * its own setting.
+         */
+        @Internal
+        public boolean isPeriodicCompactionTimeConfigured() {
+            return periodicCompactionTime != null;
         }
     }
 }
