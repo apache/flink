@@ -488,7 +488,9 @@ class ParquetRowDataWriterTest {
         return LocalDateTime.now().plusNanos(v).plusSeconds(v);
     }
 
-    /** Verifies that both configured row-count bounds (min/max) affect the Parquet data page count. */
+    /**
+     * Verifies that both configured row-count bounds (min/max) affect the Parquet data page count.
+     */
     @Test
     void testRowCountForPageSizeCheckConfIsHonoured(@TempDir java.nio.file.Path folder)
             throws IOException {
