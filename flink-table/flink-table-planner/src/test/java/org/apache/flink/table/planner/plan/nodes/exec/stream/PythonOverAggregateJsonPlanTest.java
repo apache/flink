@@ -90,24 +90,6 @@ class PythonOverAggregateJsonPlanTest extends TableTestBase {
     }
 
     @Test
-    void testProcTimeUnboundedPartitionedRangeOver() {
-        String sinkTableDdl =
-                "CREATE TABLE MySink (\n"
-                        + "  a bigint,\n"
-                        + "  b bigint\n"
-                        + ") with (\n"
-                        + "  'connector' = 'values',\n"
-                        + "  'sink-insert-only' = 'false',\n"
-                        + "  'table-sink-class' = 'DEFAULT')";
-        tEnv.executeSql(sinkTableDdl);
-        String sql =
-                "insert into MySink SELECT a,\n"
-                        + "    pyFunc(c, c) OVER (PARTITION BY a ORDER BY proctime RANGE UNBOUNDED PRECEDING)\n"
-                        + "FROM MyTable";
-        util.verifyJsonPlan(sql);
-    }
-
-    @Test
     void testRowTimeBoundedPartitionedRowsOver() {
         String sinkTableDdl =
                 "CREATE TABLE MySink (\n"

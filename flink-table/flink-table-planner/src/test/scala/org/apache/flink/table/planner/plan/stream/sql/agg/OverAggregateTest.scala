@@ -526,7 +526,11 @@ class OverAggregateTest extends TableTestBase {
         |FROM MyTable
       """.stripMargin
 
-    util.verifyExecPlan(sql)
+    assertThatThrownBy(() => util.verifyExecPlan(sql))
+      .isInstanceOf(classOf[TableException])
+      .hasRootCauseMessage(
+        "A streaming OVER window must be ordered by exactly one column, but it has no ORDER BY " +
+          "clause. Alternatively, run the query in batch mode.")
   }
 
   @Test
@@ -585,12 +589,13 @@ class OverAggregateTest extends TableTestBase {
                      |)
                      |""".stripMargin)
 
-    util.verifyExecPlan(s"""
-                           |SELECT count(o.amount) OVER (PARTITION BY o.product_id) AS amount_count
-                           |FROM orders AS o
-                           |LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
-                           |ON o.product_id = p.product_id
-                           |""".stripMargin)
+    util.verifyExecPlan(
+      s"""
+         |SELECT count(o.amount) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS amount_count
+         |FROM orders AS o
+         |LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
+         |ON o.product_id = p.product_id
+         |""".stripMargin)
   }
 
   @Test
@@ -655,7 +660,7 @@ class OverAggregateTest extends TableTestBase {
 
     util.verifyExecPlan(
       s"""
-         |SELECT count(o.order_ts) OVER (PARTITION BY o.product_id) AS total_order_ts
+         |SELECT count(o.order_ts) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS total_order_ts
          |FROM orders AS o
          |LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
          |ON o.product_id = p.product_id
@@ -689,9 +694,9 @@ class OverAggregateTest extends TableTestBase {
 
     util.verifyExecPlan(
       s"""
-         |SELECT first_value(o.order_ts) OVER (PARTITION BY o.product_id) AS first_order_ts,
-         |       min(o.order_ts) OVER (PARTITION BY o.product_id) AS min_order_ts,
-         |       max(o.amount) OVER (PARTITION BY o.product_id) AS max_amount
+         |SELECT first_value(o.order_ts) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS first_order_ts,
+         |       min(o.order_ts) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS min_order_ts,
+         |       max(o.amount) OVER (PARTITION BY o.product_id ORDER BY o.order_ts) AS max_amount
          |FROM orders AS o
          |LEFT JOIN products FOR SYSTEM_TIME AS OF o.order_ts AS p
          |ON o.product_id = p.product_id
