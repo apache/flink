@@ -184,29 +184,33 @@ public class AvroDeserializationSchema<T> implements DeserializationSchema<T> {
         try {
             return datumReader.read(null, decoder);
         } catch (IOException | RuntimeException e) {
-            // FLINK-34474: a failed read can leave the pooled decoder in an
-            // inconsistent internal state, so that subsequent reads return
-            // corrupted data even after the input buffer is reset. Discard
-            // the poisoned decoder so the next message starts from a clean state.
-            resetDecoder();
+            // FLINK-34474: a failed read can leave data in the pooled decoder, so that
+            // subsequent reads return corrupted data even after the input buffer is reset.
+            resetDecoder(e);
             throw e;
         }
     }
 
-    private void resetDecoder() {
+    /**
+     * Discards a decoder that may have been left in an inconsistent state by a failed read.
+     *
+     * <p>Only the binary decoder needs resetting: it buffers bytes read ahead from the input
+     * stream, and a failed {@code read} can leave unconsumed bytes in that buffer even after the
+     * input stream buffer has been replaced (FLINK-34474). The JSON decoder is reconfigured for
+     * every message, which also resets its parser, so it starts from a clean state anyway.
+     *
+     * <p>If resetting fails, the failure is attached to the original deserialization error as a
+     * suppressed exception so that the root cause stays visible.
+     */
+    void resetDecoder(Throwable failure) {
+        if (encoding != AvroEncoding.BINARY) {
+            return;
+        }
         try {
-            if (encoding == AvroEncoding.JSON) {
-                this.decoder = DecoderFactory.get().jsonDecoder(getReaderSchema(), inputStream);
-            } else {
-                // Rebuild the BinaryDecoder bound to the input stream. The pooled
-                // decoder is discarded (passing null as reuse) so a poisoned internal
-                // buffer cannot leak into the next message.
-                this.decoder = DecoderFactory.get().binaryDecoder(inputStream, null);
-            }
-        } catch (IOException e) {
-            // jsonDecoder only throws on schema/input issues that cannot occur here
-            // (the schema is cached and the input is an in-memory stream).
-            throw new RuntimeException(e);
+            // Passing null as reuse discards the old decoder and the bytes it buffered.
+            this.decoder = DecoderFactory.get().binaryDecoder(inputStream, null);
+        } catch (RuntimeException resetFailure) {
+            failure.addSuppressed(resetFailure);
         }
     }
 

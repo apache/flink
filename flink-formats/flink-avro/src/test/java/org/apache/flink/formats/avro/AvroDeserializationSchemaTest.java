@@ -111,10 +111,11 @@ class AvroDeserializationSchemaTest {
         valid.put("f", "hello");
         byte[] validBytes = writeRecord(valid, schema, encoding);
 
-        // The leading byte (100) decodes to an out-of-range union tag (zig-zag 50)
-        // and throws mid-read; the trailing bytes are left unconsumed in the
-        // pooled BinaryDecoder's internal buffer, poisoning subsequent reads
-        // unless the decoder is reset (FLINK-34474).
+        // The leading byte (100) is an out-of-range union tag in binary and an invalid JSON
+        // token in JSON, so decoding fails mid-message either way. In binary mode the
+        // trailing bytes stay behind in the pooled BinaryDecoder's internal buffer and poison
+        // the next read unless the decoder is reset (FLINK-34474); the JSON decoder is
+        // reconfigured for every message, which clears any leftover parse state.
         byte[] corrupt = new byte[] {100, 0, 0, 0, 0, 0, 0, 0};
 
         assertThat(deserializer.deserialize(validBytes)).isEqualTo(valid);
