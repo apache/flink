@@ -83,7 +83,8 @@ public class LiteralExpressionsSerializationITCase {
                                         lit(geography, DataTypes.GEOGRAPHY().notNull())),
                                 row(
                                         lit(geography, DataTypes.GEOGRAPHY().notNull()),
-                                        lit(null, DataTypes.GEOGRAPHY())));
+                                        lit(null, DataTypes.GEOGRAPHY())),
+                                lit(7).plus(5));
 
         final ProjectQueryOperation operation = (ProjectQueryOperation) t.getQueryOperation();
         final List<String> expressions =
@@ -128,6 +129,7 @@ public class LiteralExpressionsSerializationITCase {
         final Row rowValue = (Row) result.getField(4);
         assertGeography(rowValue.getField(0));
         assertThat(rowValue.getField(1)).isNull();
+        assertThat(result.getField(5)).isEqualTo(12);
     }
 
     @Test

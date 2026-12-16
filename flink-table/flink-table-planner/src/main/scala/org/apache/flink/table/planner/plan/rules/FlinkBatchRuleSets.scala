@@ -55,6 +55,7 @@ object FlinkBatchRuleSets {
    * catch any remaining temporal joins (unsupported in batch) with a clear error message.
    */
   val EXPAND_PLAN_RULES: RuleSet = RuleSets.ofList(
+    CorrelateValuesTransposeRule.INSTANCE,
     LogicalCorrelateToJoinFromTemporalTableRule.LOOKUP_JOIN_WITH_FILTER,
     LogicalCorrelateToJoinFromTemporalTableRule.LOOKUP_JOIN_WITHOUT_FILTER,
     RejectTemporalJoinInBatchRule.WITH_FILTER,

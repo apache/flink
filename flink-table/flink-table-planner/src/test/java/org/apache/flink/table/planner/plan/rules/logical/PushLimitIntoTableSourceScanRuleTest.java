@@ -20,6 +20,7 @@ package org.apache.flink.table.planner.plan.rules.logical;
 
 import org.apache.flink.table.api.SqlParserException;
 import org.apache.flink.table.api.TableConfig;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.planner.calcite.CalciteConfig;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalSort;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalTableSourceScan;
@@ -82,7 +83,7 @@ class PushLimitIntoTableSourceScanRuleTest extends TableTestBase {
 
     @Test
     void testLimitWithNegativeOffset() {
-        assertThatExceptionOfType(SqlParserException.class)
+        assertThatExceptionOfType(ValidationException.class)
                 .isThrownBy(
                         () -> util.verifyRelPlan("SELECT a, c FROM LimitTable LIMIT 10 OFFSET -1"));
     }

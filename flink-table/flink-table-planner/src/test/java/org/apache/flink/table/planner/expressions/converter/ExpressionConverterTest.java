@@ -272,7 +272,7 @@ class ExpressionConverterTest {
                                 DataTypes.GEOGRAPHY().notNull()));
 
         assertThat(rex).isInstanceOf(RexCall.class);
-        assertThat(rex.getType().getSqlTypeName()).isEqualTo(SqlTypeName.OTHER);
+        assertThat(rex.getType().getSqlTypeName()).isEqualTo(SqlTypeName.GEOGRAPHY);
         assertThat(rex.getType().isNullable()).isFalse();
 
         RexCall call = (RexCall) rex;
@@ -286,7 +286,7 @@ class ExpressionConverterTest {
         RexNode rex = converter.visit(valueLiteral(null, DataTypes.GEOGRAPHY()));
 
         assertThat(rex).isInstanceOf(RexLiteral.class);
-        assertThat(rex.getType().getSqlTypeName()).isEqualTo(SqlTypeName.OTHER);
+        assertThat(rex.getType().getSqlTypeName()).isEqualTo(SqlTypeName.GEOGRAPHY);
         assertThat(rex.getType().isNullable()).isTrue();
         assertThat(((RexLiteral) rex).getValue()).isNull();
     }

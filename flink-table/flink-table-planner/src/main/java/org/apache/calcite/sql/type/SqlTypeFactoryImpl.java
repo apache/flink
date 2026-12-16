@@ -24,26 +24,17 @@ import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.sql.SqlCollation;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.util.Util;
-import org.checkerframework.checker.nullness.qual.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.List;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 import static org.apache.calcite.util.Static.RESOURCE;
 
-/**
- * Default implementation {@link SqlTypeFactoryImpl}, the class was copied over because of
- * FLINK-31350.
- *
- * <p>FLINK modifications are at lines
- *
- * <ol>
- *   <li>Should be removed after fixing CALCITE-6342: Lines 529-531.
- *   <li>Should be removed after fix of FLINK-31350: Lines 606-618.
- * </ol>
- */
+/** Calcite SQL type factory with Flink's nullability handling for ROW fields. */
 public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
     // ~ Constructors -----------------------------------------------------------
 
@@ -65,6 +56,9 @@ public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
 
     @Override
     public RelDataType createSqlType(SqlTypeName typeName, int precision) {
+        if (typeName == SqlTypeName.GEOGRAPHY && precision != RelDataType.PRECISION_NOT_SPECIFIED) {
+            BasicSqlType.checkPrecScale(typeName, true, false);
+        }
         if (typeName.allowsScale()) {
             return createSqlType(typeName, precision, typeSystem.getDefaultScale(typeName));
         }
@@ -184,11 +178,33 @@ public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
 
         RelDataType type0 = types.get(0);
         if (type0.getSqlTypeName() != null) {
-            RelDataType resultType = leastRestrictiveSqlType(types);
-            if (resultType != null) {
-                return resultType;
+            // First preprocess to filter out UNKNOWN types.
+            // leastRestrictive() can be thought as a form of type unification,
+            // and UNKNOWN behaves like an unbound type variable: it unifies with any type
+            // without constraining the result.
+            // Note that UNKNOWN can be nullable, so this information is carried over to the result.
+            List<RelDataType> knownTypes = new ArrayList<>(types.size());
+            // True if any UNKNOWN type is nullable
+            boolean anyUnknownIsNullable = false;
+            for (RelDataType type : types) {
+                if (type.getSqlTypeName() == SqlTypeName.UNKNOWN) {
+                    anyUnknownIsNullable |= type.isNullable();
+                } else {
+                    knownTypes.add(type);
+                }
             }
-            return leastRestrictiveByCast(types, mappingRule);
+            if (knownTypes.isEmpty()) {
+                // All types are unknown
+                return createTypeWithNullability(createUnknownType(), anyUnknownIsNullable);
+            }
+            RelDataType resultType = leastRestrictiveSqlType(knownTypes);
+            if (resultType == null) {
+                resultType = leastRestrictiveByCast(knownTypes, mappingRule);
+            }
+            if (resultType != null && anyUnknownIsNullable) {
+                resultType = createTypeWithNullability(resultType, true);
+            }
+            return resultType;
         }
 
         return super.leastRestrictive(types, mappingRule);
@@ -283,6 +299,7 @@ public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
         int nullableCount = 0;
         int javaCount = 0;
         int anyCount = 0;
+        int geographyCount = 0;
 
         for (RelDataType type : types) {
             final SqlTypeName typeName = type.getSqlTypeName();
@@ -291,6 +308,9 @@ public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
             }
             if (typeName == SqlTypeName.ANY) {
                 anyCount++;
+            }
+            if (typeName == SqlTypeName.GEOGRAPHY) {
+                geographyCount++;
             }
             if (type.isNullable()) {
                 ++nullableCount;
@@ -308,13 +328,23 @@ public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
             return createTypeWithNullability(
                     createSqlType(SqlTypeName.ANY), nullCount > 0 || nullableCount > 0);
         }
+        // GEOGRAPHY combines only with GEOGRAPHY or NULL.
+        if (geographyCount > 0) {
+            final int compatibleCount = geographyCount + nullCount;
+            if (compatibleCount != types.size()) {
+                return null;
+            }
+            final RelDataType geographyType = createSqlType(SqlTypeName.GEOGRAPHY);
+            final boolean nullable = nullCount > 0 || nullableCount > 0;
+            return createTypeWithNullability(geographyType, nullable);
+        }
 
         for (int i = 0; i < types.size(); ++i) {
             RelDataType type = types.get(i);
             RelDataTypeFamily family = type.getFamily();
 
             final SqlTypeName typeName = type.getSqlTypeName();
-            if (typeName == SqlTypeName.NULL) {
+            if (typeName == SqlTypeName.NULL || typeName == SqlTypeName.UNKNOWN) {
                 continue;
             }
 
@@ -528,9 +558,7 @@ public class SqlTypeFactoryImpl extends RelDataTypeFactoryImpl {
                     }
                 }
 
-                // FLINK MODIFICATION BEGIN
                 if (type.getSqlTypeName().getFamily() == resultType.getSqlTypeName().getFamily()
-                        // FLINK MODIFICATION END
                         && type.getSqlTypeName().allowsPrec()
                         && type.getPrecision() != resultType.getPrecision()) {
                     final int precision =
