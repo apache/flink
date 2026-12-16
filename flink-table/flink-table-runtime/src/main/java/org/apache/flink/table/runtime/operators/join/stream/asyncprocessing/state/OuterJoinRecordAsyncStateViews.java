@@ -36,6 +36,7 @@ import org.apache.flink.table.runtime.operators.join.stream.utils.OuterRecord;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
@@ -79,7 +80,6 @@ public final class OuterJoinRecordAsyncStateViews {
     private static final class JoinKeyContainsUniqueKey implements OuterJoinRecordAsyncStateView {
 
         private final ValueState<Tuple2<RowData, Integer>> recordState;
-        private final List<OuterRecord> reusedList;
 
         private JoinKeyContainsUniqueKey(
                 StreamingRuntimeContext ctx,
@@ -94,8 +94,6 @@ public final class OuterJoinRecordAsyncStateViews {
                 recordStateDesc.enableTimeToLive(ttlConfig);
             }
             this.recordState = ctx.getValueState(recordStateDesc);
-            // the result records always not more than 1
-            this.reusedList = new ArrayList<>(1);
         }
 
         @Override
@@ -118,15 +116,14 @@ public final class OuterJoinRecordAsyncStateViews {
                 Function<RowData, Boolean> condition) {
             return recordState
                     .asyncValue()
-                    .thenCompose(
+                    .thenApply(
                             tuple -> {
-                                reusedList.clear();
-                                if (tuple != null) {
-                                    if (condition.apply(tuple.f0)) {
-                                        reusedList.add(new OuterRecord(tuple.f0, tuple.f1));
-                                    }
+                                if (tuple == null || !condition.apply(tuple.f0)) {
+                                    return Collections.emptyList();
                                 }
-                                return StateFutureUtils.completedFuture(reusedList);
+                                // the result records always not more than 1
+                                return Collections.singletonList(
+                                        new OuterRecord(tuple.f0, tuple.f1));
                             });
         }
     }
