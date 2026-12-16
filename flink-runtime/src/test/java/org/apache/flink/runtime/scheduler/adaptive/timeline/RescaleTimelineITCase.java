@@ -93,8 +93,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(1);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.INITIAL_SCHEDULE);
@@ -133,8 +132,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.UPDATE_REQUIREMENT);
@@ -167,8 +165,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.NEW_RESOURCE_AVAILABLE);
@@ -197,8 +194,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.RECOVERABLE_FAILOVER);
@@ -243,11 +239,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    Rescale rescale =
-                            executionGraphInfo
-                                    .getRescalesStatsSnapshot()
-                                    .getRescaleHistory()
-                                    .get(0);
+                    Rescale rescale = getRescaleHistory(executionGraphInfo).get(0);
                     assertThat(rescale).isNotNull();
                     Map<SlotSharingGroupId, SlotSharingGroupRescale> slots = rescale.getSlots();
                     assertThat(slots.values())
@@ -295,11 +287,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    Rescale rescale =
-                            executionGraphInfo
-                                    .getRescalesStatsSnapshot()
-                                    .getRescaleHistory()
-                                    .get(0);
+                    Rescale rescale = getRescaleHistory(executionGraphInfo).get(0);
                     assertThat(rescale).isNotNull();
                     Map<SlotSharingGroupId, SlotSharingGroupRescale> slots = rescale.getSlots();
                     assertThat(slots.values())
@@ -358,8 +346,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     assertThat(rescaleHistory.get(0).getTriggerCause())
                             .isEqualTo(TriggerCause.RECOVERABLE_FAILOVER);
@@ -385,8 +372,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertThat(rescale.getTerminatedReason()).isNull();
