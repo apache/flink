@@ -1,0 +1,141 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CURRENT_WATERMARK
+summary: Returns the current watermark of a rowtime attribute, or NULL if no watermark has arrived yet.
+
+syntax:
+  sql: CURRENT_WATERMARK(rowtime)
+  java: currentWatermark($("rowtime"))
+  python: current_watermark(col("rowtime"))
+
+arguments:
+  - name: rowtime
+    type: A rowtime attribute
+    required: true
+    description: A `TIMESTAMP` or `TIMESTAMP_LTZ` column that a `WATERMARK` clause declares as event time, see [time attributes]({{< ref "docs/concepts/sql-table-concepts/time_attributes" >}}). A rowtime that a query passes on, such as the `window_time` of a window, works too.
+
+returns:
+  description: The watermark that the operator evaluating the call has received when it processes the row. A watermark arrives after the rows it is computed from, so those rows don't see it.
+  nulls: Returns NULL while no watermark has arrived, such as for the first rows of a query.
+  type: "`TIMESTAMP(3)` for a `TIMESTAMP` rowtime, `TIMESTAMP_LTZ(3)` for a `TIMESTAMP_LTZ` rowtime, nullable."
+
+notes:
+  - Works only in streaming mode. In batch mode, a table has no rowtime attributes, so the call fails the statement.
+  - A row is late if its `rowtime` is at or before the current watermark. To drop the late rows, keep the rows before the first watermark too, as in `WHERE CURRENT_WATERMARK(ts) IS NULL OR ts > CURRENT_WATERMARK(ts)`.
+  - Which watermark a row sees depends on when the source emits watermarks, see [time attributes]({{< ref "docs/concepts/sql-table-concepts/time_attributes" >}}). So the result can differ between runs over the same input.
+
+examples:
+  - title: The watermark that each row sees
+    description: The table has one row per second of event time `ts`, and its watermark is 1 second behind `ts`. Each row sees the watermark of the row before it, and the first row sees none.
+    sql: |
+      CREATE TEMPORARY TABLE events (
+        id INT,
+        ts AS TIMESTAMPADD(SECOND, id, TIMESTAMP '2024-01-01 00:00:00'),
+        WATERMARK FOR ts AS ts - INTERVAL '1' SECOND
+      ) WITH (
+        'connector' = 'datagen',
+        'number-of-rows' = '4',
+        'fields.id.kind' = 'sequence',
+        'fields.id.start' = '1',
+        'fields.id.end' = '4'
+      );
+      SELECT id, ts, CURRENT_WATERMARK(ts) AS `CURRENT_WATERMARK(ts)` FROM events;
+    result: |
+      | id | ts                      | CURRENT_WATERMARK(ts)   |
+      |----|-------------------------|-------------------------|
+      | 1  | 2024-01-01 00:00:01.000 | NULL                    |
+      | 2  | 2024-01-01 00:00:02.000 | 2024-01-01 00:00:00.000 |
+      | 3  | 2024-01-01 00:00:03.000 | 2024-01-01 00:00:01.000 |
+      | 4  | 2024-01-01 00:00:04.000 | 2024-01-01 00:00:02.000 |
+
+  - title: Flag late rows
+    description: Row 4 has the event time of row 1, which is behind the watermark, so it is late. On the first row, the comparison is NULL.
+    sql: |
+      CREATE TEMPORARY TABLE events (
+        id INT,
+        ts AS TIMESTAMPADD(SECOND, CASE WHEN id = 4 THEN 1 ELSE id END, TIMESTAMP '2024-01-01 00:00:00'),
+        WATERMARK FOR ts AS ts - INTERVAL '1' SECOND
+      ) WITH (
+        'connector' = 'datagen',
+        'number-of-rows' = '5',
+        'fields.id.kind' = 'sequence',
+        'fields.id.start' = '1',
+        'fields.id.end' = '5'
+      );
+      SELECT id, ts,
+        CURRENT_WATERMARK(ts) AS `CURRENT_WATERMARK(ts)`,
+        ts <= CURRENT_WATERMARK(ts) AS `ts <= CURRENT_WATERMARK(ts)`
+      FROM events;
+    result: |
+      | id | ts                      | CURRENT_WATERMARK(ts)   | ts <= CURRENT_WATERMARK(ts) |
+      |----|-------------------------|-------------------------|-----------------------------|
+      | 1  | 2024-01-01 00:00:01.000 | NULL                    | NULL                        |
+      | 2  | 2024-01-01 00:00:02.000 | 2024-01-01 00:00:00.000 | FALSE                       |
+      | 3  | 2024-01-01 00:00:03.000 | 2024-01-01 00:00:01.000 | FALSE                       |
+      | 4  | 2024-01-01 00:00:01.000 | 2024-01-01 00:00:02.000 | TRUE                        |
+      | 5  | 2024-01-01 00:00:05.000 | 2024-01-01 00:00:02.000 | FALSE                       |
+
+  - title: Filter out late rows
+    description: The same input without the late row 4. The `IS NULL` check keeps the first row, which comes before any watermark.
+    sql: |
+      CREATE TEMPORARY TABLE events (
+        id INT,
+        ts AS TIMESTAMPADD(SECOND, CASE WHEN id = 4 THEN 1 ELSE id END, TIMESTAMP '2024-01-01 00:00:00'),
+        WATERMARK FOR ts AS ts - INTERVAL '1' SECOND
+      ) WITH (
+        'connector' = 'datagen',
+        'number-of-rows' = '5',
+        'fields.id.kind' = 'sequence',
+        'fields.id.start' = '1',
+        'fields.id.end' = '5'
+      );
+      SELECT id, ts
+      FROM events
+      WHERE CURRENT_WATERMARK(ts) IS NULL OR ts > CURRENT_WATERMARK(ts);
+    result: |
+      | id | ts                      |
+      |----|-------------------------|
+      | 1  | 2024-01-01 00:00:01.000 |
+      | 2  | 2024-01-01 00:00:02.000 |
+      | 3  | 2024-01-01 00:00:03.000 |
+      | 5  | 2024-01-01 00:00:05.000 |
+
+  - title: A TIMESTAMP_LTZ rowtime
+    description: For a `TIMESTAMP_LTZ` rowtime, the watermark is a `TIMESTAMP_LTZ(3)` too.
+    sql: |
+      CREATE TEMPORARY TABLE events (
+        id INT,
+        ts AS CAST(TIMESTAMPADD(SECOND, id, TIMESTAMP '2024-01-01 00:00:00') AS TIMESTAMP_LTZ(3)),
+        WATERMARK FOR ts AS ts - INTERVAL '1' SECOND
+      ) WITH (
+        'connector' = 'datagen',
+        'number-of-rows' = '3',
+        'fields.id.kind' = 'sequence',
+        'fields.id.start' = '1',
+        'fields.id.end' = '3'
+      );
+      SELECT ts,
+        CURRENT_WATERMARK(ts) AS `CURRENT_WATERMARK(ts)`,
+        TYPEOF(CURRENT_WATERMARK(ts)) AS `TYPEOF(CURRENT_WATERMARK(ts))`
+      FROM events;
+    result: |
+      | ts                      | CURRENT_WATERMARK(ts)   | TYPEOF(CURRENT_WATERMARK(ts)) |
+      |-------------------------|-------------------------|-------------------------------|
+      | 2024-01-01 00:00:01.000 | NULL                    | TIMESTAMP_LTZ(3)              |
+      | 2024-01-01 00:00:02.000 | 2024-01-01 00:00:00.000 | TIMESTAMP_LTZ(3)              |
+      | 2024-01-01 00:00:03.000 | 2024-01-01 00:00:01.000 | TIMESTAMP_LTZ(3)              |
