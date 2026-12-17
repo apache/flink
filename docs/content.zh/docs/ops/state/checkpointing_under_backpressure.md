@@ -177,6 +177,10 @@ Key仍然存在。
 消费数据并将修改应有于记录来获得状态。
 
 
+#### 包含 In-flight 数据时的扩缩容
+
+以不同的并行度从非对齐 Checkpoint 恢复时，如果新的并行度改变了含有 In-flight 数据的数据交换的算子链（Operator Chaining），则不支持这种恢复。其中一部分恢复会被拒绝，另一部分不会报错，但会把 In-flight 数据恢复到错误的数据交换上（[FLINK-41962](https://issues.apache.org/jira/browse/FLINK-41962)）。如需对这类作业扩缩容，请先以原并行度恢复，触发 Savepoint，再以新的并行度从该 Savepoint 恢复。详情参见 [checkpoints 与 savepoints]({{< ref "docs/ops/state/checkpoints_vs_savepoints" >}})。
+
 ### Troubleshooting
 
 #### Corrupted in-flight data
