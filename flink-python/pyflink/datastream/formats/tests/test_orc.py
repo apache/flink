@@ -127,7 +127,8 @@ def _create_orc_basic_row_and_data() -> Tuple[RowType, RowTypeInfo, List[Row]]:
 
 def _check_orc_basic_results(test, results):
     row = results[0]
-    test.assertEqual(row['char'], b'char      ')
+    # pyarrow reads an ORC CHAR column as bytes before 12.0.0 and as str from 12.0.0 on
+    test.assertIn(row['char'], (b'char      ', 'char      '))
     test.assertEqual(row['varchar'], 'varchar')
     test.assertEqual(row['bytes'], b'varbinary')
     test.assertEqual(row['boolean'], True)
