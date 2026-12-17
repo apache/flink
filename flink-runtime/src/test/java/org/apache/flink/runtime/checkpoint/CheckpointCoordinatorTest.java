@@ -3217,6 +3217,64 @@ class CheckpointCoordinatorTest {
         coordinator.shutdown();
     }
 
+    @Test
+    void testRescaleCheckpointYieldsToCheckpointAlreadyOnTimer() throws Exception {
+        final CheckpointCoordinator coordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setTimer(manuallyTriggeredScheduledExecutor)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+        try {
+            coordinator.startCheckpointScheduler();
+            final CompletableFuture<CompletedCheckpoint> manual =
+                    coordinator.triggerCheckpoint(false);
+            final CompletableFuture<CompletedCheckpoint> rescale =
+                    coordinator.triggerCheckpointForRescale();
+            manuallyTriggeredScheduledExecutor.triggerAll();
+
+            assertThat(manual).isNotDone();
+            assertThat(rescale).isCompletedExceptionally();
+            assertThat(coordinator.getNumberOfPendingCheckpoints()).isOne();
+            assertThat(coordinator.getNumQueuedRequests()).isZero();
+        } finally {
+            coordinator.shutdown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testRescaleCheckpointDoesNotSurviveSchedulerRestart(boolean startTriggering)
+            throws Exception {
+        final CheckpointCoordinator coordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setTimer(manuallyTriggeredScheduledExecutor)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+        try {
+            coordinator.startCheckpointScheduler();
+            final CompletableFuture<CompletedCheckpoint> previous =
+                    coordinator.triggerCheckpointForRescale();
+            if (startTriggering) {
+                // Start calculating the plan without registering the pending checkpoint yet.
+                manuallyTriggeredScheduledExecutor.trigger();
+                assertThat(coordinator.isTriggering()).isTrue();
+            }
+            assertThat(coordinator.getPendingCheckpoints()).isEmpty();
+            coordinator.stopCheckpointScheduler();
+            coordinator.startCheckpointScheduler();
+            manuallyTriggeredScheduledExecutor.triggerAll();
+
+            assertThat(previous).isCompletedExceptionally();
+            assertThat(coordinator.getPendingCheckpoints()).isEmpty();
+            assertThat(coordinator.getNumQueuedRequests()).isZero();
+
+            coordinator.triggerCheckpointForRescale();
+            manuallyTriggeredScheduledExecutor.triggerAll();
+            assertThat(coordinator.getNumberOfPendingCheckpoints()).isOne();
+            assertThat(coordinator.getNumQueuedRequests()).isZero();
+        } finally {
+            coordinator.shutdown();
+        }
+    }
+
     /** Tests that do not trigger checkpoint when stop the coordinator after the eager pre-check. */
     @Test
     void testTriggerCheckpointAfterStopping() throws Exception {
