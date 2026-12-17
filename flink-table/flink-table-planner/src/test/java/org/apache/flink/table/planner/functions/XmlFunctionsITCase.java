@@ -66,6 +66,12 @@ class XmlFunctionsITCase extends BuiltInFunctionTestBase {
     private static final String EXTERNAL_ENTITY =
             "<!DOCTYPE a [<!ENTITY e SYSTEM \"file:///etc/hosts\">]><a>&e;</a>";
 
+    private static final String XML_STRING_SIGNATURES =
+            "Invalid input arguments. Expected signatures are:\n"
+                    + "XML_STRING(variant_expr <VARIANT>)\n"
+                    + "XML_STRING(variant_expr <VARIANT>, root_name [<CHARACTER_STRING> & "
+                    + "<LITERAL NOT NULL>])";
+
     @Override
     Stream<TestSetSpec> getTestSetSpecs() {
         return Stream.of(parseXmlSpec(), tryParseXmlSpec(), xmlStringSpec(), constantFoldingSpec());
@@ -226,22 +232,32 @@ class XmlFunctionsITCase extends BuiltInFunctionTestBase {
                 .testSqlRuntimeError(
                         "XML_STRING(PARSE_JSON(f1))",
                         TableRuntimeException.class,
-                        "Failed to convert the variant to an XML string: The variant must be an "
-                                + "object with a single field for the root element, but it is of "
-                                + "type ARRAY.")
+                        "Failed to convert the variant to an XML string: The variant can't be an "
+                                + "array, since a document has only one root element. To write all "
+                                + "items, pass the parent element that holds the array, with its "
+                                + "name as root_name.")
+                // With a root name, the variant is the content of the root element.
+                .testResult(
+                        $("f3").parseJson().at("a").xmlString("order"),
+                        "XML_STRING(PARSE_JSON(f3)['a'], 'order')",
+                        "<order id=\"1\"><b>x</b><b>y</b></order>",
+                        STRING())
+                .testResult(
+                        $("f2").parseJson().xmlString("order"),
+                        "XML_STRING(PARSE_JSON(f2), 'order')",
+                        null,
+                        STRING())
                 .testTableApiRuntimeError(
-                        $("f1").parseJson().xmlString(),
-                        IllegalArgumentException.class,
-                        "The variant must be an object with a single field for the root element, "
-                                + "but it is of type ARRAY.")
-                .testTableApiValidationError(
-                        $("f0").xmlString(),
-                        "Invalid input arguments. Expected signatures are:\n"
-                                + "XML_STRING(<VARIANT>)")
+                        $("f1").parseJson().xmlString("order"),
+                        TableRuntimeException.class,
+                        "Failed to convert the variant to an XML string: The variant can't be an "
+                                + "array, since a document has only one root element. To write all "
+                                + "items, pass the parent element that holds the array, with its "
+                                + "name as root_name.")
                 .testSqlValidationError(
-                        "XML_STRING(f0)",
-                        "Invalid input arguments. Expected signatures are:\n"
-                                + "XML_STRING(<VARIANT>)");
+                        "XML_STRING(PARSE_JSON(f3), CAST(NULL AS STRING))", XML_STRING_SIGNATURES)
+                .testTableApiValidationError($("f0").xmlString(), XML_STRING_SIGNATURES)
+                .testSqlValidationError("XML_STRING(f0)", XML_STRING_SIGNATURES);
     }
 
     private static TestSetSpec constantFoldingSpec() {

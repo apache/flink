@@ -61,6 +61,10 @@ import static org.apache.flink.util.Preconditions.checkArgument;
 @Internal
 public final class VariantToXmlWriter {
 
+    private static final String CONTENT_HINT =
+            "To write the variant as the content of an element, use XML_STRING(variant_expr, "
+                    + "root_name).";
+
     private static final Set<Variant.Type> INTEGER_TYPES =
             EnumSet.of(
                     Variant.Type.TINYINT,
@@ -84,37 +88,61 @@ public final class VariantToXmlWriter {
 
     private VariantToXmlWriter() {}
 
-    public static String write(Variant variant) {
-        final String rootName = rootName(variant);
-        final Variant root = variant.getField(rootName);
-        throwIfRootIsArray(rootName, root);
+    /**
+     * Writes a document: an object with a single field for the root element, such as a result of
+     * {@code PARSE_XML}.
+     */
+    public static String write(Variant document) {
+        checkIsNotArray(document);
+        final String rootName = rootName(document);
+        final Variant root = document.getField(rootName);
+        checkRootIsNotArray(rootName, root);
         return new VariantToXmlWriter().writeDocument(rootName, root);
     }
 
-    /** Returns the name of the root element, the single field of the variant. */
-    private static String rootName(Variant variant) {
+    /**
+     * Writes the variant as the content of a root element with the given name, by the same rules as
+     * any other element.
+     */
+    public static String write(Variant content, String rootName) {
+        checkIsNotArray(content);
+        return new VariantToXmlWriter().writeDocument(rootName, content);
+    }
+
+    /** Returns the name of the root element, the single field of the document. */
+    private static String rootName(Variant document) {
         checkArgument(
-                variant.isObject(),
+                document.isObject(),
                 "The variant must be an object with a single field for the root element, but it "
-                        + "is of type %s.",
-                variant.getType());
-        final List<String> fieldNames = variant.getFieldNames();
+                        + "is of type %s. %s",
+                document.getType(),
+                CONTENT_HINT);
+        final List<String> fieldNames = document.getFieldNames();
         checkArgument(
                 fieldNames.size() == 1,
                 "The variant must be an object with a single field for the root element, but it "
-                        + "has %s fields.",
-                fieldNames.size());
+                        + "has %s fields. %s",
+                fieldNames.size(),
+                CONTENT_HINT);
         return fieldNames.get(0);
     }
 
-    private static void throwIfRootIsArray(String rootName, Variant root) {
-        if (root.isArray()) {
-            throw new IllegalArgumentException(
-                    String.format(
-                            "The root element '%s' can't be an array, since a document has only "
-                                    + "one root element.",
-                            rootName));
-        }
+    /** For example, {@code {"order":["a","b"]}} would have two root elements. */
+    private static void checkRootIsNotArray(String rootName, Variant root) {
+        checkArgument(
+                !root.isArray(),
+                "The root element '%s' can't be an array, since a document has only one root "
+                        + "element. %s",
+                rootName,
+                CONTENT_HINT);
+    }
+
+    private static void checkIsNotArray(Variant variant) {
+        checkArgument(
+                !variant.isArray(),
+                "The variant can't be an array, since a document has only one root element. To "
+                        + "write all items, pass the parent element that holds the array, with its "
+                        + "name as root_name.");
     }
 
     // --------------------------------------------------------------------------------------------
