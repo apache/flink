@@ -18,7 +18,6 @@
 import glob
 import os
 import tempfile
-import unittest
 from datetime import date, datetime
 from decimal import Decimal
 from typing import List, Tuple
@@ -37,8 +36,6 @@ from pyflink.table.types import RowType, DataTypes
 from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, to_java_data_structure
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Orc format tests')
 class FileSinkOrcBulkWriterTests(PyFlinkStreamingTestCase):
 
     def setUp(self):

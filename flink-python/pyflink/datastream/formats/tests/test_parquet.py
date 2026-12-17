@@ -52,8 +52,6 @@ from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, to_java_da
 from pyflink.util.java_utils import get_j_env_configuration
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet-Avro format tests')
 class FileSourceAvroParquetReadersTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
@@ -133,8 +131,6 @@ class FileSourceAvroParquetReadersTests(PyFlinkStreamingTestCase):
         writer.finish()
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet-Avro format tests')
 class FileSinkAvroParquetWritersTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
@@ -195,8 +191,6 @@ class FileSinkAvroParquetWritersTests(PyFlinkStreamingTestCase):
         return self.test_sink.get_results(True, False)
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet Columnar format tests')
 class FileSourceParquetColumnarRowInputFormatTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
@@ -224,8 +218,6 @@ class FileSourceParquetColumnarRowInputFormatTests(PyFlinkStreamingTestCase):
         ds.map(lambda e: e).add_sink(self.test_sink)
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet RowData format tests')
 class FileSinkParquetBulkWriterTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
