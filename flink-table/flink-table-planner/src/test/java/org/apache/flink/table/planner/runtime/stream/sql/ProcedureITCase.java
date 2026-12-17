@@ -82,7 +82,7 @@ class ProcedureITCase extends StreamingTestBase {
                 Arguments.of("show procedures", ""),
                 Arguments.of(
                         "show procedures in `system`",
-                        "[+I[generate_n], +I[generate_user], +I[get_env_conf], +I[get_year], +I[named_args], +I[named_args_optional], +I[named_args_overload], +I[sum_n]]"),
+                        "[+I[fixed_or_var_args], +I[generate_n], +I[generate_user], +I[get_env_conf], +I[get_year], +I[named_args], +I[named_args_optional], +I[named_args_overload], +I[sum_n], +I[sum_primitive_n]]"),
                 Arguments.of(
                         "show procedures in `system` like 'generate%'",
                         "[+I[generate_n], +I[generate_user]]"),
@@ -92,10 +92,10 @@ class ProcedureITCase extends StreamingTestBase {
                         "[+I[generate_n], +I[generate_user]]"),
                 Arguments.of(
                         "show procedures in `system` not like 'generate%'",
-                        "[+I[get_env_conf], +I[get_year], +I[named_args], +I[named_args_optional], +I[named_args_overload], +I[sum_n]]"),
+                        "[+I[fixed_or_var_args], +I[get_env_conf], +I[get_year], +I[named_args], +I[named_args_optional], +I[named_args_overload], +I[sum_n], +I[sum_primitive_n]]"),
                 Arguments.of(
                         "show procedures in `system` not ilike 'generaTe%'",
-                        "[+I[get_env_conf], +I[get_year], +I[named_args], +I[named_args_optional], +I[named_args_overload], +I[sum_n]]"));
+                        "[+I[fixed_or_var_args], +I[get_env_conf], +I[get_year], +I[named_args], +I[named_args_optional], +I[named_args_overload], +I[sum_n], +I[sum_primitive_n]]"));
     }
 
     @ParameterizedTest(name = "{index}: {0}")
@@ -171,6 +171,29 @@ class ProcedureITCase extends StreamingTestBase {
                 ResolvedSchema.of(
                         Column.physical("name", DataTypes.STRING()),
                         Column.physical("age", DataTypes.INT().notNull().bridgedTo(int.class))));
+    }
+
+    @Test
+    void testCallProcedureWithPrimitiveVarArgs() {
+        TableResult tableResult = tEnv().executeSql("call `system`.sum_primitive_n(1.5e0, 2.5e0)");
+        verifyTableResult(
+                tableResult,
+                Collections.singletonList(Row.of(4.0)),
+                ResolvedSchema.of(Column.physical("result", DataTypes.DOUBLE())));
+
+        // the fixed-arity method matches two arguments and takes precedence
+        tableResult = tEnv().executeSql("call `system`.fixed_or_var_args(1, 2)");
+        verifyTableResult(
+                tableResult,
+                Collections.singletonList(Row.of("fixed: 3")),
+                ResolvedSchema.of(Column.physical("result", DataTypes.STRING())));
+
+        // only the var-args method matches three arguments
+        tableResult = tEnv().executeSql("call `system`.fixed_or_var_args(1, 2, 3)");
+        verifyTableResult(
+                tableResult,
+                Collections.singletonList(Row.of("var-args: 6")),
+                ResolvedSchema.of(Column.physical("result", DataTypes.STRING())));
     }
 
     @Test

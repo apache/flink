@@ -41,6 +41,7 @@ import org.apache.flink.util.CloseableIterator;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -86,6 +87,11 @@ public class TestProcedureCatalogFactory implements CatalogFactory {
                     ObjectPath.fromString("system.generate_n"), new GenerateSequenceProcedure());
             PROCEDURE_MAP.put(ObjectPath.fromString("system.sum_n"), new SumProcedure());
             PROCEDURE_MAP.put(ObjectPath.fromString("system.get_year"), new GetYearProcedure());
+            PROCEDURE_MAP.put(
+                    ObjectPath.fromString("system.sum_primitive_n"), new SumPrimitiveProcedure());
+            PROCEDURE_MAP.put(
+                    ObjectPath.fromString("system.fixed_or_var_args"),
+                    new FixedOrVarArgsProcedure());
             PROCEDURE_MAP.put(
                     ObjectPath.fromString("system.generate_user"), new GenerateUserProcedure());
             PROCEDURE_MAP.put(
@@ -178,6 +184,31 @@ public class TestProcedureCatalogFactory implements CatalogFactory {
                 results[i] = String.valueOf(timestamps[i].getYear());
             }
             return results;
+        }
+    }
+
+    /** A procedure to sum double values passed as primitive var-args for testing purpose. */
+    public static class SumPrimitiveProcedure implements Procedure {
+        public Double[] call(ProcedureContext procedureContext, double... inputs) {
+            double sum = 0;
+            for (double input : inputs) {
+                sum += input;
+            }
+            return new Double[] {sum};
+        }
+    }
+
+    /**
+     * A procedure with a fixed-arity method and a primitive var-args method that both match two
+     * arguments, for testing purpose.
+     */
+    public static class FixedOrVarArgsProcedure implements Procedure {
+        public String[] call(ProcedureContext procedureContext, Integer a, Integer b) {
+            return new String[] {"fixed: " + (a + b)};
+        }
+
+        public String[] call(ProcedureContext procedureContext, int... inputs) {
+            return new String[] {"var-args: " + Arrays.stream(inputs).sum()};
         }
     }
 
