@@ -168,6 +168,24 @@ class SubtaskGatewayImplTest {
     }
 
     @Test
+    void missingTaskStillTriggersFailover() {
+        final TaskNotRunningException missing = new TaskNotRunningException("missing");
+        final EventReceivingTasks receiver =
+                EventReceivingTasks.createForRunningTasksFailingRpcs(missing);
+        final TestSubtaskAccess access =
+                (TestSubtaskAccess) getUniqueElement(receiver.getAccessesForSubtask(0));
+        final SubtaskGatewayImpl gateway =
+                new SubtaskGatewayImpl(
+                        access,
+                        ComponentMainThreadExecutorServiceAdapter.forMainThread(),
+                        new IncompleteFuturesTracker());
+
+        assertThat(gateway.sendEvent(new TestOperatorEvent())).isCompletedExceptionally();
+        assertThat(access.getTaskFailoverReasons()).hasSize(1);
+        assertThat(access.getTaskFailoverReasons().get(0)).hasCause(missing);
+    }
+
+    @Test
     void optionalEventsIgnoreTaskNotRunning() {
         final EventReceivingTasks receiver =
                 EventReceivingTasks.createForRunningTasksFailingRpcs(

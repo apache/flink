@@ -18,6 +18,7 @@
 
 package org.apache.flink.runtime.operators.coordination;
 
+import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.core.testutils.CommonTestUtils;
 import org.apache.flink.runtime.OperatorIDPair;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
@@ -29,6 +30,7 @@ import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutorServiceAdapter;
 import org.apache.flink.runtime.concurrent.ManuallyTriggeredScheduledExecutorService;
 import org.apache.flink.runtime.execution.ExecutionState;
+import org.apache.flink.runtime.executiongraph.Execution;
 import org.apache.flink.runtime.executiongraph.ExecutionAttemptID;
 import org.apache.flink.runtime.executiongraph.ExecutionJobVertex;
 import org.apache.flink.runtime.executiongraph.failover.RestartAllFailoverStrategy;
@@ -60,6 +62,7 @@ import org.apache.flink.runtime.testtasks.NoOpInvokable;
 import org.apache.flink.testutils.TestingUtils;
 import org.apache.flink.testutils.executor.TestExecutorExtension;
 import org.apache.flink.util.FlinkException;
+import org.apache.flink.util.SerializedThrowable;
 import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.concurrent.FutureUtils;
 
@@ -69,6 +72,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nullable;
 
@@ -103,6 +108,9 @@ class OperatorCoordinatorSchedulerTest {
 
     private final ManuallyTriggeredScheduledExecutorService executor =
             new ManuallyTriggeredScheduledExecutorService();
+
+    private final TestRestartBackoffTimeStrategy restartStrategy =
+            new TestRestartBackoffTimeStrategy(true, 0);
 
     private DefaultScheduler createdScheduler;
 
@@ -223,6 +231,80 @@ class OperatorCoordinatorSchedulerTest {
         final OperatorCoordinator.SubtaskGateway gateway = coordinator.getSubtaskGateway(0);
 
         assertThat(gateway).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void eventRejectionBeforeFinalStateFailsExecutionWithTaskCause(boolean restart)
+            throws Exception {
+        restartStrategy.setCanRestart(restart);
+        final CompletableFuture<Acknowledge> delivery = new CompletableFuture<>();
+        final DefaultScheduler scheduler =
+                createSchedulerAndDeployTasks((task, operator, event) -> delivery);
+        final Execution execution =
+                scheduler
+                        .getExecutionVertex(new ExecutionVertexID(testVertexId, 0))
+                        .getCurrentExecutionAttempt();
+        final CompletableFuture<?> result =
+                getCoordinator(scheduler).getSubtaskGateway(0).sendEvent(new TestOperatorEvent());
+        executor.triggerAll();
+
+        // No final task state update while the TaskManager is still cleaning up.
+        final TaskNotRunningException rejection = new TaskNotRunningException("failed");
+        rejection.initCause(new SerializedThrowable(new TestException()));
+        delivery.completeExceptionally(
+                new SerializedValue<>(rejection).deserializeValue(getClass().getClassLoader()));
+        executor.triggerAll();
+
+        assertThat(result).isCompletedExceptionally();
+        assertThat(execution.getState()).isEqualTo(ExecutionState.FAILED);
+        assertThat(
+                        execution
+                                .getFailureInfo()
+                                .get()
+                                .getException()
+                                .deserializeError(getClass().getClassLoader()))
+                .isInstanceOf(TestException.class);
+
+        if (restart) {
+            executor.triggerScheduledTasks();
+            executor.triggerAll();
+            assertThat(SchedulerTestingUtils.getExecutionState(scheduler, testVertexId, 0))
+                    .isEqualTo(ExecutionState.DEPLOYING);
+        } else {
+            setExecutionToState(ExecutionState.CANCELED, scheduler, testVertexId, 1);
+            executor.triggerAll();
+            assertThat(scheduler.requestJobStatus()).isEqualTo(JobStatus.FAILED);
+            assertThat(
+                            scheduler
+                                    .requestJob()
+                                    .getArchivedExecutionGraph()
+                                    .getFailureInfo()
+                                    .getException()
+                                    .deserializeError(getClass().getClassLoader()))
+                    .hasRootCauseInstanceOf(TestException.class);
+        }
+    }
+
+    @Test
+    void lateEventFailureDoesNotFailReplacementAttempt() throws Exception {
+        final CompletableFuture<Acknowledge> delivery = new CompletableFuture<>();
+        final DefaultScheduler scheduler =
+                createSchedulerAndDeployTasks((task, operator, event) -> delivery);
+        final TestingOperatorCoordinator coordinator = getCoordinator(scheduler);
+        final CompletableFuture<?> result =
+                coordinator.getSubtaskGateway(0).sendEvent(new TestOperatorEvent());
+        executor.triggerAll();
+        failAndRestartTask(scheduler, 0);
+
+        assertThat(delivery.completeExceptionally(new TaskNotRunningException("old attempt")))
+                .isFalse();
+        executor.triggerAll();
+
+        assertThat(result).isCompletedExceptionally();
+        assertThat(coordinator.getFailedTasks()).containsExactly(0);
+        assertThat(SchedulerTestingUtils.getExecutionState(scheduler, testVertexId, 0))
+                .isEqualTo(ExecutionState.RUNNING);
     }
 
     @Test
@@ -740,7 +822,11 @@ class OperatorCoordinatorSchedulerTest {
         }
 
         final DefaultScheduler scheduler =
-                schedulerBuilder.setFutureExecutor(executor).setDelayExecutor(executor).build();
+                schedulerBuilder
+                        .setRestartBackoffTimeStrategy(restartStrategy)
+                        .setFutureExecutor(executor)
+                        .setDelayExecutor(executor)
+                        .build();
 
         this.createdScheduler = scheduler;
         return scheduler;
@@ -781,7 +867,6 @@ class OperatorCoordinatorSchedulerTest {
 
         return new DefaultSchedulerBuilder(jobGraph, mainThreadExecutor, executorService)
                 .setSchedulingStrategyFactory(new PipelinedRegionSchedulingStrategy.Factory())
-                .setRestartBackoffTimeStrategy(new TestRestartBackoffTimeStrategy(true, 0))
                 .setExecutionSlotAllocatorFactory(
                         new TestExecutionSlotAllocatorFactory(taskManagerGateway));
     }

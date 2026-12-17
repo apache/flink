@@ -295,6 +295,9 @@ public class Task
     /** The current execution state of the task. */
     private volatile ExecutionState executionState = ExecutionState.CREATED;
 
+    /** Pairs the FAILED transition with cause publication for concurrent RPC readers. */
+    private final Object failureLock = new Object();
+
     /** The observed exception, in case the task execution failed. */
     private volatile Throwable failureCause;
 
@@ -564,7 +567,9 @@ public class Task
      * @return The exception that caused the task to fail, or null, if the task has not failed.
      */
     public Throwable getFailureCause() {
-        return failureCause;
+        synchronized (failureLock) {
+            return failureCause;
+        }
     }
 
     /** Starts the task's thread. */
@@ -1097,7 +1102,7 @@ public class Task
                 executionId,
                 executionState);
         taskManagerActions.updateTaskExecutionState(
-                new TaskExecutionState(executionId, executionState, failureCause));
+                new TaskExecutionState(executionId, executionState, getFailureCause()));
     }
 
     private void notifyFatalError(String message, Throwable cause) {
@@ -1125,7 +1130,18 @@ public class Task
      */
     private boolean transitionState(
             ExecutionState currentState, ExecutionState newState, Throwable cause) {
-        if (STATE_UPDATER.compareAndSet(this, currentState, newState)) {
+        final boolean cancellation =
+                cause != null
+                        && ExceptionUtils.findThrowable(cause, CancelTaskException.class)
+                                .isPresent();
+        final boolean transitioned;
+        synchronized (failureLock) {
+            transitioned = STATE_UPDATER.compareAndSet(this, currentState, newState);
+            if (transitioned && cause != null && !cancellation) {
+                failureCause = cause;
+            }
+        }
+        if (transitioned) {
             if (cause == null) {
                 LOG.info(
                         "{} ({}) switched from {} to {}.",
@@ -1133,7 +1149,7 @@ public class Task
                         executionId,
                         currentState,
                         newState);
-            } else if (ExceptionUtils.findThrowable(cause, CancelTaskException.class).isPresent()) {
+            } else if (cancellation) {
                 if (LOG.isDebugEnabled()) {
                     LOG.debug(
                             "{} ({}) switched from {} to {} due to CancelTaskException:",
@@ -1151,9 +1167,6 @@ public class Task
                             newState);
                 }
             } else {
-                // proper failure of the task. record the exception as the root
-                // cause
-                failureCause = cause;
                 LOG.warn(
                         "{} ({}) switched from {} to {} with failure cause:",
                         taskNameWithSubtask,

@@ -56,6 +56,7 @@ import org.apache.flink.runtime.io.network.partition.TaskExecutorPartitionTracke
 import org.apache.flink.runtime.io.network.partition.TaskExecutorPartitionTrackerImpl;
 import org.apache.flink.runtime.io.network.partition.TestingTaskExecutorPartitionTracker;
 import org.apache.flink.runtime.jobgraph.IntermediateDataSetID;
+import org.apache.flink.runtime.jobgraph.OperatorID;
 import org.apache.flink.runtime.jobgraph.tasks.TaskInvokable;
 import org.apache.flink.runtime.jobmaster.AllocatedSlotInfo;
 import org.apache.flink.runtime.jobmaster.AllocatedSlotReport;
@@ -70,6 +71,8 @@ import org.apache.flink.runtime.messages.Acknowledge;
 import org.apache.flink.runtime.metrics.NoOpMetricRegistry;
 import org.apache.flink.runtime.metrics.groups.TaskManagerMetricGroup;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
+import org.apache.flink.runtime.operators.coordination.TaskNotRunningException;
+import org.apache.flink.runtime.operators.coordination.TestOperatorEvent;
 import org.apache.flink.runtime.registration.RegistrationResponse;
 import org.apache.flink.runtime.registration.RegistrationResponse.Failure;
 import org.apache.flink.runtime.registration.RetryingRegistrationConfiguration;
@@ -99,6 +102,7 @@ import org.apache.flink.runtime.taskexecutor.slot.TestingTaskSlotTable;
 import org.apache.flink.runtime.taskexecutor.slot.ThreadSafeTaskSlotTable;
 import org.apache.flink.runtime.taskmanager.LocalUnresolvedTaskManagerLocation;
 import org.apache.flink.runtime.taskmanager.Task;
+import org.apache.flink.runtime.taskmanager.TestTaskBuilder;
 import org.apache.flink.runtime.taskmanager.UnresolvedTaskManagerLocation;
 import org.apache.flink.runtime.testtasks.BlockingNoOpInvokable;
 import org.apache.flink.runtime.testtasks.NoOpInvokable;
@@ -112,6 +116,8 @@ import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.ExecutorUtils;
 import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.Reference;
+import org.apache.flink.util.SerializedThrowable;
+import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.TimeUtils;
 import org.apache.flink.util.concurrent.Executors;
 import org.apache.flink.util.concurrent.FutureUtils;
@@ -155,6 +161,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -260,6 +267,72 @@ class TaskExecutorTest {
         }
 
         testingFatalErrorHandler.rethrowError();
+    }
+
+    @Test
+    void failedTaskReportsOriginalCauseOnEventRejection() throws Exception {
+        final Task task =
+                new TestTaskBuilder(nettyShuffleEnvironment).build(Executors.directExecutor());
+        final Exception failure = new Exception("application failure");
+        task.failExternally(failure);
+        final TaskSlotTable<Task> slots =
+                TaskSlotUtils.createTaskSlotTable(1, EXECUTOR_EXTENSION.getExecutor());
+        final TestingTaskExecutor executor =
+                createTestingTaskExecutor(createTaskManagerServicesWithTaskSlotTable(slots));
+        try {
+            executor.start();
+            executor.waitUntilStarted();
+            final ThreadSafeTaskSlotTable<Task> taskSlots =
+                    new ThreadSafeTaskSlotTable<>(
+                            slots, executor.getMainThreadExecutableForTesting());
+            taskSlots.allocateSlot(0, task.getJobID(), task.getAllocationId(), timeout);
+            assertThat(taskSlots.markSlotActive(task.getAllocationId())).isTrue();
+            assertThat(taskSlots.addTask(task)).isTrue();
+            final CompletableFuture<?> result =
+                    executor.getSelfGateway(TaskExecutorGateway.class)
+                            .sendOperatorEventToTask(
+                                    task.getExecutionId(),
+                                    new OperatorID(),
+                                    new SerializedValue<>(new TestOperatorEvent()));
+            assertThatThrownBy(result::get)
+                    .hasCauseInstanceOf(TaskNotRunningException.class)
+                    .hasRootCauseInstanceOf(SerializedThrowable.class)
+                    .hasStackTraceContaining("application failure");
+            assertThat(taskSlots.removeTask(task.getExecutionId())).isSameAs(task);
+        } finally {
+            task.run();
+            RpcUtils.terminateRpcEndpoint(executor);
+        }
+    }
+
+    @Test
+    void failedDiagnosticsPreserveTaskRejection() {
+        final TaskNotRunningException rejection = new TaskNotRunningException("failed");
+        final Exception failure =
+                new Exception() {
+                    @Override
+                    public StackTraceElement[] getStackTrace() {
+                        throw new IllegalStateException("cannot read stack trace");
+                    }
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                TaskExecutor.reportFailedTask(
+                                                rejection, failure, Executors.directExecutor())
+                                        .get())
+                .hasCause(rejection);
+        assertThatThrownBy(
+                        () ->
+                                TaskExecutor.reportFailedTask(
+                                                rejection,
+                                                new Exception(),
+                                                command -> {
+                                                    throw new RejectedExecutionException();
+                                                })
+                                        .get())
+                .hasCause(rejection);
+        assertThat(rejection).hasNoCause();
     }
 
     @Test
