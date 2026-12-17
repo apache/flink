@@ -22,12 +22,7 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.table.runtime.functions.XmlVariantNames.SchemaPrefix;
 import org.apache.flink.types.variant.Variant;
 
-import org.w3c.dom.DOMException;
-import org.w3c.dom.Document;
-
 import javax.annotation.Nullable;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -51,6 +46,7 @@ import static org.apache.flink.table.runtime.functions.XmlVariantNames.TEXT_KEY;
 import static org.apache.flink.table.runtime.functions.XmlVariantNames.XSI_NIL;
 import static org.apache.flink.table.runtime.functions.XmlVariantNames.XSI_TYPE;
 import static org.apache.flink.table.runtime.functions.XmlVariantNames.parseXmlSchemaBoolean;
+import static org.apache.flink.table.utils.XmlNames.isName;
 import static org.apache.flink.types.variant.BinaryVariantUtil.TIMESTAMP_FORMATTER;
 import static org.apache.flink.types.variant.BinaryVariantUtil.TIMESTAMP_LTZ_FORMATTER;
 import static org.apache.flink.types.variant.BinaryVariantUtil.TIME_FORMATTER;
@@ -76,11 +72,6 @@ public final class VariantToXmlWriter {
     // attribute value. Chars from 0x40 up to the surrogates are all written as is.
     private static final boolean[] TEXT_PLAIN_CHARS = plainChars(false);
     private static final boolean[] ATTRIBUTE_PLAIN_CHARS = plainChars(true);
-
-    // The DOM document that names are checked with. It isn't thread-safe, so each thread has its
-    // own.
-    private static final ThreadLocal<Document> NAME_DOCUMENT =
-            ThreadLocal.withInitial(VariantToXmlWriter::newDocument);
 
     // The document that is written, and the schema prefixes that it uses.
     private final StringBuilder output = new StringBuilder();
@@ -510,27 +501,6 @@ public final class VariantToXmlWriter {
 
     private static void checkAttributeName(String name) {
         checkArgument(isName(name), "'%s' is not a valid XML attribute name.", name);
-    }
-
-    /**
-     * Whether {@code PARSE_XML} accepts the name, without checking its namespace prefix. The DOM of
-     * the JDK accepts the same names as the XML parser of the JDK that {@code PARSE_XML} uses.
-     */
-    private static boolean isName(String name) {
-        try {
-            NAME_DOCUMENT.get().createElement(name);
-            return true;
-        } catch (DOMException e) {
-            return false;
-        }
-    }
-
-    private static Document newDocument() {
-        try {
-            return DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().newDocument();
-        } catch (ParserConfigurationException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     /**
