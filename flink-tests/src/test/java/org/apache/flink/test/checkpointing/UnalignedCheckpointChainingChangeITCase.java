@@ -18,6 +18,7 @@
 
 package org.apache.flink.test.checkpointing;
 
+import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.MapFunction;
@@ -38,15 +39,27 @@ import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.connector.datagen.source.DataGeneratorSource;
 import org.apache.flink.core.execution.JobClient;
+import org.apache.flink.core.fs.FSDataInputStream;
+import org.apache.flink.core.fs.Path;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
+import org.apache.flink.runtime.checkpoint.CheckpointStatsSnapshot;
+import org.apache.flink.runtime.checkpoint.Checkpoints;
+import org.apache.flink.runtime.checkpoint.CompletedCheckpointStats;
+import org.apache.flink.runtime.checkpoint.metadata.CheckpointMetadata;
 import org.apache.flink.runtime.memory.MemoryManager;
 import org.apache.flink.runtime.minicluster.MiniCluster;
+import org.apache.flink.runtime.state.filesystem.AbstractFsCheckpointStorageAccess;
 import org.apache.flink.runtime.testutils.CommonTestUtils;
 import org.apache.flink.runtime.testutils.MiniClusterResourceConfiguration;
 import org.apache.flink.streaming.api.datastream.DataStream;
+import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.streaming.api.functions.ProcessFunction;
+import org.apache.flink.streaming.api.functions.sink.v2.DiscardingSink;
 import org.apache.flink.test.junit5.InjectMiniCluster;
 import org.apache.flink.test.junit5.MiniClusterExtension;
+import org.apache.flink.util.Collector;
+import org.apache.flink.util.OutputTag;
 import org.apache.flink.util.TestLoggerExtension;
 
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,11 +68,13 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 
+import java.io.DataInputStream;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.time.Duration;
@@ -69,6 +84,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -94,6 +110,8 @@ class UnalignedCheckpointChainingChangeITCase {
 
     // The source is bounded, so that a restore that is not rejected finishes instead of hanging.
     private static final long NUM_RECORDS = 20_000;
+
+    private static final OutputTag<Long> SIDE_OUTPUT = new OutputTag<Long>("side-output") {};
 
     /** Records of all finished {@link CollectingSink} subtasks. */
     private static final Queue<Long> RECEIVED_RECORDS = new ConcurrentLinkedQueue<>();
@@ -207,6 +225,47 @@ class UnalignedCheckpointChainingChangeITCase {
                 .isEqualTo(LongStream.range(0, NUM_RECORDS).boxed().collect(Collectors.toList()));
     }
 
+    /**
+     * Tests that the restore is rejected if the chain is split, so that its tail no longer produces
+     * the side output partition whose in-flight data it holds (FLINK-41935). With {@code
+     * mainOutputHasExchange}, the tail produces partition 0 itself and the side output is partition
+     * 1.
+     */
+    @ParameterizedTest(name = "main output has exchange: {0}")
+    @ValueSource(booleans = {false, true})
+    void testRestoreRejectedWhenChainIsSplit(
+            boolean mainOutputHasExchange, @InjectMiniCluster MiniCluster miniCluster)
+            throws Exception {
+        int sideOutputPartition = mainOutputHasExchange ? 1 : 0;
+
+        // Step 1: Run the job with initial parallelism and take a checkpoint
+        JobClient jobClient1 =
+                executeSideOutputJob(getUnalignedCheckpointEnv(null), 2, mainOutputHasExchange);
+
+        CommonTestUtils.waitForJobStatus(jobClient1, Collections.singletonList(JobStatus.RUNNING));
+        CommonTestUtils.waitForAllTaskRunning(miniCluster, jobClient1.getJobID(), false);
+        String checkpointPath =
+                waitForCheckpointWithOutputChannelState(
+                        jobClient1.getJobID(), miniCluster, sideOutputPartition);
+        CommonTestUtils.terminateJob(jobClient1);
+        LOG.info("Checkpoint path: {}", checkpointPath);
+
+        // Step 2: Restore the job with a main output parallelism that splits the chain
+        JobClient jobClient2 =
+                executeSideOutputJob(
+                        getUnalignedCheckpointEnv(checkpointPath), 3, mainOutputHasExchange);
+
+        assertThatThrownBy(() -> jobClient2.getJobExecutionResult().get())
+                .satisfies(
+                        anyCauseMatches(
+                                IllegalStateException.class,
+                                String.format(
+                                        "holds in-flight data of result partition indexes [%d], "
+                                                + "but its vertex now produces %d "
+                                                + "result partition(s)",
+                                        sideOutputPartition, sideOutputPartition)));
+    }
+
     private StreamExecutionEnvironment getUnalignedCheckpointEnv(@Nullable String recoveryPath) {
         Configuration conf = new Configuration();
         conf.set(CheckpointingOptions.CHECKPOINTING_INTERVAL, Duration.ofSeconds(1));
@@ -250,6 +309,43 @@ class UnalignedCheckpointChainingChangeITCase {
         return env.executeAsync();
     }
 
+    /**
+     * Executes {@code source(2) -> process(2) -> map(n) -> sink}, with a side output of the process
+     * function to {@code map(1) -> sink(1)}. The first job is backpressured by a sleeping side
+     * output map, so that the side output exchange holds in-flight data.
+     *
+     * @param mainOutputHasExchange gives the main output sink parallelism 1, so that the map in
+     *     front of it produces a result partition
+     */
+    private static JobClient executeSideOutputJob(
+            StreamExecutionEnvironment env,
+            int mainOutputParallelism,
+            boolean mainOutputHasExchange)
+            throws Exception {
+        boolean isRestored = isRestored(env);
+        SingleOutputStreamOperator<Long> processed =
+                createSource(env, 2, isRestored)
+                        .process(new EmitToSideOutput())
+                        .uid("process")
+                        .setParallelism(2);
+        processed
+                .map(createMap(false))
+                .uid("main-output-map")
+                .setParallelism(mainOutputParallelism)
+                .sinkTo(new DiscardingSink<>())
+                .uid("main-output-sink")
+                .setParallelism(mainOutputHasExchange ? 1 : mainOutputParallelism);
+        processed
+                .getSideOutput(SIDE_OUTPUT)
+                .map(createMap(!isRestored))
+                .uid("side-output-map")
+                .setParallelism(1)
+                .sinkTo(new DiscardingSink<>())
+                .uid("side-output-sink")
+                .setParallelism(1);
+        return env.executeAsync();
+    }
+
     private static boolean isRestored(StreamExecutionEnvironment env) {
         return env.getConfiguration().getOptional(StateRecoveryOptions.SAVEPOINT_PATH).isPresent();
     }
@@ -275,12 +371,64 @@ class UnalignedCheckpointChainingChangeITCase {
                 .setParallelism(parallelism);
     }
 
+    /** Waits for a checkpoint with output channel state of the given result partition. */
+    private static String waitForCheckpointWithOutputChannelState(
+            JobID jobId, MiniCluster miniCluster, int partitionIndex) throws Exception {
+        AtomicReference<String> checkpointPath = new AtomicReference<>();
+        CommonTestUtils.waitUntilCondition(
+                () -> {
+                    CheckpointStatsSnapshot stats =
+                            miniCluster.getExecutionGraph(jobId).get().getCheckpointStatsSnapshot();
+                    CompletedCheckpointStats latest =
+                            stats == null
+                                    ? null
+                                    : stats.getHistory().getLatestCompletedCheckpoint();
+                    if (latest == null
+                            || !hasOutputChannelState(latest.getExternalPath(), partitionIndex)) {
+                        return false;
+                    }
+                    checkpointPath.set(latest.getExternalPath());
+                    return true;
+                });
+        return checkpointPath.get();
+    }
+
+    private static boolean hasOutputChannelState(String checkpointPath, int partitionIndex)
+            throws Exception {
+        Path metadataFile =
+                new Path(checkpointPath, AbstractFsCheckpointStorageAccess.METADATA_FILE_NAME);
+        CheckpointMetadata metadata;
+        try (FSDataInputStream in = metadataFile.getFileSystem().open(metadataFile)) {
+            metadata =
+                    Checkpoints.loadCheckpointMetadata(
+                            new DataInputStream(in),
+                            UnalignedCheckpointChainingChangeITCase.class.getClassLoader(),
+                            checkpointPath);
+        }
+        return metadata.getOperatorStates().stream()
+                .flatMap(operatorState -> operatorState.getSubtaskStates().values().stream())
+                .flatMap(subtaskState -> subtaskState.getResultSubpartitionState().stream())
+                .anyMatch(
+                        handle ->
+                                handle.getInfo().getPartitionIdx() == partitionIndex
+                                        && !handle.getOffsets().isEmpty());
+    }
+
     /** A simple MapFunction that sleeps for 1ms for each element. */
     private static class SleepingMap implements MapFunction<Long, Long> {
         @Override
         public Long map(Long value) throws Exception {
             Thread.sleep(1);
             return value;
+        }
+    }
+
+    /** Emits every element to both the main output and {@link #SIDE_OUTPUT}. */
+    private static class EmitToSideOutput extends ProcessFunction<Long, Long> {
+        @Override
+        public void processElement(Long value, Context ctx, Collector<Long> out) {
+            out.collect(value);
+            ctx.output(SIDE_OUTPUT, value);
         }
     }
 
