@@ -31,7 +31,7 @@ from pyflink.common.time import Instant
 from pyflink.common import Configuration, Row
 from pyflink.common.typeinfo import RowTypeInfo, Types
 from pyflink.common.watermark_strategy import WatermarkStrategy
-from pyflink.datastream.connectors.file_system import FileSource, FileSink
+from pyflink.datastream.connectors.file_system import BucketAssigner, FileSource, FileSink
 from pyflink.datastream.formats.tests.test_avro import \
     _create_basic_avro_schema_and_py_objects, _check_basic_avro_schema_results, \
     _create_enum_avro_schema_and_py_objects, _check_enum_avro_schema_results, \
@@ -182,9 +182,10 @@ class FileSinkAvroParquetWritersTests(PyFlinkStreamingTestCase):
     def _build_avro_parquet_job(self, schema, objects):
         ds = self.env.from_collection(objects)
         avro_type_info = GenericRecordAvroTypeInfo(schema)
+        # Default hourly buckets would split the records if the job crossed an hour boundary.
         sink = FileSink.for_bulk_format(
             self.parquet_dir_name, AvroParquetWriters.for_generic_record(schema)
-        ).build()
+        ).with_bucket_assigner(BucketAssigner.base_path_bucket_assigner()).build()
         ds.map(lambda e: e, output_type=avro_type_info).sink_to(sink)
 
     def _read_parquet_avro_file(self, schema) -> List[dict]:
