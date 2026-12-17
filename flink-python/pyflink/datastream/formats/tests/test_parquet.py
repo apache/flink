@@ -48,8 +48,8 @@ from pyflink.datastream.tests.test_util import DataStreamTestSinkFunction
 from pyflink.datastream.utils import create_hadoop_configuration
 from pyflink.java_gateway import get_gateway
 from pyflink.table.types import RowType, DataTypes, _to_java_data_type
-from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, run_with_config, \
-    to_java_data_structure
+from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, to_java_data_structure
+from pyflink.util.java_utils import get_j_env_configuration
 
 
 @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
@@ -202,8 +202,9 @@ class FileSourceParquetColumnarRowInputFormatTests(PyFlinkStreamingTestCase):
         super().setUp()
         self.test_sink = DataStreamTestSinkFunction()
         self.parquet_file_name = tempfile.mktemp(suffix='.parquet', dir=self.tempdir)
+        config = get_j_env_configuration(self.env._j_stream_execution_environment)
+        config.setString('table.local-time-zone', 'Asia/Shanghai')
 
-    @run_with_config({'table.local-time-zone': 'Asia/Shanghai'})
     def test_parquet_columnar_basic_read(self):
         row_type, _, data = _create_parquet_basic_row_and_data()
         _write_row_data_to_parquet_file(self.parquet_file_name, row_type, data)
