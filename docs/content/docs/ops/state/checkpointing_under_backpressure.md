@@ -195,6 +195,16 @@ from subtask 0 of the stateful operator. Upon restore, we send that copy to all 
 operators. Therefore it might happen that an operator will get the state with changes applied for a
 record that it will soon consume from its checkpointed channels.
 
+#### Rescaling with in-flight data
+
+Restoring from an unaligned checkpoint with a different parallelism is not supported if the new
+parallelism changes the operator chaining of exchanges that hold in-flight data. Some of these
+restores are rejected, while others assign the in-flight data to the wrong exchange without an error
+([FLINK-41962](https://issues.apache.org/jira/browse/FLINK-41962)). To rescale such a job, restore
+it with the original parallelism, trigger a savepoint, and restore from the savepoint with the new
+parallelism. See [checkpoints vs. savepoints]({{< ref "docs/ops/state/checkpoints_vs_savepoints" >}})
+for details.
+
 ### Troubleshooting
 
 #### Corrupted in-flight data
