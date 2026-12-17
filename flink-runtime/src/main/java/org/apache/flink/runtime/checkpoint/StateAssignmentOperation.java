@@ -55,6 +55,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -395,6 +396,7 @@ public class StateAssignmentOperation {
                 assignment.oldState,
                 ChannelStateHelper::extractUnmergedOutputHandles,
                 assignment.outputOperatorID);
+        checkForUnproducedResultPartitions(assignment);
 
         // FLINK-31963: We can skip this phase if there is no output state AND downstream has no
         // input states
@@ -552,6 +554,46 @@ public class StateAssignmentOperation {
                             + "channels to restore this data to",
                     "The following operators hold in-flight data:\n  - "
                             + String.join("\n  - ", unexpectedStates));
+        }
+    }
+
+    /**
+     * The in-flight data of all outputs of a chain is stored on its tail. If the chain is split,
+     * the tail may no longer produce the partitions of the other outputs, and their data would be
+     * dropped silently.
+     */
+    private static void checkForUnproducedResultPartitions(TaskStateAssignment assignment) {
+        final int numProducedPartitions =
+                assignment.executionJobVertex.getProducedDataSets().length;
+        final Set<Integer> unproducedPartitions =
+                assignment
+                        .oldState
+                        .get(assignment.outputOperatorID)
+                        .getSubtaskStates()
+                        .values()
+                        .stream()
+                        .flatMap(
+                                subtaskState ->
+                                        ChannelStateHelper.extractUnmergedOutputHandles(
+                                                subtaskState)
+                                                .stream())
+                        .filter(handle -> !handle.getOffsets().isEmpty())
+                        .map(handle -> handle.getInfo().getPartitionIdx())
+                        .filter(partitionIndex -> partitionIndex >= numProducedPartitions)
+                        .collect(Collectors.toCollection(TreeSet::new));
+        if (!unproducedPartitions.isEmpty()) {
+            throw createTopologyChangeException(
+                    "a chain was split, and its tail no longer produces the result partitions "
+                            + "whose in-flight data it holds",
+                    "Operator "
+                            + formatOperator(
+                                    assignment.outputOperatorID,
+                                    assignment.oldState.get(assignment.outputOperatorID))
+                            + " holds in-flight data of result partition indexes "
+                            + unproducedPartitions
+                            + ", but its vertex now produces "
+                            + numProducedPartitions
+                            + " result partition(s).");
         }
     }
 
