@@ -29,6 +29,13 @@ import static java.util.Objects.requireNonNull;
 /**
  * Rules that determine whether a type is castable from another type.
  *
+ * <p>FLINK modifications are at lines
+ *
+ * <ol>
+ *   <li>CALCITE-7358 introduced INT TO BINARY converter: Lines 187 ~ 191, 203 ~ 207 Flink codegen
+ *       does not support it for now, could be dropped once support is added
+ * </ol>
+ *
  * <p>These rules specify the conversion matrix with explicit CAST.
  *
  * <p>The implicit type coercion matrix should be a sub-set of this explicit one. We do not define
@@ -177,11 +184,11 @@ public class SqlTypeCoercionRule implements SqlTypeMappingRule {
                         .add(SqlTypeName.VARBINARY)
                         .addAll(SqlTypeName.CHAR_TYPES)
                         .add(SqlTypeName.UUID)
+                        // FLINK MODIFICATION BEGIN
                         /*
-                        CALCITE-7358
-                        INT TO BINARY is not supported in codegen yet
                         .addAll(SqlTypeName.INT_TYPES)
                          */
+                        // FLINK MODIFICATION END
                         .addAll(SqlTypeName.UNSIGNED_TYPES)
                         .build());
 
@@ -193,11 +200,11 @@ public class SqlTypeCoercionRule implements SqlTypeMappingRule {
                         .add(SqlTypeName.BINARY)
                         .addAll(SqlTypeName.CHAR_TYPES)
                         .add(SqlTypeName.UUID)
+                        // FLINK MODIFICATION BEGIN
                         /*
-                        CALCITE-7358
-                        INT TO BINARY is not supported in codegen yet
                         .addAll(SqlTypeName.INT_TYPES)
                          */
+                        // FLINK MODIFICATION END
                         .addAll(SqlTypeName.UNSIGNED_TYPES)
                         .build());
 
