@@ -81,7 +81,7 @@ import static org.apache.calcite.rex.RexUnknownAs.UNKNOWN;
  * <p>FLINK modifications are at lines
  *
  * <ol>
- *   <li>CALCITE-7588, CALCITE-7578: Lines 574 ~ 588, 598 ~ 600, 624 ~ 636
+ *   <li>CALCITE-7588, CALCITE-7578: Lines 593 ~ 607, 617 ~ 619, 643 ~ 655
  * </ol>
  */
 public class RexSimplify {
