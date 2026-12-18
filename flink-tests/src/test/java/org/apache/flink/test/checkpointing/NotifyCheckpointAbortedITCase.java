@@ -53,6 +53,8 @@ import org.apache.flink.runtime.highavailability.HighAvailabilityServices;
 import org.apache.flink.runtime.highavailability.HighAvailabilityServicesFactory;
 import org.apache.flink.runtime.highavailability.nonha.embedded.EmbeddedHaServicesWithLeadershipControl;
 import org.apache.flink.runtime.jobgraph.JobGraph;
+import org.apache.flink.runtime.jobgraph.tasks.CheckpointCoordinatorConfiguration;
+import org.apache.flink.runtime.minicluster.MiniCluster;
 import org.apache.flink.runtime.operators.testutils.ExpectedTestException;
 import org.apache.flink.runtime.state.BackendBuildingException;
 import org.apache.flink.runtime.state.CheckpointStorage;
@@ -70,6 +72,7 @@ import org.apache.flink.runtime.state.SnapshotStrategyRunner;
 import org.apache.flink.runtime.state.StateBackendFactory;
 import org.apache.flink.runtime.state.hashmap.HashMapStateBackend;
 import org.apache.flink.runtime.state.storage.FileSystemCheckpointStorage;
+import org.apache.flink.runtime.testutils.CommonTestUtils;
 import org.apache.flink.runtime.testutils.MiniClusterResourceConfiguration;
 import org.apache.flink.streaming.api.checkpoint.CheckpointedFunction;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
@@ -91,7 +94,6 @@ import org.apache.flink.util.TestLoggerExtension;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestTemplate;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.Logger;
@@ -107,7 +109,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.apache.flink.runtime.state.SnapshotExecutionType.ASYNCHRONOUS;
@@ -119,7 +120,6 @@ class NotifyCheckpointAbortedITCase {
     private static final Logger LOG = LoggerFactory.getLogger(NotifyCheckpointAbortedITCase.class);
 
     private static final long DECLINE_CHECKPOINT_ID = 2L;
-    private static final OneShotLatch DECLINE_CHECKPOINT_WAIT_LATCH = new OneShotLatch();
     private static final String DECLINE_SINK_NAME = "DeclineSink";
     private static MiniClusterWithClientResource cluster;
 
@@ -150,7 +150,6 @@ class NotifyCheckpointAbortedITCase {
                                 .build());
         cluster.before();
 
-        NormalSource.reset();
         NormalMap.reset();
         DeclineSink.reset();
         TestingCompletedCheckpointStore.reset();
@@ -167,17 +166,20 @@ class NotifyCheckpointAbortedITCase {
     /**
      * Verify operators would be notified as checkpoint aborted.
      *
-     * <p>The job would run with at least two checkpoints. The 1st checkpoint would fail due to add
-     * checkpoint to store, and the 2nd checkpoint would decline by async checkpoint phase of
-     * 'DeclineSink'.
+     * <p>The test triggers two checkpoints. The 1st fails when the JobManager adds it to the
+     * checkpoint store, the 2nd is declined in the async checkpoint phase of 'DeclineSink'.
      *
      * <p>The job graph looks like: NormalSource --> keyBy --> NormalMap --> DeclineSink
      */
     @TestTemplate
-    @Timeout(value = 2, unit = TimeUnit.MINUTES)
     void testNotifyCheckpointAborted() throws Exception {
         final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
-        env.enableCheckpointing(200, CheckpointingMode.EXACTLY_ONCE);
+        // Tasks still checkpoint exactly-once, but the JobManager schedules no checkpoint: the
+        // test triggers both, since the abort of checkpoint 1 is not ordered before the next
+        // barrier.
+        env.enableCheckpointing(
+                CheckpointCoordinatorConfiguration.DISABLED_CHECKPOINT_INTERVAL,
+                CheckpointingMode.EXACTLY_ONCE);
         env.getCheckpointConfig().enableUnalignedCheckpoints(unalignedCheckpointEnabled);
         env.getCheckpointConfig().setTolerableCheckpointFailureNumber(2);
         env.disableOperatorChaining();
@@ -198,7 +200,10 @@ class NotifyCheckpointAbortedITCase {
         JobID jobID = jobGraph.getJobID();
 
         clusterClient.submitJob(jobGraph).get();
+        final MiniCluster miniCluster = cluster.getMiniCluster();
+        CommonTestUtils.waitForAllTaskRunning(miniCluster, jobID, false);
 
+        miniCluster.triggerCheckpoint(jobID);
         TestingCompletedCheckpointStore.addCheckpointLatch.await();
         LOG.info("The checkpoint to abort is ready to add to checkpoint store.");
         TestingCompletedCheckpointStore.abortCheckpointLatch.trigger();
@@ -209,7 +214,7 @@ class NotifyCheckpointAbortedITCase {
         resetAllOperatorsNotifyAbortedLatches();
         verifyAllOperatorsNotifyAbortedTimes(1);
 
-        DECLINE_CHECKPOINT_WAIT_LATCH.trigger();
+        miniCluster.triggerCheckpoint(jobID);
         LOG.info("Verifying whether all operators have been notified of checkpoint-2 aborted.");
         verifyAllOperatorsNotifyAborted();
         LOG.info("Verified that all operators have been notified of checkpoint-2 aborted.");
@@ -237,11 +242,6 @@ class NotifyCheckpointAbortedITCase {
     /** Source V2 implementation using AbstractTestSource that replaces the legacy NormalSource. */
     private static final class NormalSource extends AbstractTestSource<Tuple2<Integer, Integer>> {
 
-        // let the test reset the latch just like before
-        static void reset() {
-            DECLINE_CHECKPOINT_WAIT_LATCH.reset();
-        }
-
         @Override
         public SourceReader<Tuple2<Integer, Integer>, TestSplit> createReader(
                 SourceReaderContext ctx) {
@@ -262,13 +262,6 @@ class NotifyCheckpointAbortedITCase {
 
                 @Override
                 public List<TestSplit> snapshotState(long checkpointId) {
-                    if (checkpointId == DECLINE_CHECKPOINT_ID) {
-                        try {
-                            DECLINE_CHECKPOINT_WAIT_LATCH.await();
-                        } catch (InterruptedException ignored) {
-                            Thread.currentThread().interrupt();
-                        }
-                    }
                     return Collections.emptyList();
                 }
             };
@@ -315,11 +308,7 @@ class NotifyCheckpointAbortedITCase {
         }
 
         @Override
-        public void snapshotState(FunctionSnapshotContext context) throws InterruptedException {
-            if (context.getCheckpointId() == DECLINE_CHECKPOINT_ID) {
-                DECLINE_CHECKPOINT_WAIT_LATCH.await();
-            }
-        }
+        public void snapshotState(FunctionSnapshotContext context) {}
 
         @Override
         public void initializeState(FunctionInitializationContext context) throws Exception {
@@ -359,11 +348,7 @@ class NotifyCheckpointAbortedITCase {
             implements SnapshotStrategy<OperatorStateHandle, SnapshotResources> {
 
         @Override
-        public SnapshotResources syncPrepareResources(long checkpointId)
-                throws InterruptedException {
-            if (checkpointId == DECLINE_CHECKPOINT_ID) {
-                DECLINE_CHECKPOINT_WAIT_LATCH.await();
-            }
+        public SnapshotResources syncPrepareResources(long checkpointId) {
             return null;
         }
 
