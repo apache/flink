@@ -20,6 +20,8 @@ package org.apache.flink.table.runtime.generated;
 
 import org.apache.flink.api.common.InvalidProgramException;
 import org.apache.flink.util.FlinkRuntimeException;
+import org.apache.flink.util.FlinkUserCodeClassLoader;
+import org.apache.flink.util.FlinkUserCodeClassLoaders;
 
 import org.apache.flink.shaded.guava33.com.google.common.cache.Cache;
 import org.apache.flink.shaded.guava33.com.google.common.cache.CacheBuilder;
@@ -88,10 +90,41 @@ public final class CompileUtils {
             // The class name is part of the "code" and makes the string unique,
             // to prevent class leaks we don't cache the class loader directly
             // but only its hash code
-            final ClassKey classKey = new ClassKey(cl.hashCode(), code);
-            return (Class<T>) COMPILED_CLASS_CACHE.get(classKey, () -> doCompile(cl, name, code));
+            final int classLoaderId = cl.hashCode();
+            final ClassKey classKey = new ClassKey(classLoaderId, code);
+            final Class<T> clazz =
+                    (Class<T>) COMPILED_CLASS_CACHE.get(classKey, () -> doCompile(cl, name, code));
+            // registered after the class is cached, so that it is also dropped if the class
+            // loader was closed meanwhile: a hook registered after the close runs at once
+            removeOnClose(cl, classLoaderId);
+            return clazz;
         } catch (Exception e) {
             throw new FlinkRuntimeException(e.getMessage(), e);
+        }
+    }
+
+    private static void removeOnClose(ClassLoader cl, int classLoaderId) {
+        // A cached class references its class loader through Janino's class loader, so the
+        // entries of a user code class loader are dropped when it closes instead of keeping it
+        // until the soft references are cleared. The hook name is unique per class loader and
+        // per cache, as a wrapper and the class loader it wraps are cached separately.
+        final String hookName =
+                CompileUtils.class.getName()
+                        + '@'
+                        + System.identityHashCode(COMPILED_CLASS_CACHE)
+                        + ':'
+                        + classLoaderId;
+        final Runnable hook =
+                () ->
+                        COMPILED_CLASS_CACHE
+                                .asMap()
+                                .keySet()
+                                .removeIf(key -> key.classLoaderId == classLoaderId);
+        if (cl instanceof FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader) {
+            ((FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader) cl)
+                    .registerCloseHookIfAbsent(hookName, hook);
+        } else if (cl instanceof FlinkUserCodeClassLoader) {
+            ((FlinkUserCodeClassLoader) cl).registerCloseHookIfAbsent(hookName, hook);
         }
     }
 

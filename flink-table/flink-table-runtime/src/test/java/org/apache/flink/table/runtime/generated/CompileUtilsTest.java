@@ -19,10 +19,15 @@
 package org.apache.flink.table.runtime.generated;
 
 import org.apache.flink.util.FlinkRuntimeException;
+import org.apache.flink.util.FlinkUserCodeClassLoader;
+import org.apache.flink.util.FlinkUserCodeClassLoaders;
+import org.apache.flink.util.MutableURLClassLoader;
 
 import org.codehaus.janino.ExpressionEvaluator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -50,6 +55,65 @@ class CompileUtilsTest {
         Class<?> class3 = CompileUtils.compile(new TestClassLoader(), "Main", code);
         assertThat(class2).isSameAs(class1);
         assertThat(class3).isNotSameAs(class1);
+    }
+
+    @ParameterizedTest(name = "checkClassLoaderLeak = {0}")
+    @ValueSource(booleans = {true, false})
+    void testCacheDropsClassesOfClosedUserCodeClassLoader(boolean checkClassLoaderLeak)
+            throws Exception {
+        String code = "public class Main {\n" + "  int i;\n" + "  int j;\n" + "}";
+        MutableURLClassLoader closedClassLoader =
+                newUserCodeClassLoader(new URL[0], checkClassLoaderLeak);
+        MutableURLClassLoader openClassLoader =
+                newUserCodeClassLoader(new URL[0], checkClassLoaderLeak);
+
+        CompileUtils.compile(closedClassLoader, "Main", code);
+        Class<?> openClass = CompileUtils.compile(openClassLoader, "Main", code);
+        assertThat(CompileUtils.COMPILED_CLASS_CACHE.size()).isEqualTo(2);
+
+        closedClassLoader.close();
+
+        assertThat(CompileUtils.COMPILED_CLASS_CACHE.size()).isOne();
+        assertThat(CompileUtils.compile(openClassLoader, "Main", code)).isSameAs(openClass);
+        openClassLoader.close();
+        assertThat(CompileUtils.COMPILED_CLASS_CACHE.size()).isZero();
+    }
+
+    @Test
+    void testCacheDropsClassesCompiledAfterTheClassLoaderClosed() throws Exception {
+        String code = "public class Main {\n" + "  int i;\n" + "  int j;\n" + "}";
+        MutableURLClassLoader classLoader = newUserCodeClassLoader(new URL[0], false);
+        classLoader.close();
+
+        CompileUtils.compile(classLoader, "Main", code);
+
+        assertThat(CompileUtils.COMPILED_CLASS_CACHE.size()).isZero();
+    }
+
+    @Test
+    void testCacheDropsClassesOfSafetyNetAndTheClassLoaderItWraps() throws Exception {
+        String code = "public class Main {\n" + "  int i;\n" + "  int j;\n" + "}";
+        URL testClasses = getClass().getProtectionDomain().getCodeSource().getLocation();
+        MutableURLClassLoader safetyNet = newUserCodeClassLoader(new URL[] {testClasses}, true);
+        ClassLoader wrapped = safetyNet.loadClass(getClass().getName()).getClassLoader();
+        assertThat(wrapped).isNotSameAs(safetyNet).isInstanceOf(FlinkUserCodeClassLoader.class);
+
+        CompileUtils.compile(safetyNet, "Main", code);
+        CompileUtils.compile(wrapped, "Main", code);
+        assertThat(CompileUtils.COMPILED_CLASS_CACHE.size()).isEqualTo(2);
+
+        safetyNet.close();
+
+        assertThat(CompileUtils.COMPILED_CLASS_CACHE.size()).isZero();
+    }
+
+    private MutableURLClassLoader newUserCodeClassLoader(URL[] urls, boolean checkClassLoaderLeak) {
+        return FlinkUserCodeClassLoaders.childFirst(
+                urls,
+                getClass().getClassLoader(),
+                new String[0],
+                FlinkUserCodeClassLoader.NOOP_EXCEPTION_HANDLER,
+                checkClassLoaderLeak);
     }
 
     @Test
