@@ -23,7 +23,6 @@ import org.apache.flink.table.data.GenericRowData
 import org.apache.flink.table.data.binary.BinaryRowData
 import org.apache.flink.table.data.utils.JoinedRowData
 import org.apache.flink.table.expressions.{Expression, ValueLiteralExpression}
-import org.apache.flink.table.expressions.ExpressionUtils.extractValue
 import org.apache.flink.table.functions.AggregateFunction
 import org.apache.flink.table.planner.JLong
 import org.apache.flink.table.planner.codegen._
@@ -32,12 +31,13 @@ import org.apache.flink.table.planner.codegen.GeneratedExpression.{NEVER_NULL, N
 import org.apache.flink.table.planner.codegen.GenerateUtils.generateFieldAccess
 import org.apache.flink.table.planner.codegen.OperatorCodeGenerator.generateCollect
 import org.apache.flink.table.planner.codegen.agg.batch.AggCodeGenHelper.{buildAggregateArgsMapping, genAggregateByFlatAggregateBuffer, genFlatAggBufferExprs, genInitFlatAggregateBuffer}
-import org.apache.flink.table.planner.codegen.agg.batch.WindowCodeGenerator.{asLong, isTimeIntervalLiteral}
+import org.apache.flink.table.planner.codegen.agg.batch.WindowCodeGenerator.isTimeIntervalLiteral
 import org.apache.flink.table.planner.expressions.CallExpressionResolver
 import org.apache.flink.table.planner.expressions.ExpressionBuilder._
 import org.apache.flink.table.planner.expressions.converter.ExpressionConverter
 import org.apache.flink.table.planner.plan.logical.{LogicalWindow, SlidingGroupWindow, TumblingGroupWindow}
 import org.apache.flink.table.planner.plan.utils.{AggregateInfo, AggregateInfoList, AggregateUtil}
+import org.apache.flink.table.planner.plan.utils.AggregateUtil.toDuration
 import org.apache.flink.table.planner.utils.ShortcutUtils.unwrapTypeFactory
 import org.apache.flink.table.runtime.groupwindow.NamedWindowProperty
 import org.apache.flink.table.runtime.operators.window.TimeWindow
@@ -385,7 +385,7 @@ abstract class WindowCodeGenerator(
         // assign timestamp with each input
         window match {
           case SlidingGroupWindow(_, timeField, size, slide) if isTimeIntervalLiteral(size) =>
-            val (slideSize, windowSize) = (asLong(slide), asLong(size))
+            val (slideSize, windowSize) = (toDuration(slide).toMillis, toDuration(size).toMillis)
             if (enableAssignPane) {
               val paneSize = ArithmeticUtils.gcd(windowSize, slideSize)
               genAlignedWindowStartExpr(ctx, inputTerm, inputType, timeField, windowStart, paneSize)
@@ -406,7 +406,7 @@ abstract class WindowCodeGenerator(
               inputType,
               timeField,
               windowStart,
-              asLong(size))
+              toDuration(size).toMillis)
           case _ =>
             throw new RuntimeException(s"Bug. Assign pane for $window is not supported.")
         }
@@ -754,17 +754,15 @@ object WindowCodeGenerator {
   def getWindowDef(window: LogicalWindow): JTuple2[JLong, JLong] = {
     val (windowSize, slideSize): (Long, Long) = window match {
       case TumblingGroupWindow(_, _, size) if isTimeIntervalLiteral(size) =>
-        (asLong(size), asLong(size))
+        (toDuration(size).toMillis, toDuration(size).toMillis)
       case SlidingGroupWindow(_, _, size, slide) if isTimeIntervalLiteral(size) =>
-        (asLong(size), asLong(slide))
+        (toDuration(size).toMillis, toDuration(slide).toMillis)
       case _ =>
         // count tumbling/sliding window and session window not supported now
         throw new UnsupportedOperationException(s"Window $window is not supported right now.")
     }
     new JTuple2[JLong, JLong](windowSize, slideSize)
   }
-
-  def asLong(expr: Expression): Long = extractValue(expr, classOf[JLong]).get()
 
   def isTimeIntervalLiteral(expr: Expression): Boolean = expr match {
     case literal: ValueLiteralExpression
