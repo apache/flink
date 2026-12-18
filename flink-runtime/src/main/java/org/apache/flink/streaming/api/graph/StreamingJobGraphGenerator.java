@@ -32,6 +32,7 @@ import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ExecutionOptions;
 import org.apache.flink.configuration.IllegalConfigurationException;
+import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.core.memory.ManagedMemoryUseCase;
 import org.apache.flink.runtime.OperatorIDPair;
 import org.apache.flink.runtime.io.network.partition.ResultPartitionType;
@@ -44,6 +45,7 @@ import org.apache.flink.runtime.jobgraph.JobGraph;
 import org.apache.flink.runtime.jobgraph.JobType;
 import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
+import org.apache.flink.runtime.jobgraph.JobVertexParallelismOverrides;
 import org.apache.flink.runtime.jobgraph.OperatorID;
 import org.apache.flink.runtime.jobgraph.forwardgroup.ForwardGroup;
 import org.apache.flink.runtime.jobgraph.forwardgroup.ForwardGroupComputeUtil;
@@ -216,7 +218,11 @@ public class StreamingJobGraphGenerator {
                         new AtomicBoolean(false),
                         hashes,
                         legacyHashes,
-                        new SlotSharingGroup());
+                        new SlotSharingGroup(),
+                        JobVertexParallelismOverrides.byJobVertexId(
+                                streamGraph
+                                        .getJobConfiguration()
+                                        .get(PipelineOptions.PARALLELISM_OVERRIDES)));
     }
 
     private JobGraph createJobGraph() {
@@ -224,9 +230,13 @@ public class StreamingJobGraphGenerator {
 
         setChaining();
 
+        warnAboutUnknownParallelismOverrides(jobVertexBuildContext);
+
         if (jobGraph.isDynamic()) {
             setVertexParallelismsForDynamicGraphIfNecessary();
         }
+
+        applyParallelismOverrides(jobVertexBuildContext);
 
         // Note that we set all the non-chainable outputs configuration here because the
         // "setVertexParallelismsForDynamicGraphIfNecessary" may affect the parallelism of job
@@ -906,6 +916,47 @@ public class StreamingJobGraphGenerator {
                                                         forwardGroup.getMaxParallelism()));
                     }
                 });
+    }
+
+    /**
+     * Applies the overrides after the forward groups of a dynamic graph are set, like the
+     * dispatcher does for a submitted {@link JobGraph}, so an override of one vertex does not
+     * change the parallelism of the other vertices in its forward group.
+     */
+    private static void applyParallelismOverrides(JobVertexBuildContext jobVertexBuildContext) {
+        jobVertexBuildContext
+                .getJobVerticesInOrder()
+                .forEach(
+                        (startNodeId, jobVertex) -> {
+                            if (JobVertexParallelismOverrides.apply(
+                                    jobVertex, jobVertexBuildContext.getParallelismOverrides())) {
+                                // An overridden parallelism counts as configured, and the
+                                // outputs read the consumer parallelism from the stream nodes.
+                                jobVertex.setParallelismConfigured(true);
+                                for (StreamNode chainedNode :
+                                        jobVertexBuildContext
+                                                .getChainInfo(startNodeId)
+                                                .getAllChainedNodes()) {
+                                    chainedNode.setParallelism(jobVertex.getParallelism(), true);
+                                }
+                            }
+                        });
+    }
+
+    private static void warnAboutUnknownParallelismOverrides(
+            JobVertexBuildContext jobVertexBuildContext) {
+        final Set<JobVertexID> unknownVertices =
+                new HashSet<>(jobVertexBuildContext.getParallelismOverrides().keySet());
+        for (JobVertex jobVertex : jobVertexBuildContext.getJobGraph().getVertices()) {
+            unknownVertices.remove(jobVertex.getID());
+        }
+        if (!unknownVertices.isEmpty()) {
+            LOG.warn(
+                    "Ignoring {} for job vertices {} which are not part of job {}.",
+                    PipelineOptions.PARALLELISM_OVERRIDES.key(),
+                    unknownVertices,
+                    jobVertexBuildContext.getJobGraph().getJobID());
+        }
     }
 
     public static JobGraph createAndInitializeJobGraph(
