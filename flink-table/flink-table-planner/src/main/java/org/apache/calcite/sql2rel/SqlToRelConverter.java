@@ -265,19 +265,19 @@ import static org.apache.calcite.util.Util.transform;
  *
  * <ol>
  *   <li>Added in FLINK-29081, FLINK-28682, FLINK-33395: Lines 710 ~ 727
- *   <li>Added in FLINK-24024: Lines 1515 ~ 1521
- *   <li>Added in FLINK-24024: Lines 1535 ~ 1574
- *   <li>Added in FLINK-37269: Lines 2339 ~ 2361
- *   <li>Added in FLINK-28682: Lines 2512 ~ 2529
- *   <li>Added in FLINK-28682: Lines 2566 ~ 2594
- *   <li>Added in FLINK-32474: Lines 2651 ~ 2653
- *   <li>Added in FLINK-32474: Lines 2657 ~ 2659
- *   <li>Added in FLINK-32474: Lines 2675 ~ 2677
- *   <li>Added in FLINK-32474: Lines 3118 ~ 3130
- *   <li>Added in FLINK-32474: Lines 3231 ~ 3265
- *   <li>Added in CALCITE-7589: Lines 3755 ~ 3780
- *   <li>Added in FLINK-42011: Lines 4863 ~ 4869
- *   <li>Added in FLINK-34312: Lines 6216 ~ 6227
+ *   <li>Added in FLINK-24024: Lines 1618 ~ 1624
+ *   <li>Added in FLINK-24024: Lines 1638 ~ 1677
+ *   <li>Added in FLINK-37269: Lines 2445 ~ 2467
+ *   <li>Added in FLINK-28682: Lines 2619 ~ 2636
+ *   <li>Added in FLINK-28682: Lines 2673 ~ 2701
+ *   <li>Added in FLINK-32474: Lines 2758 ~ 2760
+ *   <li>Added in FLINK-32474: Lines 2764 ~ 2766
+ *   <li>Added in FLINK-32474: Lines 2782 ~ 2784
+ *   <li>Added in FLINK-32474: Lines 3225 ~ 3237
+ *   <li>Added in FLINK-32474: Lines 3338 ~ 3372
+ *   <li>Added in CALCITE-7589: Lines 3875 ~ 3900
+ *   <li>Added in FLINK-42011: Lines 5020 ~ 5026
+ *   <li>Added in FLINK-34312: Lines 6376 ~ 6387
  * </ol>
  *
  * <p>In official extension point (i.e. {@link #convertExtendedExpression(SqlNode, Blackboard)}):
