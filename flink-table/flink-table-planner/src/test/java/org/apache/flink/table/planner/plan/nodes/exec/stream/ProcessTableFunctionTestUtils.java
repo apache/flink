@@ -1104,6 +1104,7 @@ public class ProcessTableFunctionTestUtils {
         public void eval(
                 Context ctx,
                 @StateHint MapView<String, Integer> s,
+                @StateHint(ttl = "0") MapView<String, Integer> withoutTtl,
                 @ArgumentHint({SET_SEMANTIC_TABLE, OPTIONAL_PARTITION_BY}) Row r)
                 throws Exception {
             final String viewToString =
@@ -1134,7 +1135,13 @@ public class ProcessTableFunctionTestUtils {
             assertThatThrownBy(() -> s.putAll(mapWithNull))
                     .isInstanceOf(TableRuntimeException.class)
                     .hasMessageContaining("Map views don't support null keys.");
-            s.put("nullValue", null);
+            assertThatThrownBy(() -> s.put("nullValue", null))
+                    .isInstanceOf(TableRuntimeException.class)
+                    .hasMessageContaining(
+                            "Map views don't support null values when state TTL is enabled. Avoid null values or disable state TTL for this state.");
+            withoutTtl.put("nullValue", null);
+            assertThat(withoutTtl.contains("nullValue")).isTrue();
+            assertThat(withoutTtl.get("nullValue")).isNull();
 
             // clear
             if (count == 2) {

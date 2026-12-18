@@ -88,15 +88,24 @@ public abstract class StateMapView<N, EK, EV> extends MapView<EK, EV> implements
             return getMapState().get(key);
         }
 
+        /** Whether a value can be null: map state with a time-to-live can't store one. */
+        protected boolean supportsNullValues() {
+            return true;
+        }
+
         @Override
         public void put(EK key, EV value) throws Exception {
             checkKey(key);
+            checkValue(value);
             getMapState().put(key, value);
         }
 
         @Override
         public void putAll(Map<EK, EV> map) throws Exception {
             checkMap(map);
+            if (!supportsNullValues() && map.containsValue(null)) {
+                checkValue(null);
+            }
             getMapState().putAll(map);
         }
 
@@ -155,6 +164,14 @@ public abstract class StateMapView<N, EK, EV> extends MapView<EK, EV> implements
         private static void checkMap(Map<?, ?> map) {
             if (map.containsKey(null)) {
                 throw new TableRuntimeException("Map views don't support null keys.");
+            }
+        }
+
+        private void checkValue(Object value) {
+            if (value == null && !supportsNullValues()) {
+                throw new TableRuntimeException(
+                        "Map views don't support null values when state TTL is enabled. "
+                                + "Avoid null values or disable state TTL for this state.");
             }
         }
     }
@@ -338,8 +355,25 @@ public abstract class StateMapView<N, EK, EV> extends MapView<EK, EV> implements
 
         private final MapState<EK, EV> mapState;
 
+        private final boolean supportsNullValues;
+
         public KeyedStateMapViewWithKeysNotNull(MapState<EK, EV> mapState) {
+            this(mapState, true);
+        }
+
+        /**
+         * @param supportsNullValues false if the map state has a time-to-live, whose serializer
+         *     can't write a null value
+         */
+        public KeyedStateMapViewWithKeysNotNull(
+                MapState<EK, EV> mapState, boolean supportsNullValues) {
             this.mapState = mapState;
+            this.supportsNullValues = supportsNullValues;
+        }
+
+        @Override
+        protected boolean supportsNullValues() {
+            return supportsNullValues;
         }
 
         @Override
