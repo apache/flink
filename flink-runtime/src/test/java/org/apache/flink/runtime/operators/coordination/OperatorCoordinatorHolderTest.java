@@ -482,6 +482,63 @@ class OperatorCoordinatorHolderTest {
     }
 
     @Test
+    void testEventsFindingTaskNotRunningAfterSynchronousSavepointDoNotFailTaskOver()
+            throws Exception {
+        final EventReceivingTasks tasks = createTasksThatAreNotRunning();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        sendEventsAroundCheckpoint(holder, true);
+        holder.notifyCheckpointComplete(1L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(2));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).hasSize(3);
+        assertThat(tasks.taskFailoverReasons).isEmpty();
+    }
+
+    @Test
+    void testEventsFindingTaskNotRunningAfterCheckpointFailTaskOver() throws Exception {
+        final EventReceivingTasks tasks = createTasksThatAreNotRunning();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        sendEventsAroundCheckpoint(holder, false);
+
+        assertThat(tasks.taskFailoverReasons).hasSize(2);
+    }
+
+    @Test
+    void testEventsFindingTaskNotRunningAfterAbortedSynchronousSavepointFailTaskOver()
+            throws Exception {
+        final EventReceivingTasks tasks = createTasksThatAreNotRunning();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        sendEventsAroundCheckpoint(holder, true);
+        holder.notifyCheckpointAborted(1L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(2));
+
+        assertThat(tasks.taskFailoverReasons).hasSize(1);
+    }
+
+    private static EventReceivingTasks createTasksThatAreNotRunning() {
+        return EventReceivingTasks.createForRunningTasksFailingRpcs(
+                new FlinkException(new TaskNotRunningException("test")));
+    }
+
+    private static void sendEventsAroundCheckpoint(
+            OperatorCoordinatorHolder holder, boolean synchronousSavepoint) throws Exception {
+        if (synchronousSavepoint) {
+            holder.notifySynchronousSavepoint(1L);
+        }
+        holder.checkpointCoordinator(1L, new CompletableFuture<>());
+        getCoordinator(holder).getLastTriggeredCheckpoint().complete(new byte[0]);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(0));
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1L));
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1));
+    }
+
+    @Test
     void testControlGatewayAtSubtaskGranularity() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
         final OperatorCoordinatorHolder holder =

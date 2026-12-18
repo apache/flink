@@ -82,6 +82,9 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
     /** The id of the latest checkpoint that has ever been marked. */
     private long latestAttemptedCheckpointId;
 
+    /** Whether the subtask took its snapshot for a synchronous savepoint that was not aborted. */
+    private boolean finishingAfterSavepoint;
+
     SubtaskGatewayImpl(
             SubtaskAccess subtaskAccess,
             ComponentMainThreadExecutor mainThreadExecutor,
@@ -156,8 +159,8 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
         return result;
     }
 
-    private static boolean isToleratedLoss(OperatorEvent evt, Throwable failure) {
-        return evt.isLossTolerant()
+    private boolean isToleratedLoss(OperatorEvent evt, Throwable failure) {
+        return (evt.isLossTolerant() || finishingAfterSavepoint)
                 && ExceptionUtils.findThrowable(failure, TaskNotRunningException.class).isPresent();
     }
 
@@ -238,6 +241,11 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
         }
 
         return false;
+    }
+
+    void setFinishingAfterSavepoint(boolean finishingAfterSavepoint) {
+        checkRunsInMainThread();
+        this.finishingAfterSavepoint = finishingAfterSavepoint;
     }
 
     void openGatewayAndUnmarkCheckpoint(long checkpointId) {
