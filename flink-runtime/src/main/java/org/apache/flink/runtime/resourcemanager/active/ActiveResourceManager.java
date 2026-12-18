@@ -65,6 +65,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -111,6 +112,8 @@ public class ActiveResourceManager<WorkerType extends ResourceIDRetrievable>
     private final ThresholdMeter startWorkerFailureRater;
 
     private final Duration workerRegistrationTimeout;
+
+    private final CommonPoolStallDetector commonPoolStallDetector;
 
     /**
      * Incompletion of this future indicates that the max failure rate of start worker is reached
@@ -176,6 +179,9 @@ public class ActiveResourceManager<WorkerType extends ResourceIDRetrievable>
         this.startWorkerFailureRater = checkNotNull(startWorkerFailureRater);
         this.startWorkerRetryInterval = retryInterval;
         this.workerRegistrationTimeout = workerRegistrationTimeout;
+        this.commonPoolStallDetector =
+                new CommonPoolStallDetector(
+                        getMainThreadExecutor(), ForkJoinPool.commonPool(), Runtime.version());
         this.startWorkerCoolDown = FutureUtils.completedVoidFuture();
         this.previousWorkerRecoverTimeout = previousWorkerRecoverTimeout;
         this.readyToServeFuture = new CompletableFuture<>();
@@ -553,6 +559,7 @@ public class ActiveResourceManager<WorkerType extends ResourceIDRetrievable>
                                 workerRegistrationTimeout);
                         internalStopWorker(resourceId);
                         checkResourceDeclarations();
+                        commonPoolStallDetector.onRegistrationTimeout();
                     }
                 },
                 workerRegistrationTimeout);
