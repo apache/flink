@@ -63,7 +63,10 @@ import static org.apache.calcite.util.Util.last;
 /**
  * Transform that converts IN, EXISTS and scalar sub-queries into joins.
  *
- * <p>Lines 781 ~ 785, Use Calcite 1.34.0 behavior.
+ * <p>Lines 805 ~ 809, Use Calcite 1.34.0 behavior.
+ *
+ * <p>Lines 894 ~ 900, No CAST from CALCITE-7317 for UNKNOWN_AS_TRUE, where the result is only used
+ * as a condition; keeps the Calcite 1.41 order of NOT IN filter terms.
  *
  * <p>Sub-queries are represented by {@link RexSubQuery} expressions.
  *
@@ -888,9 +891,13 @@ public class SubQueryRemoveRule extends RelRule<SubQueryRemoveRule.Config>
 
         // When we skip NULL-safety checks, the result might be NOT NULL
         // but the original IN expression was nullable, so we need to preserve that
-        if (e.getType().isNullable() && !result.getType().isNullable()) {
+        // FLINK MODIFICATION BEGIN
+        if (logic != RelOptUtil.Logic.UNKNOWN_AS_TRUE
+                && e.getType().isNullable()
+                && !result.getType().isNullable()) {
             result = builder.getRexBuilder().makeCast(e.getType(), result, false, false);
         }
+        // FLINK MODIFICATION END
 
         return result;
     }

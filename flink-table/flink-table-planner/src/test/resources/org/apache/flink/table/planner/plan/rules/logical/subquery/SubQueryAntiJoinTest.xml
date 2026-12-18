@@ -93,7 +93,7 @@ LogicalProject(d=[$0], e=[$1])
     <Resource name="optimized rel plan">
       <![CDATA[
 LogicalProject(c=[$2])
-+- LogicalFilter(condition=[OR(AND(IS NULL($13), >=($4, $3)), =($3, 0))])
++- LogicalFilter(condition=[OR(=($3, 0), AND(IS NULL($13), >=($4, $3)))])
    +- LogicalJoin(condition=[=(CASE(AND(IS NOT TRUE(OR(IS NULL($1), =($6, 0))), IS NOT NULL($10)), 1, 2), $11)], joinType=[left])
       :- LogicalJoin(condition=[AND(=($0, $9), =($1, $8))], joinType=[left])
       :  :- LogicalJoin(condition=[IS NOT DISTINCT FROM($0, $5)], joinType=[left])
@@ -948,7 +948,7 @@ LogicalProject(d=[$0], e=[$1])
     <Resource name="optimized rel plan">
       <![CDATA[
 LogicalProject(c=[$2])
-+- LogicalFilter(condition=[OR(AND(IS NULL($13), >=($4, $3)), =($3, 0))])
++- LogicalFilter(condition=[OR(=($3, 0), AND(IS NULL($13), >=($4, $3)))])
    +- LogicalJoin(condition=[AND(=(CASE(IS NULL($6), 1, 2), $11), =(CASE(OR(=($7, 0), AND(IS NULL($10), >=($8, $7), IS NOT NULL($1))), 3, 4), $12))], joinType=[left])
       :- LogicalJoin(condition=[=($1, $9)], joinType=[left])
       :  :- LogicalJoin(condition=[true], joinType=[inner])
@@ -2225,7 +2225,7 @@ LogicalProject(d=[$0])
     <Resource name="optimized rel plan">
       <![CDATA[
 LogicalProject(b=[$1])
-+- LogicalFilter(condition=[OR(AND(IS NULL($12), >=($4, $3)), =($3, 0))])
++- LogicalFilter(condition=[OR(=($3, 0), AND(IS NULL($12), >=($4, $3)))])
    +- LogicalJoin(condition=[=(CASE(OR(=($6, 0), IS NOT TRUE(OR(IS NULL($0), IS NOT NULL($10), <($7, $6)))), 1, 2), $11)], joinType=[left])
       :- LogicalJoin(condition=[=($0, $9)], joinType=[left])
       :  :- LogicalJoin(condition=[IS NOT DISTINCT FROM($0, $5)], joinType=[left])
