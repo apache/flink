@@ -45,7 +45,7 @@
     }
   }
 
-  .flink-memory-model {
+  .metrics-card {
     margin-bottom: @margin-md;
 
     .table-header {
@@ -67,4 +67,9 @@
   .top-margin {
     margin-top: @margin-md;
   }
+}
+
+// The tooltip renders in an overlay outside :host, so this rule can't be nested in it.
+.process-usage-tip p:last-child {
+  margin-bottom: 0;
 }
