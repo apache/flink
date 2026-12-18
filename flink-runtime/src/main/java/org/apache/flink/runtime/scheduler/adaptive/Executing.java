@@ -268,10 +268,9 @@ class Executing extends StateWithExecutionGraph
                 "Active checkpoint trigger fired while the feature is disabled.");
         final JobID jobId = getExecutionGraph().getJobID();
         getLogger().info("Actively triggering checkpoint to expedite rescaling, job {}.", jobId);
-        // isPeriodic=false: min-pause is enforced above via getActiveCheckpointTriggerDelay.
         FutureUtils.assertNoException(
                 checkpointCoordinator
-                        .triggerCheckpoint(false)
+                        .triggerCheckpointForRescale()
                         .handle(
                                 (completedCheckpoint, throwable) -> {
                                     if (throwable != null) {
