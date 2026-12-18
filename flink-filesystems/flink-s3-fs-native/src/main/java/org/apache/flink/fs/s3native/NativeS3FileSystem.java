@@ -42,6 +42,7 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
@@ -93,7 +94,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * <ul>
  *   <li>{@link #getFileStatus}: Returns 403 for non-existent objects if ListBucket permission is
- *       not granted (to prevent object enumeration)
+ *       not granted (to prevent object enumeration). On a bucket-root path it issues HeadBucket
+ *       instead, which also requires ListBucket permission
  *   <li>{@link #listStatus}: Requires ListBucket permission
  *   <li>{@link #delete}: With only DeleteObject permission, deleting non-existent objects may
  *       return errors
@@ -223,6 +225,11 @@ class NativeS3FileSystem extends FileSystem
         final String key = S3UriUtils.extractKey(path);
         final S3Client s3Client = clientProvider.getS3Client();
 
+        if (key.isEmpty()) {
+            // Bucket root: no object to Head; see getBucketRootStatus.
+            return getBucketRootStatus(s3Client, path);
+        }
+
         LOG.debug("Getting file status for s3://{}/{}", bucketName, key);
 
         try {
@@ -290,6 +297,29 @@ class NativeS3FileSystem extends FileSystem
     }
 
     /**
+     * Returns the {@link FileStatus} of a bucket-root path (an empty object key). There is no
+     * object to Head for the bucket root, so the bucket is verified via HeadBucket and reported as
+     * a directory. Unlike flink-s3-fs-hadoop, which answers the root locally without a request, a
+     * missing bucket surfaces here as {@link FileNotFoundException} and an access denial as {@link
+     * IOException}.
+     */
+    private FileStatus getBucketRootStatus(S3Client s3Client, Path path) throws IOException {
+        LOG.debug("Getting file status for bucket root: s3://{}", bucketName);
+        try {
+            s3Client.headBucket(HeadBucketRequest.builder().bucket(bucketName).build());
+        } catch (S3Exception e) {
+            // NoSuchBucketException is an S3Exception with status 404; some S3-compatible stores
+            // report a missing bucket as a bare 404 as well.
+            if (e.statusCode() == 404) {
+                throw new FileNotFoundException("Bucket not found: " + path);
+            }
+            throw S3ExceptionUtils.toIOException(
+                    String.format("Failed to get file status for bucket root %s", path), e);
+        }
+        return S3FileStatus.withDirectory(path);
+    }
+
+    /**
      * Checks if the given key represents a directory by listing objects with that prefix. Returns a
      * directory {@link FileStatus} if objects exist under the prefix, otherwise throws {@link
      * FileNotFoundException}.
@@ -321,8 +351,7 @@ class NativeS3FileSystem extends FileSystem
         checkNotClosed();
         final String key = S3UriUtils.extractKey(path);
         final S3Client s3Client = clientProvider.getS3Client();
-        final long fileSize = getFileStatus(path).getLen();
-        return new NativeS3InputStream(s3Client, bucketName, key, fileSize, bufferSize);
+        return open(path, key, s3Client, bufferSize);
     }
 
     @Override
@@ -330,8 +359,19 @@ class NativeS3FileSystem extends FileSystem
         checkNotClosed();
         final String key = S3UriUtils.extractKey(path);
         final S3Client s3Client = clientProvider.getS3Client();
-        final long fileSize = getFileStatus(path).getLen();
-        return new NativeS3InputStream(s3Client, bucketName, key, fileSize, readBufferSize);
+        return open(path, key, s3Client, readBufferSize);
+    }
+
+    private FSDataInputStream open(Path path, String key, S3Client s3Client, int bufferSize)
+            throws IOException {
+        final FileStatus status = getFileStatus(path);
+        if (key.isEmpty()) {
+            // The bucket root resolves to a directory status but has no object to read. Non-root
+            // prefixes keep their existing behavior of opening as an empty stream.
+            throw new FileNotFoundException(
+                    "Cannot open " + path + " because it is the bucket root directory");
+        }
+        return new NativeS3InputStream(s3Client, bucketName, key, status.getLen(), bufferSize);
     }
 
     /**
@@ -401,6 +441,13 @@ class NativeS3FileSystem extends FileSystem
         checkNotClosed();
         final String key = S3UriUtils.extractKey(path);
         final S3Client s3Client = clientProvider.getS3Client();
+
+        if (key.isEmpty()) {
+            // Deleting the bucket root would either wipe the whole bucket or silently no-op.
+            // Match S3A's DeleteOperation: log and return false instead of deleting.
+            LOG.warn("Ignoring attempt to delete the root of a filesystem: {}", path);
+            return false;
+        }
 
         try {
             final FileStatus status = getFileStatus(path);

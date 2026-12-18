@@ -37,13 +37,16 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.FileNotFoundException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Exercises native S3 filesystem operations directly. Tests that send requests run with the default
@@ -120,6 +123,74 @@ class NativeS3FileSystemITCase {
 
         assertThat(fs.delete(path(dir), true)).isTrue();
         assertThat(fs.exists(renamed)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/"})
+    void testBucketRootExistsAsDirectory(String rootSuffix) throws Exception {
+        createFs(false);
+        final Path root = new Path(bucketUri() + rootSuffix);
+
+        assertThat(fs.exists(root)).isTrue();
+        final FileStatus status = fs.getFileStatus(root);
+        assertThat(status.isDir()).isTrue();
+        assertThat(status.getLen()).isZero();
+        assertThat(status.getPath()).isEqualTo(root);
+    }
+
+    @Test
+    void testBucketRootCannotBeOpened() throws Exception {
+        createFs(false);
+        write(path("openroot-" + UUID.randomUUID() + ".txt"), "x".getBytes(StandardCharsets.UTF_8));
+
+        assertThatThrownBy(() -> fs.open(new Path(bucketUri())))
+                .isInstanceOf(FileNotFoundException.class)
+                .hasMessageContaining("bucket root");
+    }
+
+    @Test
+    void testOpenDirectoryPrefixReturnsEmptyStream() throws Exception {
+        createFs(false);
+        write(path("prefix-open/a.txt"), "x".getBytes(StandardCharsets.UTF_8));
+
+        // A non-root prefix resolves to a directory status with zero length and keeps its
+        // pre-existing behavior of opening as an empty stream (only the bucket root is rejected).
+        try (FSDataInputStream in = fs.open(path("prefix-open"))) {
+            assertThat(in.read()).isEqualTo(-1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testBucketRootDeleteIsIgnored(boolean recursive) throws Exception {
+        createFs(false);
+        final String dir = "deleteroot-" + UUID.randomUUID();
+        write(path(dir + "/" + UUID.randomUUID() + ".txt"), "x".getBytes(StandardCharsets.UTF_8));
+
+        // Mirrors S3A: an attempt to delete the filesystem root is ignored and returns false.
+        assertThat(fs.delete(new Path(bucketUri()), recursive)).isFalse();
+        assertThat(fs.listStatus(path(dir))).hasSize(1);
+    }
+
+    @Test
+    void testMissingBucketRootIsReportedAsNotFound() throws Exception {
+        final Configuration config = new Configuration();
+        container().setS3ConfigOptions(config);
+
+        final NativeS3FileSystemFactory factory = new NativeS3FileSystemFactory();
+        factory.configure(config);
+
+        final String missingBucketUri =
+                "s3://missing-bucket-" + UUID.randomUUID().toString().toLowerCase(Locale.ROOT);
+        final NativeS3FileSystem missingFs =
+                (NativeS3FileSystem) factory.create(URI.create(missingBucketUri + "/"));
+        try {
+            assertThat(missingFs.exists(new Path(missingBucketUri))).isFalse();
+            assertThatThrownBy(() -> missingFs.getFileStatus(new Path(missingBucketUri)))
+                    .isInstanceOf(FileNotFoundException.class);
+        } finally {
+            missingFs.closeAsync().get();
+        }
     }
 
     @Test
