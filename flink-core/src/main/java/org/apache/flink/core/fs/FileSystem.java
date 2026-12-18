@@ -260,6 +260,7 @@ public abstract class FileSystem implements IFileSystem {
                     .put("s3a", "flink-s3-fs-hadoop")
                     .put("s3a", "flink-s3-fs-native")
                     .put("s3p", "flink-s3-fs-presto")
+                    .put("s3p", "flink-s3-fs-native")
                     .put("gs", "flink-gs-fs-hadoop")
                     .build();
 

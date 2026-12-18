@@ -20,6 +20,7 @@ package org.apache.flink.fs.s3native.metrics;
 
 import org.apache.flink.fs.s3native.NativeS3AFileSystemFactory;
 import org.apache.flink.fs.s3native.NativeS3FileSystemFactory;
+import org.apache.flink.fs.s3native.NativeS3PFileSystemFactory;
 import org.apache.flink.metrics.MetricGroup;
 import org.apache.flink.metrics.SlidingWindowHistogram;
 import org.apache.flink.metrics.groups.UnregisteredMetricsGroup;
@@ -37,7 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests that the native S3 factories register metrics under a {@code filesystem_type} label whose
- * value is the factory scheme, so {@code s3://} and {@code s3a://} traffic remain distinguishable.
+ * value is the factory scheme, so {@code s3://}, {@code s3a://} and {@code s3p://} traffic remain
+ * distinguishable.
  */
 class NativeS3FileSystemFactoryMetricsTest {
 
@@ -67,7 +69,8 @@ class NativeS3FileSystemFactoryMetricsTest {
     private static Stream<Arguments> factories() {
         return Stream.of(
                 Arguments.of(new NativeS3FileSystemFactory(), "s3"),
-                Arguments.of(new NativeS3AFileSystemFactory(), "s3a"));
+                Arguments.of(new NativeS3AFileSystemFactory(), "s3a"),
+                Arguments.of(new NativeS3PFileSystemFactory(), "s3p"));
     }
 
     @Test

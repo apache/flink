@@ -82,6 +82,15 @@ class NativeS3FileSystemFactoryTest {
         return fs;
     }
 
+    private NativeS3FileSystem createS3pFs(Configuration config) throws Exception {
+        NativeS3PFileSystemFactory factory = new NativeS3PFileSystemFactory();
+        factory.configure(config);
+        NativeS3FileSystem fs =
+                (NativeS3FileSystem) factory.create(URI.create("s3p://test-bucket/"));
+        createdFileSystems.add(fs);
+        return fs;
+    }
+
     @Test
     void testSchemeReturnsS3() {
         assertThat(new NativeS3FileSystemFactory().getScheme()).isEqualTo("s3");
@@ -90,6 +99,13 @@ class NativeS3FileSystemFactoryTest {
     @Test
     void testS3ASchemeReturnsS3A() {
         assertThat(new NativeS3AFileSystemFactory().getScheme()).isEqualTo("s3a");
+    }
+
+    @Test
+    void testS3PSchemeReturnsS3P() {
+        NativeS3PFileSystemFactory factory = new NativeS3PFileSystemFactory();
+        assertThat(factory.getScheme()).isEqualTo("s3p");
+        assertThat(factory.getPriority()).isEqualTo(-1);
     }
 
     @Test
@@ -163,6 +179,21 @@ class NativeS3FileSystemFactoryTest {
         config.setString("s3.endpoint", "http://global.s3:9000");
         config.setString("s3.bucket.test-bucket.endpoint", "http://bucket.s3:9000");
         assertThat(createS3aFs(config).getClientProvider().getEndpoint())
+                .isEqualTo("http://bucket.s3:9000");
+    }
+
+    @Test
+    void testS3PCreateFileSystemWithMinimalConfiguration() throws Exception {
+        NativeS3FileSystem fs = createS3pFs(baseConfig());
+        assertThat(fs.getUri()).isEqualTo(URI.create("s3p://test-bucket/"));
+    }
+
+    @Test
+    void testS3PCreateFileSystemWithCustomEndpoint() throws Exception {
+        Configuration config = baseConfig();
+        config.setString("s3.endpoint", "http://global.s3:9000");
+        config.setString("s3.bucket.test-bucket.endpoint", "http://bucket.s3:9000");
+        assertThat(createS3pFs(config).getClientProvider().getEndpoint())
                 .isEqualTo("http://bucket.s3:9000");
     }
 
@@ -629,6 +660,17 @@ class NativeS3FileSystemFactoryTest {
     }
 
     @Test
+    void testBulkCopyAdvertisesS3PToLocalCopies() throws Exception {
+        NativeS3FileSystem fs = createS3pFs(baseConfig());
+
+        assertThat(
+                        fs.canCopyPaths(
+                                new org.apache.flink.core.fs.Path("s3p://test-bucket/state"),
+                                new org.apache.flink.core.fs.Path("file:///tmp/state")))
+                .isTrue();
+    }
+
+    @Test
     void testInvalidBulkCopyMaxConcurrentThrowsException() {
         Configuration config = baseConfig();
         config.set(NativeS3FileSystemFactory.BULK_COPY_MAX_CONCURRENT, 0);
@@ -721,6 +763,19 @@ class NativeS3FileSystemFactoryTest {
         config.set(NativeS3FileSystemFactory.CHECKSUM_VALIDATION_ENABLED, false);
 
         NativeS3FileSystem fs = createS3aFs(config);
+        assertThat(fs.getClientProvider().isPathStyleAccess()).isTrue();
+        assertThat(fs.getClientProvider().isChunkedEncoding()).isFalse();
+        assertThat(fs.getClientProvider().isChecksumValidation()).isFalse();
+    }
+
+    @Test
+    void testS3PInheritsS3Configuration() throws Exception {
+        Configuration config = baseConfig();
+        config.set(NativeS3FileSystemFactory.PATH_STYLE_ACCESS, true);
+        config.set(NativeS3FileSystemFactory.CHUNKED_ENCODING_ENABLED, false);
+        config.set(NativeS3FileSystemFactory.CHECKSUM_VALIDATION_ENABLED, false);
+
+        NativeS3FileSystem fs = createS3pFs(config);
         assertThat(fs.getClientProvider().isPathStyleAccess()).isTrue();
         assertThat(fs.getClientProvider().isChunkedEncoding()).isFalse();
         assertThat(fs.getClientProvider().isChecksumValidation()).isFalse();
