@@ -30,6 +30,7 @@ import org.apache.flink.runtime.persistence.StateHandleStore;
 import org.apache.flink.runtime.persistence.TestingLongStateHandleHelper;
 import org.apache.flink.runtime.rest.util.NoOpFatalErrorHandler;
 import org.apache.flink.runtime.state.RetrievableStateHandle;
+import org.apache.flink.runtime.util.TestingFatalErrorHandler;
 import org.apache.flink.runtime.util.TestingFatalErrorHandlerExtension;
 import org.apache.flink.runtime.util.ZooKeeperUtils;
 import org.apache.flink.util.InstantiationUtil;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
@@ -51,12 +53,17 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.apache.flink.runtime.util.ZooKeeperUtils.generateZookeeperPath;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -780,6 +787,136 @@ class ZooKeeperStateHandleStoreTest {
 
         assertThat(zkStore.exists(generateZookeeperPath(markedForDeletionPath)).isExisting())
                 .isFalse();
+    }
+
+    @Test
+    void testExistsConsistently() throws Exception {
+        final CuratorFramework client =
+                ZooKeeperUtils.useNamespaceAndEnsurePath(
+                        getZooKeeperClient(), "/testExistsConsistently");
+        final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                new ZooKeeperStateHandleStore<>(client, new TestingLongStateHandleHelper());
+
+        final String existingPath = "existing";
+        final String markedForDeletionPath = "marked-for-deletion";
+        assertThat(store.existsConsistently(generateZookeeperPath(existingPath))).isFalse();
+
+        store.addAndLock(
+                generateZookeeperPath(existingPath),
+                new TestingLongStateHandleHelper.LongStateHandle(1L));
+        store.addAndLock(
+                generateZookeeperPath(markedForDeletionPath),
+                new TestingLongStateHandleHelper.LongStateHandle(2L));
+        markNodeForDeletion(client, markedForDeletionPath);
+
+        assertThat(store.existsConsistently(generateZookeeperPath(existingPath))).isTrue();
+        assertThat(store.existsConsistently(generateZookeeperPath(markedForDeletionPath)))
+                .isFalse();
+    }
+
+    /**
+     * Tests that the check fails with the result of the {@code sync} and does not read if the
+     * {@code sync} fails.
+     */
+    @Test
+    void testExistsConsistentlyFailsIfSyncFails() throws Exception {
+        final Configuration configuration = new Configuration();
+        configuration.set(
+                HighAvailabilityOptions.HA_ZOOKEEPER_QUORUM, zooKeeperExtension.getConnectString());
+        configuration.set(
+                HighAvailabilityOptions.ZOOKEEPER_CONNECTION_TIMEOUT, Duration.ofSeconds(1));
+
+        try (CuratorFrameworkWithUnhandledErrorListener curatorFrameworkWrapper =
+                ZooKeeperUtils.startCuratorFramework(
+                        configuration,
+                        testingFatalErrorHandlerResource.getTestingFatalErrorHandler())) {
+            final CuratorFramework client = spy(curatorFrameworkWrapper.asCuratorFramework());
+            final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                    new ZooKeeperStateHandleStore<>(client, new TestingLongStateHandleHelper());
+            final String pathInZooKeeper = "/testExistsConsistentlyFailsIfSyncFails";
+            store.addAndLock(pathInZooKeeper, new TestingLongStateHandleHelper.LongStateHandle(1L));
+
+            zooKeeperExtension.stop();
+            clearInvocations(client);
+
+            assertThatThrownBy(() -> store.existsConsistently(pathInZooKeeper))
+                    .isInstanceOf(KeeperException.ConnectionLossException.class);
+            verify(client, never()).checkExists();
+        }
+    }
+
+    /**
+     * Tests that the check fails with a timeout if the {@code sync} is not answered in time. The
+     * client connects to a socket that accepts the connection and never answers. A read would fail
+     * differently, with a connection loss.
+     */
+    @Test
+    void testExistsConsistentlyFailsIfSyncIsNotAnswered() throws Exception {
+        final ServerSocket silentServer = new ServerSocket(0);
+        final Configuration configuration = new Configuration();
+        configuration.set(
+                HighAvailabilityOptions.HA_ZOOKEEPER_QUORUM,
+                "localhost:" + silentServer.getLocalPort());
+        configuration.set(
+                HighAvailabilityOptions.ZOOKEEPER_CONNECTION_TIMEOUT, Duration.ofSeconds(1));
+
+        try (CuratorFrameworkWithUnhandledErrorListener curatorFrameworkWrapper =
+                ZooKeeperUtils.startCuratorFramework(
+                        configuration,
+                        testingFatalErrorHandlerResource.getTestingFatalErrorHandler())) {
+            final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                    new ZooKeeperStateHandleStore<>(
+                            curatorFrameworkWrapper.asCuratorFramework(),
+                            new TestingLongStateHandleHelper());
+
+            assertThatThrownBy(
+                            () ->
+                                    store.existsConsistently(
+                                            "/testExistsConsistentlyFailsIfSyncIsNotAnswered"))
+                    .isInstanceOf(KeeperException.OperationTimeoutException.class);
+
+            // closing the client takes long while the server is silent
+            silentServer.close();
+        } finally {
+            silentServer.close();
+        }
+    }
+
+    /**
+     * Tests that a failed consistent check is only reported to the caller. The client is kept open
+     * for longer than its retries take, because a request that is retried in the background of the
+     * client reports to the fatal error handler once the retries are used up.
+     */
+    @Test
+    void testExistsConsistentlyDoesNotCauseFatalErrorIfZooKeeperDoesNotAnswer() throws Exception {
+        final Configuration configuration = new Configuration();
+        configuration.set(
+                HighAvailabilityOptions.HA_ZOOKEEPER_QUORUM, zooKeeperExtension.getConnectString());
+        configuration.set(
+                HighAvailabilityOptions.ZOOKEEPER_CONNECTION_TIMEOUT, Duration.ofSeconds(1));
+        configuration.set(HighAvailabilityOptions.ZOOKEEPER_RETRY_WAIT, Duration.ofMillis(100));
+        configuration.set(HighAvailabilityOptions.ZOOKEEPER_MAX_RETRY_ATTEMPTS, 1);
+
+        final TestingFatalErrorHandler fatalErrorHandler =
+                testingFatalErrorHandlerResource.getTestingFatalErrorHandler();
+        try (CuratorFrameworkWithUnhandledErrorListener curatorFrameworkWrapper =
+                ZooKeeperUtils.startCuratorFramework(configuration, fatalErrorHandler)) {
+            final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                    new ZooKeeperStateHandleStore<>(
+                            curatorFrameworkWrapper.asCuratorFramework(),
+                            new TestingLongStateHandleHelper());
+            final String pathInZooKeeper =
+                    "/testExistsConsistentlyDoesNotCauseFatalErrorIfZooKeeperDoesNotAnswer";
+            store.addAndLock(pathInZooKeeper, new TestingLongStateHandleHelper.LongStateHandle(1L));
+
+            zooKeeperExtension.stop();
+
+            assertThatThrownBy(() -> store.existsConsistently(pathInZooKeeper))
+                    .isInstanceOf(KeeperException.class);
+
+            assertThatThrownBy(() -> fatalErrorHandler.getErrorFuture().get(5, TimeUnit.SECONDS))
+                    .isInstanceOf(TimeoutException.class);
+        }
     }
 
     /** Tests that a non existing path throws an Exception. */

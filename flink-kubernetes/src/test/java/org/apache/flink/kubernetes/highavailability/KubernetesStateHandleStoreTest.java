@@ -23,6 +23,7 @@ import org.apache.flink.kubernetes.configuration.KubernetesConfigOptions;
 import org.apache.flink.kubernetes.highavailability.KubernetesStateHandleStore.StateHandleWithDeleteMarker;
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClient;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesConfigMap;
+import org.apache.flink.kubernetes.kubeclient.resources.KubernetesException;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesLeaderElector;
 import org.apache.flink.runtime.leaderelection.LeaderElectionEvent;
 import org.apache.flink.runtime.persistence.PossibleInconsistentStateException;
@@ -45,6 +46,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -730,6 +732,145 @@ class KubernetesStateHandleStoreTest extends KubernetesHighAvailabilityTestBase 
                             assertThat(resourceVersion.isExisting()).isFalse();
                             // We don't try to pro-actively remove the entry here.
                             assertThat(state.isDiscarded()).isFalse();
+                        });
+            }
+        };
+    }
+
+    @Test
+    void testExistsConsistently() throws Exception {
+        new Context() {
+            {
+                runTest(
+                        () -> {
+                            leaderCallbackGrantLeadership();
+
+                            final KubernetesStateHandleStore<
+                                            TestingLongStateHandleHelper.LongStateHandle>
+                                    store =
+                                            new KubernetesStateHandleStore<>(
+                                                    flinkKubeClient,
+                                                    LEADER_CONFIGMAP_NAME,
+                                                    longStateStorage,
+                                                    filter,
+                                                    LOCK_IDENTITY);
+
+                            final String deletingKey = "deleting-key";
+                            assertThat(store.existsConsistently(key)).isFalse();
+
+                            store.addAndLock(key, state);
+                            addDeletingEntry(getLeaderConfigMap(), deletingKey, 1337L);
+
+                            assertThat(store.existsConsistently(key)).isTrue();
+                            assertThat(store.existsConsistently(deletingKey)).isFalse();
+                        });
+            }
+        };
+    }
+
+    @Test
+    void testExistsConsistentlyChangesConfigMap() throws Exception {
+        new Context() {
+            {
+                runTest(
+                        () -> {
+                            leaderCallbackGrantLeadership();
+
+                            final KubernetesStateHandleStore<
+                                            TestingLongStateHandleHelper.LongStateHandle>
+                                    store =
+                                            new KubernetesStateHandleStore<>(
+                                                    flinkKubeClient,
+                                                    LEADER_CONFIGMAP_NAME,
+                                                    longStateStorage,
+                                                    filter,
+                                                    LOCK_IDENTITY);
+
+                            store.existsConsistently(key);
+                            final String first =
+                                    getLeaderConfigMap()
+                                            .getAnnotations()
+                                            .get(
+                                                    KubernetesStateHandleStore
+                                                            .CONSISTENT_READ_ANNOTATION_KEY);
+                            store.existsConsistently(key);
+                            final String second =
+                                    getLeaderConfigMap()
+                                            .getAnnotations()
+                                            .get(
+                                                    KubernetesStateHandleStore
+                                                            .CONSISTENT_READ_ANNOTATION_KEY);
+
+                            // an update that leaves the ConfigMap unchanged would not create a
+                            // new version of it in Kubernetes
+                            assertThat(first).isNotNull();
+                            assertThat(second).isNotNull().isNotEqualTo(first);
+                        });
+            }
+        };
+    }
+
+    @Test
+    void testExistsConsistentlyFailsIfConfigMapUpdateFails() throws Exception {
+        new Context() {
+            {
+                runTest(
+                        () -> {
+                            leaderCallbackGrantLeadership();
+
+                            final FlinkKubeClient failingFlinkKubeClient =
+                                    createFlinkKubeClientBuilder()
+                                            .setCheckAndUpdateConfigMapFunction(
+                                                    (configMapName, function) ->
+                                                            // the failure that the client reports
+                                                            // once its retries are used up
+                                                            FutureUtils.completedExceptionally(
+                                                                    new FutureUtils.RetryException(
+                                                                            new PossibleInconsistentStateException())))
+                                            .build();
+                            final KubernetesStateHandleStore<
+                                            TestingLongStateHandleHelper.LongStateHandle>
+                                    store =
+                                            new KubernetesStateHandleStore<>(
+                                                    failingFlinkKubeClient,
+                                                    LEADER_CONFIGMAP_NAME,
+                                                    longStateStorage,
+                                                    filter,
+                                                    LOCK_IDENTITY);
+
+                            assertThatThrownBy(() -> store.existsConsistently(key))
+                                    .isInstanceOf(ExecutionException.class)
+                                    .hasCauseInstanceOf(FutureUtils.RetryException.class);
+                        });
+            }
+        };
+    }
+
+    @Test
+    void testExistsConsistentlyFailsWithoutLeadership() throws Exception {
+        new Context() {
+            {
+                runTest(
+                        () -> {
+                            leaderCallbackGrantLeadership();
+
+                            final KubernetesStateHandleStore<
+                                            TestingLongStateHandleHelper.LongStateHandle>
+                                    store =
+                                            new KubernetesStateHandleStore<>(
+                                                    flinkKubeClient,
+                                                    LEADER_CONFIGMAP_NAME,
+                                                    longStateStorage,
+                                                    filter,
+                                                    LOCK_IDENTITY);
+
+                            store.addAndLock(key, state);
+                            getLeaderConfigMap()
+                                    .getAnnotations()
+                                    .remove(KubernetesLeaderElector.LEADER_ANNOTATION_KEY);
+
+                            assertThatThrownBy(() -> store.existsConsistently(key))
+                                    .isInstanceOf(KubernetesException.class);
                         });
             }
         };
