@@ -21,6 +21,7 @@ package org.apache.flink.runtime.security.token;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.plugin.PluginManager;
 import org.apache.flink.core.plugin.TestingPluginManager;
+import org.apache.flink.core.security.token.DelegationTokenManagerCallback;
 import org.apache.flink.core.security.token.DelegationTokenProvider;
 import org.apache.flink.testutils.logging.LoggerAuditingExtension;
 import org.apache.flink.util.FlinkRuntimeException;
@@ -46,6 +47,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for {@link DelegationTokenProviderRepository}. */
 class DelegationTokenProviderRepositoryTest {
+
+    private static final DelegationTokenManagerCallback NO_OBTAIN_REQUESTS = () -> {};
 
     @RegisterExtension
     private final LoggerAuditingExtension warnings =
@@ -82,9 +85,34 @@ class DelegationTokenProviderRepositoryTest {
 
     @Test
     void configurationIsNullMustFailFast() {
-        assertThatThrownBy(() -> new DelegationTokenProviderRepository(null, null))
+        assertThatThrownBy(
+                        () -> new DelegationTokenProviderRepository(null, null, NO_OBTAIN_REQUESTS))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("Flink configuration must not be null");
+    }
+
+    @Test
+    void callbackIsNullMustFailFast() {
+        assertThatThrownBy(
+                        () ->
+                                new DelegationTokenProviderRepository(
+                                        new Configuration(), null, null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("Callback must not be null");
+    }
+
+    @Test
+    void providersAreInitializedWithTheCallback() {
+        final DelegationTokenManagerCallback callback = () -> {};
+        final TestingDelegationTokenProvider provider =
+                TestingDelegationTokenProvider.withoutExpiry("a");
+
+        new DelegationTokenProviderRepository(
+                disabled("hadoopfs", "hbase", "test", "throw"),
+                pluginManager(List.of(provider)),
+                callback);
+
+        assertThat(provider.callback()).isSameAs(callback);
     }
 
     @Test
@@ -93,7 +121,7 @@ class DelegationTokenProviderRepositoryTest {
         configuration.set(getBooleanConfigOption(CONFIG_PREFIX + ".throw.enabled"), false);
 
         final DelegationTokenProviderRepository repository =
-                new DelegationTokenProviderRepository(configuration, null);
+                new DelegationTokenProviderRepository(configuration, null, NO_OBTAIN_REQUESTS);
 
         assertThat(repository.delegationTokenProviders)
                 .containsOnlyKeys("hadoopfs", "hbase", "test");
@@ -119,7 +147,10 @@ class DelegationTokenProviderRepositoryTest {
     void oneProviderThrowsExceptionMustFailFast() {
         ExceptionThrowingDelegationTokenProvider.throwInInit.set(true);
 
-        assertThatThrownBy(() -> new DelegationTokenProviderRepository(new Configuration(), null))
+        assertThatThrownBy(
+                        () ->
+                                new DelegationTokenProviderRepository(
+                                        new Configuration(), null, NO_OBTAIN_REQUESTS))
                 .isInstanceOf(FlinkRuntimeException.class)
                 .hasRootCauseInstanceOf(IllegalArgumentException.class);
     }
@@ -145,7 +176,9 @@ class DelegationTokenProviderRepositoryTest {
                 pluginManager(List.of(TestingDelegationTokenProvider.withoutExpiry("test")));
 
         assertThatThrownBy(
-                        () -> new DelegationTokenProviderRepository(configuration, pluginManager))
+                        () ->
+                                new DelegationTokenProviderRepository(
+                                        configuration, pluginManager, NO_OBTAIN_REQUESTS))
                 .isInstanceOf(FlinkRuntimeException.class)
                 .hasRootCauseInstanceOf(IllegalStateException.class)
                 .hasRootCauseMessage(
@@ -283,7 +316,9 @@ class DelegationTokenProviderRepositoryTest {
     private static DelegationTokenProviderRepository repository(
             TestingDelegationTokenProvider... providers) {
         return new DelegationTokenProviderRepository(
-                disabled("hadoopfs", "hbase", "test", "throw"), pluginManager(List.of(providers)));
+                disabled("hadoopfs", "hbase", "test", "throw"),
+                pluginManager(List.of(providers)),
+                NO_OBTAIN_REQUESTS);
     }
 
     private static PluginManager pluginManager(List<DelegationTokenProvider> providers) {

@@ -21,8 +21,12 @@ package org.apache.flink.runtime.resourcemanager;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.runtime.jobmaster.JobMasterId;
 
+import javax.annotation.Nullable;
+
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -34,7 +38,8 @@ public class TestingJobLeaderIdService implements JobLeaderIdService {
     private final Runnable clearRunnable;
     private final Consumer<JobID> addJobConsumer;
     private final Consumer<JobID> removeJobConsumer;
-    private final Function<JobID, Boolean> containsJobFunction;
+    @Nullable private final Function<JobID, Boolean> containsJobFunction;
+    private final Set<JobID> jobs = ConcurrentHashMap.newKeySet();
     private final Function<JobID, CompletableFuture<JobMasterId>> getLeaderIdFunction;
     private final BiFunction<JobID, UUID, Boolean> isValidTimeoutFunction;
 
@@ -44,7 +49,7 @@ public class TestingJobLeaderIdService implements JobLeaderIdService {
             Runnable clearRunnable,
             Consumer<JobID> addJobConsumer,
             Consumer<JobID> removeJobConsumer,
-            Function<JobID, Boolean> containsJobFunction,
+            @Nullable Function<JobID, Boolean> containsJobFunction,
             Function<JobID, CompletableFuture<JobMasterId>> getLeaderIdFunction,
             BiFunction<JobID, UUID, Boolean> isValidTimeoutFunction) {
         this.startConsumer = startConsumer;
@@ -69,22 +74,27 @@ public class TestingJobLeaderIdService implements JobLeaderIdService {
 
     @Override
     public void clear() throws Exception {
+        jobs.clear();
         clearRunnable.run();
     }
 
     @Override
     public void addJob(JobID jobId) {
         addJobConsumer.accept(jobId);
+        jobs.add(jobId);
     }
 
     @Override
     public void removeJob(JobID jobId) {
+        jobs.remove(jobId);
         removeJobConsumer.accept(jobId);
     }
 
     @Override
     public boolean containsJob(JobID jobId) {
-        return containsJobFunction.apply(jobId);
+        return containsJobFunction != null
+                ? containsJobFunction.apply(jobId)
+                : jobs.contains(jobId);
     }
 
     @Override
@@ -107,7 +117,7 @@ public class TestingJobLeaderIdService implements JobLeaderIdService {
         private Runnable clearRunnable = () -> {};
         private Consumer<JobID> addJobConsumer = ignored -> {};
         private Consumer<JobID> removeJobConsumer = ignored -> {};
-        private Function<JobID, Boolean> containsJobFunction = ignored -> false;
+        @Nullable private Function<JobID, Boolean> containsJobFunction;
         private Function<JobID, CompletableFuture<JobMasterId>> getLeaderIdFunction =
                 ignored -> new CompletableFuture<>();
         private BiFunction<JobID, UUID, Boolean> isValidTimeoutFunction =

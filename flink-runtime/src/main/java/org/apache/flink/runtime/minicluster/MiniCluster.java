@@ -703,12 +703,21 @@ public class MiniCluster implements AutoCloseableAsync {
                     final FutureUtils.ConjunctFuture<Void> componentsTerminationFuture =
                             FutureUtils.completeAll(componentTerminationFutures);
 
+                    // The cleanup of the blob and the high availability services may still need
+                    // what the delegation token providers hold, and stopping the manager closes
+                    // the providers. So these services are closed first.
+                    final CompletableFuture<Void> blobAndHaServicesTerminationFuture =
+                            FutureUtils.runAfterwards(
+                                    componentsTerminationFuture,
+                                    () -> terminateBlobAndHaServices(cleanupHaData));
+
                     // Every leader session of the ResourceManager attaches to the manager, so the
                     // manager outlives the components. It still stops before the services which
                     // its scheduled obtains run on.
                     final CompletableFuture<Void> tokenManagerTerminationFuture =
                             FutureUtils.runAfterwards(
-                                    componentsTerminationFuture, this::stopDelegationTokenManager);
+                                    blobAndHaServicesTerminationFuture,
+                                    this::stopDelegationTokenManager);
 
                     final CompletableFuture<Void> metricSystemTerminationFuture =
                             FutureUtils.composeAfterwards(
@@ -720,8 +729,7 @@ public class MiniCluster implements AutoCloseableAsync {
 
                     final CompletableFuture<Void> remainingServicesTerminationFuture =
                             FutureUtils.runAfterwards(
-                                    rpcServicesTerminationFuture,
-                                    () -> terminateMiniClusterServices(cleanupHaData));
+                                    rpcServicesTerminationFuture, this::closeRpcSystem);
 
                     final CompletableFuture<Void> executorsTerminationFuture =
                             FutureUtils.composeAfterwards(
@@ -1430,7 +1438,7 @@ public class MiniCluster implements AutoCloseableAsync {
                 });
     }
 
-    private void terminateMiniClusterServices(boolean cleanupHaData) throws Exception {
+    private void terminateBlobAndHaServices(boolean cleanupHaData) throws Exception {
         // collect the first exception, but continue and add all successive
         // exceptions as suppressed
         Exception exception = null;
@@ -1461,16 +1469,16 @@ public class MiniCluster implements AutoCloseableAsync {
                 haServices = null;
             }
 
-            try {
-                if (rpcSystem.isOwned()) {
-                    rpcSystem.deref().close();
-                }
-            } catch (Exception e) {
-                exception = ExceptionUtils.firstOrSuppressed(e, exception);
-            }
-
             if (exception != null) {
                 throw exception;
+            }
+        }
+    }
+
+    private void closeRpcSystem() throws Exception {
+        synchronized (lock) {
+            if (rpcSystem.isOwned()) {
+                rpcSystem.deref().close();
             }
         }
     }
