@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.scheduler.adaptive.timeline;
 
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.JobManagerOptions;
 import org.apache.flink.configuration.WebOptions;
 import org.apache.flink.runtime.instance.SlotSharingGroupId;
 import org.apache.flink.runtime.jobgraph.JobGraph;
@@ -38,6 +39,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -91,8 +93,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(1);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.INITIAL_SCHEDULE);
@@ -131,8 +132,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.UPDATE_REQUIREMENT);
@@ -165,8 +165,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.NEW_RESOURCE_AVAILABLE);
@@ -195,8 +194,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertTriggerCause(rescale, TriggerCause.RECOVERABLE_FAILOVER);
@@ -241,11 +239,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    Rescale rescale =
-                            executionGraphInfo
-                                    .getRescalesStatsSnapshot()
-                                    .getRescaleHistory()
-                                    .get(0);
+                    Rescale rescale = getRescaleHistory(executionGraphInfo).get(0);
                     assertThat(rescale).isNotNull();
                     Map<SlotSharingGroupId, SlotSharingGroupRescale> slots = rescale.getSlots();
                     assertThat(slots.values())
@@ -293,11 +287,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    Rescale rescale =
-                            executionGraphInfo
-                                    .getRescalesStatsSnapshot()
-                                    .getRescaleHistory()
-                                    .get(0);
+                    Rescale rescale = getRescaleHistory(executionGraphInfo).get(0);
                     assertThat(rescale).isNotNull();
                     Map<SlotSharingGroupId, SlotSharingGroupRescale> slots = rescale.getSlots();
                     assertThat(slots.values())
@@ -331,6 +321,8 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
     @TestTemplate
     void testRecordNonTerminatedRescaleMergingWithNewRecoverableFailureTriggerCause()
             throws Exception {
+        restartClusterWithLongCooldown();
+
         final MiniCluster miniCluster = miniClusterResource.getMiniCluster();
         final JobGraph jobGraph = createBlockingJobGraph(PARALLELISM);
 
@@ -354,8 +346,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     assertThat(rescaleHistory.get(0).getTriggerCause())
                             .isEqualTo(TriggerCause.RECOVERABLE_FAILOVER);
@@ -364,6 +355,8 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
 
     @TestTemplate
     void testRecordInProgressRescale() throws Exception {
+        restartClusterWithLongCooldown();
+
         final MiniCluster miniCluster = miniClusterResource.getMiniCluster();
         final JobGraph jobGraph = createBlockingJobGraph(PARALLELISM);
 
@@ -379,8 +372,7 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
                 executionGraphInfo,
                 () -> {
                     assertThat(executionGraphInfo.getRescalesStatsSnapshot()).isNotNull();
-                    List<Rescale> rescaleHistory =
-                            executionGraphInfo.getRescalesStatsSnapshot().getRescaleHistory();
+                    List<Rescale> rescaleHistory = getRescaleHistory(executionGraphInfo);
                     assertThat(rescaleHistory).hasSize(2);
                     Rescale rescale = rescaleHistory.get(0);
                     assertThat(rescale.getTerminatedReason()).isNull();
@@ -389,6 +381,21 @@ class RescaleTimelineITCase extends RescaleTimelineITCaseBase {
     }
 
     // Private methods.
+    /**
+     * Restarts the cluster with an executing cooldown that outlasts the test. A requirements update
+     * that cannot change the parallelism opens a rescale that the scheduler closes as
+     * NO_RESOURCES_OR_PARALLELISMS_CHANGE when the cooldown ends, so with the short shared cooldown
+     * that timer races with the test's next action.
+     */
+    private void restartClusterWithLongCooldown() throws Exception {
+        miniClusterResource.after();
+        final Configuration longCooldown = new Configuration(configuration);
+        longCooldown.set(
+                JobManagerOptions.SCHEDULER_EXECUTING_COOLDOWN_AFTER_RESCALING,
+                Duration.ofSeconds(60));
+        startCluster(longCooldown);
+    }
+
     private void runAdaptedParameterizedAssertion(
             ExecutionGraphInfo executionGraphInfo,
             RunnableWithException assertionForEnabledRescaleHistory)
