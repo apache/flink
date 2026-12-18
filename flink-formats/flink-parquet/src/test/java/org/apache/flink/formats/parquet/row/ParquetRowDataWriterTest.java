@@ -49,6 +49,10 @@ import org.apache.avro.generic.GenericRecord;
 import org.apache.avro.util.Utf8;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.parquet.avro.AvroParquetReader;
+import org.apache.parquet.column.ColumnDescriptor;
+import org.apache.parquet.column.page.PageReadStore;
+import org.apache.parquet.column.page.PageReader;
+import org.apache.parquet.hadoop.ParquetFileReader;
 import org.apache.parquet.hadoop.ParquetOutputFormat;
 import org.apache.parquet.hadoop.ParquetReader;
 import org.apache.parquet.hadoop.util.HadoopInputFile;
@@ -482,5 +486,63 @@ class ParquetRowDataWriterTest {
     private LocalDateTime toDateTime(Integer v) {
         v = (v > 0 ? v : -v) % 1000;
         return LocalDateTime.now().plusNanos(v).plusSeconds(v);
+    }
+
+    /**
+     * Verifies that both configured row-count bounds (min/max) affect the Parquet data page count.
+     */
+    @Test
+    void testRowCountForPageSizeCheckConfIsHonoured(@TempDir java.nio.file.Path folder)
+            throws IOException {
+        Configuration conf = new Configuration();
+        conf.setInt(ParquetOutputFormat.PAGE_SIZE, 4096);
+        conf.setInt(ParquetOutputFormat.MIN_ROW_COUNT_FOR_PAGE_SIZE_CHECK, 1);
+        conf.setInt(ParquetOutputFormat.MAX_ROW_COUNT_FOR_PAGE_SIZE_CHECK, 1);
+
+        RowType rowType = RowType.of(new VarBinaryType(VarBinaryType.MAX_LENGTH));
+
+        Path path = new Path(folder.toString(), UUID.randomUUID().toString());
+        ParquetWriterFactory<RowData> factory =
+                ParquetRowDataBuilder.createWriterFactory(rowType, conf, true);
+        BulkWriter<RowData> writer =
+                factory.create(path.getFileSystem().create(path, FileSystem.WriteMode.OVERWRITE));
+
+        byte[] largePayload = new byte[40_960];
+        DataFormatConverters.DataFormatConverter<RowData, Row> converter =
+                (DataFormatConverters.DataFormatConverter<RowData, Row>)
+                        DataFormatConverters.getConverterForDataType(
+                                TypeConversions.fromLogicalToDataType(rowType));
+
+        // The first row is too small to fill the page, so Parquet keeps it open.
+        // Setting max=1 makes Parquet check the page size again after the next row.
+        writer.addElement(converter.toInternal(Row.of((Object) new byte[10])));
+        RowData rowData = converter.toInternal(Row.of((Object) largePayload));
+        for (int i = 0; i < 100; i++) {
+            writer.addElement(rowData);
+        }
+        writer.flush();
+        writer.finish();
+
+        assertThat(countPages(path, conf))
+                .as("with min=max=1 and a 4KB page size, 40KB rows should flush frequently")
+                .isGreaterThan(50);
+    }
+
+    private static int countPages(Path file, Configuration conf) throws IOException {
+        int pages = 0;
+        try (ParquetFileReader reader =
+                ParquetFileReader.open(
+                        HadoopInputFile.fromPath(
+                                new org.apache.hadoop.fs.Path(file.toUri()), conf))) {
+            ColumnDescriptor column = reader.getFileMetaData().getSchema().getColumns().get(0);
+            PageReadStore rowGroup;
+            while ((rowGroup = reader.readNextRowGroup()) != null) {
+                PageReader pageReader = rowGroup.getPageReader(column);
+                while (pageReader.readPage() != null) {
+                    pages++;
+                }
+            }
+        }
+        return pages;
     }
 }
