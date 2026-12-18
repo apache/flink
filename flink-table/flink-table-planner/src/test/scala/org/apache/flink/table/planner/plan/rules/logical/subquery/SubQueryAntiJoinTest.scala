@@ -615,13 +615,11 @@ class SubQueryAntiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testNotExistsWithCorrelatedOnWhere_UnsupportedCondition2(): Unit = {
-    // TODO Calcite decorrelateRel error
+  def testNotExistsWithCorrelatedOnWhere_LeftJoin(): Unit = {
     val sqlQuery = "SELECT * FROM l WHERE NOT EXISTS " +
       " (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s " +
       "LEFT JOIN t ON s.f = t.k AND l.b = t.j)"
-    assertThatExceptionOfType(classOf[AssertionError])
-      .isThrownBy(() => util.verifyRelPlan(sqlQuery))
+    util.verifyRelPlan(sqlQuery)
   }
 
   @Test
