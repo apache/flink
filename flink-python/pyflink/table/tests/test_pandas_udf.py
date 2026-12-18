@@ -63,6 +63,33 @@ class PandasUDFITTests(object):
                 finally:
                     results.close()
 
+    def test_nested_local_zoned_timestamp_instants(self):
+        original_timezone = self.t_env.get_config().get_local_timezone()
+        self.addCleanup(self.t_env.get_config().set_local_timezone, original_timezone)
+        self.t_env.get_config().set_local_timezone('Asia/Shanghai')
+
+        @udf(result_type=DataTypes.ARRAY(DataTypes.TIMESTAMP_LTZ(3)), func_type='pandas')
+        def add_hour(maps, arrays):
+            import pandas as pd
+
+            shifted = []
+            for mapping, array in zip(maps, arrays):
+                values = [mapping[0][1], array[0]]
+                assert all(t.hour == 8 and str(t.tz) == 'Asia/Shanghai' for t in values)
+                shifted.append([t + pd.Timedelta(hours=1) for t in values])
+            return pd.Series(shifted)
+
+        table = self.t_env.sql_query(
+            "SELECT MAP['k', TO_TIMESTAMP_LTZ(0, 3)] AS m, ARRAY[TO_TIMESTAMP_LTZ(0, 3)] AS a")
+        results = table.select(add_hour(table.m, table.a))._j_table.execute().collect()
+        try:
+            self.assertTrue(results.hasNext())
+            values = results.next().getField(0)
+            self.assertEqual([3600000, 3600000], [t.toEpochMilli() for t in values])
+            self.assertFalse(results.hasNext())
+        finally:
+            results.close()
+
     def test_basic_functionality(self):
         # pandas UDF
         add_one = udf(lambda i: i + 1, result_type=DataTypes.BIGINT(), func_type="pandas")

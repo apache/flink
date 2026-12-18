@@ -217,8 +217,9 @@ def pandas_to_arrow(schema, timezone, field_types, series):
         field_type = field_types[i]
         schema_type = schema.types[i]
         if type(s) == pd.DataFrame:
-            struct_arrays = [create_array(s[s.columns[j]], field.type)
-                             for j, field in enumerate(schema_type)]
+            struct_arrays = [
+                create_array(tz_convert_to_internal(s[name], child.data_type), field.type)
+                for name, child, field in zip(s.columns, field_type, schema_type)]
             arrays.append(pa.StructArray.from_arrays(struct_arrays, fields=list(schema_type)))
         else:
             arrays.append(create_array(
@@ -243,16 +244,52 @@ def arrow_to_pandas(timezone, field_types, batches):
 
 
 @Internal()
-def tz_convert_from_internal(s, t: DataType, local_tz):
-    """
-    Converts UTC-backed TIMESTAMP_LTZ series to the specified local timezone.
+def has_local_zoned_timestamp(t: DataType) -> bool:
+    if isinstance(t, ArrayType):
+        return has_local_zoned_timestamp(t.element_type)
+    if isinstance(t, MapType):
+        return has_local_zoned_timestamp(t.key_type) or has_local_zoned_timestamp(t.value_type)
+    if isinstance(t, RowType):
+        return any(has_local_zoned_timestamp(f.data_type) for f in t)
+    return isinstance(t, LocalZonedTimestampType)
 
-    Returns the same series for other data types.
-    """
-    if type(t) == LocalZonedTimestampType:
+
+@Internal()
+def tz_convert_from_internal(s, t: DataType, local_tz):
+    """Converts UTC-backed TIMESTAMP_LTZ values at any depth to the session time zone."""
+    if isinstance(t, LocalZonedTimestampType):
         return s.dt.tz_localize('UTC').dt.tz_convert(local_tz)
-    else:
+    if not has_local_zoned_timestamp(t):
         return s
+
+    import numpy as np
+    import pandas as pd
+
+    # Pandas UDFs receive a top-level ROW as a DataFrame, unlike the dicts in Table.to_pandas().
+    if isinstance(s, pd.DataFrame):
+        for name, field in zip(s.columns, t):
+            s[name] = tz_convert_from_internal(s[name], field.data_type, local_tz)
+        return s
+
+    def convert(value, data_type):
+        if value is None:
+            return None
+        if isinstance(data_type, LocalZonedTimestampType):
+            return pd.Timestamp(value).tz_localize('UTC').tz_convert(local_tz)
+        if isinstance(data_type, ArrayType) and has_local_zoned_timestamp(data_type):
+            # Keep a one-dimensional object array even for equally sized nested collections.
+            result = np.empty(len(value), dtype=object)
+            for i, element in enumerate(value):
+                result[i] = convert(element, data_type.element_type)
+            return result
+        if isinstance(data_type, MapType):
+            return [(convert(k, data_type.key_type), convert(v, data_type.value_type))
+                    for k, v in value]
+        if isinstance(data_type, RowType):
+            return {f.name: convert(value[f.name], f.data_type) for f in data_type}
+        return value
+
+    return s.map(lambda value: convert(value, t))
 
 
 @Internal()
