@@ -28,7 +28,6 @@ import org.apache.flink.table.types.inference.InputTypeStrategy;
 import org.apache.flink.table.types.inference.Signature;
 import org.apache.flink.table.types.logical.LogicalTypeFamily;
 import org.apache.flink.table.types.logical.LogicalTypeRoot;
-import org.apache.flink.table.utils.SimplePath;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,9 +42,8 @@ import static org.apache.flink.table.types.inference.strategies.VariantGetTypeSt
 /**
  * Input strategy for {@code VARIANT_GET(variant, path [, returnType])} and {@code TRY_VARIANT_GET}.
  *
- * <p>A literal path must be a {@link SimplePath}, so a malformed one fails at planning time. A path
- * that is not a literal is parsed when the function runs. The {@code returnType} must be a literal
- * that names a type {@code VARIANT} can be cast to, see {@link VariantGetTypeStrategy}.
+ * <p>The path is checked by {@link VariantPathInputTypeStrategy}. The {@code returnType} must be a
+ * literal that names a type {@code VARIANT} can be cast to, see {@link VariantGetTypeStrategy}.
  */
 @Internal
 public final class VariantGetInputTypeStrategy implements InputTypeStrategy {
@@ -53,18 +51,22 @@ public final class VariantGetInputTypeStrategy implements InputTypeStrategy {
     private static final int ARG_PATH = 1;
 
     private static final InputTypeStrategy SIGNATURES =
-            or(
-                    sequence(
-                            List.of("variant", "path"),
-                            List.of(
-                                    logical(LogicalTypeRoot.VARIANT),
-                                    logical(LogicalTypeFamily.CHARACTER_STRING))),
-                    sequence(
-                            List.of("variant", "path", "returnType"),
-                            List.of(
-                                    logical(LogicalTypeRoot.VARIANT),
-                                    logical(LogicalTypeFamily.CHARACTER_STRING),
-                                    and(logical(LogicalTypeFamily.CHARACTER_STRING), LITERAL))));
+            new VariantPathInputTypeStrategy(
+                    or(
+                            sequence(
+                                    List.of("variant", "path"),
+                                    List.of(
+                                            logical(LogicalTypeRoot.VARIANT),
+                                            logical(LogicalTypeFamily.CHARACTER_STRING))),
+                            sequence(
+                                    List.of("variant", "path", "returnType"),
+                                    List.of(
+                                            logical(LogicalTypeRoot.VARIANT),
+                                            logical(LogicalTypeFamily.CHARACTER_STRING),
+                                            and(
+                                                    logical(LogicalTypeFamily.CHARACTER_STRING),
+                                                    LITERAL)))),
+                    ARG_PATH);
 
     @Override
     public ArgumentCount getArgumentCount() {
@@ -78,17 +80,6 @@ public final class VariantGetInputTypeStrategy implements InputTypeStrategy {
                 SIGNATURES.inferInputTypes(callContext, throwOnFailure);
         if (inferredDataTypes.isEmpty()) {
             return inferredDataTypes;
-        }
-
-        if (callContext.isArgumentLiteral(ARG_PATH)) {
-            final Optional<String> path = callContext.getArgumentValue(ARG_PATH, String.class);
-            if (path.isPresent()) {
-                try {
-                    SimplePath.parse(path.get());
-                } catch (ValidationException e) {
-                    return callContext.fail(throwOnFailure, e.getMessage());
-                }
-            }
         }
 
         if (callContext.getArgumentDataTypes().size() > ARG_RETURN_TYPE) {

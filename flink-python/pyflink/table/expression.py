@@ -2500,6 +2500,58 @@ class Expression(Generic[T]):
         """
         return _unary_op("isValidVariant")(self)
 
+    def is_variant_null(self) -> 'Expression[bool]':
+        """
+        Returns TRUE if a VARIANT is a variant null, such as a JSON null, and FALSE otherwise.
+        Returns NULL if the VARIANT is NULL, since a variant null is not a SQL NULL.
+
+        Example:
+        ::
+
+            >>> lit('{"a": null}').parse_json().at('a').is_variant_null() # TRUE
+        """
+        return _unary_op("isVariantNull")(self)
+
+    def variant_type(self) -> 'Expression[str]':
+        """
+        Returns how the top-level value of a VARIANT is stored, such as OBJECT, ARRAY, NULL or
+        TINYINT. Returns NULL if the VARIANT is NULL. See the SQL function VARIANT_TYPE for all
+        names.
+
+        Example:
+        ::
+
+            >>> lit('[1, 2]').parse_json().variant_type() # 'ARRAY'
+        """
+        return _unary_op("variantType")(self)
+
+    def variant_keys(self) -> 'Expression':
+        """
+        Returns the field names of a VARIANT object, in the order the object stores them, which is
+        by name. Returns NULL if the VARIANT is NULL or not an object. See the SQL function
+        VARIANT_KEYS for the order.
+
+        Example:
+        ::
+
+            >>> lit('{"b": 1, "a": 2}').parse_json().variant_keys() # ['a', 'b']
+        """
+        return _unary_op("variantKeys")(self)
+
+    def variant_exists(self, path) -> 'Expression[bool]':
+        """
+        Returns TRUE if a path points at a value in a VARIANT, even a variant null, and FALSE
+        otherwise. Returns NULL if the VARIANT or the path is NULL. See the SQL function
+        VARIANT_GET for the path syntax.
+
+        Example:
+        ::
+
+            >>> lit('{"a": null}').parse_json().variant_exists('$.a') # TRUE
+            >>> lit('{"a": null}').parse_json().variant_exists('$.b') # FALSE
+        """
+        return _binary_op("variantExists")(self, path)
+
     def json_length(self, path=None) -> 'Expression':
         """
         Returns the number of elements in a JSON document, or the length of the value at the
