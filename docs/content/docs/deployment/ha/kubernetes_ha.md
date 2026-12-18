@@ -38,6 +38,7 @@ In order to use Flink's Kubernetes HA services you must fulfill the following pr
 - Kubernetes >= 1.9.
 - Service account with permissions to create, edit, delete ConfigMaps. 
   Take a look at how to configure a service account for [Flink's native Kubernetes integration]({{< ref "docs/deployment/resource-providers/native_kubernetes" >}}#rbac) and [standalone Flink on Kubernetes]({{< ref "docs/deployment/resource-providers/standalone/kubernetes" >}}#kubernetes-high-availability-services) for more information. 
+- If you set [high-availability.kubernetes.config-map.owner-reference]({{< ref "docs/deployment/config" >}}#high-availability-kubernetes-config-map-owner-reference), the service account also needs the `get` permission on the kind of each owner, and the `update` permission on the `finalizers` of an owner if its owner reference sets `blockOwnerDeletion` to `true`. The JobManager fails to start if it cannot read an owner.
 
 
 ## Configuration
@@ -83,7 +84,18 @@ high-availability.storageDir: hdfs:///flink/recovery
 
 To keep HA data while restarting the Flink cluster, simply delete the deployment (via `kubectl delete deployment <cluster-id>`). 
 All the Flink cluster related resources will be deleted (e.g. JobManager Deployment, TaskManager pods, services, Flink conf ConfigMap). 
-HA related ConfigMaps will be retained because they do not set the owner reference. 
+By default, HA related ConfigMaps will be retained because they do not set the owner reference. 
 When restarting the cluster, all previously running jobs will be recovered and restarted from the latest successful checkpoint.
+
+### Deleting the HA ConfigMap with its owners
+
+If you set [high-availability.kubernetes.config-map.owner-reference]({{< ref "docs/deployment/config" >}}#high-availability-kubernetes-config-map-owner-reference), the cluster HA ConfigMap `<cluster-id>-cluster-config-map` gets the configured owner references, and Kubernetes deletes it once all of its owners are deleted.
+It holds the leader information, the execution plans and the applications of the cluster.
+The per-job ConfigMaps `<cluster-id>-<job-id>-config-map` do not get owner references, so they are retained, as is the HA storage directory configured with `high-availability.storageDir`.
+
+{{< hint warning >}}
+If the owner is the JobManager Deployment, `kubectl delete deployment <cluster-id>` also deletes the cluster HA ConfigMap.
+Restarting the cluster that way does not recover the previously running jobs, because their execution plans are deleted with the ConfigMap.
+{{< /hint >}}
 
 {{< top >}} 
