@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -209,6 +210,42 @@ class HybridSourceSplitEnumeratorTest {
         enumerator.addSplitsBack(Collections.singletonList(splitFromSource0), SUBTASK0);
         assertThatThrownBy(() -> enumerator.handleSplitRequest(SUBTASK0, "fakehostname"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testRegisteredReadersExcludeReadersReplayingAnEarlierSource() {
+        setupEnumeratorAndTriggerSourceSwitch();
+        SplitEnumeratorContext<MockSourceSplit> currentContext =
+                Whitebox.getInternalState(getCurrentEnumerator(enumerator), "context");
+        assertThat(currentContext.registeredReaders()).containsOnlyKeys(SUBTASK0, SUBTASK1);
+
+        restartReaderOnPreviousSource(SUBTASK0);
+        assertThat(currentContext.registeredReaders()).containsOnlyKeys(SUBTASK1);
+        restartReaderOnPreviousSource(SUBTASK1);
+        assertThat(currentContext.registeredReaders()).isEmpty();
+    }
+
+    @Test
+    void testRegisteredReadersExcludeARestartedReaderBeforeItIsSwitched() {
+        setupEnumeratorAndTriggerSourceSwitch();
+        SplitEnumeratorContext<MockSourceSplit> currentContext =
+                Whitebox.getInternalState(getCurrentEnumerator(enumerator), "context");
+
+        context.unregisterReader(SUBTASK1);
+        context.unregisterReader(SUBTASK0);
+        registerReader(context, enumerator, SUBTASK0);
+        assertThat(currentContext.registeredReaders()).isEmpty();
+    }
+
+    private void restartReaderOnPreviousSource(int subtask) {
+        context.unregisterReader(subtask);
+        registerReader(context, enumerator, subtask);
+        enumerator.handleSourceEvent(subtask, new SourceReaderFinishedEvent(-1));
+        assertThat(
+                        Whitebox.<Map<Integer, Integer>>getInternalState(
+                                        enumerator, "readerSourceIndex")
+                                .get(subtask))
+                .isEqualTo(0);
     }
 
     @Test

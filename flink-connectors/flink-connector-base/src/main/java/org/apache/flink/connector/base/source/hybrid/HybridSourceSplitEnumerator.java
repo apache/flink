@@ -365,20 +365,6 @@ public class HybridSourceSplitEnumerator
         public Map<Integer, ReaderInfo> registeredReaders() {
             // TODO: not start enumerator until readers are ready?
             Map<Integer, ReaderInfo> readers = realContext.registeredReaders();
-            if (readers.size() != readerSourceIndex.size()) {
-                return filterRegisteredReaders(readers);
-            }
-            Integer lastIndex = null;
-            for (Integer sourceIndex : readerSourceIndex.values()) {
-                if (lastIndex != null && !lastIndex.equals(sourceIndex)) {
-                    return filterRegisteredReaders(readers);
-                }
-                lastIndex = sourceIndex;
-            }
-            return readers;
-        }
-
-        private Map<Integer, ReaderInfo> filterRegisteredReaders(Map<Integer, ReaderInfo> readers) {
             Map<Integer, ReaderInfo> readersForSource = new HashMap<>(readers.size());
             for (Map.Entry<Integer, ReaderInfo> e : readers.entrySet()) {
                 if (Objects.equals(readerSourceIndex.get(e.getKey()), sourceIndex)) {
