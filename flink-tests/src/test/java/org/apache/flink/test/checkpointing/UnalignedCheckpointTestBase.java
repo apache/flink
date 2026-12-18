@@ -88,6 +88,8 @@ import javax.annotation.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -101,10 +103,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import static org.apache.flink.core.testutils.CommonTestUtils.waitUtil;
 import static org.apache.flink.shaded.guava33.com.google.common.collect.Iterables.getOnlyElement;
 import static org.apache.flink.util.Preconditions.checkState;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -135,6 +139,12 @@ abstract class UnalignedCheckpointTestBase {
 
     private static final long HEADER = 0xABCDEAFCL << 32;
     private static final long HEADER_MASK = 0xFFFFFFFFL << 32;
+
+    /** Direct memory usage above which {@link #reclaimDirectMemory()} runs. */
+    private static final long DIRECT_MEMORY_HIGH_WATER_MARK = 600L << 20;
+
+    /** Level {@link #reclaimDirectMemory()} drains back down to. */
+    private static final long DIRECT_MEMORY_LOW_WATER_MARK = 300L << 20;
 
     @TempDir private Path temp;
 
@@ -236,7 +246,37 @@ abstract class UnalignedCheckpointTestBase {
             return retrieveCheckpointIfNeeded(jobID, miniCluster, mode);
         } finally {
             miniCluster.after();
+            if (getUsedDirectMemory() > DIRECT_MEMORY_HIGH_WATER_MARK) {
+                reclaimDirectMemory();
+            }
         }
+    }
+
+    /**
+     * Network buffers of a torn-down MiniCluster are direct memory that is returned only when the
+     * GC collects the backing {@code DirectByteBuffer}, which these tests create too little heap
+     * pressure to trigger on their own (FLINK-41248).
+     */
+    private static void reclaimDirectMemory() throws InterruptedException {
+        // The GC only makes the closed TaskManagers' buffers unreachable; the JDK frees the native
+        // memory just after, on the reference handler thread.
+        System.gc();
+        try {
+            waitUtil(
+                    () -> getUsedDirectMemory() <= DIRECT_MEMORY_LOW_WATER_MARK,
+                    Duration.ofSeconds(10),
+                    Duration.ofMillis(50),
+                    "Direct memory was not released");
+        } catch (TimeoutException e) {
+            LOG.warn("Direct memory still at {} bytes after GC.", getUsedDirectMemory());
+        }
+    }
+
+    private static long getUsedDirectMemory() {
+        return ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+                .filter(pool -> "direct".equals(pool.getName()))
+                .mapToLong(BufferPoolMXBean::getMemoryUsed)
+                .sum();
     }
 
     @Nullable
