@@ -20,6 +20,7 @@ package org.apache.flink.connector.base.source.hybrid;
 
 import org.apache.flink.api.connector.source.Boundedness;
 import org.apache.flink.api.connector.source.ReaderInfo;
+import org.apache.flink.api.connector.source.SourceEvent;
 import org.apache.flink.api.connector.source.SplitEnumerator;
 import org.apache.flink.api.connector.source.SplitEnumeratorContext;
 import org.apache.flink.api.connector.source.SplitsAssignment;
@@ -52,9 +53,16 @@ class HybridSourceSplitEnumeratorTest {
     private HybridSourceSplitEnumerator enumerator;
     private HybridSourceSplit splitFromSource0;
     private HybridSourceSplit splitFromSource1;
+    private final List<Integer> intermediateNoMoreSplits = new ArrayList<>();
 
     private void setupEnumeratorAndTriggerSourceSwitch() {
-        context = new MockSplitEnumeratorContext<>(2);
+        context =
+                new MockSplitEnumeratorContext<HybridSourceSplit>(2) {
+                    @Override
+                    public void signalIntermediateNoMoreSplits(int subtask) {
+                        intermediateNoMoreSplits.add(subtask);
+                    }
+                };
         source = HybridSource.builder(MOCK_SOURCE).addSource(MOCK_SOURCE).build();
 
         enumerator = (HybridSourceSplitEnumerator) source.createEnumerator(context);
@@ -209,6 +217,42 @@ class HybridSourceSplitEnumeratorTest {
         enumerator.addSplitsBack(Collections.singletonList(splitFromSource0), SUBTASK0);
         assertThatThrownBy(() -> enumerator.handleSplitRequest(SUBTASK0, "fakehostname"))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testReaderReplayingAnEarlierSourceIsSignalledItsEnd() throws Exception {
+        setupEnumeratorAndTriggerSourceSwitch();
+        intermediateNoMoreSplits.clear();
+
+        context.unregisterReader(SUBTASK0);
+        registerReader(context, enumerator, SUBTASK0);
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderRestoredEvent(0));
+        assertThat(lastSwitchSourceEvent(SUBTASK0).sourceIndex()).isEqualTo(0);
+        assertThat(intermediateNoMoreSplits).containsExactly(SUBTASK0);
+    }
+
+    @Test
+    void testRestoredReaderIsSwitchedBackToAnEarlierSource() throws Exception {
+        setupEnumeratorAndTriggerSourceSwitch();
+        HybridSourceEnumeratorState enumeratorState = enumerator.snapshotState(0);
+        enumerator =
+                (HybridSourceSplitEnumerator) source.restoreEnumerator(context, enumeratorState);
+        enumerator.start();
+        intermediateNoMoreSplits.clear();
+
+        enumerator.addReader(SUBTASK0);
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderRestoredEvent(0));
+        SwitchSourceEvent switchSourceEvent = lastSwitchSourceEvent(SUBTASK0);
+        assertThat(switchSourceEvent.sourceIndex()).isEqualTo(0);
+        assertThat(switchSourceEvent.source()).isSameAs(MOCK_SOURCE);
+        assertThat(intermediateNoMoreSplits).containsExactly(SUBTASK0);
+
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(0));
+        assertThat(lastSwitchSourceEvent(SUBTASK0).sourceIndex()).isEqualTo(1);
+
+        enumerator.addReader(SUBTASK1);
+        enumerator.handleSourceEvent(SUBTASK1, new SourceReaderFinishedEvent(-1));
+        assertThat(lastSwitchSourceEvent(SUBTASK1).sourceIndex()).isEqualTo(1);
     }
 
     @Test
@@ -411,6 +455,12 @@ class HybridSourceSplitEnumeratorTest {
             int reader) {
         context.registerReader(new ReaderInfo(reader, "location 0"));
         enumerator.addReader(reader);
+    }
+
+    private SwitchSourceEvent lastSwitchSourceEvent(int subtask) throws Exception {
+        List<SourceEvent> events = context.getSentSourceEvent().get(subtask);
+        assertThat(events).last().isInstanceOf(SwitchSourceEvent.class);
+        return (SwitchSourceEvent) events.get(events.size() - 1);
     }
 
     private static int getCurrentSourceIndex(HybridSourceSplitEnumerator enumerator) {

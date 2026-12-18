@@ -48,6 +48,10 @@ class SwitchedSources {
         sources.put(sourceIndex, Preconditions.checkNotNull(source));
     }
 
+    public boolean contains(int sourceIndex) {
+        return sources.containsKey(sourceIndex);
+    }
+
     public int getFirstSourceIndex() {
         return sources.firstKey();
     }
