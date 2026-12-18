@@ -34,7 +34,7 @@ public class ArrayPrependFunction extends BuiltInScalarFunction {
     private final ArrayData.ElementGetter elementGetter;
 
     public ArrayPrependFunction(SpecializedFunction.SpecializedContext context) {
-        super(BuiltInFunctionDefinitions.ARRAY_APPEND, context);
+        super(BuiltInFunctionDefinitions.ARRAY_PREPEND, context);
         final DataType dataType =
                 ((CollectionDataType) context.getCallContext().getArgumentDataTypes().get(0))
                         .getElementDataType();
