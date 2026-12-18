@@ -264,21 +264,20 @@ import static org.apache.calcite.util.Util.transform;
  * <p>FLINK modifications are at lines
  *
  * <ol>
- *   <li>Added in FLINK-29081, FLINK-28682, FLINK-33395: Lines 711 ~ 728
- *   <li>Added in FLINK-24024: Lines 1516 ~ 1522
- *   <li>Added in FLINK-24024: Lines 1536 ~ 1575
- *   <li>Added in FLINK-37269: Lines 2340 ~ 2362
- *   <li>Added in FLINK-28682: Lines 2513 ~ 2530
- *   <li>Added in FLINK-28682: Lines 2567 ~ 2595
- *   <li>Added in FLINK-32474: Lines 2652 ~ 2654
- *   <li>Added in FLINK-32474: Lines 2658 ~ 2660
- *   <li>Added in FLINK-32474: Lines 2676 ~ 2678
- *   <li>Added in FLINK-32474: Lines 3119 ~ 3131
- *   <li>Added in FLINK-32474: Lines 3232 ~ 3266
- *   <li>Added in CALCITE-7589: Lines 3756 ~ 3781
- *   <li>Added in FLINK-39695: Lines 4864 ~ 4870, 4888 ~ 4892
- *   <li>Added in FLINK-39695: Lines 4898 ~ 4914
- *   <li>Added in FLINK-34312: Lines 6237 ~ 6248
+ *   <li>Added in FLINK-29081, FLINK-28682, FLINK-33395: Lines 710 ~ 727
+ *   <li>Added in FLINK-24024: Lines 1515 ~ 1521
+ *   <li>Added in FLINK-24024: Lines 1535 ~ 1574
+ *   <li>Added in FLINK-37269: Lines 2339 ~ 2361
+ *   <li>Added in FLINK-28682: Lines 2512 ~ 2529
+ *   <li>Added in FLINK-28682: Lines 2566 ~ 2594
+ *   <li>Added in FLINK-32474: Lines 2651 ~ 2653
+ *   <li>Added in FLINK-32474: Lines 2657 ~ 2659
+ *   <li>Added in FLINK-32474: Lines 2675 ~ 2677
+ *   <li>Added in FLINK-32474: Lines 3118 ~ 3130
+ *   <li>Added in FLINK-32474: Lines 3231 ~ 3265
+ *   <li>Added in CALCITE-7589: Lines 3755 ~ 3780
+ *   <li>Added in FLINK-42011: Lines 4863 ~ 4869
+ *   <li>Added in FLINK-34312: Lines 6216 ~ 6227
  * </ol>
  *
  * <p>In official extension point (i.e. {@link #convertExtendedExpression(SqlNode, Blackboard)}):
@@ -4885,33 +4884,13 @@ public class SqlToRelConverter {
         }
 
         if (e0.left instanceof RexCorrelVariable) {
-            // ----- FLINK MODIFICATION BEGIN -----
-            // adjust the type to account for nulls introduced by FlinkRexBuilder#makeFieldAccess
-            final RexFieldAccess rfa = adjustRexFieldAccess(e);
-            final RexNode prev = bb.mapCorrelateToRex.put(((RexCorrelVariable) e0.left).id, rfa);
-            // ----- FLINK MODIFICATION END -----
+            assert e instanceof RexFieldAccess;
+            final RexNode prev =
+                    bb.mapCorrelateToRex.put(((RexCorrelVariable) e0.left).id, (RexFieldAccess) e);
             assert prev == null;
         }
         return e;
     }
-
-    // ----- FLINK MODIFICATION BEGIN -----
-    private RexFieldAccess adjustRexFieldAccess(RexNode rexNode) {
-        // Either RexFieldAccess or CAST of RexFieldAccess to nullable
-        assert rexNode instanceof RexFieldAccess
-                || rexNode instanceof RexCall
-                        && rexNode.getKind() == SqlKind.CAST
-                        && ((RexCall) rexNode).getOperands().size() == 1
-                        && ((RexCall) rexNode).getOperands().get(0) instanceof RexFieldAccess;
-
-        if (rexNode instanceof RexFieldAccess) {
-            return (RexFieldAccess) rexNode;
-        } else {
-            return (RexFieldAccess) ((RexCall) rexNode).getOperands().get(0);
-        }
-    }
-
-    // ----- FLINK MODIFICATION END -----
 
     /**
      * Adjusts the type of a reference to an input field to account for nulls introduced by outer
