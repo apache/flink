@@ -19,6 +19,7 @@
 package org.apache.flink.formats.avro.registry.confluent;
 
 import org.apache.flink.formats.avro.AvroDeserializationSchema;
+import org.apache.flink.formats.avro.AvroFormatOptions.AvroEncoding;
 import org.apache.flink.formats.avro.RegistryAvroDeserializationSchema;
 import org.apache.flink.formats.avro.SchemaCoder;
 
@@ -52,12 +53,15 @@ public class ConfluentRegistryAvroDeserializationSchema<T>
      *     GenericRecord}
      * @param schemaCoderProvider provider for schema coder that reads writer schema from Confluent
      *     Schema Registry
+     * @param readEnumAsString whether a string of the reader schema can be read from an enum of the
+     *     writer schema
      */
     private ConfluentRegistryAvroDeserializationSchema(
             Class<T> recordClazz,
             @Nullable Schema reader,
-            SchemaCoder.SchemaCoderProvider schemaCoderProvider) {
-        super(recordClazz, reader, schemaCoderProvider);
+            SchemaCoder.SchemaCoderProvider schemaCoderProvider,
+            boolean readEnumAsString) {
+        super(recordClazz, reader, schemaCoderProvider, AvroEncoding.BINARY, readEnumAsString);
     }
 
     /**
@@ -126,10 +130,45 @@ public class ConfluentRegistryAvroDeserializationSchema<T>
             String url,
             int identityMapCapacity,
             @Nullable Map<String, ?> registryConfigs) {
+        return forGeneric(schema, url, identityMapCapacity, registryConfigs, false);
+    }
+
+    /**
+     * Creates {@link ConfluentRegistryAvroDeserializationSchema} that produces {@link
+     * GenericRecord} using the provided reader schema and looks up the writer schema in the
+     * Confluent Schema Registry.
+     *
+     * <p>By default, this method supports up to 1000 cached schema versions.
+     *
+     * @param schema schema of produced records
+     * @param url URL of schema registry to connect
+     * @param registryConfigs map with additional schema registry configs (for example SSL
+     *     properties)
+     * @param readEnumAsString whether a string of the reader schema can be read from an enum of the
+     *     writer schema. Meant for reader schemas that are derived from a table schema, where an
+     *     enum can only be declared as a string.
+     * @return deserialized record in form of {@link GenericRecord}
+     */
+    static ConfluentRegistryAvroDeserializationSchema<GenericRecord> forGeneric(
+            Schema schema,
+            String url,
+            @Nullable Map<String, ?> registryConfigs,
+            boolean readEnumAsString) {
+        return forGeneric(
+                schema, url, DEFAULT_IDENTITY_MAP_CAPACITY, registryConfigs, readEnumAsString);
+    }
+
+    private static ConfluentRegistryAvroDeserializationSchema<GenericRecord> forGeneric(
+            Schema schema,
+            String url,
+            int identityMapCapacity,
+            @Nullable Map<String, ?> registryConfigs,
+            boolean readEnumAsString) {
         return new ConfluentRegistryAvroDeserializationSchema<>(
                 GenericRecord.class,
                 schema,
-                new CachedSchemaCoderProvider(null, url, identityMapCapacity, registryConfigs));
+                new CachedSchemaCoderProvider(null, url, identityMapCapacity, registryConfigs),
+                readEnumAsString);
     }
 
     /**
@@ -200,6 +239,7 @@ public class ConfluentRegistryAvroDeserializationSchema<T>
         return new ConfluentRegistryAvroDeserializationSchema<>(
                 tClass,
                 null,
-                new CachedSchemaCoderProvider(null, url, identityMapCapacity, registryConfigs));
+                new CachedSchemaCoderProvider(null, url, identityMapCapacity, registryConfigs),
+                false);
     }
 }
