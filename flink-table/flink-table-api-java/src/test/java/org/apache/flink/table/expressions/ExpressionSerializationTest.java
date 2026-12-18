@@ -220,6 +220,9 @@ public class ExpressionSerializationTest {
                 TestSpec.forExpr($("f0").regexpReplace(lit("[0-9]"), lit("$")))
                         .withField("f0", DataTypes.STRING())
                         .expectStr("REGEXP_REPLACE(`f0`, '[0-9]', '$')"),
+                TestSpec.forExpr($("f0").regexpSplit(lit("[0-9]+")))
+                        .withField("f0", DataTypes.STRING())
+                        .expectStr("REGEXP_SPLIT(`f0`, '[0-9]+')"),
                 TestSpec.forExpr($("f0").splitIndex(lit(":"), lit(2)))
                         .withField("f0", DataTypes.STRING())
                         .expectStr("SPLIT_INDEX(`f0`, ':', 2)"),

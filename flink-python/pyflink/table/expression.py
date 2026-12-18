@@ -1378,6 +1378,29 @@ class Expression(Generic[T]):
         """
         return _binary_op("regexpSubstr")(self, regex)
 
+    def regexp_split(self, regex) -> 'Expression':
+        """
+        Returns an array of substrings by splitting the input string based on a regular expression
+        pattern.
+
+        If the pattern is not found in the string, the original string is returned as the only
+        element in the array. If the pattern is empty, a non-empty string is split into single
+        characters while an empty string returns [""]. If the string or pattern is NULL, or the
+        pattern is invalid, NULL is returned. Empty strings are kept for positive-width matches at
+        the beginning of the string, matches at the end of the string, or consecutive matches; a
+        zero-width match at the beginning of the string does not produce a leading empty string.
+
+        E.g.:
+
+        - lit("Hello123World456").regexp_split("[0-9]+") returns ["Hello", "World", ""]
+        - lit("a,b;c").regexp_split("[,;]") returns ["a", "b", "c"]
+        - lit("one  two   three").regexp_split("\\s+") returns ["one", "two", "three"]
+
+        :param regex: A STRING expression with a matching pattern.
+        :return: An ARRAY<STRING> of split substrings.
+        """
+        return _binary_op("regexpSplit")(self, regex)
+
     @property
     def from_base64(self) -> 'Expression[str]':
         """
