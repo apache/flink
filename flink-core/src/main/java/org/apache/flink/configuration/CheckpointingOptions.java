@@ -255,6 +255,20 @@ public class CheckpointingOptions {
                                                     + "once the tolerable number of checkpoint failures is exceeded.")
                                     .build());
 
+    /** Whether a native savepoint that stops the job shares files with earlier checkpoints. */
+    @Documentation.Section(Documentation.Sections.EXPERT_CHECKPOINTING)
+    public static final ConfigOption<Boolean> INCREMENTAL_FINAL_SAVEPOINT =
+            ConfigOptions.key("execution.checkpointing.incremental-final-savepoints")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription(
+                            "Whether a final native savepoint reuses the files of earlier checkpoints, "
+                                    + "as an incremental checkpoint does, and stores only a diff to speed up the process."
+                                    + " Savepoint files are added to the completed checkpoint store to be reused after job termination."
+                                    + " By definition, incremental final savepoint isn't self contained: it must not be moved,"
+                                    + " and checkpoints directory must not be deleted as long as the savepoint may be used."
+                                    + " Some state backends may not support incremental final savepoint and ignore this option.");
+
     /**
      * The minimum size of state data files. All state chunks smaller than that are stored inline in
      * the root checkpoint metadata file.

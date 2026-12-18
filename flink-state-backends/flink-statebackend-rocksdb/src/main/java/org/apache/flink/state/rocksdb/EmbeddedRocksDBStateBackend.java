@@ -28,6 +28,7 @@ import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.DescribedEnum;
 import org.apache.flink.configuration.IllegalConfigurationException;
 import org.apache.flink.configuration.ReadableConfig;
+import org.apache.flink.configuration.StateChangelogOptions;
 import org.apache.flink.configuration.description.InlineElement;
 import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.fs.Path;
@@ -195,6 +196,9 @@ public class EmbeddedRocksDBStateBackend extends AbstractManagedMemoryStateBacke
      */
     private final TernaryBoolean rescalingUseDeleteFilesInRange;
 
+    /** Whether a native savepoint that stops the job reuses the files of earlier checkpoints. */
+    private final TernaryBoolean enableIncrementalFinalSavepoint;
+
     /** Factory for Write Buffer Manager and Block Cache. */
     private RocksDBMemoryFactory rocksDBMemoryFactory;
 
@@ -233,6 +237,7 @@ public class EmbeddedRocksDBStateBackend extends AbstractManagedMemoryStateBacke
         this.useIngestDbRestoreMode = TernaryBoolean.UNDEFINED;
         this.incrementalRestoreAsyncCompactAfterRescale = TernaryBoolean.UNDEFINED;
         this.rescalingUseDeleteFilesInRange = TernaryBoolean.UNDEFINED;
+        this.enableIncrementalFinalSavepoint = TernaryBoolean.UNDEFINED;
         this.manualCompactionConfig = null;
     }
 
@@ -345,12 +350,18 @@ public class EmbeddedRocksDBStateBackend extends AbstractManagedMemoryStateBacke
                         USE_DELETE_FILES_IN_RANGE_DURING_RESCALING,
                         config);
 
+        enableIncrementalFinalSavepoint =
+                maybeEnableIncrementalFinalSavepoint(
+                        original.enableIncrementalFinalSavepoint, config);
+
         this.rocksDBMemoryFactory = original.rocksDBMemoryFactory;
 
         this.manualCompactionConfig =
                 original.manualCompactionConfig != null
                         ? original.manualCompactionConfig
                         : RocksDBManualCompactionConfig.from(config);
+
+        LOG.info("Configured state backend: {}.", this);
     }
 
     // ------------------------------------------------------------------------
@@ -527,6 +538,7 @@ public class EmbeddedRocksDBStateBackend extends AbstractManagedMemoryStateBacke
                                 getIncrementalRestoreAsyncCompactAfterRescale())
                         .setUseIngestDbRestoreMode(getUseIngestDbRestoreMode())
                         .setRescalingUseDeleteFilesInRange(isRescalingUseDeleteFilesInRange())
+                        .setEnableIncrementalFinalSavepoint(isEnableIncrementalFinalSavepoint())
                         .setIOExecutor(
                                 MdcUtils.scopeToJob(
                                         jobId,
@@ -866,9 +878,43 @@ public class EmbeddedRocksDBStateBackend extends AbstractManagedMemoryStateBacke
                 USE_DELETE_FILES_IN_RANGE_DURING_RESCALING.defaultValue());
     }
 
+    boolean isEnableIncrementalFinalSavepoint() {
+        return enableIncrementalFinalSavepoint.getOrDefault(
+                CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT.defaultValue());
+    }
+
     // ------------------------------------------------------------------------
     //  utilities
     // ------------------------------------------------------------------------
+
+    /**
+     * Resolves whether to use incremental final savepoints. The option is ignored, with a warning,
+     * when the configuration does not support it.
+     */
+    private TernaryBoolean maybeEnableIncrementalFinalSavepoint(
+            TernaryBoolean original, ReadableConfig config) {
+        TernaryBoolean incrementalFinalSavepoints =
+                TernaryBoolean.mergeTernaryBooleanWithConfig(
+                        original, CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT, config);
+        if (incrementalFinalSavepoints == TernaryBoolean.TRUE) {
+            if (!isIncrementalCheckpointsEnabled()) {
+                // Without incremental checkpoints, there are no checkpoint files to reuse.
+                LOG.warn(
+                        "Couldn't enable {} because {} is disabled, falling back to a self-contained final savepoint",
+                        CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT.key(),
+                        CheckpointingOptions.INCREMENTAL_CHECKPOINTS.key());
+                incrementalFinalSavepoints = TernaryBoolean.FALSE;
+            } else if (config.get(StateChangelogOptions.ENABLE_STATE_CHANGE_LOG)) {
+                // The changelog state backend expects a native savepoint that shares no files.
+                LOG.warn(
+                        "Couldn't enable {} along with {}, falling back to a self-contained final savepoint",
+                        CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT.key(),
+                        StateChangelogOptions.ENABLE_STATE_CHANGE_LOG.key());
+                incrementalFinalSavepoints = TernaryBoolean.FALSE;
+            }
+        }
+        return incrementalFinalSavepoints;
+    }
 
     private ReadableConfig mergeConfigurableOptions(ReadableConfig base, ReadableConfig onTop) {
         if (base == null) {
@@ -925,6 +971,16 @@ public class EmbeddedRocksDBStateBackend extends AbstractManagedMemoryStateBacke
                 + numberOfTransferThreads
                 + ", writeBatchSize="
                 + writeBatchSize
+                + ", overlapFractionThreshold="
+                + getOverlapFractionThreshold()
+                + ", useIngestDbRestoreMode="
+                + getUseIngestDbRestoreMode()
+                + ", incrementalRestoreAsyncCompactAfterRescale="
+                + getIncrementalRestoreAsyncCompactAfterRescale()
+                + ", rescalingUseDeleteFilesInRange="
+                + isRescalingUseDeleteFilesInRange()
+                + ", enableIncrementalFinalSavepoint="
+                + isEnableIncrementalFinalSavepoint()
                 + '}';
     }
 
