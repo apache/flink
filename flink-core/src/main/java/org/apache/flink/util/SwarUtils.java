@@ -139,14 +139,23 @@ public final class SwarUtils {
     }
 
     /**
-     * Copies {@code src[offset, offset + dst.length)} to {@code dst} with the case of the letters
-     * from {@code first} to {@code last} flipped, if all the bytes are ASCII. {@code first} and
-     * {@code last} must be {@code 'a', 'z'} for upper case or {@code 'A', 'Z'} for lower case.
-     * {@code src} may be {@code dst}.
+     * Copies {@code src[offset, offset + dst.length)} to {@code dst} in upper case, if all the
+     * bytes are ASCII. {@code src} may be {@code dst}.
      *
      * @return false, with {@code dst} partly written, if a byte is not ASCII
      */
-    public static boolean flipCaseAscii(byte[] src, int offset, byte[] dst, char first, char last) {
+    public static boolean toUpperCaseAscii(byte[] src, int offset, byte[] dst) {
+        return flipCaseAscii(src, offset, dst, 'a', 'z');
+    }
+
+    /** Like {@link #toUpperCaseAscii}, but to lower case. */
+    public static boolean toLowerCaseAscii(byte[] src, int offset, byte[] dst) {
+        return flipCaseAscii(src, offset, dst, 'A', 'Z');
+    }
+
+    // Flips the case bit (0x20) of the bytes in [first, last].
+    private static boolean flipCaseAscii(
+            byte[] src, int offset, byte[] dst, char first, char last) {
         int i = 0;
         for (; dst.length - i >= Long.BYTES; i += Long.BYTES) {
             final long word = readWord(src, offset + i);

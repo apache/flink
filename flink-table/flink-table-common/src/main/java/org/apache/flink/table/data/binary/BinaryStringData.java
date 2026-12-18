@@ -706,7 +706,7 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
             return EMPTY_UTF8;
         }
         final byte[] bytes = new byte[binarySection.sizeInBytes];
-        return flipCaseAscii(bytes, 'a', 'z') ? fromBytes(bytes) : javaToUpperCase();
+        return toCaseAscii(bytes, true) ? fromBytes(bytes) : javaToUpperCase();
     }
 
     private BinaryStringData javaToUpperCase() {
@@ -726,18 +726,21 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
             return EMPTY_UTF8;
         }
         final byte[] bytes = new byte[binarySection.sizeInBytes];
-        return flipCaseAscii(bytes, 'A', 'Z') ? fromBytes(bytes) : javaToLowerCase();
+        return toCaseAscii(bytes, false) ? fromBytes(bytes) : javaToLowerCase();
     }
 
-    // Writes this string to dst with the case of first..last flipped; false if a byte is not ASCII.
-    private boolean flipCaseAscii(byte[] dst, char first, char last) {
+    // Writes this string to dst in upper or lower case; false if a byte is not ASCII.
+    private boolean toCaseAscii(byte[] dst, boolean upper) {
         final byte[] heap = inFirstSegment() ? binarySection.segments[0].getHeapMemory() : null;
-        if (heap != null) {
-            return SwarUtils.flipCaseAscii(heap, binarySection.offset, dst, first, last);
+        final byte[] src = heap != null ? heap : dst;
+        final int offset = heap != null ? binarySection.offset : 0;
+        if (heap == null) {
+            BinarySegmentUtils.copyToBytes(
+                    binarySection.segments, binarySection.offset, dst, 0, dst.length);
         }
-        BinarySegmentUtils.copyToBytes(
-                binarySection.segments, binarySection.offset, dst, 0, dst.length);
-        return SwarUtils.flipCaseAscii(dst, 0, dst, first, last);
+        return upper
+                ? SwarUtils.toUpperCaseAscii(src, offset, dst)
+                : SwarUtils.toLowerCaseAscii(src, offset, dst);
     }
 
     private BinaryStringData javaToLowerCase() {

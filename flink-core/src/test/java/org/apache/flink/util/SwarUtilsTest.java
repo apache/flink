@@ -122,14 +122,14 @@ class SwarUtilsTest {
         final byte[] upper = new byte[131];
         final byte[] lower = new byte[131];
 
-        assertThat(SwarUtils.flipCaseAscii(src, offset, upper, 'a', 'z')).isTrue();
+        assertThat(SwarUtils.toUpperCaseAscii(src, offset, upper)).isTrue();
         assertThat(new String(upper, StandardCharsets.US_ASCII))
                 .isEqualTo(ascii.toUpperCase(Locale.ROOT));
-        assertThat(SwarUtils.flipCaseAscii(src, offset, lower, 'A', 'Z')).isTrue();
+        assertThat(SwarUtils.toLowerCaseAscii(src, offset, lower)).isTrue();
         assertThat(new String(lower, StandardCharsets.US_ASCII))
                 .isEqualTo(ascii.toLowerCase(Locale.ROOT));
         // in place
-        assertThat(SwarUtils.flipCaseAscii(lower, 0, lower, 'a', 'z')).isTrue();
+        assertThat(SwarUtils.toUpperCaseAscii(lower, 0, lower)).isTrue();
         assertThat(lower).isEqualTo(upper);
     }
 
@@ -138,7 +138,7 @@ class SwarUtilsTest {
     void testFlipCaseAsciiOnNonAscii(int index) {
         final byte[] bytes = filled((byte) 'x');
         bytes[index] = (byte) 0xC3;
-        assertThat(SwarUtils.flipCaseAscii(bytes, 0, new byte[LENGTH], 'a', 'z')).isFalse();
+        assertThat(SwarUtils.toUpperCaseAscii(bytes, 0, new byte[LENGTH])).isFalse();
     }
 
     static IntStream indices() {
