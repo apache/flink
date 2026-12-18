@@ -19,6 +19,7 @@
 package org.apache.flink.table.planner.operations;
 
 import org.apache.flink.sql.parser.dql.SqlRichExplain;
+import org.apache.flink.sql.parser.validate.FlinkSqlConformance;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.Schema;
@@ -36,11 +37,15 @@ import org.apache.flink.table.operations.QueryOperation;
 import org.apache.flink.table.operations.SinkModifyOperation;
 import org.apache.flink.table.operations.StatementSetOperation;
 import org.apache.flink.table.operations.TruncateTableOperation;
+import org.apache.flink.table.planner.calcite.CalciteConfig;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
+import org.apache.flink.table.planner.delegation.FlinkSqlParserFactories;
 import org.apache.flink.table.planner.factories.TestUpdateDeleteTableFactory;
 import org.apache.flink.table.planner.parse.CalciteParser;
 
+import org.apache.calcite.config.Lex;
 import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.parser.SqlParser;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -91,6 +96,64 @@ class SqlDmlToOperationConverterTest extends SqlNodeToOperationConversionTestBas
         final Map<String, String> expectedStaticPartitions = new HashMap<>();
         expectedStaticPartitions.put("a", "1");
         assertThat(sinkModifyOperation.getStaticPartitions()).isEqualTo(expectedStaticPartitions);
+    }
+
+    @Test
+    void testSqlInsertWithTargetColumnsInDifferentCase() {
+        useCaseInsensitivePlanner();
+        Operation operation = parse("insert into t1 (B, A) select b, a from t2");
+        assertThat(operation).isInstanceOf(SinkModifyOperation.class);
+        SinkModifyOperation sinkModifyOperation = (SinkModifyOperation) operation;
+        assertThat(sinkModifyOperation.getTargetColumns())
+                .isDeepEqualTo(new int[][] {new int[] {1}, new int[] {0}});
+
+        operation = parse("insert into t1 (a, B) select a, b from t2");
+        assertThat(operation).isInstanceOf(SinkModifyOperation.class);
+        sinkModifyOperation = (SinkModifyOperation) operation;
+        assertThat(sinkModifyOperation.getTargetColumns())
+                .isDeepEqualTo(new int[][] {new int[] {0}, new int[] {1}});
+    }
+
+    @Test
+    void testSqlUpdateWithTargetColumnsInDifferentCase() throws Exception {
+        useCaseInsensitivePlanner();
+        Map<String, String> options = new HashMap<>();
+        options.put("connector", TestUpdateDeleteTableFactory.IDENTIFIER);
+        CatalogTable catalogTable =
+                CatalogTable.newBuilder()
+                        .schema(
+                                Schema.newBuilder()
+                                        .column("a", DataTypes.INT().notNull())
+                                        .column("b", DataTypes.BIGINT().nullable())
+                                        .column("c", DataTypes.STRING().notNull())
+                                        .build())
+                        .options(options)
+                        .build();
+        ObjectIdentifier tableIdentifier =
+                ObjectIdentifier.of("builtin", "default", "test_update_case");
+        catalogManager.createTable(catalogTable, tableIdentifier, false);
+
+        Operation operation = parse("UPDATE test_update_case SET B = 1, A = 2");
+        assertThat(operation).isInstanceOf(SinkModifyOperation.class);
+        SinkModifyOperation sinkModifyOperation = (SinkModifyOperation) operation;
+        assertThat(sinkModifyOperation.getTargetColumns())
+                .isDeepEqualTo(new int[][] {new int[] {1}, new int[] {0}});
+    }
+
+    private void useCaseInsensitivePlanner() {
+        // Mirrors the default parser config in PlannerContext, with case sensitivity off.
+        tableConfig.setPlannerConfig(
+                CalciteConfig.createBuilder()
+                        .replaceSqlParserConfig(
+                                SqlParser.config()
+                                        .withParserFactory(
+                                                FlinkSqlParserFactories.create(
+                                                        FlinkSqlConformance.DEFAULT))
+                                        .withConformance(FlinkSqlConformance.DEFAULT)
+                                        .withLex(Lex.JAVA)
+                                        .withIdentifierMaxLength(256)
+                                        .withCaseSensitive(false))
+                        .build());
     }
 
     @Test

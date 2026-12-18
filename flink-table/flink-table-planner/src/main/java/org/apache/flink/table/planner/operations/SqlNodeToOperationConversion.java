@@ -130,6 +130,7 @@ import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlUpdate;
 import org.apache.calcite.sql.SqlUtil;
+import org.apache.calcite.sql.validate.SqlNameMatcher;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -774,8 +775,13 @@ public class SqlNodeToOperationConversion {
             return null;
         }
         List<String> allColumns = contextResolvedTable.getResolvedSchema().getColumnNames();
+        // Resolve with the validator's name matcher so a target column written in a
+        // different case on a case-insensitive planner maps to the same column that
+        // validation resolved, instead of -1 from a case-sensitive indexOf.
+        SqlNameMatcher nameMatcher =
+                flinkPlanner.getOrCreateSqlValidator().getCatalogReader().nameMatcher();
         return targetColumns.stream()
-                .mapToInt(c -> allColumns.indexOf(((SqlIdentifier) c).getSimple()))
+                .mapToInt(c -> nameMatcher.indexOf(allColumns, ((SqlIdentifier) c).getSimple()))
                 .mapToObj(idx -> new int[] {idx})
                 .toArray(int[][]::new);
     }
