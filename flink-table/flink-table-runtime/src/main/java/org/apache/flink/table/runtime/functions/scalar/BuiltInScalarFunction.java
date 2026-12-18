@@ -100,7 +100,7 @@ public abstract class BuiltInScalarFunction extends ScalarFunction {
     public Set<FunctionRequirement> getRequirements() {
         // in case the function is used for testing
         if (definition != null) {
-            definition.getRequirements();
+            return definition.getRequirements();
         }
         return super.getRequirements();
     }
@@ -109,7 +109,7 @@ public abstract class BuiltInScalarFunction extends ScalarFunction {
     public boolean isDeterministic() {
         // in case the function is used for testing
         if (definition != null) {
-            definition.getRequirements();
+            return definition.isDeterministic();
         }
         return super.isDeterministic();
     }
