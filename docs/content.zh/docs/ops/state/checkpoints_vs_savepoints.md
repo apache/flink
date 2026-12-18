@@ -82,7 +82,7 @@ Checkpoints 的主要目的是为意外失败的作业提供恢复机制。
 - 非任意 job 升级 - 如果作业图拓扑和运行中数据类型保持不变，则可以使用变更后的 operator 恢复快照。
 - Flink 小版本升级 - 从更旧的 Flink 小版本创建的快照恢复（1.x → 1.y）。
 - Flink bug/patch 版本升级 - 从更旧的 Flink 补丁版本创建的快照恢复（1.14.x → 1.14.y）。
-- 扩缩容 - 使用与快照制作时不同的并发度从该快照恢复。
+- 扩缩容 - 使用与快照制作时不同的并行度从该快照恢复。对于非对齐 Checkpoint，如果新的并行度改变了含有 In-flight 数据的数据交换的算子链（Operator Chaining），则不支持这种恢复。其中一部分恢复会被拒绝，另一部分不会报错，但会把 In-flight 数据恢复到错误的数据交换上（[FLINK-41962](https://issues.apache.org/jira/browse/FLINK-41962)）。如需对这类作业扩缩容，请先以原并行度恢复，触发 Savepoint，再以新的并行度从该 Savepoint 恢复。
 
 
 {{< top >}}

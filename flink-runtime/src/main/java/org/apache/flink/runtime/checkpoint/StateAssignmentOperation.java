@@ -54,6 +54,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -355,16 +356,19 @@ public class StateAssignmentOperation {
     }
 
     public void reDistributeResultSubpartitionStates(TaskStateAssignment assignment) {
+        // Runs before the short-circuit, which only looks at the output operator and would drop
+        // in-flight data of a chained operator silently.
+        checkForUnsupportedTopologyChanges(
+                assignment.oldState,
+                OperatorSubtaskState::getResultSubpartitionState,
+                assignment.outputOperatorID);
+        checkForUnproducedResultPartitions(assignment);
+
         // FLINK-31963: We can skip this phase if there is no output state AND downstream has no
         // input states
         if (!assignment.hasOutputState() && !assignment.hasDownstreamInputStates()) {
             return;
         }
-
-        checkForUnsupportedToplogyChanges(
-                assignment.oldState,
-                OperatorSubtaskState::getResultSubpartitionState,
-                assignment.outputOperatorID);
 
         final OperatorState outputState = assignment.oldState.get(assignment.outputOperatorID);
         final List<List<ResultSubpartitionStateHandle>> outputOperatorState =
@@ -407,16 +411,18 @@ public class StateAssignmentOperation {
     }
 
     public void reDistributeInputChannelStates(TaskStateAssignment stateAssignment) {
+        // Runs before the short-circuit, which only looks at the input operator and would drop
+        // in-flight data of a chained operator silently.
+        checkForUnsupportedTopologyChanges(
+                stateAssignment.oldState,
+                OperatorSubtaskState::getInputChannelState,
+                stateAssignment.inputOperatorID);
+
         // FLINK-31963: We can skip this phase only if there is no input state AND upstream has no
         // output states
         if (!stateAssignment.hasInputState() && !stateAssignment.hasUpstreamOutputStates()) {
             return;
         }
-
-        checkForUnsupportedToplogyChanges(
-                stateAssignment.oldState,
-                OperatorSubtaskState::getInputChannelState,
-                stateAssignment.inputOperatorID);
 
         final ExecutionJobVertex executionJobVertex = stateAssignment.executionJobVertex;
         final List<IntermediateResult> inputs = executionJobVertex.getInputs();
@@ -496,23 +502,69 @@ public class StateAssignmentOperation {
                                 .addAll(values));
     }
 
-    private <T extends AbstractChannelStateHandle<?>> void checkForUnsupportedToplogyChanges(
+    private <T extends AbstractChannelStateHandle<?>> void checkForUnsupportedTopologyChanges(
             Map<OperatorID, OperatorState> oldOperatorStates,
             Function<OperatorSubtaskState, StateObjectCollection<T>> extractHandle,
             OperatorID expectedOperatorID) {
-        final List<OperatorID> unexpectedState =
+        final List<String> unexpectedStates =
                 oldOperatorStates.entrySet().stream()
                         .filter(idAndState -> !idAndState.getKey().equals(expectedOperatorID))
                         .filter(idAndState -> hasChannelState(idAndState.getValue(), extractHandle))
-                        .map(Map.Entry::getKey)
+                        .map(idAndState -> formatOperator(idAndState.getKey()))
                         .collect(Collectors.toList());
-        if (!unexpectedState.isEmpty()) {
-            throw new IllegalStateException(
-                    "Cannot recover from unaligned checkpoint when topology changes, such that "
-                            + "data exchanges with persisted data are now chained.\n"
-                            + "The following operators contain channel state: "
-                            + unexpectedState);
+        if (!unexpectedStates.isEmpty()) {
+            throw createTopologyChangeException(
+                    "data exchanges that hold in-flight data are now chained, so there are no "
+                            + "channels to restore this data to",
+                    "The following operators hold in-flight data:\n  - "
+                            + String.join("\n  - ", unexpectedStates));
         }
+    }
+
+    /**
+     * The in-flight data of all outputs of a chain is stored on its tail. If the chain is split,
+     * the tail may no longer produce the partitions of the other outputs, and their data would be
+     * dropped silently.
+     */
+    private static void checkForUnproducedResultPartitions(TaskStateAssignment assignment) {
+        final int numProducedPartitions =
+                assignment.executionJobVertex.getProducedDataSets().length;
+        final Set<Integer> unproducedPartitions =
+                assignment.oldState.get(assignment.outputOperatorID).getSubtaskStates().values()
+                        .stream()
+                        .flatMap(subtaskState -> subtaskState.getResultSubpartitionState().stream())
+                        .filter(handle -> !handle.getOffsets().isEmpty())
+                        .map(handle -> handle.getInfo().getPartitionIdx())
+                        .filter(partitionIndex -> partitionIndex >= numProducedPartitions)
+                        .collect(Collectors.toCollection(TreeSet::new));
+        if (!unproducedPartitions.isEmpty()) {
+            throw createTopologyChangeException(
+                    "a chain was split, and its tail no longer produces the result partitions "
+                            + "whose in-flight data it holds",
+                    "Operator "
+                            + formatOperator(assignment.outputOperatorID)
+                            + " holds in-flight data of result partition indexes "
+                            + unproducedPartitions
+                            + ", but its vertex now produces "
+                            + numProducedPartitions
+                            + " result partition(s).");
+        }
+    }
+
+    private static IllegalStateException createTopologyChangeException(
+            String reason, String details) {
+        return new IllegalStateException(
+                "Cannot restore from the unaligned checkpoint, because the operator chaining changed: "
+                        + reason
+                        + ".\n"
+                        + details
+                        + "\nTo rescale this job, restore it with the original parallelism, "
+                        + "trigger a savepoint, and restore from the savepoint with the new "
+                        + "parallelism.");
+    }
+
+    private static String formatOperator(OperatorID operatorID) {
+        return "operatorID: " + operatorID;
     }
 
     private <T extends AbstractChannelStateHandle<?>> boolean hasChannelState(

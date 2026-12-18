@@ -89,7 +89,7 @@ or in-flight record types for the existing operators have changed.
 - Non-arbitrary job upgrade - restoring the snapshot is possible with updated operators if the job graph topology and in-flight record types remain unchanged.
 - Flink minor version upgrade - restoring a snapshot taken with an older minor version of Flink (1.x → 1.y).
 - Flink bug/patch version upgrade - restoring a snapshot taken with an older patch version of Flink (1.14.x → 1.14.y).
-- Rescaling - restoring the snapshot with a different parallelism than was used during the snapshot creation.
+- Rescaling - restoring the snapshot with a different parallelism than was used during the snapshot creation. For unaligned checkpoints, this is not supported if the new parallelism changes the operator chaining of exchanges that hold in-flight data. Some of these restores are rejected, while others assign the in-flight data to the wrong exchange without an error ([FLINK-41962](https://issues.apache.org/jira/browse/FLINK-41962)). To rescale such a job, restore it with the original parallelism, trigger a savepoint, and restore from the savepoint with the new parallelism.
 
 
 {{< top >}}
