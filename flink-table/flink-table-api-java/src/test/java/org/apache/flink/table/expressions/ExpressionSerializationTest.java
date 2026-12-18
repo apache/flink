@@ -333,6 +333,9 @@ public class ExpressionSerializationTest {
                 TestSpec.forExpr($("f0").varSamp())
                         .withField("f0", DataTypes.BIGINT())
                         .expectStr("VAR_SAMP(`f0`)"),
+                TestSpec.forExpr($("f0").mode())
+                        .withField("f0", DataTypes.BIGINT())
+                        .expectStr("MODE(`f0`)"),
 
                 // Time functions
                 TestSpec.forExpr($("f0").extract(TimeIntervalUnit.HOUR))
