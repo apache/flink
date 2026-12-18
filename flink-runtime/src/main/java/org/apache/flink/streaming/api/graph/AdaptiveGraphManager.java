@@ -64,6 +64,7 @@ import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.cr
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.createSourceChainInfo;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.isChainable;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.isChainableSource;
+import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.markEmittingRecordsOnFinalCheckpoint;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.markSupportingConcurrentExecutionAttempts;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.preValidate;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.serializeOperatorCoordinatorsAndStreamConfig;
@@ -337,6 +338,8 @@ public class AdaptiveGraphManager
         setPhysicalEdges(jobVertexBuildContext);
 
         markSupportingConcurrentExecutionAttempts(jobVertexBuildContext);
+
+        markEmittingRecordsOnFinalCheckpoint(jobVertexBuildContext);
 
         validateHybridShuffleExecuteInBatchMode(jobVertexBuildContext);
 

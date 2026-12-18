@@ -158,6 +158,8 @@ public class JobVertex implements java.io.Serializable {
 
     private boolean anyOutputBlocking = false;
 
+    private boolean emittingRecordsOnFinalCheckpoint = false;
+
     private boolean parallelismConfigured = false;
 
     /** Indicates whether the parallelism of this job vertex is decided dynamically. */
@@ -590,6 +592,19 @@ public class JobVertex implements java.io.Serializable {
 
     public boolean isAnyOutputBlocking() {
         return anyOutputBlocking;
+    }
+
+    /**
+     * Marks that an operator of this vertex emits records on the final checkpoint's {@code
+     * notifyCheckpointComplete}. Its tasks defer {@code EndOfData} until then, so the tasks
+     * downstream reach end of data only after that checkpoint.
+     */
+    public void setEmittingRecordsOnFinalCheckpoint(boolean emittingRecordsOnFinalCheckpoint) {
+        this.emittingRecordsOnFinalCheckpoint = emittingRecordsOnFinalCheckpoint;
+    }
+
+    public boolean isEmittingRecordsOnFinalCheckpoint() {
+        return emittingRecordsOnFinalCheckpoint;
     }
 
     // --------------------------------------------------------------------------------------------

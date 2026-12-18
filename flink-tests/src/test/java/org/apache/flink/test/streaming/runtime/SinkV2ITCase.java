@@ -45,6 +45,8 @@ import org.apache.flink.configuration.RestartStrategyOptions;
 import org.apache.flink.configuration.StateBackendOptions;
 import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.connector.datagen.source.DataGeneratorSource;
+import org.apache.flink.core.execution.JobClient;
+import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
 import org.apache.flink.runtime.jobmaster.JobResult;
 import org.apache.flink.runtime.messages.FlinkJobNotFoundException;
@@ -73,6 +75,7 @@ import org.apache.flink.util.function.SerializableSupplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -80,6 +83,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.File;
 import java.io.Serializable;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -94,6 +99,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -230,6 +236,90 @@ class SinkV2ITCase extends AbstractTestBase {
         } finally {
             FileUtils.deleteDirectoryQuietly(checkpointDir);
         }
+    }
+
+    /**
+     * The committer forwards the last committables when the final checkpoint completes, after its
+     * input ended. The global committer must still commit them, and the job must finish without a
+     * periodic checkpoint.
+     */
+    @Test
+    void writerAndGlobalCommitterCommitTheFinalCheckpointInStreamingMode() throws Exception {
+        final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
+        env.setRuntimeMode(RuntimeExecutionMode.STREAMING);
+        env.setParallelism(2);
+        env.enableCheckpointing(Duration.ofNanos(Long.MAX_VALUE).toMillis());
+        // Since FLINK-38939, a large checkpointing interval has to be combined with a large
+        // min-pause to effectively disable periodic checkpoints.
+        env.getCheckpointConfig().setMinPauseBetweenCheckpoints(Duration.ofDays(365).toMillis());
+        final SharedReference<Queue<String>> commits =
+                SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
+
+        env.fromSource(
+                        createUniqueStreamingSource(RateLimiterStrategy.noOp()),
+                        WatermarkStrategy.noWatermarks(),
+                        "source")
+                .sinkTo(
+                        new PostCommitTrackingSink(
+                                new TransactionTrackingCommitter(commits, false),
+                                new TransactionTrackingCommitter(commits, true)));
+        final JobID jobId = env.execute().getJobID();
+
+        assertExactlyOnce(commits.get(), jobId, false);
+    }
+
+    /**
+     * On stop-with-savepoint with drain, the committer forwards the committables of the savepoint
+     * when it completes. The global committer must still commit them.
+     */
+    @Test
+    void globalCommitterCommitsTheSavepointOnStopWithDrain(@TempDir Path savepointDir)
+            throws Exception {
+        final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
+        env.setRuntimeMode(RuntimeExecutionMode.STREAMING);
+        env.setParallelism(2);
+        env.enableCheckpointing(Duration.ofNanos(Long.MAX_VALUE).toMillis());
+        // Since FLINK-38939, a large checkpointing interval has to be combined with a large
+        // min-pause to effectively disable periodic checkpoints.
+        env.getCheckpointConfig().setMinPauseBetweenCheckpoints(Duration.ofDays(365).toMillis());
+        final SharedReference<Queue<String>> commits =
+                SHARED_OBJECTS.add(new ConcurrentLinkedQueue<>());
+        final SharedReference<AtomicInteger> heldBackReaders =
+                SHARED_OBJECTS.add(new AtomicInteger());
+        final int recordsPerReader = SOURCE_DATA.size() / 4;
+
+        env.fromSource(
+                        createUniqueStreamingSource(
+                                parallelism ->
+                                        new HoldBackRateLimiter(recordsPerReader, heldBackReaders)),
+                        WatermarkStrategy.noWatermarks(),
+                        "source")
+                .sinkTo(
+                        new PostCommitTrackingSink(
+                                new TransactionTrackingCommitter(commits, false),
+                                new TransactionTrackingCommitter(commits, true)));
+        final JobClient jobClient = env.executeAsync();
+        CommonTestUtils.waitUntilCondition(() -> heldBackReaders.get().get() == 2);
+        jobClient
+                .stopWithSavepoint(true, savepointDir.toString(), SavepointFormatType.CANONICAL)
+                .get();
+        jobClient.getJobExecutionResult().get();
+
+        final List<String> committed = new ArrayList<>();
+        final List<String> globallyCommitted = new ArrayList<>();
+        for (String commit : commits.get()) {
+            if (commit.startsWith(GLOBAL)) {
+                globallyCommitted.add(commit.substring(GLOBAL.length()));
+            } else {
+                committed.add(commit.substring(LOCAL.length()));
+            }
+        }
+        assertThat(committed)
+                .as("committables the committer committed")
+                .hasSize(2 * recordsPerReader);
+        assertThat(globallyCommitted)
+                .as("committables the global committer committed")
+                .containsExactlyInAnyOrderElementsOf(committed);
     }
 
     @ParameterizedTest(name = "failAfterCommit={0}")
@@ -481,6 +571,38 @@ class SinkV2ITCase extends AbstractTestBase {
                 throw new RuntimeException("Planned commit exception.");
             }
         }
+    }
+
+    /**
+     * Holds back every record past the first {@code records}, and counts the readers it holds back.
+     * The writer is chained to the source, so by the time a reader is held back, the writer has
+     * received all of its records.
+     */
+    private static class HoldBackRateLimiter
+            implements RateLimiter<NumberSequenceSource.NumberSequenceSplit> {
+        private final int records;
+        private final SharedReference<AtomicInteger> heldBackReaders;
+        private int acquired = 0;
+
+        HoldBackRateLimiter(int records, SharedReference<AtomicInteger> heldBackReaders) {
+            this.records = records;
+            this.heldBackReaders = heldBackReaders;
+        }
+
+        @Override
+        public CompletionStage<Void> acquire(int numberOfEvents) {
+            acquired += numberOfEvents;
+            if (acquired <= records) {
+                return CompletableFuture.completedFuture(null);
+            }
+            if (acquired - numberOfEvents <= records) {
+                heldBackReaders.get().incrementAndGet();
+            }
+            return new CompletableFuture<>();
+        }
+
+        @Override
+        public void notifyCheckpointComplete(long checkpointId) {}
     }
 
     /** Holds back every record past Burst 1, so that Run 1 only writes Burst 1. */

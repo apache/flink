@@ -23,6 +23,7 @@ import org.apache.flink.api.connector.sink2.SupportsCommitter;
 import org.apache.flink.streaming.api.connector.sink2.CommittableMessage;
 import org.apache.flink.streaming.api.connector.sink2.SupportsPostCommitTopology;
 import org.apache.flink.streaming.api.operators.AbstractStreamOperatorFactory;
+import org.apache.flink.streaming.api.operators.EmitsRecordsOnFinalCheckpoint;
 import org.apache.flink.streaming.api.operators.OneInputStreamOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperator;
 import org.apache.flink.streaming.api.operators.StreamOperatorParameters;
@@ -39,7 +40,8 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
 public final class CommitterOperatorFactory<CommT>
         extends AbstractStreamOperatorFactory<CommittableMessage<CommT>>
         implements OneInputStreamOperatorFactory<
-                CommittableMessage<CommT>, CommittableMessage<CommT>> {
+                        CommittableMessage<CommT>, CommittableMessage<CommT>>,
+                EmitsRecordsOnFinalCheckpoint {
 
     private final SupportsCommitter<CommT> sink;
     private final boolean isBatchMode;
@@ -74,6 +76,13 @@ public final class CommitterOperatorFactory<CommT>
                             + parameters.getStreamConfig().getOperatorName(),
                     e);
         }
+    }
+
+    @Override
+    public boolean emitsRecordsOnFinalCheckpoint() {
+        // With a final checkpoint, the committer forwards the last committables to the
+        // post-commit topology when that checkpoint completes, not in endInput.
+        return sink instanceof SupportsPostCommitTopology && isCheckpointingEnabled && !isBatchMode;
     }
 
     @Override

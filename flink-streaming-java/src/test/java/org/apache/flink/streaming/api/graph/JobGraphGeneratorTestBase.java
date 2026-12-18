@@ -2060,6 +2060,64 @@ abstract class JobGraphGeneratorTestBase {
     }
 
     @Test
+    void testCommitterEmitsRecordsOnFinalCheckpoint() {
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
+        env.enableCheckpointing(1000);
+
+        final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
+        source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+
+        final JobGraph jobGraph = createJobGraph(env.getStreamGraph());
+        for (JobVertex jobVertex : jobGraph.getVertices()) {
+            final boolean isCommitter = jobVertex.getName().contains("Committer");
+            assertThat(jobVertex.isEmittingRecordsOnFinalCheckpoint()).isEqualTo(isCommitter);
+            assertThat(
+                            new StreamConfig(jobVertex.getConfiguration())
+                                    .isEmittingRecordsOnFinalCheckpoint())
+                    .isEqualTo(isCommitter);
+        }
+    }
+
+    @ParameterizedTest(name = "batch mode: {0}")
+    @ValueSource(booleans = {true, false})
+    void testCommitterDoesNotEmitRecordsOnFinalCheckpointInBatchModeOrWithoutCheckpoints(
+            boolean batchMode) {
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
+        if (batchMode) {
+            env.setRuntimeMode(RuntimeExecutionMode.BATCH);
+            env.enableCheckpointing(1000);
+        }
+
+        final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
+        source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+
+        final JobGraph jobGraph = createJobGraph(env.getStreamGraph());
+        assertThat(jobGraph.getVertices()).noneMatch(JobVertex::isEmittingRecordsOnFinalCheckpoint);
+    }
+
+    @Test
+    void testCommitterDoesNotEmitRecordsOnFinalCheckpointWhenDeferEndOfDataDisabled() {
+        final Configuration config = new Configuration();
+        config.set(CheckpointingOptions.SINK_DEFER_END_OF_DATA, false);
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(config);
+        env.enableCheckpointing(1000);
+
+        final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
+        source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+
+        final JobGraph jobGraph = createJobGraph(env.getStreamGraph());
+        assertThat(jobGraph.getVertices()).noneMatch(JobVertex::isEmittingRecordsOnFinalCheckpoint);
+        assertThat(jobGraph.getVertices())
+                .noneMatch(
+                        jobVertex ->
+                                new StreamConfig(jobVertex.getConfiguration())
+                                        .isEmittingRecordsOnFinalCheckpoint());
+    }
+
+    @Test
     void testSupportConcurrentExecutionAttempts() {
         final StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());

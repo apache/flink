@@ -21,15 +21,21 @@ package org.apache.flink.runtime.scheduler;
 import org.apache.flink.runtime.executiongraph.ExecutionAttemptID;
 import org.apache.flink.runtime.executiongraph.ExecutionGraph;
 import org.apache.flink.runtime.executiongraph.ExecutionJobVertex;
+import org.apache.flink.runtime.executiongraph.IntermediateResult;
 import org.apache.flink.runtime.jobgraph.JobGraph;
+import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.scheduler.strategy.ExecutionVertexID;
 
+import javax.annotation.Nullable;
+
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Records the end of data event of each task, and allows for checking whether all tasks of a {@link
@@ -39,6 +45,9 @@ public class VertexEndOfDataListener {
     private final ExecutionGraph executionGraph;
 
     private final Map<JobVertexID, BitSet> tasksReachedEndOfData;
+    private final Set<JobVertexID> releasedDeferredEndOfData = new HashSet<>();
+
+    @Nullable private CompletableFuture<Void> nextTaskExecutionStateUpdate;
 
     public VertexEndOfDataListener(ExecutionGraph executionGraph) {
         this.executionGraph = executionGraph;
@@ -76,11 +85,99 @@ public class VertexEndOfDataListener {
         return true;
     }
 
+    /**
+     * Whether every task that has not reached end of data only waits for an {@code EndOfData} that
+     * an upstream task defers until its final checkpoint completes (see {@link
+     * JobVertex#isEmittingRecordsOnFinalCheckpoint()}). Those tasks reach end of data only after
+     * that checkpoint, so the scheduler triggers it without waiting for them.
+     */
+    public boolean areRemainingTasksWaitingForDeferredEndOfData() {
+        final Set<JobVertexID> waitingVertices = new HashSet<>();
+        for (ExecutionJobVertex vertex : executionGraph.getVerticesTopologically()) {
+            if (areAllTasksOfJobVertexEndOfData(vertex.getJobVertexId())) {
+                continue;
+            }
+            if (!isWaitingForDeferredEndOfData(vertex, waitingVertices)) {
+                return false;
+            }
+            waitingVertices.add(vertex.getJobVertexId());
+        }
+        return !waitingVertices.isEmpty();
+    }
+
+    /**
+     * Records that the checkpoint triggered now releases the deferred {@code EndOfData} of the
+     * vertices that have reached end of data, so that each deferral triggers one checkpoint.
+     */
+    public void releaseDeferredEndOfData() {
+        for (ExecutionJobVertex vertex : executionGraph.getVerticesTopologically()) {
+            if (vertex.getJobVertex().isEmittingRecordsOnFinalCheckpoint()
+                    && areAllTasksOfJobVertexEndOfData(vertex.getJobVertexId())) {
+                releasedDeferredEndOfData.add(vertex.getJobVertexId());
+            }
+        }
+    }
+
+    private boolean isWaitingForDeferredEndOfData(
+            ExecutionJobVertex vertex, Set<JobVertexID> waitingVertices) {
+        boolean deferred = false;
+        for (IntermediateResult input : vertex.getInputs()) {
+            final ExecutionJobVertex producer = input.getProducer();
+            final JobVertexID producerId = producer.getJobVertexId();
+            if (waitingVertices.contains(producerId)) {
+                deferred = true;
+            } else if (!areAllTasksOfJobVertexEndOfData(producerId)) {
+                return false;
+            } else if (producer.getJobVertex().isEmittingRecordsOnFinalCheckpoint()
+                    && !releasedDeferredEndOfData.contains(producerId)) {
+                deferred = true;
+            }
+        }
+        return deferred;
+    }
+
+    /** Returns a future that completes on the next successful task execution state update. */
+    public CompletableFuture<Void> getNextTaskExecutionStateUpdate() {
+        if (nextTaskExecutionStateUpdate == null) {
+            nextTaskExecutionStateUpdate = new CompletableFuture<>();
+        }
+        return nextTaskExecutionStateUpdate;
+    }
+
+    /** Called after a task execution state update succeeded. */
+    public void onTaskExecutionStateUpdate() {
+        if (nextTaskExecutionStateUpdate != null) {
+            final CompletableFuture<Void> update = nextTaskExecutionStateUpdate;
+            nextTaskExecutionStateUpdate = null;
+            update.complete(null);
+        }
+    }
+
+    /**
+     * Whether to trigger a failed checkpoint after end of data again on the next task execution
+     * state update. With a deferred {@code EndOfData}, the scheduler can trigger a checkpoint while
+     * upstream tasks finish after their final checkpoint or before downstream tasks run, and such a
+     * checkpoint fails.
+     */
+    public boolean shouldRetryCheckpointAfterEndOfData(@Nullable Throwable failure) {
+        return failure != null && hasVertexEmittingRecordsOnFinalCheckpoint();
+    }
+
+    private boolean hasVertexEmittingRecordsOnFinalCheckpoint() {
+        for (ExecutionJobVertex vertex : executionGraph.getAllVertices().values()) {
+            if (vertex.getJobVertex().isEmittingRecordsOnFinalCheckpoint()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void restoreVertices(Set<ExecutionVertexID> executionVertices) {
         for (ExecutionVertexID executionVertex : executionVertices) {
             JobVertexID jobVertexId = executionVertex.getJobVertexId();
             tasksReachedEndOfData.putIfAbsent(jobVertexId, new BitSet());
             tasksReachedEndOfData.get(jobVertexId).set(executionVertex.getSubtaskIndex(), false);
+            releasedDeferredEndOfData.remove(jobVertexId);
         }
     }
 }

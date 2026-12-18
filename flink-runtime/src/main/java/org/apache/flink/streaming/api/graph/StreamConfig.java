@@ -119,6 +119,9 @@ public class StreamConfig implements Serializable {
     private static final ConfigOption<Boolean> GRAPH_CONTAINING_LOOPS =
             ConfigOptions.key("graphContainingLoops").booleanType().defaultValue(false);
 
+    private static final ConfigOption<Boolean> EMITS_RECORDS_ON_FINAL_CHECKPOINT =
+            ConfigOptions.key("emitsRecordsOnFinalCheckpoint").booleanType().defaultValue(false);
+
     private static final String ADDITIONAL_METRIC_VARIABLES = "additionalmetricvariables";
     private static final String CHECKPOINT_STORAGE = "checkpointstorage";
     private static final String STATE_BACKEND = "statebackend";
@@ -777,6 +780,15 @@ public class StreamConfig implements Serializable {
 
     public boolean isGraphContainingLoops() {
         return config.get(GRAPH_CONTAINING_LOOPS);
+    }
+
+    /** See {@link JobVertex#setEmittingRecordsOnFinalCheckpoint(boolean)}. */
+    public void setEmittingRecordsOnFinalCheckpoint(boolean emittingRecordsOnFinalCheckpoint) {
+        config.set(EMITS_RECORDS_ON_FINAL_CHECKPOINT, emittingRecordsOnFinalCheckpoint);
+    }
+
+    public boolean isEmittingRecordsOnFinalCheckpoint() {
+        return config.get(EMITS_RECORDS_ON_FINAL_CHECKPOINT);
     }
 
     public void setAttribute(Attribute attribute) {

@@ -21,6 +21,7 @@ package org.apache.flink.runtime.scheduler;
 
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
+import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.MetricOptions;
 import org.apache.flink.configuration.WebOptions;
@@ -35,6 +36,7 @@ import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.checkpoint.CheckpointException;
 import org.apache.flink.runtime.checkpoint.CheckpointFailureReason;
 import org.apache.flink.runtime.checkpoint.CheckpointIDCounter;
+import org.apache.flink.runtime.checkpoint.CheckpointMetrics;
 import org.apache.flink.runtime.checkpoint.CheckpointRecoveryFactory;
 import org.apache.flink.runtime.checkpoint.CheckpointsCleaner;
 import org.apache.flink.runtime.checkpoint.CompletedCheckpoint;
@@ -53,6 +55,7 @@ import org.apache.flink.runtime.executiongraph.ArchivedExecutionGraph;
 import org.apache.flink.runtime.executiongraph.ArchivedExecutionVertex;
 import org.apache.flink.runtime.executiongraph.ErrorInfo;
 import org.apache.flink.runtime.executiongraph.ExecutionAttemptID;
+import org.apache.flink.runtime.executiongraph.ExecutionGraphTestUtils;
 import org.apache.flink.runtime.executiongraph.ExecutionVertex;
 import org.apache.flink.runtime.executiongraph.TestingJobStatusHook;
 import org.apache.flink.runtime.executiongraph.failover.FailoverStrategy;
@@ -71,6 +74,8 @@ import org.apache.flink.runtime.jobgraph.JobGraphTestUtils;
 import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.jobgraph.tasks.AbstractInvokable;
+import org.apache.flink.runtime.jobgraph.tasks.CheckpointCoordinatorConfiguration;
+import org.apache.flink.runtime.jobgraph.tasks.JobCheckpointingSettings;
 import org.apache.flink.runtime.jobmanager.scheduler.NoResourceAvailableException;
 import org.apache.flink.runtime.jobmaster.LogicalSlot;
 import org.apache.flink.runtime.jobmaster.TestingLogicalSlotBuilder;
@@ -80,6 +85,7 @@ import org.apache.flink.runtime.jobmaster.slotpool.PhysicalSlotProvider;
 import org.apache.flink.runtime.jobmaster.slotpool.PhysicalSlotProviderImpl;
 import org.apache.flink.runtime.jobmaster.slotpool.SlotPool;
 import org.apache.flink.runtime.messages.checkpoint.AcknowledgeCheckpoint;
+import org.apache.flink.runtime.messages.checkpoint.DeclineCheckpoint;
 import org.apache.flink.runtime.metrics.MetricRegistry;
 import org.apache.flink.runtime.metrics.groups.JobManagerMetricGroup;
 import org.apache.flink.runtime.metrics.util.TestingMetricRegistry;
@@ -125,18 +131,21 @@ import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
@@ -146,7 +155,9 @@ import static org.apache.flink.runtime.jobmaster.slotpool.SlotPoolTestUtils.crea
 import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.acknowledgePendingCheckpoint;
 import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.createFailedTaskExecutionState;
 import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.enableCheckpointing;
+import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.getAttemptId;
 import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.getCheckpointCoordinator;
+import static org.apache.flink.runtime.testutils.CommonTestUtils.waitUntilCondition;
 import static org.apache.flink.runtime.util.JobVertexConnectionUtils.connectNewDataSetAsInput;
 import static org.apache.flink.util.ExceptionUtils.findThrowable;
 import static org.apache.flink.util.ExceptionUtils.findThrowableWithMessage;
@@ -683,6 +694,150 @@ public class DefaultSchedulerTest {
 
         scheduler.restoreState(Collections.singleton(attemptId.getExecutionVertexId()), true);
         assertThat(scheduler.getVertexEndOfDataListener().areAllTasksEndOfData()).isFalse();
+    }
+
+    @Test
+    void testCheckpointDeclinedByFinishingTaskIsTriggeredAgainOnceTheTaskFinished()
+            throws Exception {
+        final DeferredEndOfDataJob job = new DeferredEndOfDataJob();
+
+        // The sink waits for the source's deferred EndOfData, so the first checkpoint is the
+        // source's final checkpoint.
+        job.run(
+                () -> {
+                    transitionToRunning(job.scheduler, job.sourceAttempt);
+                    transitionToRunning(job.scheduler, job.sinkAttempt);
+                    job.scheduler.notifyEndOfData(job.sourceAttempt);
+                });
+        final long sourceFinalCheckpoint = job.triggeredCheckpoints.take().f1;
+        job.run(
+                () -> {
+                    for (ExecutionAttemptID attemptId :
+                            Arrays.asList(job.sourceAttempt, job.sinkAttempt)) {
+                        job.scheduler.acknowledgeCheckpoint(
+                                job.jobGraph.getJobID(),
+                                attemptId,
+                                sourceFinalCheckpoint,
+                                new CheckpointMetrics(),
+                                null);
+                    }
+                });
+        waitUntilCondition(() -> job.checkpointCoordinator.getNumberOfPendingCheckpoints() == 0);
+
+        job.run(() -> job.scheduler.notifyEndOfData(job.sinkAttempt));
+        final long sinkFinalCheckpoint = job.triggeredCheckpoints.take().f1;
+        job.run(
+                () ->
+                        job.scheduler.declineCheckpoint(
+                                new DeclineCheckpoint(
+                                        job.jobGraph.getJobID(),
+                                        job.sourceAttempt,
+                                        sinkFinalCheckpoint,
+                                        new CheckpointException(
+                                                CheckpointFailureReason
+                                                        .CHECKPOINT_DECLINED_TASK_NOT_READY))));
+        // The scheduler handles the decline on its I/O executor, then in its main thread.
+        executor.submit(() -> {}).get();
+        job.run(() -> {});
+        assertThat(job.checkpointCoordinator.getNumberOfPendingCheckpoints()).isZero();
+        assertThat(job.triggeredCheckpoints).isEmpty();
+
+        // The checkpoint is triggered on the sink, because the source has finished.
+        job.run(
+                () ->
+                        job.scheduler.updateTaskExecutionState(
+                                new TaskExecutionState(
+                                        job.sourceAttempt, ExecutionState.FINISHED)));
+        assertThat(job.triggeredCheckpoints.take())
+                .isEqualTo(Tuple2.of(job.sinkAttempt, sinkFinalCheckpoint + 1));
+    }
+
+    @Test
+    void testCheckpointFailedBecauseATaskWasNotRunningIsTriggeredAgainOnceItRuns()
+            throws Exception {
+        final DeferredEndOfDataJob job = new DeferredEndOfDataJob();
+
+        // The sink is not running yet, so the checkpoint for the deferred EndOfData fails.
+        job.run(
+                () -> {
+                    transitionToRunning(job.scheduler, job.sourceAttempt);
+                    job.scheduler.notifyEndOfData(job.sourceAttempt);
+                });
+        waitUntilCondition(
+                () ->
+                        job.supply(
+                                        () ->
+                                                job.scheduler
+                                                        .requestCheckpointStats()
+                                                        .getCounts()
+                                                        .getNumberOfFailedCheckpoints())
+                                == 1);
+        // The scheduler handles the failure in its main thread.
+        job.run(() -> {});
+        assertThat(job.triggeredCheckpoints).isEmpty();
+
+        job.run(() -> transitionToRunning(job.scheduler, job.sinkAttempt));
+        assertThat(job.triggeredCheckpoints.take().f0).isEqualTo(job.sourceAttempt);
+    }
+
+    /**
+     * A source that defers its EndOfData and a sink, with periodic checkpoints effectively off.
+     * Records the checkpoints the scheduler triggers.
+     */
+    private class DeferredEndOfDataJob {
+        final JobGraph jobGraph;
+        final ComponentMainThreadExecutor mainThreadExecutor;
+        final DefaultScheduler scheduler;
+        final CheckpointCoordinator checkpointCoordinator;
+        final ExecutionAttemptID sourceAttempt;
+        final ExecutionAttemptID sinkAttempt;
+        final BlockingQueue<Tuple2<ExecutionAttemptID, Long>> triggeredCheckpoints =
+                new LinkedBlockingQueue<>();
+
+        DeferredEndOfDataJob() throws Exception {
+            final JobVertex source = ExecutionGraphTestUtils.createNoOpVertex("source", 1);
+            final JobVertex sink = ExecutionGraphTestUtils.createNoOpVertex("sink", 1);
+            connectNewDataSetAsInput(
+                    sink, source, DistributionPattern.POINTWISE, ResultPartitionType.PIPELINED);
+            source.setEmittingRecordsOnFinalCheckpoint(true);
+            jobGraph = JobGraphTestUtils.streamingJobGraph(source, sink);
+            jobGraph.setSnapshotSettings(
+                    new JobCheckpointingSettings(
+                            CheckpointCoordinatorConfiguration.builder()
+                                    .setCheckpointInterval(Long.MAX_VALUE - 1)
+                                    // Since FLINK-38939, a large checkpointing interval has to be
+                                    // combined with a large min-pause to effectively disable
+                                    // periodic checkpoints.
+                                    .setMinPauseBetweenCheckpoints(Duration.ofDays(365).toMillis())
+                                    .setEnableCheckpointsAfterTasksFinish(true)
+                                    .build(),
+                            null));
+
+            final SimpleAckingTaskManagerGateway taskManagerGateway =
+                    new SimpleAckingTaskManagerGateway();
+            testExecutionSlotAllocator
+                    .getLogicalSlotBuilder()
+                    .setTaskManagerGateway(taskManagerGateway);
+            taskManagerGateway.setCheckpointConsumer(
+                    (attemptId, jobId, checkpointId, timestamp, checkpointOptions) ->
+                            triggeredCheckpoints.add(Tuple2.of(attemptId, checkpointId)));
+
+            mainThreadExecutor =
+                    ComponentMainThreadExecutorServiceAdapter.forSingleThreadExecutor(
+                            scheduledExecutorService);
+            scheduler = createSchedulerAndStartScheduling(jobGraph, mainThreadExecutor);
+            checkpointCoordinator = getCheckpointCoordinator(scheduler);
+            sourceAttempt = supply(() -> getAttemptId(scheduler, source.getID(), 0));
+            sinkAttempt = supply(() -> getAttemptId(scheduler, sink.getID(), 0));
+        }
+
+        void run(Runnable action) {
+            CompletableFuture.runAsync(action, mainThreadExecutor).join();
+        }
+
+        <T> T supply(Supplier<T> action) {
+            return CompletableFuture.supplyAsync(action, mainThreadExecutor).join();
+        }
     }
 
     /**

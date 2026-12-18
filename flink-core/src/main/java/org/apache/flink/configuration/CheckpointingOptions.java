@@ -689,6 +689,17 @@ public class CheckpointingOptions {
                                                     "the important considerations"))
                                     .build());
 
+    public static final ConfigOption<Boolean> SINK_DEFER_END_OF_DATA =
+            ConfigOptions.key("execution.checkpointing.sink.defer-end-of-data")
+                    .booleanType()
+                    .defaultValue(true)
+                    .withDescription(
+                            "Whether the committer of a sink with a post-commit topology defers"
+                                    + " end of data until its final checkpoint completes, so that"
+                                    + " the post-commit topology receives the committables of that"
+                                    + " checkpoint. If false, the post-commit topology can miss"
+                                    + " these committables.");
+
     public static final ConfigOption<Boolean> PAUSE_SOURCES_UNTIL_FIRST_CHECKPOINT =
             key("pipeline.sources.pause-until-first-checkpoint")
                     .booleanType()
