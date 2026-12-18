@@ -115,7 +115,7 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testInWithUncorrelatedOnWhere_UnsupportedCondition1(): Unit = {
+  def testInWithCorrelatedOnWhere_NestedInOnOuterColumn1(): Unit = {
     // these queries will not be converted to joinType=[semi]
     val sqlQuery = "SELECT * FROM x WHERE a IN (SELECT c FROM y WHERE x.b IN (SELECT e FROM z))"
 
@@ -470,14 +470,11 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testInWithCorrelatedOnWhere_UnsupportedCondition2(): Unit = {
-    // TODO java.lang.RuntimeException: While invoking method
-    // 'public RelDecorrelator$Frame RelDecorrelator.decorrelateRel(LogicalProject)'
+  def testInWithCorrelatedOnWhere_NestedInOnOuterColumn2(): Unit = {
     val sqlQuery = "SELECT * FROM l WHERE a IN (SELECT d FROM r WHERE l.b IN (SELECT j FROM t) " +
       "AND l.c = r.f)"
 
-    assertThatExceptionOfType(classOf[AssertionError])
-      .isThrownBy(() => util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]"))
+    util.verifyRelPlan(sqlQuery)
   }
 
   @Test
@@ -1233,14 +1230,6 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
-  def testExistsWithCorrelatedOnWhere_UnsupportedCondition2(): Unit = {
-    val sqlQuery = "SELECT * FROM l WHERE EXISTS " +
-      " (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s " +
-      "LEFT JOIN t ON s.f = t.k AND l.b = t.j)"
-    util.verifyRelPlan(sqlQuery)
-  }
-
-  @Test
   def testExistsWithCorrelatedOnWhere_Aggregate1(): Unit = {
     util.addTableSource[(Int, Long)]("l1", 'a, 'b)
     util.addTableSource[(Int, Long, Double, String)]("r1", 'c, 'd, 'e, 'f)
@@ -1408,6 +1397,14 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
       "LEFT JOIN " +
       "(SELECT i, k FROM t WHERE t.j = l.b AND i < 50) t1 ON r1.f = t1.k)"
     util.verifyRelPlanNotExpected(sqlQuery, "joinType=[semi]")
+  }
+
+  @Test
+  def testExistsWithCorrelatedOnWhere_LeftJoin4(): Unit = {
+    val sqlQuery = "SELECT * FROM l WHERE EXISTS " +
+      " (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s " +
+      "LEFT JOIN t ON s.f = t.k AND l.b = t.j)"
+    util.verifyRelPlan(sqlQuery)
   }
 
   @Test

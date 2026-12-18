@@ -16,7 +16,6 @@
  */
 package org.apache.calcite.sql2rel;
 
-import org.apache.flink.table.planner.plan.rules.logical.FlinkFilterJoinRule;
 import org.apache.flink.table.planner.plan.rules.logical.FlinkFilterProjectTransposeRule;
 
 import com.google.common.collect.ImmutableList;
@@ -140,10 +139,10 @@ import static org.apache.calcite.linq4j.Nullness.castNonNull;
  * <p>TODO:
  *
  * <ol>
- *   <li>Was changed within FLINK-29280, FLINK-28682, FLINK-35804: Line 288 ~ 294, Line 340 ~ 355
- *   <li>Should be removed after fix of FLINK-29540: Line 360 ~ 366
- *   <li>Should be removed after fix of FLINK-29540: Line 376 ~ 382
- *   <li>Backport of CALCITE-7698, should be removed after upgrading Calcite: Line 4007 ~ 4009
+ *   <li>Was changed within FLINK-29280, FLINK-28682, FLINK-35804: Line 287 ~ 293, Line 332 ~ 347
+ *   <li>Should be removed after fix of FLINK-29540: Line 352 ~ 358
+ *   <li>Should be removed after fix of FLINK-29540: Line 368 ~ 374
+ *   <li>Backport of CALCITE-7698, should be removed after upgrading Calcite: Line 3999 ~ 4001
  * </ol>
  */
 public class RelDecorrelator implements ReflectiveVisitor {
@@ -328,13 +327,6 @@ public class RelDecorrelator implements ReflectiveVisitor {
                             .addRuleInstance(
                                     AdjustProjectForCountAggregateRule.DEFAULT_WITH_FAVLOR
                                             .withRelBuilderFactory(f)
-                                            .toRule())
-                            .addRuleInstance(
-                                    ((FlinkFilterJoinRule.FlinkFilterIntoJoinRule
-                                                            .FlinkFilterIntoJoinRuleConfig)
-                                                    FlinkFilterJoinRule.FlinkFilterIntoJoinRule
-                                                            .FlinkFilterIntoJoinRuleConfig.DEFAULT
-                                                            .withRelBuilderFactory(f))
                                             .toRule())
                             .addRuleInstance(
                                     // ----- FLINK MODIFICATION BEGIN -----
