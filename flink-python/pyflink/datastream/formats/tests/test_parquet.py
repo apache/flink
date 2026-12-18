@@ -20,7 +20,6 @@ import datetime
 import glob
 import os
 import tempfile
-import time
 import unittest
 from decimal import Decimal
 from typing import List, Tuple
@@ -32,7 +31,7 @@ from pyflink.common.time import Instant
 from pyflink.common import Configuration, Row
 from pyflink.common.typeinfo import RowTypeInfo, Types
 from pyflink.common.watermark_strategy import WatermarkStrategy
-from pyflink.datastream.connectors.file_system import FileSource, FileSink
+from pyflink.datastream.connectors.file_system import BucketAssigner, FileSource, FileSink
 from pyflink.datastream.formats.tests.test_avro import \
     _create_basic_avro_schema_and_py_objects, _check_basic_avro_schema_results, \
     _create_enum_avro_schema_and_py_objects, _check_enum_avro_schema_results, \
@@ -50,10 +49,9 @@ from pyflink.datastream.utils import create_hadoop_configuration
 from pyflink.java_gateway import get_gateway
 from pyflink.table.types import RowType, DataTypes, _to_java_data_type
 from pyflink.testing.test_case_utils import PyFlinkStreamingTestCase, to_java_data_structure
+from pyflink.util.java_utils import get_j_env_configuration
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet-Avro format tests')
 class FileSourceAvroParquetReadersTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
@@ -133,8 +131,6 @@ class FileSourceAvroParquetReadersTests(PyFlinkStreamingTestCase):
         writer.finish()
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet-Avro format tests')
 class FileSinkAvroParquetWritersTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
@@ -182,9 +178,10 @@ class FileSinkAvroParquetWritersTests(PyFlinkStreamingTestCase):
     def _build_avro_parquet_job(self, schema, objects):
         ds = self.env.from_collection(objects)
         avro_type_info = GenericRecordAvroTypeInfo(schema)
+        # Default hourly buckets would split the records if the job crossed an hour boundary.
         sink = FileSink.for_bulk_format(
             self.parquet_dir_name, AvroParquetWriters.for_generic_record(schema)
-        ).build()
+        ).with_bucket_assigner(BucketAssigner.base_path_bucket_assigner()).build()
         ds.map(lambda e: e, output_type=avro_type_info).sink_to(sink)
 
     def _read_parquet_avro_file(self, schema) -> List[dict]:
@@ -194,24 +191,23 @@ class FileSinkAvroParquetWritersTests(PyFlinkStreamingTestCase):
         return self.test_sink.get_results(True, False)
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet Columnar format tests')
 class FileSourceParquetColumnarRowInputFormatTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
         super().setUp()
         self.test_sink = DataStreamTestSinkFunction()
         self.parquet_file_name = tempfile.mktemp(suffix='.parquet', dir=self.tempdir)
+        config = get_j_env_configuration(self.env._j_stream_execution_environment)
+        config.setString('table.local-time-zone', 'Asia/Shanghai')
 
     def test_parquet_columnar_basic_read(self):
-        os.environ['TZ'] = 'Asia/Shanghai'
-        time.tzset()
         row_type, _, data = _create_parquet_basic_row_and_data()
         _write_row_data_to_parquet_file(self.parquet_file_name, row_type, data)
         self._build_parquet_columnar_job(row_type)
         self.env.execute('test_parquet_columnar_basic_read')
         results = self.test_sink.get_results(True, False)
         _check_parquet_basic_results(self, results)
+        self.assertEqual(results[0]['timestamp_ltz'].utcoffset(), datetime.timedelta(hours=8))
 
     def _build_parquet_columnar_job(self, row_type: RowType):
         source = FileSource.for_bulk_file_format(
@@ -222,8 +218,6 @@ class FileSourceParquetColumnarRowInputFormatTests(PyFlinkStreamingTestCase):
         ds.map(lambda e: e).add_sink(self.test_sink)
 
 
-@unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                 'Some Hadoop lib is needed for Parquet RowData format tests')
 class FileSinkParquetBulkWriterTests(PyFlinkStreamingTestCase):
 
     def setUp(self):
@@ -233,8 +227,6 @@ class FileSinkParquetBulkWriterTests(PyFlinkStreamingTestCase):
         self.parquet_dir_name = tempfile.mkdtemp(dir=self.tempdir)
 
     def test_parquet_row_data_basic_write(self):
-        os.environ['TZ'] = 'Asia/Shanghai'
-        time.tzset()
         row_type, row_type_info, data = _create_parquet_basic_row_and_data()
         self._build_parquet_job(row_type, row_type_info, data)
         self.env.execute('test_parquet_row_data_basic_write')
@@ -318,10 +310,7 @@ def _create_parquet_basic_row_and_data() -> Tuple[RowType, RowTypeInfo, List[Row
     )
     datetime_ltz = datetime.datetime(1970, 2, 3, 4, 5, 6, 700000, tzinfo=pytz.timezone('UTC'))
     timestamp_ltz = Instant.of_epoch_milli(
-        (
-            calendar.timegm(datetime_ltz.utctimetuple()) +
-            calendar.timegm(time.localtime(0))
-        ) * 1000 + datetime_ltz.microsecond // 1000
+        calendar.timegm(datetime_ltz.utctimetuple()) * 1000 + datetime_ltz.microsecond // 1000
     )
     data = [Row(
         char='char',
@@ -360,10 +349,10 @@ def _check_parquet_basic_results(test, results):
     test.assertEqual(ts, datetime.datetime(1970, 1, 2, 3, 4, 5, 600000))
     ts_ltz = row['timestamp_ltz']
     if isinstance(ts_ltz, pd.Timestamp):
-        ts_ltz = pytz.timezone('Asia/Shanghai').localize(ts_ltz.to_pydatetime())
+        ts_ltz = pytz.utc.localize(ts_ltz.to_pydatetime())
     test.assertEqual(
         ts_ltz,
-        pytz.timezone('Asia/Shanghai').localize(datetime.datetime(1970, 2, 3, 12, 5, 6, 700000))
+        pytz.utc.localize(datetime.datetime(1970, 2, 3, 4, 5, 6, 700000))
     )
 
 

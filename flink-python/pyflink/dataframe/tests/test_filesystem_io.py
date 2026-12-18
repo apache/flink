@@ -395,8 +395,6 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
     def test_json_partitioned_round_trip_and_overwrite(self):
         self._check_partitioned_round_trip_and_overwrite("json")
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_partitioned_round_trip_and_overwrite(self):
         self._check_partitioned_round_trip_and_overwrite("parquet")
 
@@ -448,8 +446,6 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
     def test_json_continuous_discovery_and_partition_commit(self):
         self._check_continuous_discovery_and_partition_commit("json")
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_reader_discovers_new_files(self):
         input_path = os.path.join(self.tempdir, "parquet-source")
         output_path = os.path.join(self.tempdir, "json-sink")
@@ -508,16 +504,12 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
         self._check_continuous_discovery_and_partition_commit(
             "json", "partition-time", "Asia/Shanghai")
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_continuous_discovery_and_partition_commit(self):
         self._check_continuous_discovery_and_partition_commit("parquet")
 
     def test_json_streaming_compaction(self):
         self._check_continuous_discovery_and_partition_commit("json", auto_compaction=True)
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_streaming_compaction(self):
         self._check_continuous_discovery_and_partition_commit("parquet", auto_compaction=True)
 
@@ -631,8 +623,6 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
                 self.fail(message)
             time.sleep(0.05)
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_round_trip_overwrite_and_append(self):
         self._check_round_trip_overwrite_and_append("parquet")
 
@@ -673,8 +663,6 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
                     codecs.update(column.getCodec().name() for column in block.getColumns())
         self.assertEqual(codecs, {expected_codec})
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_timestamp_encoding_options(self):
         timestamp = datetime(1970, 1, 1, 0, 0, 1, 123456)
         dataframe = pf.sql("SELECT TIMESTAMP '1970-01-01 00:00:01.123456' AS ts")
@@ -722,8 +710,6 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
     def test_json_streaming_append_and_overwrite_rejection(self):
         self._check_streaming_append_and_overwrite_rejection("json")
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_streaming_append_and_overwrite_rejection(self):
         self._check_streaming_append_and_overwrite_rejection("parquet")
 
@@ -801,8 +787,6 @@ class FilesystemIOITTests(PyFlinkDataFrameUTTestCase):
     def test_json_continuous_source_is_rejected_in_batch_mode(self):
         self._check_continuous_source_is_rejected_in_batch_mode(pf.read_json)
 
-    @unittest.skipIf(os.environ.get('HADOOP_CLASSPATH') is None,
-                     'Hadoop libraries are required for Parquet format tests')
     def test_parquet_continuous_source_is_rejected_in_batch_mode(self):
         self._check_continuous_source_is_rejected_in_batch_mode(pf.read_parquet)
 
