@@ -96,6 +96,8 @@ import static org.apache.flink.runtime.io.network.api.writer.SubtaskStateMapper.
 import static org.apache.flink.runtime.util.JobVertexConnectionUtils.connectNewDataSetAsInput;
 import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests to verify state assignment operation. */
 class StateAssignmentOperationTest {
@@ -2045,5 +2047,241 @@ class StateAssignmentOperationTest {
         private ResultSubpartitionStateHandle getHandler(int subpartitionIndex) {
             return handlers.get(subpartitionIndex);
         }
+    }
+
+    /**
+     * A rebalance exchange with in-flight data became a chained forward connection. The output
+     * state of the former upstream tail now belongs to the head of the chain, so it has no exchange
+     * left. The recovery must be rejected instead of dropping the data silently.
+     */
+    @Test
+    void testChainedOperatorWithInFlightOutputDataIsRejected() throws Exception {
+        assertChainedRecoveryRejected(false, 10, 10);
+        // The same, but only subtask 1 holds in-flight data.
+        assertChainedRecoveryRejected(false, 0, 10);
+    }
+
+    /**
+     * Same as {@link #testChainedOperatorWithInFlightOutputDataIsRejected()}, but for the input
+     * state of the former downstream head, which is now the tail of the chain.
+     */
+    @Test
+    void testChainedOperatorWithInFlightInputDataIsRejected() throws Exception {
+        assertChainedRecoveryRejected(true, 10, 10);
+        // The same, but only subtask 1 holds in-flight data.
+        assertChainedRecoveryRejected(true, 0, 10);
+    }
+
+    /**
+     * The same chained topology, but the channel state handles carry no offsets. There is no
+     * in-flight data to lose, so the recovery must succeed.
+     */
+    @Test
+    void testChainedOperatorWithoutInFlightDataIsAccepted() throws Exception {
+        for (boolean inputState : new boolean[] {false, true}) {
+            final Map<OperatorID, OperatorState> states = new HashMap<>();
+            final ExecutionJobVertex executionJobVertex =
+                    createChainedVertexWithChannelState(states, inputState, 0, 0);
+
+            assertThatCode(
+                            () ->
+                                    new StateAssignmentOperation(
+                                                    1,
+                                                    Collections.singleton(executionJobVertex),
+                                                    states,
+                                                    false,
+                                                    false)
+                                            .assignStates())
+                    .doesNotThrowAnyException();
+        }
+    }
+
+    private static void assertChainedRecoveryRejected(
+            boolean inputState, int... numOffsetsPerSubtask) throws Exception {
+        final Map<OperatorID, OperatorState> states = new HashMap<>();
+        final ExecutionJobVertex executionJobVertex =
+                createChainedVertexWithChannelState(states, inputState, numOffsetsPerSubtask);
+
+        assertThatThrownBy(
+                        () ->
+                                new StateAssignmentOperation(
+                                                1,
+                                                Collections.singleton(executionJobVertex),
+                                                states,
+                                                false,
+                                                false)
+                                        .assignStates())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("data exchanges that hold in-flight data are now chained");
+    }
+
+    /**
+     * Creates a vertex with parallelism 3 that chains {@code tail} and {@code head}, restored from
+     * a checkpoint with one subtask per entry of {@code numOffsetsPerSubtask}. Output state is put
+     * on the head and input state on the tail, i.e. on the operator that no longer owns the
+     * respective exchange.
+     */
+    private static ExecutionJobVertex createChainedVertexWithChannelState(
+            Map<OperatorID, OperatorState> states, boolean inputState, int... numOffsetsPerSubtask)
+            throws Exception {
+        final OperatorID tail = new OperatorID();
+        final OperatorID head = new OperatorID();
+        final int oldParallelism = numOffsetsPerSubtask.length;
+        final Random random = new Random();
+
+        final OperatorState tailState = new OperatorState(null, null, tail, oldParallelism, MAX_P);
+        final OperatorState headState = new OperatorState(null, null, head, oldParallelism, MAX_P);
+        for (int i = 0; i < oldParallelism; i++) {
+            final OperatorSubtaskState withChannelState =
+                    inputState
+                            ? OperatorSubtaskState.builder()
+                                    .setInputChannelState(
+                                            new StateObjectCollection<>(
+                                                    asList(
+                                                            createNewInputChannelStateHandle(
+                                                                    numOffsetsPerSubtask[i],
+                                                                    random))))
+                                    .build()
+                            : OperatorSubtaskState.builder()
+                                    .setResultSubpartitionState(
+                                            new StateObjectCollection<>(
+                                                    asList(
+                                                            createNewResultSubpartitionStateHandle(
+                                                                    numOffsetsPerSubtask[i],
+                                                                    random))))
+                                    .build();
+            final OperatorSubtaskState empty = OperatorSubtaskState.builder().build();
+            tailState.putState(i, inputState ? withChannelState : empty);
+            headState.putState(i, inputState ? empty : withChannelState);
+        }
+        states.put(tail, tailState);
+        states.put(head, headState);
+
+        // JobVertex operator IDs are ordered tail-first, matching StreamingJobGraphGenerator.
+        final JobVertex jobVertex =
+                new JobVertex(
+                        "chained",
+                        new JobVertexID(),
+                        asList(
+                                OperatorIDPair.generatedIDOnly(tail),
+                                OperatorIDPair.generatedIDOnly(head)));
+        jobVertex.setInvokableClass(NoOpInvokable.class);
+        jobVertex.setParallelism(3);
+        return ExecutionGraphTestUtils.getExecutionJobVertex(jobVertex);
+    }
+
+    /**
+     * The in-flight data of all outputs of a chain is stored on its tail. After the chain was
+     * split, the tail holds output state for a result partition that its vertex no longer produces,
+     * e.g. the side output of an upstream operator. The recovery must be rejected instead of
+     * dropping the data silently.
+     */
+    @Test
+    void testOutputStateOfUnproducedResultPartitionIsRejected() throws Exception {
+        for (int newParallelism : new int[] {2, 3}) {
+            // No produced partition at all, state for partition 0.
+            assertUnproducedResultPartitionRejected(0, 0, newParallelism, 10, 10);
+            // One produced partition, state for partition 1.
+            assertUnproducedResultPartitionRejected(1, 1, newParallelism, 10, 10);
+            // The same, but only subtask 1 holds in-flight data.
+            assertUnproducedResultPartitionRejected(0, 0, newParallelism, 0, 10);
+            assertUnproducedResultPartitionRejected(1, 1, newParallelism, 0, 10);
+        }
+    }
+
+    /**
+     * The same topologies, but the channel state handles carry no offsets. There is no in-flight
+     * data to lose, so the recovery must succeed.
+     */
+    @Test
+    void testOutputStateOfUnproducedResultPartitionWithoutInFlightDataIsAccepted()
+            throws Exception {
+        for (int newParallelism : new int[] {2, 3}) {
+            for (int numProducedPartitions : new int[] {0, 1}) {
+                final Map<OperatorID, OperatorState> states = new HashMap<>();
+                final Set<ExecutionJobVertex> vertices =
+                        createVertexWithOutputState(
+                                states,
+                                numProducedPartitions,
+                                numProducedPartitions,
+                                newParallelism,
+                                0,
+                                0);
+
+                assertThatCode(
+                                () ->
+                                        new StateAssignmentOperation(
+                                                        1, vertices, states, false, false)
+                                                .assignStates())
+                        .doesNotThrowAnyException();
+            }
+        }
+    }
+
+    private void assertUnproducedResultPartitionRejected(
+            int numProducedPartitions,
+            int statePartitionIndex,
+            int newParallelism,
+            int... numOffsetsPerSubtask)
+            throws Exception {
+        final Map<OperatorID, OperatorState> states = new HashMap<>();
+        final Set<ExecutionJobVertex> vertices =
+                createVertexWithOutputState(
+                        states,
+                        numProducedPartitions,
+                        statePartitionIndex,
+                        newParallelism,
+                        numOffsetsPerSubtask);
+
+        assertThatThrownBy(
+                        () ->
+                                new StateAssignmentOperation(1, vertices, states, false, false)
+                                        .assignStates())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("its tail no longer produces the result partitions")
+                .hasMessageContaining("[" + statePartitionIndex + "]");
+    }
+
+    /**
+     * Creates a vertex that produces {@code numProducedPartitions} result partitions and is
+     * restored with {@code newParallelism} from a checkpoint with parallelism {@code
+     * numOffsetsPerSubtask.length}, in which subtask {@code i} of its operator holds output state
+     * for {@code statePartitionIndex} with {@code numOffsetsPerSubtask[i]} offsets.
+     */
+    private Set<ExecutionJobVertex> createVertexWithOutputState(
+            Map<OperatorID, OperatorState> states,
+            int numProducedPartitions,
+            int statePartitionIndex,
+            int newParallelism,
+            int... numOffsetsPerSubtask)
+            throws Exception {
+        final OperatorID operatorID = new OperatorID();
+        final int oldParallelism = numOffsetsPerSubtask.length;
+        final Random random = new Random();
+
+        final OperatorState operatorState =
+                new OperatorState(null, null, operatorID, oldParallelism, MAX_P);
+        for (int i = 0; i < oldParallelism; i++) {
+            operatorState.putState(
+                    i,
+                    OperatorSubtaskState.builder()
+                            .setResultSubpartitionState(
+                                    new StateObjectCollection<>(
+                                            asList(
+                                                    createNewResultSubpartitionStateHandle(
+                                                            numOffsetsPerSubtask[i],
+                                                            statePartitionIndex,
+                                                            random))))
+                            .build());
+        }
+        states.put(operatorID, operatorState);
+
+        final JobVertex[] jobVertices = new JobVertex[numProducedPartitions + 1];
+        jobVertices[0] = createJobVertex(operatorID, newParallelism);
+        for (int i = 1; i < jobVertices.length; i++) {
+            jobVertices[i] = createJobVertex(new OperatorID(), oldParallelism);
+            connectVertices(jobVertices[0], jobVertices[i], ARBITRARY, ROUND_ROBIN);
+        }
+        return new HashSet<>(toExecutionVertices(jobVertices).values());
     }
 }
