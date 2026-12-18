@@ -1036,6 +1036,17 @@ class BinaryStringDataTest {
                     .isEqualTo(fromString(mode, "!@#$%^*"));
             assertThat(fromString(mode, "!@#$%^*").toLowerCase())
                     .isEqualTo(fromString(mode, "!@#$%^*"));
+
+            // longer than a word, so that whole words and a tail are flipped
+            assertThat(fromString(mode, "Hello, World! 123 abcXYZabc").toUpperCase())
+                    .isEqualTo(fromString(mode, "HELLO, WORLD! 123 ABCXYZABC"));
+            assertThat(fromString(mode, "Hello, World! 123 abcXYZabc").toLowerCase())
+                    .isEqualTo(fromString(mode, "hello, world! 123 abcxyzabc"));
+            // non-ASCII after a whole word
+            assertThat(fromString(mode, "Hello, World! é").toUpperCase())
+                    .isEqualTo(fromString(mode, "HELLO, WORLD! É"));
+            assertThat(fromString(mode, "Hello, World! É").toLowerCase())
+                    .isEqualTo(fromString(mode, "hello, world! é"));
             // Test composite in BinaryRowData.
             BinaryRowData row = new BinaryRowData(20);
             BinaryRowWriter writer = new BinaryRowWriter(row);

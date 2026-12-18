@@ -705,25 +705,8 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         if (binarySection.sizeInBytes == 0) {
             return EMPTY_UTF8;
         }
-        int size = binarySection.segments[0].size();
-        BinaryStringData.SegmentAndOffset segmentAndOffset = startSegmentAndOffset(size);
-        byte[] bytes = new byte[binarySection.sizeInBytes];
-        bytes[0] = (byte) Character.toTitleCase(segmentAndOffset.value());
-        for (int i = 0; i < binarySection.sizeInBytes; i++) {
-            byte b = segmentAndOffset.value();
-            if (numBytesForFirstByte(b) != 1) {
-                // fallback
-                return javaToUpperCase();
-            }
-            int upper = Character.toUpperCase((int) b);
-            if (upper > 127) {
-                // fallback
-                return javaToUpperCase();
-            }
-            bytes[i] = (byte) upper;
-            segmentAndOffset.nextByte(size);
-        }
-        return fromBytes(bytes);
+        final byte[] bytes = new byte[binarySection.sizeInBytes];
+        return toCaseAscii(bytes, true) ? fromBytes(bytes) : javaToUpperCase();
     }
 
     private BinaryStringData javaToUpperCase() {
@@ -742,25 +725,22 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         if (binarySection.sizeInBytes == 0) {
             return EMPTY_UTF8;
         }
-        int size = binarySection.segments[0].size();
-        BinaryStringData.SegmentAndOffset segmentAndOffset = startSegmentAndOffset(size);
-        byte[] bytes = new byte[binarySection.sizeInBytes];
-        bytes[0] = (byte) Character.toTitleCase(segmentAndOffset.value());
-        for (int i = 0; i < binarySection.sizeInBytes; i++) {
-            byte b = segmentAndOffset.value();
-            if (numBytesForFirstByte(b) != 1) {
-                // fallback
-                return javaToLowerCase();
-            }
-            int lower = Character.toLowerCase((int) b);
-            if (lower > 127) {
-                // fallback
-                return javaToLowerCase();
-            }
-            bytes[i] = (byte) lower;
-            segmentAndOffset.nextByte(size);
+        final byte[] bytes = new byte[binarySection.sizeInBytes];
+        return toCaseAscii(bytes, false) ? fromBytes(bytes) : javaToLowerCase();
+    }
+
+    // Writes this string to dst in upper or lower case; false if a byte is not ASCII.
+    private boolean toCaseAscii(byte[] dst, boolean upper) {
+        final byte[] heap = inFirstSegment() ? binarySection.segments[0].getHeapMemory() : null;
+        final byte[] src = heap != null ? heap : dst;
+        final int offset = heap != null ? binarySection.offset : 0;
+        if (heap == null) {
+            BinarySegmentUtils.copyToBytes(
+                    binarySection.segments, binarySection.offset, dst, 0, dst.length);
         }
-        return fromBytes(bytes);
+        return upper
+                ? SwarUtils.toUpperCaseAscii(src, offset, dst)
+                : SwarUtils.toLowerCaseAscii(src, offset, dst);
     }
 
     private BinaryStringData javaToLowerCase() {
@@ -835,12 +815,6 @@ public final class BinaryStringData extends LazyBinaryFormat<String> implements 
         int lastOffset = binarySection.offset + binarySection.sizeInBytes - 1;
         int segIndex = lastOffset / segSize;
         return new BinaryStringData.SegmentAndOffset(segIndex, lastOffset % segSize);
-    }
-
-    private BinaryStringData.SegmentAndOffset startSegmentAndOffset(int segSize) {
-        return inFirstSegment()
-                ? new BinaryStringData.SegmentAndOffset(0, binarySection.offset)
-                : firstSegmentAndOffset(segSize);
     }
 
     /** CurrentSegment and positionInSegment. */
