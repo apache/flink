@@ -814,6 +814,43 @@ LogicalProject(a=[$0], b=[$1], c=[$2])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testExistsWithCorrelatedOnWhere_LeftJoin4">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM l WHERE EXISTS  (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s LEFT JOIN t ON s.f = t.k AND l.b = t.j)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalFilter(condition=[EXISTS({
+LogicalJoin(condition=[AND(=($2, $5), =($cor1.b, $4))], joinType=[left])
+  LogicalProject(d=[$0], e=[$1], f=[$2])
+    LogicalFilter(condition=[AND(=($0, $cor1.a), >($1, 100))])
+      LogicalTableScan(table=[[default_catalog, default_database, r]])
+  LogicalTableScan(table=[[default_catalog, default_database, t]])
+})], variablesSet=[[$cor1]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalJoin(condition=[AND(=($0, $3), =($1, $4))], joinType=[inner])
+   :- LogicalTableScan(table=[[default_catalog, default_database, l]])
+   +- LogicalProject(d3=[$0], b=[$1], $f2=[true])
+      +- LogicalAggregate(group=[{0, 1}])
+         +- LogicalProject(d3=[$3], b=[$4])
+            +- LogicalJoin(condition=[AND(=($2, $7), =($4, $6))], joinType=[left])
+               :- LogicalJoin(condition=[true], joinType=[inner])
+               :  :- LogicalProject(d=[$0], e=[$1], f=[$2], d3=[$0])
+               :  :  +- LogicalFilter(condition=[AND(>($1, 100), IS NOT NULL($0))])
+               :  :     +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+               :  +- LogicalAggregate(group=[{0}])
+               :     +- LogicalProject(b=[$1])
+               :        +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+               +- LogicalTableScan(table=[[default_catalog, default_database, t]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testExistsWithCorrelatedOnWhere_Limit1">
     <Resource name="sql">
       <![CDATA[SELECT * FROM x WHERE EXISTS (SELECT 1 FROM y WHERE x.a = y.c LIMIT 1)]]>
@@ -1101,43 +1138,6 @@ LogicalProject(a=[$0])
                      +- LogicalProject(i=[$0], k=[$2])
                         +- LogicalFilter(condition=[AND(<($0, 100), IS NOT NULL($2))])
                            +- LogicalTableScan(table=[[default_catalog, default_database, t]])
-]]>
-    </Resource>
-  </TestCase>
-  <TestCase name="testExistsWithCorrelatedOnWhere_UnsupportedCondition2">
-    <Resource name="sql">
-      <![CDATA[SELECT * FROM l WHERE EXISTS  (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s LEFT JOIN t ON s.f = t.k AND l.b = t.j)]]>
-    </Resource>
-    <Resource name="ast">
-      <![CDATA[
-LogicalProject(a=[$0], b=[$1], c=[$2])
-+- LogicalFilter(condition=[EXISTS({
-LogicalJoin(condition=[AND(=($2, $5), =($cor1.b, $4))], joinType=[left])
-  LogicalProject(d=[$0], e=[$1], f=[$2])
-    LogicalFilter(condition=[AND(=($0, $cor1.a), >($1, 100))])
-      LogicalTableScan(table=[[default_catalog, default_database, r]])
-  LogicalTableScan(table=[[default_catalog, default_database, t]])
-})], variablesSet=[[$cor1]])
-   +- LogicalTableScan(table=[[default_catalog, default_database, l]])
-]]>
-    </Resource>
-    <Resource name="optimized rel plan">
-      <![CDATA[
-LogicalProject(a=[$0], b=[$1], c=[$2])
-+- LogicalJoin(condition=[AND(=($0, $3), =($1, $4))], joinType=[inner])
-   :- LogicalTableScan(table=[[default_catalog, default_database, l]])
-   +- LogicalProject(d3=[$0], b=[$1], $f2=[true])
-      +- LogicalAggregate(group=[{0, 1}])
-         +- LogicalProject(d3=[$3], b=[$4])
-            +- LogicalJoin(condition=[AND(=($2, $7), =($4, $6))], joinType=[left])
-               :- LogicalJoin(condition=[true], joinType=[inner])
-               :  :- LogicalProject(d=[$0], e=[$1], f=[$2], d3=[$0])
-               :  :  +- LogicalFilter(condition=[AND(>($1, 100), IS NOT NULL($0))])
-               :  :     +- LogicalTableScan(table=[[default_catalog, default_database, r]])
-               :  +- LogicalAggregate(group=[{0}])
-               :     +- LogicalProject(b=[$1])
-               :        +- LogicalTableScan(table=[[default_catalog, default_database, l]])
-               +- LogicalTableScan(table=[[default_catalog, default_database, t]])
 ]]>
     </Resource>
   </TestCase>
@@ -2806,6 +2806,81 @@ LogicalProject(a=[$0], b=[$1], c=[$2])
       +- LogicalProject(EXPR$0=[+($0, 100)], EXPR$1=[SUBSTRING($2, 1, 5)], e=[$1])
          +- LogicalFilter(condition=[true])
             +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testInWithCorrelatedOnWhere_NestedInOnOuterColumn1">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM x WHERE a IN (SELECT c FROM y WHERE x.b IN (SELECT e FROM z))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1])
++- LogicalFilter(condition=[IN($0, {
+LogicalProject(c=[$0])
+  LogicalFilter(condition=[IN($cor0.b, {
+LogicalProject(e=[$0])
+  LogicalTableScan(table=[[default_catalog, default_database, z]])
+})])
+    LogicalTableScan(table=[[default_catalog, default_database, y]])
+})], variablesSet=[[$cor0]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, x]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1])
++- LogicalJoin(condition=[AND(=($1, $3), =($0, $2))], joinType=[inner])
+   :- LogicalTableScan(table=[[default_catalog, default_database, x]])
+   +- LogicalAggregate(group=[{0, 1}])
+      +- LogicalProject(c=[$0], b=[$2])
+         +- LogicalJoin(condition=[=($2, $3)], joinType=[inner])
+            :- LogicalJoin(condition=[true], joinType=[inner])
+            :  :- LogicalTableScan(table=[[default_catalog, default_database, y]])
+            :  +- LogicalAggregate(group=[{0}])
+            :     +- LogicalProject(b=[$1])
+            :        +- LogicalTableScan(table=[[default_catalog, default_database, x]])
+            +- LogicalAggregate(group=[{0}])
+               +- LogicalProject(e=[$0])
+                  +- LogicalTableScan(table=[[default_catalog, default_database, z]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testInWithCorrelatedOnWhere_NestedInOnOuterColumn2">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM l WHERE a IN (SELECT d FROM r WHERE l.b IN (SELECT j FROM t) AND l.c = r.f)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalFilter(condition=[IN($0, {
+LogicalProject(d=[$0])
+  LogicalFilter(condition=[AND(IN($cor0.b, {
+LogicalProject(j=[$1])
+  LogicalTableScan(table=[[default_catalog, default_database, t]])
+}), =($cor0.c, $2))])
+    LogicalTableScan(table=[[default_catalog, default_database, r]])
+})], variablesSet=[[$cor0]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalJoin(condition=[AND(=($1, $4), =($2, $5), =($0, $3))], joinType=[inner])
+   :- LogicalTableScan(table=[[default_catalog, default_database, l]])
+   +- LogicalAggregate(group=[{0, 1, 2}])
+      +- LogicalProject(d=[$0], b=[$3], f4=[$2])
+         +- LogicalJoin(condition=[=($3, $4)], joinType=[inner])
+            :- LogicalJoin(condition=[true], joinType=[inner])
+            :  :- LogicalFilter(condition=[IS NOT NULL($2)])
+            :  :  +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+            :  +- LogicalAggregate(group=[{0}])
+            :     +- LogicalProject(b=[$1])
+            :        +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+            +- LogicalAggregate(group=[{0}])
+               +- LogicalProject(j=[$1])
+                  +- LogicalTableScan(table=[[default_catalog, default_database, t]])
 ]]>
     </Resource>
   </TestCase>
@@ -4532,43 +4607,6 @@ LogicalProject(b=[$1])
          +- LogicalAggregate(group=[{0}], EXPR$0=[SUM($1)])
             +- LogicalProject(e1=[$0], e=[$0])
                +- LogicalFilter(condition=[AND(<($1, 100), IS NOT NULL($0))])
-                  +- LogicalTableScan(table=[[default_catalog, default_database, z]])
-]]>
-    </Resource>
-  </TestCase>
-  <TestCase name="testInWithUncorrelatedOnWhere_UnsupportedCondition1">
-    <Resource name="sql">
-      <![CDATA[SELECT * FROM x WHERE a IN (SELECT c FROM y WHERE x.b IN (SELECT e FROM z))]]>
-    </Resource>
-    <Resource name="ast">
-      <![CDATA[
-LogicalProject(a=[$0], b=[$1])
-+- LogicalFilter(condition=[IN($0, {
-LogicalProject(c=[$0])
-  LogicalFilter(condition=[IN($cor0.b, {
-LogicalProject(e=[$0])
-  LogicalTableScan(table=[[default_catalog, default_database, z]])
-})])
-    LogicalTableScan(table=[[default_catalog, default_database, y]])
-})], variablesSet=[[$cor0]])
-   +- LogicalTableScan(table=[[default_catalog, default_database, x]])
-]]>
-    </Resource>
-    <Resource name="optimized rel plan">
-      <![CDATA[
-LogicalProject(a=[$0], b=[$1])
-+- LogicalJoin(condition=[AND(=($1, $3), =($0, $2))], joinType=[inner])
-   :- LogicalTableScan(table=[[default_catalog, default_database, x]])
-   +- LogicalAggregate(group=[{0, 1}])
-      +- LogicalProject(c=[$0], b=[$2])
-         +- LogicalJoin(condition=[=($2, $3)], joinType=[inner])
-            :- LogicalJoin(condition=[true], joinType=[inner])
-            :  :- LogicalTableScan(table=[[default_catalog, default_database, y]])
-            :  +- LogicalAggregate(group=[{0}])
-            :     +- LogicalProject(b=[$1])
-            :        +- LogicalTableScan(table=[[default_catalog, default_database, x]])
-            +- LogicalAggregate(group=[{0}])
-               +- LogicalProject(e=[$0])
                   +- LogicalTableScan(table=[[default_catalog, default_database, z]])
 ]]>
     </Resource>

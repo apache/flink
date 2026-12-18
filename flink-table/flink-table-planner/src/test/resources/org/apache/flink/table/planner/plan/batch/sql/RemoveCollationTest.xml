@@ -175,7 +175,7 @@ LogicalProject(a=[$0], b=[$1], c=[$2], f=[$3], f1=[$4])
     </Resource>
     <Resource name="optimized exec plan">
       <![CDATA[
-MultipleInput(members=[\nSortMergeJoin(joinType=[InnerJoin], where=[(c = f)], select=[a, b, c, f, f1])\n:- [#1] Exchange(distribution=[hash[c]])\n+- Calc(select=[f, EXPR$0 AS f1])\n   +- Correlate(invocation=[split($cor0.f)], correlate=[table(split($cor0.f))], select=[f,cnt,EXPR$0], rowType=[RecordType(VARCHAR(2147483647) f, BIGINT cnt, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])\n      +- SortAggregate(isMerge=[true], groupBy=[f], select=[f, Final_COUNT(count$0) AS cnt])\n         +- Sort(orderBy=[f ASC])\n            +- [#2] Exchange(distribution=[hash[f]])\n])
+MultipleInput(members=[\nSortMergeJoin(joinType=[InnerJoin], where=[(c = f)], select=[a, b, c, f, EXPR$0])\n:- [#1] Exchange(distribution=[hash[c]])\n+- Calc(select=[f, EXPR$0], where=[LIKE(f, '%llo%')])\n   +- Correlate(invocation=[split($cor0.f)], correlate=[table(split($cor0.f))], select=[f,cnt,EXPR$0], rowType=[RecordType(VARCHAR(2147483647) f, BIGINT cnt, VARCHAR(2147483647) EXPR$0)], joinType=[INNER])\n      +- SortAggregate(isMerge=[true], groupBy=[f], select=[f, Final_COUNT(count$0) AS cnt])\n         +- Sort(orderBy=[f ASC])\n            +- [#2] Exchange(distribution=[hash[f]])\n])
 :- Exchange(distribution=[hash[c]])
 :  +- Calc(select=[a, b, c], where=[LIKE(c, '%llo%')])
 :     +- LegacyTableSourceScan(table=[[default_catalog, default_database, x, source: [TestTableSource(a, b, c)]]], fields=[a, b, c])
@@ -183,7 +183,7 @@ MultipleInput(members=[\nSortMergeJoin(joinType=[InnerJoin], where=[(c = f)], se
    +- LocalSortAggregate(groupBy=[f], select=[f, Partial_COUNT(f) AS count$0])
       +- Exchange(distribution=[forward])
          +- Sort(orderBy=[f ASC])
-            +- Calc(select=[f], where=[LIKE(f, '%llo%')])
+            +- Calc(select=[f])
                +- LegacyTableSourceScan(table=[[default_catalog, default_database, y, source: [TestTableSource(d, e, f)]]], fields=[d, e, f])
 ]]>
     </Resource>
