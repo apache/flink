@@ -42,6 +42,7 @@ public class RegexpInstrFunction extends BuiltInScalarFunction {
         if (matcher == null) {
             return null;
         }
-        return matcher.find() ? matcher.start() + 1 : 0;
+        // Matcher indexes UTF-16 code units, but positions count characters, as POSITION does
+        return matcher.find() ? str.toString().codePointCount(0, matcher.start()) + 1 : 0;
     }
 }
