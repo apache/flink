@@ -25,6 +25,8 @@ import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
 
+import java.util.List;
+
 import static org.apache.flink.table.factories.TestFormatFactory.CHANGELOG_MODE;
 
 /**
@@ -235,4 +237,79 @@ public class RankTestPrograms {
                                     + "(select a, b, rank() over(partition by a order by b) as c from MyTable1)"
                                     + " where c = 2")
                     .build();
+
+    /**
+     * Programs that filter the rank column against a DECIMAL or DOUBLE bound.
+     *
+     * @param rankFunction the rank function, either {@code ROW_NUMBER} or {@code RANK}
+     */
+    public static List<TableTestProgram> fractionalBoundPrograms(final String rankFunction) {
+        return List.of(
+                getFractionalBoundProgram(
+                        rankFunction,
+                        "rank-upper-bound-decimal",
+                        "rn <= 1.0",
+                        "+I[1, 10, 1]",
+                        "+I[2, 50, 1]"),
+                getFractionalBoundProgram(
+                        rankFunction,
+                        "rank-upper-bound-fractional-strict",
+                        "rn < 2.5",
+                        "+I[1, 10, 1]",
+                        "+I[1, 20, 2]",
+                        "+I[2, 50, 1]"),
+                getFractionalBoundProgram(
+                        rankFunction,
+                        "rank-upper-bound-double",
+                        "rn <= CAST(1 AS DOUBLE)",
+                        "+I[1, 10, 1]",
+                        "+I[2, 50, 1]"),
+                getFractionalBoundProgram(
+                        rankFunction,
+                        "rank-lower-and-upper-bound-fractional",
+                        "rn > 1.5 AND rn <= 3.5",
+                        "+I[1, 20, 2]",
+                        "+I[1, 30, 3]"),
+                getFractionalBoundProgram(rankFunction, "rank-equals-fractional", "rn = 2.5"),
+                getFractionalBoundProgram(
+                        rankFunction,
+                        "rank-upper-bound-beyond-long",
+                        "rn <= 10000000000000000000",
+                        "+I[1, 10, 1]",
+                        "+I[1, 20, 2]",
+                        "+I[1, 30, 3]",
+                        "+I[1, 40, 4]",
+                        "+I[2, 50, 1]"));
+    }
+
+    private static TableTestProgram getFractionalBoundProgram(
+            final String rankFunction,
+            final String name,
+            final String rankFilter,
+            final String... expectedRows) {
+        return TableTestProgram.of(name, "validates a rank filter with a fractional bound")
+                .setupTableSource(
+                        SourceTestStep.newBuilder("MyTable")
+                                .addSchema("k INT", "x INT")
+                                .producedValues(
+                                        Row.of(1, 10),
+                                        Row.of(1, 20),
+                                        Row.of(1, 30),
+                                        Row.of(1, 40),
+                                        Row.of(2, 50))
+                                .build())
+                .setupTableSink(
+                        SinkTestStep.newBuilder("sink_t")
+                                .addSchema("k INT", "x INT", "rn BIGINT")
+                                .consumedValues(expectedRows)
+                                .testMaterializedData()
+                                .build())
+                .runSql(
+                        "INSERT INTO sink_t SELECT * FROM (SELECT k, x, "
+                                + rankFunction
+                                + "() OVER (PARTITION BY k ORDER BY x) AS rn "
+                                + "FROM MyTable) WHERE "
+                                + rankFilter)
+                .build();
+    }
 }
