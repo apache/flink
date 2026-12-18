@@ -28,8 +28,8 @@ import org.apache.flink.table.types.logical.LogicalType;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static org.apache.flink.table.types.utils.DataTypeUtils.toInternalDataType;
@@ -207,23 +207,23 @@ public final class FirstValueWithRetractAggFunction<T>
             }
             if (v.equals(acc.firstValue)) {
                 Long startKey = acc.firstOrder;
-                Iterator<Long> iter = acc.orderToValueMap.keys().iterator();
-                // find the minimal order which is greater than or equal to `startKey`
-                Long nextKey = Long.MAX_VALUE;
-                while (iter.hasNext()) {
-                    Long key = iter.next();
-                    if (key >= startKey && key < nextKey) {
-                        nextKey = key;
+                // Single pass over entries, reading a bucket only when its key improves
+                // the candidate: a separate get() could return null if the bucket
+                // expires under state TTL between iteration and lookup.
+                Long nextKey = null;
+                T nextValue = null;
+                for (Map.Entry<Long, List<T>> entry : acc.orderToValueMap.entries()) {
+                    Long key = entry.getKey();
+                    if (key >= startKey && (nextKey == null || key < nextKey)) {
+                        List<T> values = entry.getValue();
+                        if (values != null && !values.isEmpty()) {
+                            nextKey = key;
+                            nextValue = values.get(0);
+                        }
                     }
                 }
-
-                if (nextKey != Long.MAX_VALUE) {
-                    acc.firstValue = acc.orderToValueMap.get(nextKey).get(0);
-                    acc.firstOrder = nextKey;
-                } else {
-                    acc.firstValue = null;
-                    acc.firstOrder = null;
-                }
+                acc.firstValue = nextValue;
+                acc.firstOrder = nextKey;
             }
         }
     }
