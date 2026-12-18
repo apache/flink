@@ -2500,6 +2500,19 @@ class Expression(Generic[T]):
         """
         return _unary_op("isValidVariant")(self)
 
+    def schema_of_variant(self) -> 'Expression[str]':
+        """
+        Returns the schema of a VARIANT as a Flink type string, such as ROW<`a` BIGINT>. Returns
+        NULL if the VARIANT is NULL. See the SQL function SCHEMA_OF_VARIANT for the type of each
+        value and how types merge.
+
+        Example:
+        ::
+
+            >>> lit('{"a": [1, 2]}').parse_json().schema_of_variant() # ROW<`a` ARRAY<BIGINT>>
+        """
+        return _unary_op("schemaOfVariant")(self)
+
     def json_length(self, path=None) -> 'Expression':
         """
         Returns the number of elements in a JSON document, or the length of the value at the
