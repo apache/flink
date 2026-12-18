@@ -146,6 +146,70 @@ public class JoinSemanticTestPrograms {
                                     + "ON a.order_id = b.r.order_id")
                     .build();
 
+    public static final TableTestProgram LEFT_JOIN_NOT_NULL_TWO_LEVEL_NESTED_ROW =
+            TableTestProgram.of(
+                            "left-join-not-null-two-level-nested-row",
+                            "NOT NULL field two ROW levels deep from non-preserved side of LEFT JOIN"
+                                    + " must be nullable")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn2_orders")
+                                    .addSchema(
+                                            "`order_id` BIGINT NOT NULL",
+                                            "PRIMARY KEY (`order_id`) NOT ENFORCED")
+                                    .producedValues(Row.of(1L), Row.of(2L))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn2_details")
+                                    .addSchema(
+                                            "`detail` ROW<`order_ref` ROW<`order_id` BIGINT NOT NULL> NOT NULL> NOT NULL",
+                                            "PRIMARY KEY (`detail`) NOT ENFORCED")
+                                    .producedValues(Row.of(Row.of(Row.of(1L))))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("lj_nn2_sink")
+                                    .addSchema("order_id BIGINT", "detail_order_id BIGINT")
+                                    .testMaterializedData()
+                                    .consumedValues("+I[1, 1]", "+I[2, null]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO lj_nn2_sink "
+                                    + "SELECT a.order_id, b.detail.order_ref.order_id "
+                                    + "FROM lj_nn2_orders a LEFT JOIN lj_nn2_details b "
+                                    + "ON a.order_id = b.detail.order_ref.order_id")
+                    .build();
+
+    public static final TableTestProgram LEFT_JOIN_NOT_NULL_THREE_LEVEL_NESTED_ROW =
+            TableTestProgram.of(
+                            "left-join-not-null-three-level-nested-row",
+                            "NOT NULL field three ROW levels deep from non-preserved side of LEFT JOIN"
+                                    + " must be nullable")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn3_orders")
+                                    .addSchema(
+                                            "`order_id` BIGINT NOT NULL",
+                                            "PRIMARY KEY (`order_id`) NOT ENFORCED")
+                                    .producedValues(Row.of(1L), Row.of(2L))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn3_details")
+                                    .addSchema(
+                                            "`detail` ROW<`order_ref` ROW<`order_key` ROW<`order_id` BIGINT NOT NULL> NOT NULL> NOT NULL> NOT NULL",
+                                            "PRIMARY KEY (`detail`) NOT ENFORCED")
+                                    .producedValues(Row.of(Row.of(Row.of(Row.of(1L)))))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("lj_nn3_sink")
+                                    .addSchema("order_id BIGINT", "detail_order_id BIGINT")
+                                    .testMaterializedData()
+                                    .consumedValues("+I[1, 1]", "+I[2, null]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO lj_nn3_sink "
+                                    + "SELECT a.order_id, b.detail.order_ref.order_key.order_id "
+                                    + "FROM lj_nn3_orders a LEFT JOIN lj_nn3_details b "
+                                    + "ON a.order_id = b.detail.order_ref.order_key.order_id")
+                    .build();
+
     public static final TableTestProgram RIGHT_JOIN_NOT_NULL_NESTED_ROW =
             TableTestProgram.of(
                             "right-join-not-null-nested-row",
