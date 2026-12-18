@@ -127,55 +127,63 @@ public final class StreamTableEnvironmentImpl extends AbstractStreamTableEnviron
         final CatalogStore catalogStore = catalogStoreResult.getCatalogStore();
         final CatalogStoreFactory catalogStoreFactory = catalogStoreResult.getCatalogStoreFactory();
 
-        final CatalogManager catalogManager =
-                CatalogManager.newBuilder()
-                        .classLoader(userClassLoader)
-                        .config(tableConfig)
-                        .defaultCatalog(
-                                settings.getBuiltInCatalogName(),
-                                new GenericInMemoryCatalog(
-                                        settings.getBuiltInCatalogName(),
-                                        settings.getBuiltInDatabaseName()))
-                        .executionConfig(executionEnvironment.getConfig())
-                        .catalogModificationListeners(
-                                TableFactoryUtil.findCatalogModificationListenerList(
-                                        settings.getConfiguration(), userClassLoader))
-                        .catalogStoreHolder(
-                                CatalogStoreHolder.newBuilder()
-                                        .classloader(userClassLoader)
-                                        .config(tableConfig)
-                                        .catalogStore(catalogStore)
-                                        .factory(catalogStoreFactory)
-                                        .build())
-                        .build();
+        AutoCloseable closeOnFailure = catalogStoreResult;
+        try {
+            final CatalogManager catalogManager =
+                    CatalogManager.newBuilder()
+                            .classLoader(userClassLoader)
+                            .config(tableConfig)
+                            .defaultCatalog(
+                                    settings.getBuiltInCatalogName(),
+                                    new GenericInMemoryCatalog(
+                                            settings.getBuiltInCatalogName(),
+                                            settings.getBuiltInDatabaseName()))
+                            .executionConfig(executionEnvironment.getConfig())
+                            .catalogModificationListeners(
+                                    TableFactoryUtil.findCatalogModificationListenerList(
+                                            settings.getConfiguration(), userClassLoader))
+                            .catalogStoreHolder(
+                                    CatalogStoreHolder.newBuilder()
+                                            .classloader(userClassLoader)
+                                            .config(tableConfig)
+                                            .catalogStore(catalogStore)
+                                            .factory(catalogStoreFactory)
+                                            .build())
+                            .build();
+            closeOnFailure = catalogManager;
 
-        final FunctionCatalog functionCatalog =
-                new FunctionCatalog(tableConfig, resourceManager, catalogManager, moduleManager);
+            final FunctionCatalog functionCatalog =
+                    new FunctionCatalog(
+                            tableConfig, resourceManager, catalogManager, moduleManager);
 
-        final Planner planner =
-                PlannerFactoryUtil.createPlanner(
-                        executor,
-                        tableConfig,
-                        userClassLoader,
-                        moduleManager,
-                        catalogManager,
-                        functionCatalog);
+            final Planner planner =
+                    PlannerFactoryUtil.createPlanner(
+                            executor,
+                            tableConfig,
+                            userClassLoader,
+                            moduleManager,
+                            catalogManager,
+                            functionCatalog);
 
-        final MaterializedTableExecutorFactory materializedTableExecutorFactory =
-                lookupMaterializedTableExecutorFactory(userClassLoader);
+            final MaterializedTableExecutorFactory materializedTableExecutorFactory =
+                    lookupMaterializedTableExecutorFactory(userClassLoader);
 
-        return new StreamTableEnvironmentImpl(
-                catalogManager,
-                moduleManager,
-                resourceManager,
-                functionCatalog,
-                tableConfig,
-                executionEnvironment,
-                planner,
-                executor,
-                settings.isStreamingMode(),
-                materializedTableExecutorFactory,
-                null);
+            return new StreamTableEnvironmentImpl(
+                    catalogManager,
+                    moduleManager,
+                    resourceManager,
+                    functionCatalog,
+                    tableConfig,
+                    executionEnvironment,
+                    planner,
+                    executor,
+                    settings.isStreamingMode(),
+                    materializedTableExecutorFactory,
+                    null);
+        } catch (Throwable t) {
+            ApiFactoryUtil.closeAfterFailure(t, closeOnFailure);
+            throw t;
+        }
     }
 
     @Override

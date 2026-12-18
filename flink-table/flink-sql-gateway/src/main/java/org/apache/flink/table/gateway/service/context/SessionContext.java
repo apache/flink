@@ -353,20 +353,27 @@ public class SessionContext {
                 buildCatalogManager(
                         configuration, resourceManager.getUserClassLoader(), environment);
 
-        final FunctionCatalog functionCatalog =
-                new FunctionCatalog(configuration, resourceManager, catalogManager, moduleManager);
-        final MaterializedTableContext materializedTableContext =
-                new MaterializedTableContext(configuration, resourceManager.getUserClassLoader());
-        final MaterializedTableExecutorFactory materializedTableExecutorFactory =
-                AbstractStreamTableEnvironmentImpl.lookupMaterializedTableExecutorFactory(
-                        resourceManager.getUserClassLoader());
-        return new SessionState(
-                catalogManager,
-                moduleManager,
-                resourceManager,
-                functionCatalog,
-                materializedTableContext,
-                materializedTableExecutorFactory);
+        try {
+            final FunctionCatalog functionCatalog =
+                    new FunctionCatalog(
+                            configuration, resourceManager, catalogManager, moduleManager);
+            final MaterializedTableContext materializedTableContext =
+                    new MaterializedTableContext(
+                            configuration, resourceManager.getUserClassLoader());
+            final MaterializedTableExecutorFactory materializedTableExecutorFactory =
+                    AbstractStreamTableEnvironmentImpl.lookupMaterializedTableExecutorFactory(
+                            resourceManager.getUserClassLoader());
+            return new SessionState(
+                    catalogManager,
+                    moduleManager,
+                    resourceManager,
+                    functionCatalog,
+                    materializedTableContext,
+                    materializedTableExecutorFactory);
+        } catch (Throwable t) {
+            ApiFactoryUtil.closeAfterFailure(t, catalogManager);
+            throw t;
+        }
     }
 
     private static ModuleManager buildModuleManager(
@@ -401,79 +408,90 @@ public class SessionContext {
         CatalogStoreFactory.Context catalogStoreFactoryContext =
                 ApiFactoryUtil.buildCatalogStoreFactoryContext(configuration, userClassLoader);
         catalogStoreFactory.open(catalogStoreFactoryContext);
-        CatalogStoreHolder catalogStore =
-                CatalogStoreHolder.newBuilder()
-                        .catalogStore(catalogStoreFactory.createCatalogStore())
-                        .classloader(userClassLoader)
-                        .config(configuration)
-                        .factory(catalogStoreFactory)
-                        .build();
+        AutoCloseable closeOnFailure = catalogStoreFactory::close;
+        try {
+            CatalogStoreHolder catalogStore =
+                    CatalogStoreHolder.newBuilder()
+                            .catalogStore(catalogStoreFactory.createCatalogStore())
+                            .classloader(userClassLoader)
+                            .config(configuration)
+                            .factory(catalogStoreFactory)
+                            .build();
+            closeOnFailure = catalogStore;
 
-        CatalogManager.Builder builder =
-                CatalogManager.newBuilder()
-                        // Currently, the classloader is only used by DataTypeFactory.
-                        .classLoader(userClassLoader)
-                        .config(configuration)
-                        .catalogModificationListeners(
-                                TableFactoryUtil.findCatalogModificationListenerList(
-                                        configuration, userClassLoader))
-                        .catalogStoreHolder(catalogStore);
+            CatalogManager.Builder builder =
+                    CatalogManager.newBuilder()
+                            // Currently, the classloader is only used by DataTypeFactory.
+                            .classLoader(userClassLoader)
+                            .config(configuration)
+                            .catalogModificationListeners(
+                                    TableFactoryUtil.findCatalogModificationListenerList(
+                                            configuration, userClassLoader))
+                            .catalogStoreHolder(catalogStore);
 
-        // init default catalog
-        String defaultCatalogName;
-        Catalog defaultCatalog;
-        if (environment.getDefaultCatalog().isPresent()) {
-            defaultCatalogName = environment.getDefaultCatalog().get();
-            defaultCatalog =
-                    environment
-                            .getRegisteredCatalogCreators()
-                            .get(defaultCatalogName)
-                            .create(configuration, userClassLoader);
-        } else {
-            EnvironmentSettings settings =
-                    EnvironmentSettings.newInstance().withConfiguration(configuration).build();
-            defaultCatalogName = settings.getBuiltInCatalogName();
+            // init default catalog
+            String defaultCatalogName;
+            Catalog defaultCatalog;
+            if (environment.getDefaultCatalog().isPresent()) {
+                defaultCatalogName = environment.getDefaultCatalog().get();
+                defaultCatalog =
+                        environment
+                                .getRegisteredCatalogCreators()
+                                .get(defaultCatalogName)
+                                .create(configuration, userClassLoader);
+            } else {
+                EnvironmentSettings settings =
+                        EnvironmentSettings.newInstance().withConfiguration(configuration).build();
+                defaultCatalogName = settings.getBuiltInCatalogName();
 
-            if (environment.getRegisteredCatalogCreators().containsKey(defaultCatalogName)) {
-                throw new SqlGatewayException(
-                        String.format(
-                                "The name of the registered catalog is conflicts with the built-in default catalog name: %s.",
-                                defaultCatalogName));
+                if (environment.getRegisteredCatalogCreators().containsKey(defaultCatalogName)) {
+                    throw new SqlGatewayException(
+                            String.format(
+                                    "The name of the registered catalog is conflicts with the built-in default catalog name: %s.",
+                                    defaultCatalogName));
+                }
+
+                defaultCatalog =
+                        catalogStore
+                                .catalogStore()
+                                .getCatalog(defaultCatalogName)
+                                .map(
+                                        catalogDescriptor ->
+                                                FactoryUtil.createCatalog(
+                                                        defaultCatalogName,
+                                                        catalogDescriptor
+                                                                .getConfiguration()
+                                                                .toMap(),
+                                                        catalogStore.config(),
+                                                        catalogStore.classLoader()))
+                                .orElse(
+                                        new GenericInMemoryCatalog(
+                                                defaultCatalogName,
+                                                settings.getBuiltInDatabaseName()));
             }
+            defaultCatalog.open();
 
-            defaultCatalog =
-                    catalogStore
-                            .catalogStore()
-                            .getCatalog(defaultCatalogName)
-                            .map(
-                                    catalogDescriptor ->
-                                            FactoryUtil.createCatalog(
-                                                    defaultCatalogName,
-                                                    catalogDescriptor.getConfiguration().toMap(),
-                                                    catalogStore.config(),
-                                                    catalogStore.classLoader()))
-                            .orElse(
-                                    new GenericInMemoryCatalog(
-                                            defaultCatalogName, settings.getBuiltInDatabaseName()));
+            CatalogManager catalogManager =
+                    builder.defaultCatalog(defaultCatalogName, defaultCatalog).build();
+            closeOnFailure = catalogManager;
+
+            // filter the default catalog out to avoid repeated registration
+            environment
+                    .getRegisteredCatalogCreators()
+                    .forEach(
+                            (catalogName, catalogCreator) -> {
+                                if (!catalogName.equals(defaultCatalogName)) {
+                                    catalogManager.registerCatalog(
+                                            catalogName,
+                                            catalogCreator.create(configuration, userClassLoader));
+                                }
+                            });
+
+            return catalogManager;
+        } catch (Throwable t) {
+            ApiFactoryUtil.closeAfterFailure(t, closeOnFailure);
+            throw t;
         }
-        defaultCatalog.open();
-
-        CatalogManager catalogManager =
-                builder.defaultCatalog(defaultCatalogName, defaultCatalog).build();
-
-        // filter the default catalog out to avoid repeated registration
-        environment
-                .getRegisteredCatalogCreators()
-                .forEach(
-                        (catalogName, catalogCreator) -> {
-                            if (!catalogName.equals(defaultCatalogName)) {
-                                catalogManager.registerCatalog(
-                                        catalogName,
-                                        catalogCreator.create(configuration, userClassLoader));
-                            }
-                        });
-
-        return catalogManager;
     }
 
     // --------------------------------------------------------------------------------------------
