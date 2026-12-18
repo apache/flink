@@ -1549,6 +1549,9 @@ public class AdaptiveScheduler
     private ExecutionGraph createExecutionGraphAndRestoreState(
             VertexParallelismStore adjustedParallelismStore) throws Exception {
 
+        // fail before an ExecutionGraph is created if there is no checkpoint that may be restored
+        completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
+
         final ExecutionStateUpdateListener combinedExecutionStateUpdateListener;
         if (executionStateMetricsRegistrars.size() == 1) {
             combinedExecutionStateUpdateListener = executionStateMetricsRegistrars.get(0);
