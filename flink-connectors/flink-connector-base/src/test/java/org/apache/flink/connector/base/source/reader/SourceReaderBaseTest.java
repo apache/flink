@@ -27,7 +27,9 @@ import org.apache.flink.api.connector.source.SourceReader;
 import org.apache.flink.api.connector.source.SourceSplit;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplit;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplitSerializer;
+import org.apache.flink.api.connector.source.util.ratelimit.DynamicRateLimiter;
 import org.apache.flink.api.connector.source.util.ratelimit.RateLimiterStrategy;
+import org.apache.flink.api.connector.source.util.ratelimit.SupportsDynamicRateLimit;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.connector.base.source.reader.fetcher.SingleThreadFetcherManager;
 import org.apache.flink.connector.base.source.reader.mocks.MockSourceReader;
@@ -43,7 +45,11 @@ import org.apache.flink.connector.testutils.source.reader.TestingReaderContext;
 import org.apache.flink.connector.testutils.source.reader.TestingReaderOutput;
 import org.apache.flink.core.io.InputStatus;
 import org.apache.flink.core.testutils.CommonTestUtils;
+import org.apache.flink.metrics.Gauge;
+import org.apache.flink.metrics.testutils.MetricListener;
 import org.apache.flink.runtime.event.WatermarkEvent;
+import org.apache.flink.runtime.metrics.MetricNames;
+import org.apache.flink.runtime.metrics.groups.InternalSourceReaderMetricGroup;
 import org.apache.flink.runtime.source.event.AddSplitEvent;
 import org.apache.flink.streaming.api.operators.SourceOperator;
 import org.apache.flink.streaming.runtime.io.PushingAsyncDataInput;
@@ -79,6 +85,7 @@ import java.util.stream.IntStream;
 
 import static org.apache.flink.streaming.api.operators.source.TestingSourceOperator.createTestOperator;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** A unit test class for {@link SourceReaderBase}. */
@@ -248,6 +255,80 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
         assertThat(System.currentTimeMillis() - startTime)
                 .isGreaterThan(Duration.ofSeconds(25).toMillis())
                 .isLessThan(Duration.ofSeconds(35).toMillis());
+    }
+
+    @Test
+    void testUpdateTargetRateReachesDynamicRateLimiter() throws Exception {
+        final AtomicReference<Double> updatedRate = new AtomicReference<>();
+        final RateLimiterStrategy<TestingSourceSplit> strategy =
+                parallelism -> new RecordingDynamicRateLimiter(updatedRate);
+        final SourceReader<?, ?> reader =
+                createReaderAndAwaitAvailable(
+                        Collections.singletonList("test-split"),
+                        Collections.singletonList(
+                                new TestingRecordsWithSplitIds<>("test-split", "value")),
+                        strategy);
+
+        assertThat(reader).isInstanceOf(SupportsDynamicRateLimit.class);
+        ((SupportsDynamicRateLimit) reader).updateTargetRate(42.0);
+
+        assertThat(updatedRate).hasValue(42.0);
+    }
+
+    @Test
+    void testUpdateTargetRateIgnoredForStaticRateLimiter() throws Exception {
+        final SourceReader<?, ?> reader =
+                createReaderAndAwaitAvailable(
+                        Collections.singletonList("test-split"),
+                        Collections.singletonList(
+                                new TestingRecordsWithSplitIds<>("test-split", "value")),
+                        RateLimiterStrategy.perSecond(2));
+
+        assertThatCode(() -> ((SupportsDynamicRateLimit) reader).updateTargetRate(42.0))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void testCurrentRateLimitGaugeReflectsDynamicRate() throws Exception {
+        final MetricListener metricListener = new MetricListener();
+        final TestingReaderContext readerContext =
+                new TestingReaderContext(
+                        new Configuration(),
+                        InternalSourceReaderMetricGroup.mock(metricListener.getMetricGroup()));
+        final AtomicReference<Double> rate = new AtomicReference<>();
+        final SourceReader<?, ?> reader =
+                createReaderAndAwaitAvailable(
+                        Collections.singletonList("test-split"),
+                        Collections.singletonList(
+                                new TestingRecordsWithSplitIds<>("test-split", "value")),
+                        parallelism -> new RecordingDynamicRateLimiter(rate),
+                        readerContext);
+
+        final Gauge<Double> gauge =
+                metricListener
+                        .getGauge(MetricNames.CURRENT_RATE_LIMIT_METRIC)
+                        .map(g -> (Gauge<Double>) (Gauge<?>) g)
+                        .orElseThrow(AssertionError::new);
+        assertThat(gauge.getValue()).isNaN();
+
+        ((SupportsDynamicRateLimit) reader).updateTargetRate(42.0);
+        assertThat(gauge.getValue()).isEqualTo(42.0);
+    }
+
+    @Test
+    void testCurrentRateLimitGaugeNotRegisteredWithoutRateLimiter() throws Exception {
+        final MetricListener metricListener = new MetricListener();
+        final TestingReaderContext readerContext =
+                new TestingReaderContext(
+                        new Configuration(),
+                        InternalSourceReaderMetricGroup.mock(metricListener.getMetricGroup()));
+        createReaderAndAwaitAvailable(
+                Collections.singletonList("test-split"),
+                Collections.singletonList(new TestingRecordsWithSplitIds<>("test-split", "value")),
+                null,
+                readerContext);
+
+        assertThat(metricListener.getGauge(MetricNames.CURRENT_RATE_LIMIT_METRIC)).isEmpty();
     }
 
     @Test
@@ -650,6 +731,31 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
         return config;
     }
 
+    private static class RecordingDynamicRateLimiter
+            implements DynamicRateLimiter<TestingSourceSplit> {
+        private final AtomicReference<Double> updatedRate;
+
+        private RecordingDynamicRateLimiter(AtomicReference<Double> updatedRate) {
+            this.updatedRate = updatedRate;
+        }
+
+        @Override
+        public CompletionStage<Void> acquire(int numberOfEvents) {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public void updateRate(double recordsPerSecond) {
+            updatedRate.set(recordsPerSecond);
+        }
+
+        @Override
+        public double getRate() {
+            final Double rate = updatedRate.get();
+            return rate == null ? Double.NaN : rate;
+        }
+    }
+
     // ------------------------------------------------------------------------
     //  Testing Setup Helpers
     // ------------------------------------------------------------------------
@@ -659,6 +765,16 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
             final List<RecordsWithSplitIds<E>> records,
             RateLimiterStrategy<TestingSourceSplit> rateLimiterStrategy)
             throws Exception {
+        return createReaderAndAwaitAvailable(
+                splitIds, records, rateLimiterStrategy, new TestingReaderContext());
+    }
+
+    private static <E> SourceReader<E, ?> createReaderAndAwaitAvailable(
+            final List<String> splitIds,
+            final List<RecordsWithSplitIds<E>> records,
+            RateLimiterStrategy<TestingSourceSplit> rateLimiterStrategy,
+            TestingReaderContext readerContext)
+            throws Exception {
 
         final SourceReader<E, TestingSourceSplit> reader =
                 new SingleThreadMultiplexSourceReaderBase<
@@ -666,7 +782,7 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                         () -> new TestingSplitReader<>(records.toArray(new RecordsWithSplitIds[0])),
                         new PassThroughRecordEmitter<>(),
                         new Configuration(),
-                        new TestingReaderContext(),
+                        readerContext,
                         rateLimiterStrategy) {
 
                     @Override
