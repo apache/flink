@@ -1,0 +1,90 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP_FROM_ARRAYS
+summary: Returns a map built from an array of keys and an array of values.
+
+syntax:
+  sql: MAP_FROM_ARRAYS(keys, vals)
+  java: mapFromArrays($("keys"), $("vals"))
+  python: map_from_arrays(col("keys"), col("vals"))
+
+arguments:
+  - name: keys
+    type: An array
+    required: true
+  - name: vals
+    type: An array
+    required: true
+    description: The values of the map, as many as `keys` has elements.
+
+returns:
+  description: A map with an entry for each position, with the element of `keys` as the key and the element of `vals` at the same position as the value. The entries keep the order of the arrays. Two empty arrays give an empty map.
+  nulls: Returns NULL if `keys` or `vals` is NULL. NULL elements become NULL keys and NULL values.
+  type: "`MAP` of the element types of `keys` and `vals`, NOT NULL if both arrays are NOT NULL."
+
+notes:
+  - Arrays of different lengths fail the job, unless one of them is NULL.
+  - A key that occurs more than once in `keys`, NULL included, gets an entry for each occurrence, so the map holds the key more than once. MAP_FROM_ENTRIES keeps each key once, with its last value.
+
+see_also:
+  - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: MAP_FROM_ENTRIES, ref: collection/map-from-entries}
+  - {name: MAP_KEYS, ref: collection/map-keys}
+
+examples:
+  - title: Pair two arrays
+    description: The first key gets the first value, and so on. `MAP_FROM_ARRAYS` returns NULL for a NULL array, also when the other array has another length.
+    sql: |
+      SELECT keys, vals, MAP_FROM_ARRAYS(keys, vals) AS `MAP_FROM_ARRAYS(keys, vals)`
+      FROM (VALUES
+        (ARRAY['a', 'b'], ARRAY[1, 2]),
+        (ARRAY['c'], ARRAY[3]),
+        (CAST(NULL AS ARRAY<STRING>), ARRAY[4, 5])) AS t(keys, vals);
+    result: |
+      | keys   | vals   | MAP_FROM_ARRAYS(keys, vals) |
+      |--------|--------|-----------------------------|
+      | [a, b] | [1, 2] | {a=1, b=2}                  |
+      | [c]    | [3]    | {c=3}                       |
+      | NULL   | [4, 5] | NULL                        |
+
+  - title: Keys and values from strings
+    description: Split two lists into arrays and pair them. Two empty strings give two empty arrays, and so an empty map.
+    sql: |
+      SELECT ks, vs, MAP_FROM_ARRAYS(SPLIT(ks, ','), SPLIT(vs, ',')) AS `MAP_FROM_ARRAYS(SPLIT(ks, ','), SPLIT(vs, ','))`
+      FROM (VALUES ('host,port', 'a.com,80'), ('user', 'ann'), ('', '')) AS t(ks, vs);
+    result: |
+      | ks        | vs       | MAP_FROM_ARRAYS(SPLIT(ks, ','), SPLIT(vs, ',')) |
+      |-----------|----------|-------------------------------------------------|
+      | host,port | a.com,80 | {host=a.com, port=80}                           |
+      | user      | ann      | {user=ann}                                      |
+      |           |          | {}                                              |
+
+  - title: Repeated and NULL keys
+    description: A repeated key and a second NULL key each get their own entry, and CARDINALITY counts every entry.
+    sql: |
+      SELECT keys, vals,
+        MAP_FROM_ARRAYS(keys, vals) AS `MAP_FROM_ARRAYS(keys, vals)`,
+        CARDINALITY(MAP_FROM_ARRAYS(keys, vals)) AS `CARDINALITY(MAP_FROM_ARRAYS(keys, vals))`
+      FROM (VALUES
+        (ARRAY['a', 'a', 'b'], ARRAY[1, 2, 3]),
+        (ARRAY[CAST(NULL AS STRING), CAST(NULL AS STRING)], ARRAY[4, 5])) AS t(keys, vals);
+    result: |
+      | keys         | vals      | MAP_FROM_ARRAYS(keys, vals) | CARDINALITY(MAP_FROM_ARRAYS(keys, vals)) |
+      |--------------|-----------|-----------------------------|------------------------------------------|
+      | [a, a, b]    | [1, 2, 3] | {a=1, a=2, b=3}             | 3                                        |
+      | [NULL, NULL] | [4, 5]    | {NULL=4, NULL=5}            | 2                                        |

@@ -1,0 +1,107 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: Flatten
+summary: Returns the fields of a row or a structured object as separate columns.
+
+syntax:
+  sql: expr.*
+  java: $("expr").flatten()
+  python: col("expr").flatten
+
+arguments:
+  - name: expr
+    type: A row or a structured type
+    required: true
+    description: In SQL, a column or a field of a column, such as `t.u` or `t.u.address`.
+
+returns:
+  description: A column for each field of `expr`, in the order of the fields, named after the field. A field that is a row stays one column.
+  nulls: Every column is NULL if `expr` is NULL.
+  type: The type of each field, nullable if `expr` or the field is nullable.
+
+notes:
+  - In SQL, `expr.*` works only in the `SELECT` list, and only on a column or a field of one. To flatten another expression, such as `ROW(a, b)`, select it as a column of a subquery first.
+  - When a name occurs twice in the result, the later column gets a number, such as `id0`. In the Table API, the columns are named after the column and the field, such as `u$id` and `u$name`.
+  - The table name is optional, so `u.*` and `t.u.*` both work. If a table in the query has the alias `u`, though, `u.*` returns the columns of that table. Write `t.u.*` to avoid it.
+  - An OBJECT_OF result with a structured field can't be flattened, and the statement fails, both `t.u.*` and `t.u.address.*` for `u` from `OBJECT_OF('com.example.User', 'address', OBJECT_OF('com.example.Address', 'city', city))`. To flatten it, build the inner value as a row, such as `CAST(ROW(city) AS ROW<city STRING>)`.
+
+see_also:
+  - {name: Field access, ref: row-and-structured-types/field-access}
+  - {name: OBJECT_OF, ref: row-and-structured-types/object-of}
+  - {name: ROW constructor, ref: row-and-structured-types/row-constructor}
+
+examples:
+  - title: Expand a row into columns
+    description: The fields of `u` become the columns `id` and `name`.
+    sql: |
+      SELECT t.u, t.u.*
+      FROM (SELECT CAST(ROW(id, name) AS ROW<id INT, name STRING>) AS u
+        FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS v(id, name)) AS t;
+    result: |
+      | u          | id | name  |
+      |------------|----|-------|
+      | (1, Alice) | 1  | Alice |
+      | (2, Bob)   | 2  | Bob   |
+
+  - title: A name that is already taken
+    description: The field `id` is named `id0`, since the result already has a column `id`.
+    sql: |
+      SELECT t.id, t.u.*
+      FROM (SELECT id * 10 AS id, CAST(ROW(id, name) AS ROW<id INT, name STRING>) AS u
+        FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS v(id, name)) AS t;
+    result: |
+      | id | id0 | name  |
+      |----|-----|-------|
+      | 10 | 1   | Alice |
+      | 20 | 2   | Bob   |
+
+  - title: One level at a time
+    description: The row `address` stays one column. `t.u.address.*` flattens it too.
+    sql: |
+      SELECT t.u.*, t.u.address.*
+      FROM (SELECT CAST(ROW(id, ROW(city, zip)) AS ROW<id INT, address ROW<city STRING, zip STRING>>) AS u
+        FROM (VALUES (1, 'Berlin', '10115'), (2, 'Paris', '75001')) AS v(id, city, zip)) AS t;
+    result: |
+      | id | address         | city   | zip   |
+      |----|-----------------|--------|-------|
+      | 1  | (Berlin, 10115) | Berlin | 10115 |
+      | 2  | (Paris, 75001)  | Paris  | 75001 |
+
+  - title: A NULL row
+    description: A NULL row gives NULL in every column.
+    sql: |
+      SELECT t.u, t.u.*
+      FROM (SELECT CASE WHEN id > 1 THEN CAST(ROW(id, name) AS ROW<uid INT, uname STRING>) END AS u
+        FROM (VALUES (1, 'Alice'), (2, 'Bob')) AS v(id, name)) AS t;
+    result: |
+      | u        | uid  | uname |
+      |----------|------|-------|
+      | NULL     | NULL | NULL  |
+      | (2, Bob) | 2    | Bob   |
+
+  - title: Flatten a structured object
+    description: The fields of an object become columns too.
+    sql: |
+      SELECT t.u, t.u.*
+      FROM (SELECT OBJECT_OF('com.example.User', 'name', name, 'age', age) AS u
+        FROM (VALUES ('Alice', 30), ('Bob', 25)) AS v(name, age)) AS t;
+    result: |
+      | u                    | name  | age |
+      |----------------------|-------|-----|
+      | (name=Alice, age=30) | Alice | 30  |
+      | (name=Bob, age=25)   | Bob   | 25  |

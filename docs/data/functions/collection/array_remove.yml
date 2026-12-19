@@ -1,0 +1,102 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_REMOVE
+summary: Returns an array without the elements that equal a value.
+
+syntax:
+  sql: ARRAY_REMOVE(arr, needle)
+  java: $("arr").arrayRemove(needle)
+  python: col("arr").array_remove(needle)
+
+arguments:
+  - name: arr
+    type: An array
+    required: true
+    description: The array to remove the elements from.
+  - name: needle
+    type: A value of the element type of `arr`
+    required: true
+    description: The value to remove.
+
+returns:
+  description: The elements of `arr` that don't equal `needle`, in their order in `arr`. Every occurrence of `needle` is removed. A NULL `needle` removes the NULL elements.
+  nulls: Returns NULL if `arr` is NULL.
+  type: The type of `arr`, NOT NULL if `arr` is NOT NULL.
+
+notes:
+  - "`needle` is cast to the element type of `arr` first, so a longer string is cut and a number is rounded to the element's scale: `ARRAY_REMOVE(ARRAY['USA', 'CAN'], 'CANADA')` returns `[USA]` instead of `[USA, CAN]`. A number too large for the element type becomes NULL, so it removes the NULL elements of `arr` instead of nothing. A `needle` that doesn't cast implicitly fails the statement, such as a `STRING` column against `ARRAY['US', 'CA']`, whose elements are `CHAR(2)`, or a `BIGINT` against an `ARRAY<INT>`."
+  - "Inside the argument of `UNNEST`, `needle` isn't cast to the element type of `arr` unless both arguments are constants, so it is compared as written: a longer string isn't cut and a number isn't rounded to the element's scale. `CANADA` doesn't remove `CAN` there."
+  - Elements that are arrays, maps or rows compare by value. Arrays compare element by element in order, and maps entry by entry in any order. NULL elements of arrays and NULL fields of rows are equal to each other.
+
+see_also:
+  - {name: ARRAY_CONTAINS, ref: collection/array-contains}
+  - {name: ARRAY_DISTINCT, ref: collection/array-distinct}
+  - {name: ARRAY_EXCEPT, ref: collection/array-except}
+
+examples:
+  - title: Remove a value
+    description: Every occurrence of the value is removed.
+    sql: |
+      SELECT arr, needle, ARRAY_REMOVE(arr, needle) AS `ARRAY_REMOVE(arr, needle)`
+      FROM (VALUES (ARRAY[1, 2, 1, 3, 1], 1), (ARRAY[1, 2, 3], 4), (ARRAY[2, 2], 2)) AS t(arr, needle);
+    result: |
+      | arr             | needle | ARRAY_REMOVE(arr, needle) |
+      |-----------------|--------|---------------------------|
+      | [1, 2, 1, 3, 1] | 1      | [2, 3]                    |
+      | [1, 2, 3]       | 4      | [1, 2, 3]                 |
+      | [2, 2]          | 2      | []                        |
+
+  - title: NULL arguments
+    description: For a NULL needle, `ARRAY_REMOVE` removes the NULL elements instead of returning NULL. It returns NULL for a NULL array.
+    sql: |
+      SELECT arr, needle, ARRAY_REMOVE(arr, needle) AS `ARRAY_REMOVE(arr, needle)`
+      FROM (VALUES
+        (ARRAY[1, CAST(NULL AS INT), 2, CAST(NULL AS INT)], CAST(NULL AS INT)),
+        (ARRAY[1, CAST(NULL AS INT)], 1),
+        (CAST(NULL AS ARRAY<INT>), 1)) AS t(arr, needle);
+    result: |
+      | arr                | needle | ARRAY_REMOVE(arr, needle) |
+      |--------------------|--------|---------------------------|
+      | [1, NULL, 2, NULL] | NULL   | [1, 2]                    |
+      | [1, NULL]          | 1      | [NULL]                    |
+      | NULL               | 1      | NULL                      |
+
+  - title: Nested arrays
+    description: Arrays are equal if they hold the same elements in the same order.
+    sql: |
+      SELECT arr, ARRAY_REMOVE(arr, ARRAY[1, 2]) AS `ARRAY_REMOVE(arr, ARRAY[1, 2])`
+      FROM (VALUES (ARRAY[ARRAY[1, 2], ARRAY[2, 1], ARRAY[1, 2]]), (ARRAY[ARRAY[3]])) AS t(arr);
+    result: |
+      | arr                      | ARRAY_REMOVE(arr, ARRAY[1, 2]) |
+      |--------------------------|--------------------------------|
+      | [[1, 2], [2, 1], [1, 2]] | [[2, 1]]                       |
+      | [[3]]                    | [[3]]                          |
+
+  - title: The needle is cast to the element type
+    description: The elements are `VARCHAR(3)` and `DECIMAL(2, 1)`, so `CANADA` is cut to `CAN` and `1.99` is rounded to `2.0`. Both remove an element they don't equal.
+    sql: |
+      SELECT country, x,
+        ARRAY_REMOVE(ARRAY['USA', 'CAN', 'MX'], country) AS `ARRAY_REMOVE(ARRAY['USA', 'CAN', 'MX'], country)`,
+        ARRAY_REMOVE(ARRAY[1.5, 2.0], x) AS `ARRAY_REMOVE(ARRAY[1.5, 2.0], x)`
+      FROM (VALUES ('USA', 1.5), ('CANADA', 1.99), ('DE', 1.94)) AS t(country, x);
+    result: |
+      | country | x    | ARRAY_REMOVE(ARRAY['USA', 'CAN', 'MX'], country) | ARRAY_REMOVE(ARRAY[1.5, 2.0], x) |
+      |---------|------|--------------------------------------------------|----------------------------------|
+      | USA     | 1.50 | [CAN, MX]                                        | [2.0]                            |
+      | CANADA  | 1.99 | [USA, MX]                                        | [1.5]                            |
+      | DE      | 1.94 | [USA, CAN, MX]                                   | [1.5, 2.0]                       |

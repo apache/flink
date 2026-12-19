@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP_UNION
+summary: Returns a map that merges the entries of several maps, where the last map with a key wins.
+
+syntax:
+  sql: MAP_UNION(map1 [, map2]*)
+  java: $("map1").mapUnion($("map2"), ...)
+
+arguments:
+  - name: map1, map2, ...
+    type: Maps with a common type
+    required: true
+    description: The maps to merge, in order. One map is enough.
+
+returns:
+  description: A map with the keys of all maps. If a key is in more than one map, the value of the last map that has it wins, also when that value is NULL.
+  nulls: Returns NULL if any map is NULL.
+  type: The common type of all maps, such as `MAP<BIGINT, STRING>` for `INT` and `BIGINT` keys. NOT NULL if every map is NOT NULL.
+
+notes:
+  - The entries of the result don't keep the order of the arguments. The keys of the last map come first.
+
+see_also:
+  - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: MAP_CONTAINS_KEY, ref: collection/map-contains-key}
+  - {name: MAP_FROM_ENTRIES, ref: collection/map-from-entries}
+
+examples:
+  - title: Merge two maps
+    description: For the shared key `b`, the value of the second map wins, also a NULL value. `MAP_UNION` returns NULL for a NULL map.
+    sql: |
+      SELECT m1, m2, MAP_UNION(m1, m2) AS `MAP_UNION(m1, m2)`
+      FROM (VALUES
+        (MAP['a', 1, 'b', 2], MAP['b', 20, 'c', 30]),
+        (MAP['a', 1, 'b', 2], MAP['b', CAST(NULL AS INT)]),
+        (MAP['a', 1, 'b', 2], CAST(NULL AS MAP<STRING, INT>))) AS t(m1, m2);
+    result: |
+      | m1         | m2           | MAP_UNION(m1, m2) |
+      |------------|--------------|-------------------|
+      | {a=1, b=2} | {b=20, c=30} | {b=20, c=30, a=1} |
+      | {a=1, b=2} | {b=NULL}     | {b=NULL, a=1}     |
+      | {a=1, b=2} | NULL         | NULL              |
+
+  - title: Merge three maps
+    description: The last map that has a key wins.
+    sql: |
+      SELECT m1, m2, m3, MAP_UNION(m1, m2, m3) AS `MAP_UNION(m1, m2, m3)`
+      FROM (VALUES
+        (MAP['a', 1, 'b', 1], MAP['b', 2, 'c', 2], MAP['c', 3]),
+        (MAP['x', 1], MAP['x', 2], MAP['x', 3])) AS t(m1, m2, m3);
+    result: |
+      | m1         | m2         | m3    | MAP_UNION(m1, m2, m3) |
+      |------------|------------|-------|-----------------------|
+      | {a=1, b=1} | {b=2, c=2} | {c=3} | {c=3, b=2, a=1}       |
+      | {x=1}      | {x=2}      | {x=3} | {x=3}                 |
+
+  - title: Key types are widened
+    description: An `INT` key and a `BIGINT` key with the same value are one key.
+    sql: |
+      SELECT m1, m2, MAP_UNION(m1, m2) AS `MAP_UNION(m1, m2)`
+      FROM (VALUES
+        (MAP[1, 'a'], MAP[CAST(2 AS BIGINT), 'b']),
+        (MAP[3, 'c'], MAP[CAST(3 AS BIGINT), 'C'])) AS t(m1, m2);
+    result: |
+      | m1    | m2    | MAP_UNION(m1, m2) |
+      |-------|-------|-------------------|
+      | {1=a} | {2=b} | {2=b, 1=a}        |
+      | {3=c} | {3=C} | {3=C}             |
