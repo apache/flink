@@ -266,7 +266,7 @@ def tz_convert_from_internal(s, t: DataType, local_tz):
     import pandas as pd
 
     # Pandas UDFs receive a top-level ROW as a DataFrame, unlike the dicts in Table.to_pandas().
-    if isinstance(s, pd.DataFrame):
+    if isinstance(t, RowType) and isinstance(s, pd.DataFrame):
         for name, field in zip(s.columns, t):
             s[name] = tz_convert_from_internal(s[name], field.data_type, local_tz)
         return s
