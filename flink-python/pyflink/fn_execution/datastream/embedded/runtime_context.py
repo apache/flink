@@ -35,19 +35,19 @@ class StreamingRuntimeContext(RuntimeContext):
         """
         Returns the name of the task in which the UDF runs, as assigned during plan construction.
         """
-        return self._runtime_context.getTaskName()
+        return self._runtime_context.getTaskInfo().getTaskName()
 
     def get_number_of_parallel_subtasks(self) -> int:
         """
         Gets the parallelism with which the parallel task runs.
         """
-        return self._runtime_context.getNumberOfParallelSubtasks()
+        return self._runtime_context.getTaskInfo().getNumberOfParallelSubtasks()
 
     def get_max_number_of_parallel_subtasks(self) -> int:
         """
         Gets the number of max-parallelism with which the parallel task runs.
         """
-        return self._runtime_context.getMaxNumberOfParallelSubtasks()
+        return self._runtime_context.getTaskInfo().getMaxNumberOfParallelSubtasks()
 
     def get_index_of_this_subtask(self) -> int:
         """
@@ -55,13 +55,13 @@ class StreamingRuntimeContext(RuntimeContext):
         parallelism-1 (parallelism as returned by
         :func:`~RuntimeContext.get_number_of_parallel_subtasks`).
         """
-        return self._runtime_context.getIndexOfThisSubtask()
+        return self._runtime_context.getTaskInfo().getIndexOfThisSubtask()
 
     def get_attempt_number(self) -> int:
         """
         Gets the attempt number of this parallel subtask. First attempt is numbered 0.
         """
-        return self._runtime_context.getAttemptNumber()
+        return self._runtime_context.getTaskInfo().getAttemptNumber()
 
     def get_task_name_with_subtasks(self) -> str:
         """
@@ -69,7 +69,7 @@ class StreamingRuntimeContext(RuntimeContext):
         where 3 would be (:func:`~RuntimeContext.get_index_of_this_subtask` + 1), and 6 would be
         :func:`~RuntimeContext.get_number_of_parallel_subtasks`.
         """
-        return self._runtime_context.getTaskNameWithSubtasks()
+        return self._runtime_context.getTaskInfo().getTaskNameWithSubtasks()
 
     def get_job_parameter(self, key: str, default_value: str):
         """
