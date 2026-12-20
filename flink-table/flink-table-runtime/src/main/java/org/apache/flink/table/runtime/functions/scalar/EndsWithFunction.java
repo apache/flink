@@ -27,6 +27,8 @@ import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
 
 import javax.annotation.Nullable;
 
+import java.util.Arrays;
+
 /** Implementation of {@link BuiltInFunctionDefinitions#ENDS_WITH}. */
 @Internal
 public class EndsWithFunction extends BuiltInScalarFunction {
@@ -57,14 +59,6 @@ public class EndsWithFunction extends BuiltInScalarFunction {
 
     private static boolean matchAtEnd(byte[] source, byte[] target) {
         int start = source.length - target.length;
-        if (start < 0) {
-            return false;
-        }
-        for (int i = start; i < source.length; i++) {
-            if (source[i] != target[i - start]) {
-                return false;
-            }
-        }
-        return true;
+        return start >= 0 && Arrays.equals(source, start, source.length, target, 0, target.length);
     }
 }
