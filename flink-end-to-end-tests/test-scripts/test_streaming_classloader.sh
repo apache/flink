@@ -32,7 +32,7 @@ on_exit classloader_cleanup
 
 echo "Testing parent-first class loading"
 
-delete_config_key "classloader.parent-first-patterns"
+delete_config_key "classloader.parent-first-patterns.additional"
 set_config_key "classloader.resolve-order" "parent-first"
 
 start_cluster
@@ -57,7 +57,7 @@ fi
 # "parent-first-pattern" is "org.apache.flink"
 echo "Testing child-first class loading with Flink classes loaded via parent"
 
-delete_config_key "classloader.parent-first-patterns"
+delete_config_key "classloader.parent-first-patterns.additional"
 set_config_key "classloader.resolve-order" "child-first"
 
 start_cluster
@@ -80,7 +80,7 @@ fi
 
 echo "Testing child-first class loading"
 
-set_config_key "classloader.parent-first-patterns" "foo.bar"
+set_config_key "classloader.parent-first-patterns.additional" "foo.bar"
 set_config_key "classloader.resolve-order" "child-first"
 
 start_cluster

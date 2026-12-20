@@ -176,8 +176,6 @@ public class NettyShuffleEnvironmentOptions {
             key("taskmanager.network.memory.buffers-request-timeout")
                     .durationType()
                     .defaultValue(Duration.ofMillis(30000L))
-                    .withDeprecatedKeys(
-                            "taskmanager.network.memory.exclusive-buffers-request-timeout-ms")
                     .withDescription(
                             "The timeout for requesting buffers for each channel. Since the number of maximum buffers and "
                                     + "the number of required buffers is not the same for local buffer pools, there may be deadlock cases that the upstream"
@@ -243,7 +241,6 @@ public class NettyShuffleEnvironmentOptions {
             key("taskmanager.network.netty.client.connectTimeoutSec")
                     .intType()
                     .defaultValue(120) // default: 120s = 2min
-                    .withDeprecatedKeys("taskmanager.net.client.connectTimeoutSec")
                     .withDescription("The Netty client connection timeout.");
 
     @Documentation.Section(Documentation.Sections.ALL_TASK_MANAGER_NETWORK)
@@ -251,7 +248,6 @@ public class NettyShuffleEnvironmentOptions {
             key("taskmanager.network.retries")
                     .intType()
                     .defaultValue(0)
-                    .withDeprecatedKeys("taskmanager.network.retries")
                     .withDescription(
                             "The number of retry attempts for network communication."
                                     + " Currently it's only used for establishing input/output channel connections");
@@ -296,7 +292,6 @@ public class NettyShuffleEnvironmentOptions {
             key("taskmanager.network.request-backoff.initial")
                     .intType()
                     .defaultValue(100)
-                    .withDeprecatedKeys("taskmanager.net.request-backoff.initial")
                     .withDescription(
                             "Minimum backoff in milliseconds for partition requests of local input channels.");
 
@@ -306,7 +301,6 @@ public class NettyShuffleEnvironmentOptions {
             key("taskmanager.network.request-backoff.max")
                     .intType()
                     .defaultValue(10000)
-                    .withDeprecatedKeys("taskmanager.net.request-backoff.max")
                     .withDescription(
                             "Maximum backoff in milliseconds for partition requests of local input channels.");
 

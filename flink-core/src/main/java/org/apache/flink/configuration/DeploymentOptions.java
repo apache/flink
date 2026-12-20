@@ -137,7 +137,6 @@ public class DeploymentOptions {
             ConfigOptions.key("execution.program-config.enabled")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys("execution.allow-client-job-configurations")
                     .withDescription(
                             Description.builder()
                                     .text(

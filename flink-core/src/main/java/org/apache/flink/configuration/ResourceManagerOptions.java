@@ -222,7 +222,6 @@ public class ResourceManagerOptions {
             ConfigOptions.key("resourcemanager.taskmanager-timeout")
                     .durationType()
                     .defaultValue(Duration.ofMillis(30000L))
-                    .withDeprecatedKeys("slotmanager.taskmanager-timeout")
                     .withDescription(
                             Description.builder()
                                     .text("The timeout for an idle task manager to be released.")

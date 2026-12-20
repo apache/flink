@@ -80,7 +80,7 @@ function run_local_recovery_test {
     sed -i -e 's/rootLogger.level = .*/rootLogger.level = DEBUG/' "$FLINK_DIR/conf/log4j.properties"
 
     # Enable local recovery
-    set_config_key "state.backend.local-recovery" "true"
+    set_config_key "execution.state-recovery.from-local" "true"
     # Ensure that each TM only has one operator(chain)
     set_config_key "taskmanager.numberOfTaskSlots" "1"
 
@@ -97,7 +97,7 @@ function run_local_recovery_test {
 
     $FLINK_DIR/bin/flink run -c org.apache.flink.streaming.tests.StickyAllocationAndLocalRecoveryTestJob \
     -p ${parallelism} $TEST_PROGRAM_JAR \
-    -D state.backend.local-recovery=ENABLE_FILE_BASED \
+    -D execution.state-recovery.from-local=true \
     --checkpointDir file://$TEST_DATA_DIR/local_recovery_test/checkpoints \
     --output $TEST_DATA_DIR/out/local_recovery_test/out --killJvmOnFail ${kill_jvm} --checkpointInterval 1000 \
     --maxAttempts ${max_attempts} --parallelism ${parallelism} --stateBackend ${backend} \
