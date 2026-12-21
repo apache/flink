@@ -234,14 +234,15 @@ public final class MemorySegment {
      * segment and will fail. The actual memory (heap or off-heap) will only be released after this
      * memory segment object has become garbage collected.
      */
-    public synchronized void free() {
-        if (isFreed) {
-            // the segment has already been freed
-            if (checkMultipleFree) {
-                throw new IllegalStateException("MemorySegment can be freed only once!");
+    public void free() {
+        boolean firstFree;
+        synchronized (this) {
+            firstFree = !isFreed;
+            if (firstFree) {
+                isFreed = true;
             }
-        } else {
-            isFreed = true;
+        }
+        if (firstFree) {
             // this ensures we can place no more data and trigger
             // the checks for the freed segment
             address = addressLimit + 1;
@@ -250,6 +251,9 @@ public final class MemorySegment {
                 cleaner.run();
                 cleaner = null;
             }
+        } else if (checkMultipleFree) {
+            // the segment has already been freed
+            throw new IllegalStateException("MemorySegment can be freed only once!");
         }
     }
 
