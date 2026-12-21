@@ -20,7 +20,7 @@ import { DecimalPipe, NgForOf, NgIf, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Observable, of, Subject } from 'rxjs';
-import { catchError, distinctUntilChanged, map, mergeMap, switchMap, takeUntil } from 'rxjs/operators';
+import { catchError, distinctUntilChanged, map, switchMap, takeUntil } from 'rxjs/operators';
 
 import { HumanizeBytesPipe } from '@flink-runtime-web/components/humanize-bytes.pipe';
 import { MetricMap, TaskManagerDetail } from '@flink-runtime-web/interfaces';
@@ -78,7 +78,7 @@ export class TaskManagerMetricsComponent implements OnInit, OnDestroy {
           return pollTaskManagerDetail(this.statusService.refresh$, () =>
             this.taskManagerService.loadManager(taskManagerId)
           ).pipe(
-            mergeMap(({ detail }) => {
+            switchMap(({ detail }) => {
               this.taskManagerDetail = detail;
               this.cdr.markForCheck();
               return detail ? this.loadMetrics(detail.id) : of<MetricMap>({});
