@@ -26,6 +26,8 @@ import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 import java.time.Instant;
 import java.util.stream.Stream;
 
+import static org.apache.flink.table.api.DataTypes.ARRAY;
+import static org.apache.flink.table.api.DataTypes.BIGINT;
 import static org.apache.flink.table.api.DataTypes.BOOLEAN;
 import static org.apache.flink.table.api.DataTypes.DECIMAL;
 import static org.apache.flink.table.api.DataTypes.INT;
@@ -51,6 +53,10 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                     + "\"items\": [{\"sku\": \"A1\", \"qty\": 2}], \"coupon\": null, "
                     + "\"price\": \"12.50\"}";
 
+    private static final String UNREADABLE_TYPE =
+            "Cannot read the type of a VARIANT value whose binary encoding is malformed or uses "
+                    + "an unknown type.";
+
     @Override
     Configuration getConfiguration() {
         return super.getConfiguration().set(TableConfigOptions.LOCAL_TIME_ZONE, "Asia/Shanghai");
@@ -64,6 +70,10 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                 tryVariantGet(),
                 unreadableVariant(),
                 isValidVariant(),
+                isVariantNull(),
+                variantType(),
+                variantKeys(),
+                variantExists(),
                 literalPathAccess());
     }
 
@@ -242,5 +252,128 @@ class VariantFunctionsITCase extends BuiltInFunctionTestBase {
                         "IS_VALID_VARIANT(UnknownTypeVariantFunction(f2))",
                         false,
                         BOOLEAN());
+    }
+
+    private static TestSetSpec isVariantNull() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.IS_VARIANT_NULL)
+                .onFieldsWithData(ORDER, null, 0)
+                .andDataTypes(STRING().notNull(), STRING(), INT())
+                .withFunction(CastFunctionITCase.UnknownTypeVariantFunction.class)
+                .testResult(
+                        $("f0").parseJson().at("coupon").isVariantNull(),
+                        "IS_VARIANT_NULL(PARSE_JSON(f0)['coupon'])",
+                        true,
+                        BOOLEAN())
+                .testResult(
+                        $("f0").parseJson().isVariantNull(),
+                        "IS_VARIANT_NULL(PARSE_JSON(f0))",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f1").parseJson().isVariantNull(),
+                        "IS_VARIANT_NULL(PARSE_JSON(f1))",
+                        null,
+                        BOOLEAN())
+                .testSqlRuntimeError(
+                        "IS_VARIANT_NULL(UnknownTypeVariantFunction(f2))",
+                        TableRuntimeException.class,
+                        UNREADABLE_TYPE);
+    }
+
+    private static TestSetSpec variantType() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.VARIANT_TYPE)
+                .onFieldsWithData(ORDER, null, 0, 17L)
+                .andDataTypes(STRING().notNull(), STRING(), INT(), BIGINT().notNull())
+                .withFunction(CastFunctionITCase.UnknownTypeVariantFunction.class)
+                .testResult(
+                        $("f0").parseJson().variantType(),
+                        "VARIANT_TYPE(PARSE_JSON(f0))",
+                        "OBJECT",
+                        STRING().notNull())
+                // An integer keeps its stored size: PARSE_JSON stores 17 in 1 byte, a cast of a
+                // BIGINT in 8.
+                .testResult(
+                        $("f0").parseJson().at("order_id").variantType(),
+                        "VARIANT_TYPE(PARSE_JSON(f0)['order_id'])",
+                        "TINYINT",
+                        STRING())
+                .testResult(
+                        $("f3").cast(VARIANT()).variantType(),
+                        "VARIANT_TYPE(CAST(f3 AS VARIANT))",
+                        "BIGINT",
+                        STRING().notNull())
+                .testResult(
+                        $("f1").parseJson().variantType(),
+                        "VARIANT_TYPE(PARSE_JSON(f1))",
+                        null,
+                        STRING())
+                .testSqlRuntimeError(
+                        "VARIANT_TYPE(UnknownTypeVariantFunction(f2))",
+                        TableRuntimeException.class,
+                        UNREADABLE_TYPE);
+    }
+
+    private static TestSetSpec variantKeys() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.VARIANT_KEYS)
+                .onFieldsWithData(ORDER, null)
+                .andDataTypes(STRING().notNull(), STRING())
+                .testResult(
+                        $("f0").parseJson().variantKeys(),
+                        "VARIANT_KEYS(PARSE_JSON(f0))",
+                        new String[] {"coupon", "items", "order_id", "price", "user"},
+                        ARRAY(STRING().notNull()))
+                .testResult(
+                        $("f0").parseJson().at("items").variantKeys(),
+                        "VARIANT_KEYS(PARSE_JSON(f0)['items'])",
+                        null,
+                        ARRAY(STRING().notNull()))
+                .testResult(
+                        $("f1").parseJson().variantKeys(),
+                        "VARIANT_KEYS(PARSE_JSON(f1))",
+                        null,
+                        ARRAY(STRING().notNull()));
+    }
+
+    private static TestSetSpec variantExists() {
+        return TestSetSpec.forFunction(BuiltInFunctionDefinitions.VARIANT_EXISTS)
+                .onFieldsWithData(ORDER, "$.user.name", null)
+                .andDataTypes(STRING().notNull(), STRING().notNull(), STRING())
+                // A variant null is a value.
+                .testResult(
+                        $("f0").parseJson().variantExists("$.coupon"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.coupon')",
+                        true,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists("$.missing"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.missing')",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists("$.items[1]"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.items[1]')",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists("$.order_id.x"),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), '$.order_id.x')",
+                        false,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f0").parseJson().variantExists($("f1")),
+                        "VARIANT_EXISTS(PARSE_JSON(f0), f1)",
+                        true,
+                        BOOLEAN().notNull())
+                .testResult(
+                        $("f2").parseJson().variantExists("$.a"),
+                        "VARIANT_EXISTS(PARSE_JSON(f2), '$.a')",
+                        null,
+                        BOOLEAN())
+                // A path that becomes a literal only during optimization fails at run time.
+                .testTableApiRuntimeError(
+                        $("f0").parseJson().variantExists(lit("$.user[").cast(STRING())),
+                        TableRuntimeException.class,
+                        "Invalid path '$.user[': expected an index or a quoted name after "
+                                + "'$.user['.");
     }
 }

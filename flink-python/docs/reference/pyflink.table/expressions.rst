@@ -360,6 +360,10 @@ variant functions
     Expression.variant_get
     Expression.try_variant_get
     Expression.is_valid_variant
+    Expression.is_variant_null
+    Expression.variant_type
+    Expression.variant_keys
+    Expression.variant_exists
 
 value modification functions
 ----------------------------
