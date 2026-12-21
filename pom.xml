@@ -1109,10 +1109,6 @@ under the License.
 		<profile>
 			<id>java17-target</id>
 
-			<modules>
-				<module>flink-tests-java17</module>
-			</modules>
-
 			<build>
 				<plugins>
 					<plugin>
@@ -1155,10 +1151,6 @@ under the License.
 
 		<profile>
 			<id>java21-target</id>
-
-			<modules>
-				<module>flink-tests-java17</module>
-			</modules>
 
 			<build>
 				<plugins>
