@@ -18,6 +18,7 @@
 
 package org.apache.flink.util;
 
+import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -141,8 +142,31 @@ class SwarUtilsTest {
         assertThat(SwarUtils.toUpperCaseAscii(bytes, 0, new byte[LENGTH])).isFalse();
     }
 
+    // the non-ASCII byte is at asciiLength, just past the range when it is LENGTH
+    @ParameterizedTest
+    @MethodSource("indicesAndLength")
+    void testReverseAsciiPrefix(int asciiLength) {
+        final int offset = 3;
+        final byte[] src = new byte[offset + LENGTH + 1];
+        for (int i = 0; i < LENGTH; i++) {
+            src[offset + i] = (byte) ('a' + i % 26);
+        }
+        src[offset + asciiLength] = (byte) 0xC3;
+        final byte[] dst = new byte[LENGTH];
+        // whole words only, up to the word with the non-ASCII byte
+        final int copied = asciiLength - asciiLength % Long.BYTES;
+        assertThat(SwarUtils.reverseAsciiPrefix(src, offset, dst)).isEqualTo(copied);
+        final byte[] expected = Arrays.copyOfRange(src, offset, offset + copied);
+        ArrayUtils.reverse(expected);
+        assertThat(Arrays.copyOfRange(dst, LENGTH - copied, LENGTH)).isEqualTo(expected);
+    }
+
     static IntStream indices() {
         return IntStream.range(0, LENGTH);
+    }
+
+    static IntStream indicesAndLength() {
+        return IntStream.rangeClosed(0, LENGTH);
     }
 
     // bytes of 0x80 and above are negative as Java bytes
