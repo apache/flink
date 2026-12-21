@@ -28,7 +28,7 @@ under the License.
 
 ## 要求
 
-- Gradle 7.x 
+- Gradle 9.2 或更高版本
 - Java 17 或更高版本
 
 ## 将项目导入 IDE
@@ -37,7 +37,7 @@ under the License.
 
 IntelliJ IDEA 通过 `Gradle` 插件支持 Gradle 项目。
 
-Eclipse 通过 [Eclipse Buildship](https://projects.eclipse.org/projects/tools.buildship) 插件执行此操作（确保在导入向导的最后一步中指定 Gradle 版本 >= 3.0，`shadow` 插件会用到它）。您还可以使用 [Gradle 的 IDE 集成](https://docs.gradle.org/current/userguide/userguide.html#ide-integration) 来使用 Gradle 创建项目文件。
+Eclipse 通过 [Eclipse Buildship](https://projects.eclipse.org/projects/tools.buildship) 插件执行此操作（确保在导入向导的最后一步中指定 Gradle 版本 >= 9.2，`shadow` 插件会用到它）。您还可以使用 [Gradle 的 IDE 集成](https://docs.gradle.org/current/userguide/userguide.html#ide-integration) 来使用 Gradle 创建项目文件。
 
 **注意：** Java 的默认 JVM 堆大小对于 Flink 来说可能太小，您应该手动增加它。在 Eclipse 中，选中 `Run Configurations -> Arguments` 并在 `VM Arguments` 框里填上：`-Xmx800m`。在 IntelliJ IDEA 中，推荐选中 `Help | Edit Custom VM Options` 菜单修改 JVM 属性。详情请查阅[本文](https://intellij-support.jetbrains.com/hc/en-us/articles/206544869-Configuring-JVM-options-and-platform-properties)。
 
@@ -47,7 +47,7 @@ Eclipse 通过 [Eclipse Buildship](https://projects.eclipse.org/projects/tools.b
 
 如果您想 __构建/打包__ 您的项目，请转到您的项目目录并运行 '`gradle clean shadowJar`' 命令。您将 __找到一个 JAR 文件__，其中包含您的应用程序，还有已作为依赖项添加到应用程序的连接器和库：`build/libs/<project-name>-<version>-all.jar`。
 
-__注意：__ 如果您使用不同于 *StreamingJob* 的类作为应用程序的主类/入口点，我们建议您对 `build.gradle` 文件里的 `mainClassName` 配置进行相应的修改。这样，Flink 可以通过 JAR 文件运行应用程序，而无需额外指定主类。
+__注意：__ 如果您使用不同于 *StreamingJob* 的类作为应用程序的主类/入口点，我们建议您对 `build.gradle` 文件里的 `mainClass` 配置进行相应的修改。这样，Flink 可以通过 JAR 文件运行应用程序，而无需额外指定主类。
 
 ## 向项目添加依赖项
 
@@ -81,7 +81,7 @@ dependencies {
 
 如果您想为 Flink 作业创建 JAR 并使用未内置在 Flink 发行版中的外部依赖项，您可以将它们添加到发行版的类路径中，或者将它们打包进您的 uber/fat 应用程序 JAR 中。
 
-您可以使用该命令 `gradle clean installShadowDist`，该命令将在 `/build/install/yourProject/lib` 目录生成一个 fat JAR。如果您使用的是 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html) ，则用 `./gradlew clean installShadowDist`。
+您可以使用该命令 `gradle clean installShadowDist`，该命令将在 `build/install/<project-name>-shadow/lib` 目录生成一个 fat JAR。如果您使用的是 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html) ，则用 `./gradlew clean installShadowDist`。
 
 您可以将生成的 uber/fat JAR 提交到本地或远程集群：
 

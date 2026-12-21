@@ -92,32 +92,35 @@ plugins {
     id 'java'
     id 'application'
     // shadow plugin to produce fat JARs
-    id 'com.github.johnrengelman.shadow' version '7.1.2'
+    id 'com.gradleup.shadow' version '9.6.1'
 }
 // artifact properties
 group = 'org.quickstart'
 version = '0.1-SNAPSHOT'
-mainClassName = 'org.quickstart.DataStreamJob'
 description = """Flink Quickstart Job"""
 ext {
-    javaVersion = '17'
     flinkVersion = '{{< version >}}'
     scalaBinaryVersion = '{{< scala_version >}}'
     slf4jVersion = '2.0.20'
     log4jVersion = '2.26.1'
 }
-sourceCompatibility = javaVersion
-targetCompatibility = javaVersion
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+application {
+    mainClass = 'org.quickstart.DataStreamJob'
+    applicationDefaultJvmArgs = ["-Dlog4j.configurationFile=log4j2.properties"]
+}
 tasks.withType(JavaCompile) {
     options.encoding = 'UTF-8'
 }
-applicationDefaultJvmArgs = ["-Dlog4j.configurationFile=log4j2.properties"]
 
 // declare where to find the dependencies of your project
 repositories {
     mavenCentral()
     maven {
-        url "https://repository.apache.org/content/repositories/snapshots"
+        url = "https://repository.apache.org/content/repositories/snapshots"
         mavenContent {
             snapshotsOnly()
         }
@@ -152,7 +155,8 @@ dependencies {
     runtimeOnly "org.apache.logging.log4j:log4j-api:${log4jVersion}"
     runtimeOnly "org.apache.logging.log4j:log4j-core:${log4jVersion}"
     // Add test dependencies here.
-    // testCompile "junit:junit:4.12"
+    // testImplementation "org.junit.jupiter:junit-jupiter:5.14.4"
+    // testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 // make compileOnly dependencies available for tests:
 sourceSets {
@@ -163,6 +167,10 @@ sourceSets {
     javadoc.classpath += configurations.flinkShadowJar
 }
 run.classpath = sourceSets.main.runtimeClasspath
+
+test {
+    useJUnitPlatform()
+}
 
 jar {
     manifest {
