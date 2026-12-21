@@ -31,7 +31,7 @@ publish, and deploy projects. You can use it to manage the entire lifecycle of y
 ## Requirements
 
 - Maven 3.9.16
-- Java 11
+- Java 17 or later
 
 ## Importing the project into your IDE
 

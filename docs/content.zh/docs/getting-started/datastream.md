@@ -63,11 +63,11 @@ Flink 的 [用户邮件列表](https://flink.apache.org/community.html#mailing-l
 
 {{< tabs "prerequisites" >}}
 {{< tab "Java" >}}
-* Java 11、17 或 21
+* Java 17 或 21
 * Maven
 {{< /tab >}}
 {{< tab "Python" >}}
-* Java 11、17 或 21
+* Java 17 或 21
 * Python 3.9、3.10、3.11、3.12 或 3.13
 {{< /tab >}}
 {{< /tabs >}}

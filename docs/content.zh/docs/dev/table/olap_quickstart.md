@@ -58,7 +58,7 @@ Flink OLAP 服务整体由3个部分组成，包括：客户端，Flink SQL Gate
 
 ### 下载 Flink
 
-这里的方法和[本地安装]({{< ref "docs/getting-started/local_installation" >}})中记录的步骤类似。Flink 可以运行在任何类 UNIX 的操作系统下面, 例如：Linux, Mac OS X 和 Cygwin (for Windows)。你需要在本地安装好 __Java 11__，可以通过下述命令行的方式检查安装好的 Java 版本：
+这里的方法和[本地安装]({{< ref "docs/getting-started/local_installation" >}})中记录的步骤类似。Flink 可以运行在任何类 UNIX 的操作系统下面, 例如：Linux, Mac OS X 和 Cygwin (for Windows)。你需要在本地安装好 __Java 17__，可以通过下述命令行的方式检查安装好的 Java 版本：
 
 ```
 java -version

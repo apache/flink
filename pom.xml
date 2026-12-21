@@ -130,7 +130,7 @@ under the License.
 		<flink.shaded.jackson.version>2.22.2</flink.shaded.jackson.version>
 		<flink.shaded.jsonpath.version>2.10.0</flink.shaded.jsonpath.version>
 		<flink.markBundledAsOptional>true</flink.markBundledAsOptional>
-		<source.java.version>11</source.java.version>
+		<source.java.version>17</source.java.version>
 		<target.java.version>17</target.java.version>
 		<slf4j.version>2.0.20</slf4j.version>
 		<log4j.version>2.26.1</log4j.version>
@@ -1081,38 +1081,6 @@ under the License.
 		</profile>
 
 		<profile>
-			<id>java11</id>
-			<activation>
-				<jdk>[11,)</jdk>
-			</activation>
-
-			<properties>
-				<aosp.version>1.24.0</aosp.version>
-			</properties>
-		</profile>
-
-		<profile>
-			<id>java11-target</id>
-
-			<properties>
-				<target.java.version>11</target.java.version>
-			</properties>
-
-			<build>
-				<plugins>
-					<plugin>
-						<groupId>org.apache.maven.plugins</groupId>
-						<artifactId>maven-compiler-plugin</artifactId>
-						<configuration>
-							<source>11</source>
-							<target>11</target>
-						</configuration>
-					</plugin>
-				</plugins>
-			</build>
-		</profile>
-
-		<profile>
 			<id>java17</id>
 			<activation>
 				<jdk>[17,)</jdk>
@@ -1151,8 +1119,6 @@ under the License.
 						<groupId>org.apache.maven.plugins</groupId>
 						<artifactId>maven-compiler-plugin</artifactId>
 						<configuration>
-							<!-- Use source here which is 11 to fail fast in case of jdk12+ syntax use
-							since default is 17 and CI compile task uses this profile -->
 							<source>${source.java.version}</source>
 							<target>17</target>
 							<compilerArgs combine.children="append">
@@ -1471,9 +1437,6 @@ under the License.
 					<name>release</name>
 				</property>
 			</activation>
-			<properties>
-				<target.java.version>11</target.java.version>
-			</properties>
 			<build>
 				<plugins>
 					<plugin>
@@ -1503,8 +1466,9 @@ under the License.
 									<rules>
 										<!-- versions for certain build tools are enforced to match the CI setup -->
 										<!-- the rules below should stay in sync with Flink Release wiki documentation and the CI scripts -->
+										<!-- releases are built on the oldest stable Java LTS, see FLIP-623 -->
 										<requireJavaVersion>
-											<version>[${target.java.version}.*,)</version>
+											<version>[17,18)</version>
 										</requireJavaVersion>
 									</rules>
 								</configuration>
@@ -2145,7 +2109,7 @@ under the License.
 					<artifactId>maven-compiler-plugin</artifactId>
 					<version>${maven-compiler-plugin.version}</version>
 					<configuration>
-						<!-- Make sure that we only use Java 11 compatible APIs -->
+						<!-- Make sure that we only use Java 17 compatible APIs -->
 						<source>${source.java.version}</source>
 						<target>${target.java.version}</target>
 						<!-- Starting Apache parent pom 31 it uses release which makes impossible to use add-exports -->

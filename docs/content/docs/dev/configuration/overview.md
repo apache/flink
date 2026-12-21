@@ -100,7 +100,7 @@ version = '0.1-SNAPSHOT'
 mainClassName = 'org.quickstart.DataStreamJob'
 description = """Flink Quickstart Job"""
 ext {
-    javaVersion = '1.8'
+    javaVersion = '17'
     flinkVersion = '{{< version >}}'
     scalaBinaryVersion = '{{< scala_version >}}'
     slf4jVersion = '2.0.20'

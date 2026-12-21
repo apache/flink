@@ -34,7 +34,7 @@ Welcome to Apache Flink! Choose a path based on your goals:
 
 | Tutorial | Best For | Prerequisites |
 |----------|----------|---------------|
-| [First Steps]({{< ref "docs/getting-started/local_installation" >}}) | **Everyone** - Start here to install Flink | Java 11/17/21 or Docker |
+| [First Steps]({{< ref "docs/getting-started/local_installation" >}}) | **Everyone** - Start here to install Flink | Java 17/21 or Docker |
 | [Flink SQL Tutorial]({{< ref "docs/getting-started/quickstart-sql" >}}) | Data analysts, SQL users | Flink cluster running |
 | [Table API Tutorial]({{< ref "docs/getting-started/table_api" >}}) | Java/Scala developers building streaming pipelines | Docker, Maven |
 | [Flink Operations Playground]({{< ref "docs/getting-started/flink-operations-playground" >}}) | DevOps, platform engineers | Docker |

@@ -58,7 +58,7 @@ In this chapter, you will learn how to build Flink OLAP services locally.
 
 ### Downloading Flink
 
-The same as [Local Installation]({{< ref "docs/getting-started/local_installation" >}}). Flink runs on all UNIX-like environments, i.e. Linux, Mac OS X, and Cygwin (for Windows). User need to have at __Java 11__ installed. To check the Java version installed, user can type in the terminal:
+The same as [Local Installation]({{< ref "docs/getting-started/local_installation" >}}). Flink runs on all UNIX-like environments, i.e. Linux, Mac OS X, and Cygwin (for Windows). User need to have at least __Java 17__ installed. To check the Java version installed, user can type in the terminal:
 
 ```
 java -version

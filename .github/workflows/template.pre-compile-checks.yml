@@ -25,7 +25,7 @@ on:
         description: "The JDK version that shall be used as a default within the Flink CI Docker container."
         default: "17"
         type: choice
-        options: ["11", "17", "21"]
+        options: ["17", "21", "25"]
 
   workflow_call:
     inputs:

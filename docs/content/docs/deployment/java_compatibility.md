@@ -26,20 +26,7 @@ under the License.
 
 This page lists which Java versions Flink supports and what limitations apply (if any).
 
-## Java 11
-
-Support for Java 11 was added in 1.10.0.
-
-### Untested Flink features
-
-The following Flink features have not been tested with Java 11:
-
-* Hive connector
-* Hbase 1.x connector
-
-### Untested language features
-
-* Modularized user jars have not been tested.
+Java 17 is the minimum. Support for Java 11 was added in Flink 1.10 and removed in Flink 2.5.
 
 ## Java 17
 

@@ -16,8 +16,7 @@
 #  limitations under the License.
 ################################################################################
 
-# These parameters are required for Java 17 support.
-# They can be safely removed when using Java 8/11.
+# These parameters are required for Flink to run on Java 17 and later.
 env:
   java:
     opts:
