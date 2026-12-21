@@ -205,8 +205,7 @@ public class JarFileChecker {
                     .filter(path -> !getFileName(path).startsWith("notice"))
                     // dual-licensed under GPL 2 and CDDL 1.1
                     // contained in hadoop/presto S3 FS and flink-dist
-                    .filter(path -> !pathStartsWith(path, "/META-INF/versions/11/javax/xml/bind"))
-                    .filter(path -> !isJavaxManifest(jar, path))
+                    .filter(path -> !pathStartsWith(path, "/javax/xml/bind"))
                     .filter(
                             path ->
                                     !pathStartsWith(
@@ -322,24 +321,8 @@ public class JarFileChecker {
         return file.startsWith(file.getFileSystem().getPath(path));
     }
 
-    private static boolean equals(Path file, String path) {
-        return file.equals(file.getFileSystem().getPath(path));
-    }
-
     private static boolean isNoClassFile(Path file) {
         return !getFileName(file).endsWith(".class");
-    }
-
-    private static boolean isJavaxManifest(Path jar, Path potentialManifestFile) {
-        try {
-            return equals(potentialManifestFile, "/META-INF/versions/11/META-INF/MANIFEST.MF")
-                    && readFile(potentialManifestFile).contains("Specification-Title: jaxb-api");
-        } catch (IOException e) {
-            throw new RuntimeException(
-                    String.format(
-                            "Error while reading file %s from jar %s.", potentialManifestFile, jar),
-                    e);
-        }
     }
 
     private static String readFile(Path file) throws IOException {

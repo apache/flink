@@ -853,18 +853,14 @@ under the License.
 			</dependency>
 
 			<dependency>
-				<!-- For dependency convergence
-					On Java 8- this dependency is bundled with the JDK
-					On Java 11+ this dependency is bundled in flink-dist -->
+				<!-- For dependency convergence; bundled in flink-dist -->
 				<groupId>javax.xml.bind</groupId>
 				<artifactId>jaxb-api</artifactId>
 				<version>${jaxb.api.version}</version>
 			</dependency>
 
 			<dependency>
-				<!-- For dependency convergence
-					On Java 8- this dependency is bundled with the JDK
-					On Java 11+ this dependency is bundled in flink-dist -->
+				<!-- For dependency convergence; bundled in flink-dist -->
 				<groupId>javax.activation</groupId>
 				<artifactId>javax.activation-api</artifactId>
 				<version>${javax.activation.api.version}</version>
