@@ -20,9 +20,11 @@ package org.apache.flink.core.state;
 
 import org.apache.flink.api.common.state.v2.StateFuture;
 import org.apache.flink.api.common.state.v2.StateIterator;
+import org.apache.flink.core.asyncprocessing.AsyncFutureImpl;
 import org.apache.flink.core.asyncprocessing.InternalAsyncFuture;
 import org.apache.flink.util.function.FunctionWithException;
 import org.apache.flink.util.function.ThrowingConsumer;
+import org.apache.flink.util.function.ThrowingRunnable;
 
 import org.junit.jupiter.api.Test;
 
@@ -89,6 +91,24 @@ class StateFutureUtilsTest {
         assertThat(result).isEmpty();
     }
 
+    @Test
+    void testToIterableCompletesOnlyAfterPendingIterationFinishes() {
+        PendingStateIterator<String> iterator =
+                new PendingStateIterator<>(Arrays.asList("a", "b", "c"));
+        StateFuture<StateIterator<String>> future = StateFutureUtils.completedFuture(iterator);
+
+        StateFuture<Iterable<String>> result = StateFutureUtils.toIterable(future);
+
+        // onNext() has been called but its future is still pending.
+        assertThat(iterator.isIterating()).isTrue();
+        assertThat(((InternalAsyncFuture<Iterable<String>>) result).isDone()).isFalse();
+
+        iterator.finishIteration();
+
+        assertThat(((InternalAsyncFuture<Iterable<String>>) result).isDone()).isTrue();
+        assertThat(sync(result)).containsExactly("a", "b", "c");
+    }
+
     private static <T> T sync(StateFuture<T> future) {
         return ((InternalAsyncFuture<T>) future).get();
     }
@@ -145,6 +165,44 @@ class StateFutureUtilsTest {
         @Override
         public Iterable<T> getCurrentCache() {
             return cache;
+        }
+    }
+
+    /**
+     * A {@link StateIterator} whose {@code onNext} returns a pending future. Elements are only
+     * delivered and the future is only completed once {@link #finishIteration()} is called.
+     */
+    private static class PendingStateIterator<T> extends ListStateIterator<T> {
+        private final List<T> elements;
+        private ThrowingConsumer<T, Exception> consumer;
+        private AsyncFutureImpl<Void> iterationFuture;
+
+        private PendingStateIterator(List<T> elements) {
+            super(elements);
+            this.elements = elements;
+        }
+
+        @Override
+        public StateFuture<Void> onNext(ThrowingConsumer<T, Exception> iterating) {
+            this.consumer = iterating;
+            this.iterationFuture =
+                    new AsyncFutureImpl<>(
+                            task -> ThrowingRunnable.unchecked(task).run(),
+                            (message, exception) -> {
+                                throw new RuntimeException(message, exception);
+                            });
+            return iterationFuture;
+        }
+
+        private boolean isIterating() {
+            return iterationFuture != null;
+        }
+
+        private void finishIteration() {
+            for (T element : elements) {
+                ThrowingConsumer.unchecked(consumer).accept(element);
+            }
+            iterationFuture.complete(null);
         }
     }
 }
