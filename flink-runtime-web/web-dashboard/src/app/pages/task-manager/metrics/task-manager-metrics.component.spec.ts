@@ -85,18 +85,20 @@ describe('TaskManagerMetricsComponent', () => {
   let fixture: ComponentFixture<TaskManagerMetricsComponent>;
   let element: HTMLElement;
   let paramMap: BehaviorSubject<ParamMap>;
+  let refresh$: BehaviorSubject<boolean>;
   const loadManager = vi.fn();
   const loadMetrics = vi.fn();
 
   beforeEach(async () => {
     paramMap = new BehaviorSubject(convertToParamMap({ taskManagerId: 'tm-1' }));
+    refresh$ = new BehaviorSubject(true);
     loadManager.mockReset().mockReturnValue(of(mockDetail));
     loadMetrics.mockReset().mockReturnValue(of(mockMetrics));
     await TestBed.configureTestingModule({
       imports: [TaskManagerMetricsComponent],
       providers: [
         { provide: TaskManagerService, useValue: { loadManager, loadMetrics } },
-        { provide: StatusService, useValue: { refresh$: of(true) } },
+        { provide: StatusService, useValue: { refresh$ } },
         {
           provide: ActivatedRoute,
           useValue: { parent: { paramMap, snapshot: { params: { taskManagerId: 'tm-1' } } } }
@@ -128,6 +130,18 @@ describe('TaskManagerMetricsComponent', () => {
     );
     const cells = Array.from(table?.querySelectorAll('tbody td') ?? []).map(td => td.textContent?.trim());
     expect(cells).toEqual(['Available', '1,234', 'Total', '5,678']);
+  });
+
+  it('keeps the latest metrics when an earlier refresh responds late', () => {
+    const slowMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(slowMetrics);
+    fixture.detectChanges();
+
+    refresh$.next(true);
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
+
+    slowMetrics.next({ 'Status.JVM.Memory.Heap.Used': 999 });
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
   });
 
   it('does not load metrics when the manager cannot be fetched', () => {
