@@ -27,6 +27,8 @@ import org.apache.flink.table.functions.SpecializedFunction.SpecializedContext;
 
 import javax.annotation.Nullable;
 
+import java.util.Arrays;
+
 /** Implementation of {@link BuiltInFunctionDefinitions#STARTS_WITH}. */
 @Internal
 public class StartsWithFunction extends BuiltInScalarFunction {
@@ -56,14 +58,7 @@ public class StartsWithFunction extends BuiltInScalarFunction {
     }
 
     private static boolean matchAtStart(byte[] source, byte[] target) {
-        if (source.length < target.length) {
-            return false;
-        }
-        for (int i = 0; i < target.length; i++) {
-            if (source[i] != target[i]) {
-                return false;
-            }
-        }
-        return true;
+        return source.length >= target.length
+                && Arrays.equals(source, 0, target.length, target, 0, target.length);
     }
 }
