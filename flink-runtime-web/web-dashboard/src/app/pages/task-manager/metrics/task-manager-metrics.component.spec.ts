@@ -144,6 +144,19 @@ describe('TaskManagerMetricsComponent', () => {
     expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
   });
 
+  it('shows a slow metrics response while later refreshes are still pending', () => {
+    const firstMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(firstMetrics).mockReturnValue(new Subject<MetricMap>());
+    fixture.detectChanges();
+
+    refresh$.next(true);
+    refresh$.next(true);
+    firstMetrics.next(mockMetrics);
+    firstMetrics.complete();
+
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
+  });
+
   it('does not load metrics when the manager cannot be fetched', () => {
     loadManager.mockReturnValue(throwError(() => new Error('gone')));
 
@@ -164,6 +177,20 @@ describe('TaskManagerMetricsComponent', () => {
     expect(text).not.toContain('Flink Memory Model');
     expect(text).not.toContain('Advanced');
     expect(text).not.toContain('NaN');
+  });
+
+  it('cancels pending metrics and clears the last sample when the TaskManager disappears', () => {
+    fixture.detectChanges();
+    const pendingMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(pendingMetrics);
+    refresh$.next(true);
+    expect(pendingMetrics.observed).toBe(true);
+
+    loadManager.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    refresh$.next(true);
+
+    expect(pendingMetrics.observed).toBe(false);
+    expect(fixture.componentInstance.metrics).toEqual({});
   });
 
   it('loads metrics for another TaskManager after the previous one returned 404', () => {
@@ -200,6 +227,7 @@ describe('TaskManagerMetricsComponent', () => {
 
     loadManager.mockReturnValue(of({ ...mockDetail, id: 'tm-2' }));
     paramMap.next(convertToParamMap({ taskManagerId: 'tm-2' }));
+    expect(previousMetrics.observed).toBe(false);
     previousMetrics.next({ 'Status.JVM.Memory.Heap.Used': 999 });
     fixture.detectChanges();
 
