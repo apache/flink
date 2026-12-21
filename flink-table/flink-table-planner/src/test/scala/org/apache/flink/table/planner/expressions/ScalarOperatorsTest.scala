@@ -113,6 +113,8 @@ class ScalarOperatorsTest extends ScalarOperatorsTestBase {
     testSqlApi("x'68656C6C6F20636F6465' < x'68656C6C6F2063617374'", "FALSE")
     testSqlApi("x'68656C6C6F20636F6465' > x'68656C6C6F2063617374'", "TRUE")
 
+    testSqlApi("f19 = f20", "FALSE")
+    testSqlApi("f19 <> f20", "TRUE")
   }
 
   @Test
