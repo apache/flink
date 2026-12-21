@@ -681,6 +681,8 @@ under the License.
 									<artifact>*</artifact>
 									<excludes>
 										<exclude>org/apache/flink/runtime/util/bash/BashJavaUtils.class</exclude>
+										<!-- module descriptors of bundled dependencies would name the jar after them -->
+										<exclude>META-INF/**/module-info.class</exclude>
 									</excludes>
 								</filter>
 							</filters>

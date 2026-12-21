@@ -710,6 +710,8 @@ under the License.
 										<exclude>mime.types</exclude>
 										<exclude>mozilla/**</exclude>
 										<exclude>META-INF/LICENSE.txt</exclude>
+										<!-- module descriptors of bundled dependencies would name the jar after them -->
+										<exclude>META-INF/**/module-info.class</exclude>
 									</excludes>
 								</filter>
 								<filter>

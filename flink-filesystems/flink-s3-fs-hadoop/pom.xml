@@ -288,6 +288,8 @@ under the License.
 										<exclude>mozilla/**</exclude>
 										<exclude>META-INF/maven/**</exclude>
 										<exclude>META-INF/LICENSE.txt</exclude>
+										<!-- module descriptors of bundled dependencies would name the jar after them -->
+										<exclude>META-INF/**/module-info.class</exclude>
 									</excludes>
 								</filter>
 								<filter>
