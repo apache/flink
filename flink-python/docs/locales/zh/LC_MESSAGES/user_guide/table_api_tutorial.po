@@ -95,7 +95,7 @@ msgid "If you want to follow along, you will require a computer with:"
 msgstr ""
 
 #: ../../user_guide/table_api_tutorial.rst:62
-msgid "Java 11"
+msgid "Java 17 or 21"
 msgstr ""
 
 #: ../../user_guide/table_api_tutorial.rst:63
