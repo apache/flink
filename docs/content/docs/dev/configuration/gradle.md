@@ -30,7 +30,7 @@ to automate tasks in the development process.
 
 ## Requirements
 
-- Gradle 7.x 
+- Gradle 9.2 or later
 - Java 17 or later
 
 ## Importing the project into your IDE
@@ -41,7 +41,7 @@ have been created, we recommend that you import this project into your IDE for d
 IntelliJ IDEA supports Gradle projects via the `Gradle` plugin.
 
 Eclipse does so via the [Eclipse Buildship](https://projects.eclipse.org/projects/tools.buildship)
-plugin (make sure to specify a Gradle version >= 3.0 in the last step of the import wizard; the `shadow`
+plugin (make sure to specify a Gradle version >= 9.2 in the last step of the import wizard; the `shadow`
 plugin requires it). You may also use [Gradle's IDE integration](https://docs.gradle.org/current/userguide/userguide.html#ide-integration)
 to create project files with Gradle.
 
@@ -63,7 +63,7 @@ You will __find a JAR file__ that contains your application, plus connectors and
 that you may have added as dependencies to the application: `build/libs/<project-name>-<version>-all.jar`.
 
 __Note:__ If you use a different class than *StreamingJob* as the application's main class / entry point,
-we recommend you change the `mainClassName` setting in the `build.gradle` file accordingly. That way, Flink
+we recommend you change the `mainClass` setting in the `build.gradle` file accordingly. That way, Flink
 can run the application from the JAR file without additionally specifying the main class.
 
 ## Adding dependencies to the project
@@ -111,7 +111,7 @@ If you want to create a JAR for a Flink Job and use external dependencies not bu
 distribution, you can either add them to the classpath of the distribution or shade them into your
 uber/fat application JAR.
 
-You can use the command `gradle clean installShadowDist`, which will produce a single fat JAR in `/build/install/yourProject/lib`. 
+You can use the command `gradle clean installShadowDist`, which will produce a single fat JAR in `build/install/<project-name>-shadow/lib`.
 If you are using a [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html), 
 this would be `./gradlew clean installShadowDist`.
 
