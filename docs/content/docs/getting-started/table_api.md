@@ -66,11 +66,11 @@ If you want to follow along, you will require a computer with:
 
 {{< tabs "prerequisites" >}}
 {{< tab "Java" >}}
-* Java 17 or 21
+* Java 17, 21, or 25
 * Maven
 {{< /tab >}}
 {{< tab "Python" >}}
-* Java 17 or 21
+* Java 17, 21, or 25
 * Python 3.9, 3.10, 3.11, 3.12 or 3.13
 {{< /tab >}}
 {{< /tabs >}}

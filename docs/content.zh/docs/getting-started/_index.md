@@ -34,7 +34,7 @@ under the License.
 
 | 教程 | 适合人群 | 前提条件 |
 |------|---------|---------|
-| [本地模式安装]({{< ref "docs/getting-started/local_installation" >}}) | **所有人** - 从这里开始安装 Flink | Java 17/21 或 Docker |
+| [本地模式安装]({{< ref "docs/getting-started/local_installation" >}}) | **所有人** - 从这里开始安装 Flink | Java 17/21/25 或 Docker |
 | [Flink SQL 教程]({{< ref "docs/getting-started/quickstart-sql" >}}) | 数据分析师、SQL 用户 | 运行中的 Flink 集群 |
 | [Table API 教程]({{< ref "docs/getting-started/table_api" >}}) | 构建流处理管道的 Java/Scala 开发者 | Docker、Maven |
 | [Flink 运维练习场]({{< ref "docs/getting-started/flink-operations-playground" >}}) | DevOps、平台工程师 | Docker |

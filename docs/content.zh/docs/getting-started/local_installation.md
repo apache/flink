@@ -33,7 +33,7 @@ under the License.
 选择以下安装方式之一：
 
 - **Docker**：无需安装 Java，包含 SQL 客户端
-- **本地安装**：需要 Java 17 或 21
+- **本地安装**：需要 Java 17、21 或 25
 - **PyFlink**：需要 Java 和 Python 3.9+
 
 ## 选项 A：Docker 安装
@@ -122,7 +122,7 @@ Flink 可在所有类 UNIX 环境中运行，包括 Linux、Mac OS X 和 Cygwin�
 $ java -version
 ```
 
-您需要安装 Java 17 或 21。然后，[下载最新的二进制发行版]({{< downloads >}}) 并解压：
+您需要安装 Java 17、21 或 25。然后，[下载最新的二进制发行版]({{< downloads >}}) 并解压：
 
 ```bash
 $ tar -xzf flink-*.tgz
@@ -169,7 +169,7 @@ PyFlink 需要 Java 和 Python：
 
 ```bash
 $ java -version
-# Java 17 或 21
+# Java 17、21 或 25
 
 $ python --version
 # Python 3.9、3.10、3.11、3.12 或 3.13
