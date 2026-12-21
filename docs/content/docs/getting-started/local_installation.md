@@ -33,7 +33,7 @@ Welcome to Apache Flink! This guide will help you get a Flink cluster up and run
 Choose one of the following installation methods:
 
 - **Docker**: No Java installation needed, includes SQL Client
-- **Local Installation**: Requires Java 17 or 21
+- **Local Installation**: Requires Java 17, 21, or 25
 - **PyFlink**: Requires Java and Python 3.9+
 
 ## Option A: Docker Installation
@@ -122,7 +122,7 @@ First, verify your Java version:
 $ java -version
 ```
 
-You need Java 17 or 21 installed. Then, [download the latest binary release]({{< downloads >}}) and extract the archive:
+You need Java 17, 21, or 25 installed. Then, [download the latest binary release]({{< downloads >}}) and extract the archive:
 
 ```bash
 $ tar -xzf flink-*.tgz
@@ -169,7 +169,7 @@ PyFlink requires Java and Python:
 
 ```bash
 $ java -version
-# Java 17 or 21
+# Java 17, 21, or 25
 
 $ python --version
 # Python 3.9, 3.10, 3.11, 3.12 or 3.13
