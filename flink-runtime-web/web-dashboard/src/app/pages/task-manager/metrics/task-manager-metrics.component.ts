@@ -20,7 +20,7 @@ import { DecimalPipe, NgForOf, NgIf, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Observable, of, Subject } from 'rxjs';
-import { catchError, distinctUntilChanged, map, switchMap, takeUntil } from 'rxjs/operators';
+import { catchError, distinctUntilChanged, filter, map, mergeMap, switchMap, takeUntil, tap } from 'rxjs/operators';
 
 import { HumanizeBytesPipe } from '@flink-runtime-web/components/humanize-bytes.pipe';
 import { MetricMap, TaskManagerDetail } from '@flink-runtime-web/interfaces';
@@ -75,13 +75,19 @@ export class TaskManagerMetricsComponent implements OnInit, OnDestroy {
           this.taskManagerDetail = undefined;
           this.metrics = {};
           this.cdr.markForCheck();
+          const completedPoll$ = new Subject<number>();
           return pollTaskManagerDetail(this.statusService.refresh$, () =>
             this.taskManagerService.loadManager(taskManagerId)
           ).pipe(
-            switchMap(({ detail }) => {
+            mergeMap(({ detail }, pollIndex) => {
               this.taskManagerDetail = detail;
               this.cdr.markForCheck();
-              return detail ? this.loadMetrics(detail.id) : of<MetricMap>({});
+              const metrics$ = detail ? this.loadMetrics(detail.id) : of<MetricMap>({});
+              // A newer poll supersedes this read when it delivers metrics or reports a missing TaskManager.
+              return metrics$.pipe(
+                takeUntil(completedPoll$.pipe(filter(index => index > pollIndex))),
+                tap(() => completedPoll$.next(pollIndex))
+              );
             })
           );
         }),
