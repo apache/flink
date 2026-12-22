@@ -92,6 +92,12 @@ public final class MemorySegment {
     private static final boolean LITTLE_ENDIAN =
             (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN);
 
+    /**
+     * Below this length, comparing heap segments a word at a time is faster than {@link
+     * Arrays#compareUnsigned}, because of the fixed cost of the call.
+     */
+    private static final int MIN_LENGTH_FOR_ARRAY_COMPARE = 128;
+
     // ------------------------------------------------------------------------
 
     /**
@@ -1523,6 +1529,22 @@ public final class MemorySegment {
         if ((offset1 | offset2 | len) >= 0
                 && pos1 <= addressLimit - len
                 && pos2 <= seg2.addressLimit - len) {
+            if (len >= MIN_LENGTH_FOR_ARRAY_COMPARE && !isOffHeap() && !seg2.isOffHeap()) {
+                // an early difference is cheaper to find without the call
+                final long l1 = UNSAFE.getLong(heapMemory, pos1);
+                final long l2 = UNSAFE.getLong(seg2.heapMemory, pos2);
+                if (l1 != l2) {
+                    return compareWords(l1, l2);
+                }
+                // heap segments start at index 0 of their array
+                return Arrays.compareUnsigned(
+                        heapMemory,
+                        offset1,
+                        offset1 + len,
+                        seg2.heapMemory,
+                        offset2,
+                        offset2 + len);
+            }
             return compareUnchecked(heapMemory, pos1, seg2.heapMemory, pos2, len);
         } else if (address > addressLimit) {
             throw new IllegalStateException("this memory segment has been freed.");
