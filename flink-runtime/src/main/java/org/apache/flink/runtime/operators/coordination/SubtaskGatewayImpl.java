@@ -293,10 +293,10 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
     }
 
     /**
-     * Opens the gateway for a checkpoint whose triggering failed. The checkpoint may have failed
-     * before the gateway was marked for it. The gateway then stays closed for the checkpoints it is
-     * marked for: their triggers may not have run at the task yet, and an event released now could
-     * reach the task ahead of them.
+     * Opens the gateway for a checkpoint that failed or was aborted. That may have happened before
+     * the gateway was marked for it. The gateway then stays closed for the checkpoints it is marked
+     * for: their triggers may not have run at the task yet, and an event released now could reach
+     * the task ahead of them.
      */
     void openGatewayAndUnmarkCheckpointIfMarked(long checkpointId) {
         checkRunsInMainThread();

@@ -274,9 +274,10 @@ public class OperatorCoordinatorHolder
         // scheduler's main thread executor
         mainThreadExecutor.execute(
                 () -> {
+                    // the checkpoint may have been aborted before the gateways were marked for it
                     subtaskGatewayMap
                             .values()
-                            .forEach(x -> x.openGatewayAndUnmarkCheckpoint(checkpointId));
+                            .forEach(x -> x.openGatewayAndUnmarkCheckpointIfMarked(checkpointId));
                     coordinator.notifyCheckpointAborted(checkpointId);
                 });
     }
