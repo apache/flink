@@ -19,19 +19,14 @@
 package org.apache.flink.kubernetes.kubeclient.resources;
 
 import org.apache.flink.annotation.VisibleForTesting;
-import org.apache.flink.kubernetes.configuration.KubernetesHighAvailabilityOptions;
 import org.apache.flink.kubernetes.configuration.KubernetesLeaderElectionConfiguration;
 import org.apache.flink.kubernetes.utils.KubernetesUtils;
 import org.apache.flink.util.ExecutorUtils;
-import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
 import org.apache.flink.util.concurrent.FutureUtils;
 
-import io.fabric8.kubernetes.api.model.GenericKubernetesResource;
 import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
-import io.fabric8.kubernetes.api.model.OwnerReference;
-import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.NamespacedKubernetesClient;
 import io.fabric8.kubernetes.client.extended.leaderelection.LeaderCallbacks;
 import io.fabric8.kubernetes.client.extended.leaderelection.LeaderElectionConfig;
@@ -43,7 +38,6 @@ import org.slf4j.LoggerFactory;
 
 import javax.annotation.concurrent.GuardedBy;
 
-import java.net.HttpURLConnection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -96,7 +90,6 @@ public class KubernetesLeaderElector {
             LeaderCallbackHandler leaderCallbackHandler,
             ExecutorService executorService) {
         this.kubernetesClient = kubernetesClient;
-        checkOwnersExist(kubernetesClient, leaderConfig.getConfigMapOwnerReferences());
         this.leaderElectionConfig =
                 new LeaderElectionConfigBuilder()
                         .withName(leaderConfig.getConfigMapName())
@@ -124,60 +117,6 @@ public class KubernetesLeaderElector {
         LOG.info(
                 "Create KubernetesLeaderElector on lock {}.",
                 leaderElectionConfig.getLock().describe());
-    }
-
-    /**
-     * Fails if a configured owner does not exist, has another uid, or cannot be read. The garbage
-     * collector deletes an object whose owners are all missing or have a different uid, which would
-     * delete the leader ConfigMap right after it is created, so that the JobManager never gets the
-     * leadership. Reading the owners therefore requires the {@code get} permission on the kind of
-     * each owner.
-     */
-    private static void checkOwnersExist(
-            NamespacedKubernetesClient kubernetesClient, List<OwnerReference> ownerReferences) {
-        for (final OwnerReference ownerReference : ownerReferences) {
-            final String owner =
-                    String.format(
-                            "%s %s (apiVersion %s, uid %s)",
-                            ownerReference.getKind(),
-                            ownerReference.getName(),
-                            ownerReference.getApiVersion(),
-                            ownerReference.getUid());
-            final GenericKubernetesResource resource;
-            try {
-                resource =
-                        kubernetesClient
-                                .genericKubernetesResources(
-                                        ownerReference.getApiVersion(), ownerReference.getKind())
-                                .withName(ownerReference.getName())
-                                .get();
-            } catch (KubernetesClientException e) {
-                final String hint =
-                        e.getCode() == HttpURLConnection.HTTP_FORBIDDEN
-                                ? "The service account of the JobManager needs the 'get' permission on the kind of the owner, so that the owner can be checked."
-                                : "The apiVersion must be the full API version of the kind, such as apps/v1 for a Deployment.";
-                throw new FlinkRuntimeException(
-                        String.format(
-                                "Cannot look up the owner %s configured with '%s'. %s",
-                                owner,
-                                KubernetesHighAvailabilityOptions.HA_CONFIG_MAP_OWNER_REFERENCE
-                                        .key(),
-                                hint),
-                        e);
-            }
-            if (resource == null
-                    || !ownerReference.getUid().equals(resource.getMetadata().getUid())) {
-                throw new FlinkRuntimeException(
-                        String.format(
-                                "The owner %s configured with '%s' %s. Kubernetes would delete the high-availability ConfigMap as soon as it is created.",
-                                owner,
-                                KubernetesHighAvailabilityOptions.HA_CONFIG_MAP_OWNER_REFERENCE
-                                        .key(),
-                                resource == null
-                                        ? "does not exist"
-                                        : "has the uid " + resource.getMetadata().getUid()));
-            }
-        }
     }
 
     /**

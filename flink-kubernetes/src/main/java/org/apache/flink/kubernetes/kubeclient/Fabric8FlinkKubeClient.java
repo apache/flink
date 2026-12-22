@@ -299,6 +299,16 @@ public class Fabric8FlinkKubeClient implements FlinkKubeClient {
     }
 
     @Override
+    public Optional<String> getResourceUid(String apiVersion, String kind, String name) {
+        return Optional.ofNullable(
+                        this.internalClient
+                                .genericKubernetesResources(apiVersion, kind)
+                                .withName(name)
+                                .get())
+                .map(resource -> resource.getMetadata().getUid());
+    }
+
+    @Override
     public CompletableFuture<Boolean> checkAndUpdateConfigMap(
             String configMapName,
             Function<KubernetesConfigMap, Optional<KubernetesConfigMap>> updateFunction) {

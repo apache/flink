@@ -89,6 +89,8 @@ public class KubernetesHighAvailabilityOptions {
                                     + "replaces all the owner references that other components have added "
                                     + "to it. Unsetting this option does not remove the owner references "
                                     + "from an existing ConfigMap, they have to be removed manually. "
+                                    + "Until they are removed, deleting the old owners still deletes "
+                                    + "the ConfigMap. "
                                     + "At startup, the JobManager checks every owner and fails if one "
                                     + "does not exist, has another uid, or cannot be read, because "
                                     + "Kubernetes would delete the ConfigMap right after it is created. "

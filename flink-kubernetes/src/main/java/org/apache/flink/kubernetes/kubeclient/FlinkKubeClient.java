@@ -140,6 +140,17 @@ public interface FlinkKubeClient extends AutoCloseable {
     Optional<KubernetesConfigMap> getConfigMap(String name);
 
     /**
+     * Get the uid of a resource of any kind, which is either cluster-scoped or in the namespace of
+     * this client.
+     *
+     * @param apiVersion full API version of the resource, e.g. {@code apps/v1}.
+     * @param kind kind of the resource.
+     * @param name name of the resource.
+     * @return Return the uid, or empty if the resource does not exist.
+     */
+    Optional<String> getResourceUid(String apiVersion, String kind, String name);
+
+    /**
      * Update an existing ConfigMap with the data. Benefit from <a
      * href=https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions>resource
      * version</a> and combined with {@link #getConfigMap(String)}, we could perform a

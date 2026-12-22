@@ -177,6 +177,11 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
     }
 
     @Override
+    public Optional<String> getResourceUid(String apiVersion, String kind, String name) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
     public CompletableFuture<Boolean> checkAndUpdateConfigMap(
             String configMapName,
             Function<KubernetesConfigMap, Optional<KubernetesConfigMap>> updateFunction) {

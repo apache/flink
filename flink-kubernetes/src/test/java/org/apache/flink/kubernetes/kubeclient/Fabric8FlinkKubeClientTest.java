@@ -650,6 +650,22 @@ public class Fabric8FlinkKubeClientTest extends KubernetesClientTestBase {
     }
 
     @Test
+    void testGetResourceUid() throws Exception {
+        flinkKubeClient.createConfigMap(buildTestingConfigMap()).get();
+        final String uid =
+                kubeClient
+                        .configMaps()
+                        .withName(TESTING_CONFIG_MAP_NAME)
+                        .get()
+                        .getMetadata()
+                        .getUid();
+
+        assertThat(flinkKubeClient.getResourceUid("v1", "ConfigMap", TESTING_CONFIG_MAP_NAME))
+                .contains(uid);
+        assertThat(flinkKubeClient.getResourceUid("v1", "ConfigMap", "missing")).isEmpty();
+    }
+
+    @Test
     void testIOExecutorShouldBeShutDownWhenFlinkKubeClientClosed() {
         final ScheduledExecutorService executorService =
                 Executors.newSingleThreadScheduledExecutor();
