@@ -42,12 +42,12 @@ class TableErrorTest {
 
         assertThat(e)
                 .hasMessage(
-                        "Invalid table. Table '`c`.`my.db`.`t``1`' does not exist. "
+                        "Invalid table. Table `c`.`my.db`.`t``1` does not exist. "
                                 + "Check the name and the current catalog and database. "
                                 + "SQLSTATE: 42P01");
         assertThat(e.getRedactedMessage())
                 .isEqualTo(
-                        "Invalid table. Table '<redacted>' does not exist. "
+                        "Invalid table. Table <redacted> does not exist. "
                                 + "Check the name and the current catalog and database. "
                                 + "SQLSTATE: 42P01");
     }

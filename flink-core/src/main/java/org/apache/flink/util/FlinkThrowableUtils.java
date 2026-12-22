@@ -35,12 +35,14 @@ final class FlinkThrowableUtils {
     /**
      * Returns the formatted template of the error.
      *
-     * @throws IllegalArgumentException with the given cause if the error isn't an enum constant or
-     *     the arguments don't match the parameters of the error
+     * @throws IllegalArgumentException with the given cause if the error is null or isn't an enum
+     *     constant, or if the arguments don't match the parameters of the error
      */
     static String formatMessage(
             FlinkError error, @Nullable Throwable cause, @Nullable Object[] arguments) {
-        Preconditions.checkNotNull(error, "Error must not be null.");
+        if (error == null) {
+            throw new IllegalArgumentException("Error must not be null.", cause);
+        }
         if (!(error instanceof Enum)) {
             throw new IllegalArgumentException(
                     String.format(

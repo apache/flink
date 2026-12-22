@@ -53,7 +53,7 @@ import java.util.regex.Pattern;
  *         "42P01",
  *         // The message template: a short error, the details and a hint.
  *         "Invalid table. "
- *                 + "Table '{objectName}' does not exist. "
+ *                 + "Table {objectName} does not exist. "
  *                 + "Check the name and the current catalog and database.",
  *         // A typed parameter. Sensitive arguments are left out of redacted messages.
  *         Parameter.sensitive("objectName", ObjectIdentifier.class))
@@ -77,7 +77,7 @@ import java.util.regex.Pattern;
  * throw new ValidationException(TableError.TABLE_NOT_FOUND, objectIdentifier);
  * throw new ValidationException(TableError.TABLE_NOT_FOUND, cause, objectIdentifier);
  *
- * // Invalid table. Table '`c`.`db`.`t`' does not exist. Check the name and the current catalog and
+ * // Invalid table. Table `c`.`db`.`t` does not exist. Check the name and the current catalog and
  * // database. SQLSTATE: 42P01
  * }</pre>
  *
@@ -113,14 +113,13 @@ public interface FlinkError extends Serializable {
      *
      * <ol>
      *   <li>A short error: {@code "Invalid table."}
-     *   <li>More details, with the parameters: {@code "Table '{objectName}' does not exist."}
+     *   <li>More details, with the parameters: {@code "Table {objectName} does not exist."}
      *   <li>A helpful hint, what the reader can do about it: {@code "Check the name and the current
      *       catalog and database."}
      * </ol>
      *
-     * <p>Put placeholders in single or double quotes, so that the reader can tell the argument from
-     * the text, also if it is empty, contains spaces or is null, such as in {@code "Expected a
-     * numeric but was 'null'."}. Numbers and enum constants don't need quotes.
+     * <p>Don't put quotes around placeholders. {@link #format(List)} adds them where they are
+     * needed.
      */
     String getMessageTemplate();
 
@@ -157,9 +156,11 @@ public interface FlinkError extends Serializable {
     }
 
     /**
-     * Returns the message template with each placeholder replaced by the {@link
-     * String#valueOf(Object)} of its argument. This is the detail message of exceptions created
-     * from this error.
+     * Returns the message template with each placeholder replaced by its argument. This is the
+     * detail message of exceptions created from this error.
+     *
+     * <p>Arguments of {@link String} parameters are put in single quotes. All others are printed
+     * with {@link Object#toString()}, which can add its own quotes, as in {@code ObjectIdentifier}.
      *
      * <p>Errors can override this method to customize the message. Callers have to check the
      * arguments with {@link #validateArguments(List)} first.
@@ -206,10 +207,16 @@ public interface FlinkError extends Serializable {
             message.append(
                     replacement != null && parameter.isSensitive()
                             ? replacement
-                            : String.valueOf(arguments.get(index)));
+                            : formatArgument(parameter, arguments.get(index)));
             position = close + 1;
         }
         return message.append(template, position, template.length()).toString();
+    }
+
+    private static String formatArgument(Parameter parameter, @Nullable Object argument) {
+        return parameter.getType() == String.class
+                ? "'" + argument + "'"
+                : String.valueOf(argument);
     }
 
     private static int indexOfParameter(List<Parameter> parameters, String name) {

@@ -23,6 +23,7 @@ import org.apache.flink.api.common.errors.FlinkError.Parameter;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,14 @@ class FlinkErrorTest {
                 .isEqualTo("Object 't' of kind TABLE does not exist.");
         assertThat(TestError.OBJECT_NOT_FOUND.format(List.of("{kind}", TestKind.TABLE)))
                 .isEqualTo("Object '{kind}' of kind TABLE does not exist.");
+    }
+
+    @Test
+    void testOnlyStringsAreQuoted() {
+        assertThat(
+                        TestError.TYPES.format(
+                                List.of("s", 1, TestKind.TABLE, URI.create("file:///tmp"))))
+                .isEqualTo("String 's', number 1, enum TABLE, object file:///tmp.");
     }
 
     @Test
@@ -61,7 +70,7 @@ class FlinkErrorTest {
         assertThat(
                         TestError.OBJECT_NOT_FOUND.formatRedacted(
                                 List.of("t", TestKind.TABLE), "<redacted>"))
-                .isEqualTo("Object '<redacted>' of kind TABLE does not exist.");
+                .isEqualTo("Object <redacted> of kind TABLE does not exist.");
     }
 
     @Test
@@ -109,13 +118,20 @@ class FlinkErrorTest {
 
     private enum TestError implements FlinkError {
         OBJECT_NOT_FOUND(
-                "Object '{objectName}' of kind {kind} does not exist.",
+                "Object {objectName} of kind {kind} does not exist.",
                 Parameter.sensitive("objectName", String.class),
                 Parameter.of("kind", TestKind.class)),
 
         BRACES(
-                "{a '{objectName}' {} {unknown} '{objectName}' {objectName",
-                Parameter.of("objectName", String.class));
+                "{a {objectName} {} {unknown} {objectName} {objectName",
+                Parameter.of("objectName", String.class)),
+
+        TYPES(
+                "String {string}, number {number}, enum {kind}, object {object}.",
+                Parameter.of("string", String.class),
+                Parameter.of("number", Integer.class),
+                Parameter.of("kind", TestKind.class),
+                Parameter.of("object", URI.class));
 
         private final String messageTemplate;
         private final List<Parameter> parameters;

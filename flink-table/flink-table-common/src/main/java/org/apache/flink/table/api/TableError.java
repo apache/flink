@@ -34,7 +34,7 @@ import static org.apache.flink.api.common.errors.ErrorCategory.USER;
  *
  * <p>Exceptions are created from a constant and its arguments, for example {@code new
  * ValidationException(TableError.TABLE_NOT_FOUND, objectIdentifier)}. The message ends with the
- * SQLSTATE, such as {@code "Invalid table. Table '`c`.`db`.`t`' does not exist. Check the name and
+ * SQLSTATE, such as {@code "Invalid table. Table `c`.`db`.`t` does not exist. Check the name and
  * the current catalog and database. SQLSTATE: 42P01"}.
  *
  * <p>Not every statement uses these errors. An exception without an error has a free-text message.
@@ -49,7 +49,7 @@ public enum TableError implements FlinkError {
             USER,
             "42P01",
             "Invalid table or view. "
-                    + "Table or view '{objectName}' does not exist. "
+                    + "Table or view {objectName} does not exist. "
                     + "Check the name and the current catalog and database.",
             Parameter.sensitive("objectName", ObjectIdentifier.class)),
 
@@ -58,7 +58,7 @@ public enum TableError implements FlinkError {
             USER,
             "42P01",
             "Invalid table. "
-                    + "Table '{objectName}' does not exist. "
+                    + "Table {objectName} does not exist. "
                     + "Check the name and the current catalog and database.",
             Parameter.sensitive("objectName", ObjectIdentifier.class)),
 
@@ -67,7 +67,7 @@ public enum TableError implements FlinkError {
             USER,
             "42P01",
             "Invalid view. "
-                    + "View '{objectName}' does not exist. "
+                    + "View {objectName} does not exist. "
                     + "Check the name and the current catalog and database.",
             Parameter.sensitive("objectName", ObjectIdentifier.class)),
 
@@ -76,7 +76,7 @@ public enum TableError implements FlinkError {
             USER,
             "42P01",
             "Invalid materialized table. "
-                    + "Materialized table '{objectName}' does not exist. "
+                    + "Materialized table {objectName} does not exist. "
                     + "Check the name and the current catalog and database.",
             Parameter.sensitive("objectName", ObjectIdentifier.class)),
 
@@ -85,7 +85,7 @@ public enum TableError implements FlinkError {
             USER,
             "42P07",
             "Duplicate table or view. "
-                    + "Table or view '{objectName}' already exists. "
+                    + "Table or view {objectName} already exists. "
                     + "Choose a different name or drop the existing object.",
             Parameter.sensitive("objectName", ObjectIdentifier.class));
 

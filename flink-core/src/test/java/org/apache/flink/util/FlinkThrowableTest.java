@@ -48,7 +48,7 @@ class FlinkThrowableTest {
         assertThat(e.getErrorArgs())
                 .containsExactly(entry("objectName", "t"), entry("location", "db"));
         assertThat(e.<String>getErrorArg("location")).isEqualTo("db");
-        assertThat(e.getRedactedMessage()).isEqualTo("Object '<redacted>' does not exist in 'db'.");
+        assertThat(e.getRedactedMessage()).isEqualTo("Object <redacted> does not exist in 'db'.");
         assertThat(e.is(TestError.OBJECT_NOT_FOUND)).isTrue();
         assertThat(e.is(TestError.OBJECT_ALREADY_EXISTS)).isFalse();
     }
@@ -91,6 +91,16 @@ class FlinkThrowableTest {
                 new FlinkRuntimeException(TestError.OBJECT_ALREADY_EXISTS, (Object[]) null);
         assertThat(single).hasMessage("Object 'null' already exists.");
         assertThat(single.<String>getErrorArg("objectName")).isNull();
+    }
+
+    @Test
+    void testNullErrorKeepsTheCause() {
+        final IOException cause = new IOException("cause");
+
+        assertThatThrownBy(() -> new FlinkException((FlinkError) null, cause))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Error must not be null.")
+                .hasCause(cause);
     }
 
     @Test
@@ -201,12 +211,12 @@ class FlinkThrowableTest {
 
     private enum TestError implements FlinkError {
         OBJECT_NOT_FOUND(
-                "Object '{objectName}' does not exist in '{location}'.",
+                "Object {objectName} does not exist in {location}.",
                 Parameter.sensitive("objectName", String.class),
                 Parameter.of("location", String.class)),
 
         OBJECT_ALREADY_EXISTS(
-                "Object '{objectName}' already exists.",
+                "Object {objectName} already exists.",
                 Parameter.sensitive("objectName", String.class));
 
         private final String messageTemplate;

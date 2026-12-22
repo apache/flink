@@ -43,8 +43,8 @@ public final class FlinkErrorTestUtils {
     /**
      * Checks every error of the enum: the name is in upper snake case, there is a category, the
      * attribute values have the attribute's type, a SQLSTATE has five characters and doesn't signal
-     * success, the placeholders of the template match the parameters and are in quotes, and the
-     * template renders with sample arguments.
+     * success, the placeholders of the template match the parameters and have no quotes around
+     * them, the template renders with sample arguments, and every sensitive argument is redacted.
      *
      * @param errors The enum of errors
      * @param sampleArgument Returns an argument of the given parameter type
@@ -81,38 +81,44 @@ public final class FlinkErrorTestUtils {
         assertThat(placeholders(error.getMessageTemplate()))
                 .as("placeholders of %s", name)
                 .containsExactlyInAnyOrderElementsOf(new HashSet<>(parameterNames));
-        error.getParameters().stream()
-                .filter(parameter -> needsQuotes(parameter.getType()))
-                .forEach(parameter -> assertQuoted(error, parameter));
+        error.getParameters().forEach(parameter -> assertNotQuoted(error, parameter));
 
         final List<Object> arguments =
                 error.getParameters().stream()
                         .map(parameter -> sampleArgument.apply(parameter.getType()))
                         .collect(Collectors.toList());
+        assertThat(arguments).as("sample arguments of %s", name).doesNotContainNull();
         error.validateArguments(arguments);
         assertThat(placeholders(error.format(arguments)))
                 .as("placeholders in the message of %s", name)
                 .isEmpty();
-        final boolean hasSensitiveParameter =
-                error.getParameters().stream().anyMatch(Parameter::isSensitive);
-        assertThat(error.formatRedacted(arguments, REDACTED).contains(REDACTED))
-                .as("redacted message of %s", name)
-                .isEqualTo(hasSensitiveParameter);
+        assertRedacted(error, arguments, sampleArgument);
     }
 
-    private static boolean needsQuotes(Class<?> type) {
-        return !type.isEnum() && !Number.class.isAssignableFrom(type);
+    /**
+     * Replaces the sensitive arguments with null and checks that the redacted message stays the
+     * same. If it changes, it contains a sensitive argument.
+     */
+    private static void assertRedacted(
+            FlinkError error, List<Object> arguments, Function<Class<?>, Object> sampleArgument) {
+        final List<Object> argumentsWithoutSecrets =
+                error.getParameters().stream()
+                        .map(p -> p.isSensitive() ? null : sampleArgument.apply(p.getType()))
+                        .collect(Collectors.toList());
+
+        final String redactedMessage = error.formatRedacted(arguments, REDACTED);
+        final String messageWithoutSecrets =
+                error.formatRedacted(argumentsWithoutSecrets, REDACTED);
+        assertThat(redactedMessage)
+                .as("redacted message of %s must not contain sensitive arguments", error.name())
+                .isEqualTo(messageWithoutSecrets);
     }
 
-    private static void assertQuoted(FlinkError error, Parameter parameter) {
+    private static void assertNotQuoted(FlinkError error, Parameter parameter) {
         final String placeholder = "{" + parameter.getName() + "}";
-        final String withoutQuoted =
-                error.getMessageTemplate()
-                        .replace("'" + placeholder + "'", "")
-                        .replace("\"" + placeholder + "\"", "");
-        assertThat(withoutQuoted)
-                .as("placeholder %s of %s must be in quotes", placeholder, error.name())
-                .doesNotContain(placeholder);
+        assertThat(error.getMessageTemplate())
+                .as("template of %s, format adds the quotes around %s", error.name(), placeholder)
+                .doesNotContain("'" + placeholder + "'", "\"" + placeholder + "\"");
     }
 
     private static Set<String> placeholders(String text) {
