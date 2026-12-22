@@ -18,6 +18,7 @@
 package org.apache.flink.runtime.io.network.api.serialization;
 
 import org.apache.flink.core.fs.RefCountedFile;
+import org.apache.flink.core.io.IOReadableWritable;
 import org.apache.flink.core.memory.DataInputDeserializer;
 import org.apache.flink.core.memory.DataInputView;
 import org.apache.flink.core.memory.DataInputViewStreamWrapper;
@@ -31,11 +32,14 @@ import org.apache.flink.runtime.io.network.buffer.NetworkBuffer;
 import org.apache.flink.util.CloseableIterator;
 import org.apache.flink.util.StringUtils;
 
+import org.apache.flink.shaded.guava33.com.google.common.io.ByteStreams;
+
 import org.apache.commons.lang3.ArrayUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedInputStream;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -149,10 +153,13 @@ final class SpanningWrapper {
         accumulatedRecordBytes += length;
         if (hasFullRecord()) {
             spillingChannel.close();
+            // Bounded so that skipping past the end of the record fails, as it does in memory.
             spillFileReader =
                     new DataInputViewStreamWrapper(
                             new BufferedInputStream(
-                                    new FileInputStream(spillFile.getFile()), fileBufferSize));
+                                    ByteStreams.limit(
+                                            new FileInputStream(spillFile.getFile()), recordLength),
+                                    fileBufferSize));
         }
     }
 
@@ -273,6 +280,21 @@ final class SpanningWrapper {
 
     public DataInputView getInputView() {
         return spillFileReader == null ? serializationReadBuffer : spillFileReader;
+    }
+
+    void readInto(IOReadableWritable target) throws IOException {
+        try {
+            target.read(getInputView());
+        } catch (EOFException | IndexOutOfBoundsException e) {
+            throw new IOException(NonSpanningWrapper.BROKEN_SERIALIZATION_ERROR_MESSAGE, e);
+        }
+        int unread =
+                spillFileReader == null
+                        ? serializationReadBuffer.available()
+                        : spillFileReader.available();
+        if (unread != 0) {
+            throw NonSpanningWrapper.wrongRecordLength(recordLength - unread, recordLength);
+        }
     }
 
     private void ensureBufferCapacity(int minLength) {

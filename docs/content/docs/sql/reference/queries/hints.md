@@ -90,6 +90,8 @@ insert into kafka_table1 /*+ OPTIONS('sink.partitioner'='round-robin') */ select
 Their effective scope is current `Query block`([What are query blocks ?](#what-are-query-blocks-)) which `Query Hints` are specified.
 Now, Flink `Query Hints` only support `Join Hints`.
 
+When join reordering is enabled ([table.optimizer.join-reorder-enabled]({{< ref "docs/dev/table/config" >}}#table-optimizer-join-reorder-enabled)), a join with a query hint is not reordered. It keeps the order written in the query, so the hint is applied. The other joins in the query can still be reordered. This also applies to hints that the current execution mode ignores, such as `BROADCAST` in streaming mode. To let the optimizer reorder such a join, remove its hint.
+
 ### Syntax
 The `Query Hints` syntax in Flink follows the syntax of `Query Hints` in Apache Calcite:
 ```sql
@@ -127,7 +129,7 @@ if multiple hint values are provided for the same key, Flink will use the value 
 in the query. For instance, consider the following SQL query with conflicting 'max-attempts' values in the LOOKUP hint:
 
 ```sql
-SELECT /*+ LOOKUP('table'='D', 'max-attempts'='3', 'max-attempts'='4') */ * FROM t1 T JOIN t2 AS OF T.proctime AS D ON T.id = D.id;
+SELECT /*+ LOOKUP('table'='D', 'max-attempts'='3', 'max-attempts'='4') */ * FROM t1 T JOIN t2 FOR SYSTEM_TIME AS OF T.proctime AS D ON T.id = D.id;
 ```
 
 In this case, Flink will resolve the conflict by selecting the last specified value for 'max-attempts'. 
@@ -691,15 +693,15 @@ SELECT /*+ BROADCAST(t1, t2, t3) */ * FROM t1 JOIN t2 ON t1.id = t2.id JOIN t3 O
 -- Conflict in Different Join Hints Strategies Case
 
 -- The first Join Hint (BROADCAST(t1)) will be chosen, and t1 will be the broadcast table.
-SELECT /*+ BROADCAST(t1) SHUFFLE_HASH(t1) */ * FROM t1 JOIN t2 ON t1.id = t2.id;
+SELECT /*+ BROADCAST(t1), SHUFFLE_HASH(t1) */ * FROM t1 JOIN t2 ON t1.id = t2.id;
 
 -- Although BROADCAST is first one hint, but it doesn't support full outer join,
 -- so the following SHUFFLE_HASH(t1) will be chosen, and t1 will be the join build side.
-SELECT /*+ BROADCAST(t1) SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id = t2.id;
+SELECT /*+ BROADCAST(t1), SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id = t2.id;
 
 -- Although there are two Join Hints were defined, but all of them are neither support non-equivalent join,
 -- so only nested loop join can be applied.
-SELECT /*+ BROADCAST(t1) SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id > t2.id;
+SELECT /*+ BROADCAST(t1), SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id > t2.id;
 ```
 
 ### State TTL Hints
@@ -719,7 +721,8 @@ CREATE TABLE orders (
   o_orderkey INT,
   o_custkey INT,
   o_status BOOLEAN,
-  o_totalprice DOUBLE
+  o_totalprice DOUBLE,
+  o_shippriority INT
 ) WITH (...);
 
 CREATE TABLE lineitem (

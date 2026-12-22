@@ -18,6 +18,7 @@
 
 package org.apache.flink.streaming.runtime.io;
 
+import org.apache.flink.runtime.checkpoint.channel.ChannelStateWriter;
 import org.apache.flink.runtime.checkpoint.channel.InputChannelInfo;
 import org.apache.flink.runtime.event.TaskEvent;
 import org.apache.flink.runtime.io.network.api.EndOfPartitionEvent;
@@ -81,15 +82,13 @@ public class MockInputGate extends IndexedInputGate {
     }
 
     @Override
-    public CompletableFuture<Void> getBufferFilteringCompleteFuture() {
-        return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
     public void finishReadRecoveredState() {}
 
     @Override
     public void requestPartitions() {}
+
+    @Override
+    public void setChannelStateWriter(ChannelStateWriter channelStateWriter) {}
 
     @Override
     public int getNumberOfInputChannels() {
@@ -98,6 +97,11 @@ public class MockInputGate extends IndexedInputGate {
 
     @Override
     public InputChannel getChannel(int channelIndex) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public InputChannel getChannel(InputChannelInfo channelInfo) {
         throw new UnsupportedOperationException();
     }
 
@@ -203,13 +207,5 @@ public class MockInputGate extends IndexedInputGate {
     @Override
     public List<InputChannelInfo> getUnfinishedChannels() {
         return Collections.emptyList();
-    }
-
-    @Override
-    public void setCheckpointingDuringRecoveryEnabled(boolean enabled) {}
-
-    @Override
-    public boolean isCheckpointingDuringRecoveryEnabled() {
-        return false;
     }
 }

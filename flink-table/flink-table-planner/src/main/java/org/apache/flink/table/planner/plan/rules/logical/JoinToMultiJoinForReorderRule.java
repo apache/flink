@@ -19,6 +19,7 @@
 package org.apache.flink.table.planner.plan.rules.logical;
 
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.planner.hint.FlinkHints;
 
 import org.apache.calcite.plan.RelOptRuleCall;
 import org.apache.calcite.plan.RelOptUtil;
@@ -60,6 +61,9 @@ import java.util.Map;
  * <p>An input is not flattened if the input is a null generating input in an outer join, i.e.,
  * either input in a full outer join, semi join, anti join, the right side of a left outer join, or
  * the left side of a right outer join.
+ *
+ * <p>A join with query hints is not flattened either, because a {@link MultiJoin} carries no hints.
+ * It keeps its two inputs and becomes a single input of the {@link MultiJoin} above it.
  *
  * <p>Join conditions are pulled up from the inputs into the topmost {@link MultiJoin}.
  *
@@ -114,7 +118,8 @@ public class JoinToMultiJoinForReorderRule extends RelRule<JoinToMultiJoinForReo
     @Override
     public boolean matches(RelOptRuleCall call) {
         final Join origJoin = call.rel(0);
-        return origJoin.getJoinType().projectsRight();
+        return origJoin.getJoinType().projectsRight()
+                && FlinkHints.getAllQueryHints(origJoin.getHints()).isEmpty();
     }
 
     @Override
@@ -160,7 +165,8 @@ public class JoinToMultiJoinForReorderRule extends RelRule<JoinToMultiJoinForReo
                                 origJoin.getCondition(),
                                 joinFieldRefCountsList);
 
-        List<RexNode> newPostJoinFilters = combinePostJoinFilters(origJoin, left, right);
+        List<RexNode> newPostJoinFilters =
+                combinePostJoinFilters(origJoin, left, right, inputNullGenFieldList);
 
         final RexBuilder rexBuilder = origJoin.getCluster().getRexBuilder();
         RelNode multiJoin =
@@ -645,23 +651,44 @@ public class JoinToMultiJoinForReorderRule extends RelRule<JoinToMultiJoinForReo
     }
 
     /**
-     * Combines the post-join filters from the left and right inputs (if they are MultiJoinRels)
-     * into a single AND'd filter.
+     * Combines the post-join filters from the left and right inputs (if they are MultiJoinRels
+     * combined into the new MultiJoin) into a single AND'd filter. A MultiJoin that isn't combined,
+     * e.g. the null generating input of an outer join, stays an input of the new MultiJoin and
+     * keeps its post-join filter, so the filter must not be applied above the new MultiJoin, too.
      *
      * @param joinRel the original LogicalJoin
      * @param left left child of the LogicalJoin
      * @param right right child of the LogicalJoin
+     * @param inputNullGenFieldList whether each field of the left and right children is null
+     *     generating
      * @return combined post-join filters AND'd together
      */
-    private List<RexNode> combinePostJoinFilters(Join joinRel, RelNode left, RelNode right) {
+    private List<RexNode> combinePostJoinFilters(
+            Join joinRel, RelNode left, RelNode right, List<Boolean> inputNullGenFieldList) {
+        JoinRelType joinType = joinRel.getJoinType();
+        JoinInfo joinInfo = joinRel.analyzeCondition();
         final List<RexNode> filters = new ArrayList<>();
-        if (right instanceof MultiJoin) {
+        if (canCombine(
+                right,
+                joinInfo.rightKeys,
+                joinType,
+                joinType.generatesNullsOnRight(),
+                false,
+                inputNullGenFieldList,
+                left.getRowType().getFieldCount())) {
             final MultiJoin multiRight = (MultiJoin) right;
             filters.add(
                     shiftRightFilter(joinRel, left, multiRight, multiRight.getPostJoinFilter()));
         }
 
-        if (left instanceof MultiJoin) {
+        if (canCombine(
+                left,
+                joinInfo.leftKeys,
+                joinType,
+                joinType.generatesNullsOnLeft(),
+                true,
+                inputNullGenFieldList,
+                0)) {
             filters.add(((MultiJoin) left).getPostJoinFilter());
         }
 

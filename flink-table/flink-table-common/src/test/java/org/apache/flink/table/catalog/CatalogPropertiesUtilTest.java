@@ -34,6 +34,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,6 +46,7 @@ class CatalogPropertiesUtilTest {
         final Map<String, String> options = new HashMap<>();
         options.put("endpoint", "someendpoint");
         options.put("api_key", "fake_key");
+        options.putAll(schemaPrefixedOptions());
 
         final CatalogModel catalogModel =
                 CatalogModel.of(
@@ -108,9 +110,19 @@ class CatalogPropertiesUtilTest {
 
         assertThat(deserializedTable.getUnresolvedSchema().toString())
                 .isEqualTo(testTable.getOrigin().getUnresolvedSchema().toString());
+        assertThat(deserializedTable.getOptions()).isEqualTo(testTable.getOptions());
 
         // So far equals doesn't work as UnresolvedDataType doesn't implement equals/hashCode
-        assertThat(testTable.getOrigin()).hasToString(deserializedTable.toString());
+        assertThat(withSortedOptions(testTable.getOrigin()))
+                .isEqualTo(withSortedOptions(deserializedTable));
+    }
+
+    // toString prints options in map order, which differs between map types and JDKs
+    private static String withSortedOptions(CatalogBaseTable table) {
+        final Map<String, String> sorted = new TreeMap<>(table.getOptions());
+        return table instanceof CatalogTable
+                ? ((CatalogTable) table).copy(sorted).toString()
+                : ((CatalogMaterializedTable) table).copy(sorted).toString();
     }
 
     private static Stream<ResolvedCatalogBaseTable<?>> resolvedCatalogBaseTables() {
@@ -150,6 +162,7 @@ class CatalogPropertiesUtilTest {
                         CatalogTable.newBuilder()
                                 .schema(schema)
                                 .comment("some comment")
+                                .options(schemaPrefixedOptions())
                                 .distribution(hashDist)
                                 .build(),
                         resolvedSchema),
@@ -157,13 +170,23 @@ class CatalogPropertiesUtilTest {
                         CatalogTable.newBuilder()
                                 .schema(schema)
                                 .comment("some comment")
+                                .options(schemaPrefixedOptions())
                                 .distribution(rangeDist)
+                                .build(),
+                        resolvedSchema),
+                new ResolvedCatalogTable(
+                        CatalogTable.newBuilder()
+                                .schema(schema)
+                                .comment("some comment")
+                                .options(schemaPrefixedOptions())
+                                .connection(UnresolvedIdentifier.of("mycat", "mydb", "myconn"))
                                 .build(),
                         resolvedSchema),
                 new ResolvedCatalogMaterializedTable(
                         CatalogMaterializedTable.newBuilder()
                                 .schema(schema)
                                 .comment("some comment")
+                                .options(schemaPrefixedOptions())
                                 .distribution(unknownDist)
                                 .originalQuery("SELECT 1, 'two'")
                                 .expandedQuery("SELECT 1, 'two'")
@@ -176,6 +199,11 @@ class CatalogPropertiesUtilTest {
                         resolvedSchema,
                         RefreshMode.CONTINUOUS,
                         IntervalFreshness.ofHour(123),
-                        StartMode.of(StartMode.StartModeKind.FROM_BEGINNING)));
+                        StartMode.fromBeginning()));
+    }
+
+    /** Options that start with "schema" but are not schema properties, e.g. 'schema-name'. */
+    private static Map<String, String> schemaPrefixedOptions() {
+        return Map.of("schema-name", "public", "schemaless", "true");
     }
 }

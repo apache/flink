@@ -21,6 +21,7 @@ package org.apache.flink.table.data;
 import org.apache.flink.table.annotation.DataTypeHint;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.data.binary.BinaryStringData;
 import org.apache.flink.table.data.conversion.DataStructureConverter;
 import org.apache.flink.table.data.conversion.DataStructureConverters;
 import org.apache.flink.table.types.AbstractDataType;
@@ -32,6 +33,7 @@ import org.apache.flink.types.bitmap.Bitmap;
 import org.apache.flink.types.variant.Variant;
 import org.apache.flink.util.InstantiationUtil;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -57,6 +59,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 import static java.util.Arrays.asList;
@@ -108,6 +111,10 @@ class DataStructureConvertersTest {
                         .convertedTo(byte[].class, new byte[] {1, 2, 3, 4, 5}),
                 TestSpec.forDataType(VARBINARY(100))
                         .convertedTo(byte[].class, new byte[] {1, 2, 3, 4, 5}),
+                TestSpec.forDataType(DataTypes.UUID())
+                        .convertedTo(
+                                UUID.class,
+                                UUID.fromString("550e8400-e29b-41d4-a716-446655440000")),
                 TestSpec.forDataType(DECIMAL(3, 2))
                         .convertedTo(BigDecimal.class, new BigDecimal("1.23"))
                         .convertedTo(DecimalData.class, DecimalData.fromUnscaledLong(123, 3, 2)),
@@ -464,6 +471,33 @@ class DataStructureConvertersTest {
         }
     }
 
+    @Test
+    void testToExternalOfGenericArrayBackedByObjectArray() {
+        final DataStructureConverter<Object, Object> converter = createConverter(ARRAY(INT()));
+
+        // Built-in functions such as ARRAY_SORT back their result with an Object[]
+        assertThat(converter.toExternal(new GenericArrayData(new Object[] {1, null, 3})))
+                .isInstanceOf(Integer[].class)
+                .isEqualTo(new Integer[] {1, null, 3});
+    }
+
+    @Test
+    void testToExternalReturnsBackingArrayOfElementClass() {
+        final Integer[] elements = {1, null, 3};
+        final DataStructureConverter<Object, Object> converter = createConverter(ARRAY(INT()));
+
+        assertThat(converter.toExternal(new GenericArrayData(elements))).isSameAs(elements);
+    }
+
+    @Test
+    void testToExternalReturnsBackingArrayOfElementSubclass() {
+        final BinaryStringData[] elements = {BinaryStringData.fromString("a"), null};
+        final DataStructureConverter<Object, Object> converter =
+                createConverter(ARRAY(STRING().bridgedTo(StringData.class)));
+
+        assertThat(converter.toExternal(new GenericArrayData(elements))).isSameAs(elements);
+    }
+
     // --------------------------------------------------------------------------------------------
     // Test utilities
     // --------------------------------------------------------------------------------------------
@@ -521,6 +555,13 @@ class DataStructureConvertersTest {
         public String toString() {
             return description;
         }
+    }
+
+    private static DataStructureConverter<Object, Object> createConverter(DataType dataType) {
+        final DataStructureConverter<Object, Object> converter =
+                DataStructureConverters.getConverter(dataType);
+        converter.open(DataStructureConvertersTest.class.getClassLoader());
+        return converter;
     }
 
     private static DataStructureConverter<Object, Object> simulateSerialization(

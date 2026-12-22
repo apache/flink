@@ -24,7 +24,7 @@ This file provides guidance for AI coding agents working with the Apache Flink c
 ## Prerequisites
 
 - Java 11, 17 (default), or 21. Java 11 syntax must be used in all modules. Java 17 syntax (records, sealed classes, pattern matching) is only permitted in the `flink-tests-java17` module.
-- Maven 3.8.6 (Maven wrapper `./mvnw` included; prefer it)
+- Maven 3.9.16 (Maven wrapper `./mvnw` included; prefer it)
 - Git
 - Unix-like environment (Linux, macOS, WSL, Cygwin)
 
@@ -136,12 +136,6 @@ Every module from the root pom.xml, organized by function. Flink provides three 
   - `flink-gs-fs-hadoop` — Google Cloud Storage
   - `flink-fs-hadoop-shaded` — Shaded Hadoop dependencies
 
-### Queryable State
-
-- `flink-queryable-state/`
-  - `flink-queryable-state-runtime` — Server-side queryable state service
-  - `flink-queryable-state-client-java` — Client for querying operator state from running jobs
-
 ### Deployment
 
 - `flink-kubernetes` — Kubernetes integration
@@ -196,7 +190,7 @@ Every module from the root pom.xml, organized by function. Flink provides three 
 Key separations:
 
 - **Planner vs Runtime:** The table planner generates code and execution plans; the runtime executes them. Changes to planning logic live in `flink-table-planner`; changes to runtime operators live in `flink-table-runtime` or `flink-streaming-java`.
-- **Codegen vs hand-written operators:** Per-record expression logic (casts, projections, filters, function calls) is generated at planning time by cast rules in `flink-table-planner/.../functions/casting/` and call generators in `flink-table-planner/.../codegen/calls/`, then compiled by Janino into the surrounding operator class. Operators with fixed structure (joins, aggregations, source/sink runtime) are hand-written Java in `flink-table-runtime` or `flink-streaming-java`. New scalar functions usually only need a `BuiltInFunctionDefinitions` entry plus a `BuiltInScalarFunction` subclass - the planner wires up codegen automatically. New cast behaviour or a custom call shape needs a cast rule or call generator.
+- **Codegen vs hand-written operators:** Per-record expression logic (casts, projections, filters, function calls) is generated at planning time by cast rules in `flink-table-planner/.../functions/casting/` and call generators in `flink-table-planner/.../codegen/calls/`, then compiled by Janino into the surrounding operator class. Operators with fixed structure (joins, aggregations, source/sink runtime) are hand-written Java in `flink-table-runtime` or `flink-streaming-java`. New scalar functions usually only need a `BuiltInFunctionDefinitions` entry plus a `BuiltInScalarFunction` subclass. New cast behaviour or a custom call shape needs a cast rule or call generator.
 - **API vs Implementation:** Public API surfaces (`flink-core-api`, `flink-datastream-api`, `flink-table-api-java`) are separate from implementation modules. API stability annotations control what users can depend on.
 - **ArchUnit enforcement:** `flink-architecture-tests/` contains ArchUnit tests that enforce module boundaries. New violations should be avoided; if unavoidable, follow the freeze procedure in `flink-architecture-tests/README.md`.
 
@@ -206,12 +200,54 @@ This section maps common types of Flink changes to the modules they touch and th
 
 ### Adding a new SQL built-in function
 
-1. Register in `flink-table-common` in `BuiltInFunctionDefinitions.java` (definition, input/output type strategies, runtime class reference)
-2. Implement in `flink-table-runtime` under `functions/` (extend the appropriate base class: `BuiltInScalarFunction`, `BuiltInTableFunction`, `BuiltInAggregateFunction`, or `BuiltInProcessTableFunction`)
-3. Add tests in `flink-table-planner` and `flink-table-runtime`
-4. Extend Table API support
-5. Document in `docs/`
-6. See [flink-table/flink-table-planner/AGENTS.md](flink-table/flink-table-planner/AGENTS.md) and [flink-table/flink-table-runtime/AGENTS.md](flink-table/flink-table-runtime/AGENTS.md) for detailed patterns
+A built-in function touches six modules. Each step names an example of that step done right. Don't copy a whole older function: most of them use the Calcite path, older test utilities, or test the same case at several levels.
+
+1. **Check what other engines do.** Compare the function with Spark, Snowflake, BigQuery, DuckDB, PostgreSQL and similar engines: its name, its NULL handling and the result type for each input type. Follow the closest one, and state the reason for any difference in the PR.
+2. **Define it** in `BuiltInFunctionDefinitions` in `flink-table-common`: name, kind, input and output type strategies, and how it runs, see step 3.
+   - Write the name in upper case with underscores, such as `URL_DECODE`, and don't call `sqlName(...)`. SQL resolves a new function by `name()` through `CoreModule`, while the Table API prints `sqlName()`. With `name("isNan")` and `sqlName("IS_NAN")`, SQL resolves only `ISNAN`.
+   - Name every argument in the input strategy with the name that the docs page uses, such as `sequence(List.of("variant_expr"), List.of(logical(LogicalTypeRoot.VARIANT)))` for `IS_VALID_VARIANT`. Errors print the names in the expected signature: `IS_VALID_VARIANT(variant_expr <VARIANT>)`.
+   - Don't name an argument after an SQL keyword. `VARIANT` is reserved, so `variant => v` doesn't parse.
+   - Reuse a strategy from `InputTypeStrategies`, `TypeStrategies`, `SpecificInputTypeStrategies` or `SpecificTypeStrategies` before writing a new one.
+   - When a new strategy would repeat code that other strategies share, extract a shared abstraction instead of copying it. `ValidationOnlyInputTypeStrategy` is one: for a function that declares its arguments with `staticArguments(...)`, it fixes the argument count and signature, so a subclass only implements `inferInputTypes` to validate. The strategies of `FROM_CHANGELOG` and `TO_CHANGELOG` use it.
+   - Validate literal arguments in the input strategy, so that a malformed literal fails at planning time instead of on the first record.
+   - Register the function only here. Don't also add a field for it to `FlinkSqlOperatorTable`: that class registers every field by reflection, and a second operator with the same name makes compiled plans that call the function fail to restore.
+   - Every public class in `flink-table-common` and `flink-table-api-java`, nested classes included, needs a visibility annotation such as `@Internal`. ArchUnit checks this in `TableApiRules`.
+3. **Choose how it runs.** The builder call in `BuiltInFunctionDefinitions` decides:
+   - `runtimeClass("...")` is the default for scalar, table and process table functions. The class extends `BuiltInScalarFunction`, `BuiltInTableFunction` or `BuiltInProcessTableFunction` in `flink-table-runtime`, and the generated code calls its `eval` method directly. Precomputing a literal argument, such as parsing a path or compiling a pattern, is no reason for codegen. Do it once in the constructor from `SpecializedContext`, as `VariantGetFunction` does.
+   - `runtimeProvided()` on a scalar function means that the planner generates its code. Use it only when a runtime class can't do the job:
+     - Performance, when calls can share work. Each call of a runtime class runs on its own, but generated code can reuse a result across the calls in one generated method. `PARSE_JSON` and `TRY_PARSE_JSON` parse an input once for all calls on it, which a runtime class can't do.
+     - The function reads the operator context, as `CURRENT_WATERMARK` does.
+     - The function evaluates an argument only when needed. A runtime class gets every argument already evaluated. `COALESCE` and `IF_NULL` have generated code for this, although they declare `runtimeDeferred()` and `runtimeClass(...)`: a case in `ExprCodeGenerator` takes precedence over the builder call.
+   - `runtimeProvided()` on an aggregate function means that `AggFunctionFactory.scala` picks the implementation, a `BuiltInAggregateFunction` in `flink-table-runtime`. Every built-in aggregate takes this path, because the factory can choose a class from planning facts, such as a retracting variant when the input has updates. See `BITMAP_BUILD_AGG`.
+   - `runtimeDeferred()` maps the function to a Calcite `SqlOperator` in `FlinkSqlOperatorTable`. Don't use it for a new function. It remains for older functions and for syntax that the SQL parser must handle, such as `JSON_VALUE(... RETURNING ...)`.
+4. **Implement it.** See [flink-table/flink-table-runtime/AGENTS.md](flink-table/flink-table-runtime/AGENTS.md) for a runtime class and [flink-table/flink-table-planner/AGENTS.md](flink-table/flink-table-planner/AGENTS.md) for codegen.
+   - A SQL NULL argument gives NULL, unless the function defines otherwise.
+   - A `TRY_` variant returns NULL where the function would throw. Share one implementation, as `TryVariantGetFunction` does by passing a flag to `VariantGetFunction`.
+   - Throw a `ValidationException` for an error found during planning, such as in a type strategy, and a `TableRuntimeException` for an error on a record.
+   - Keep the per-record path fast, in a runtime class and in generated code alike. `eval` and the generated call run once for every record, so a small cost there multiplies.
+     - Do work that doesn't depend on the record once per query. A runtime class does it in its constructor, as `VariantGetFunction` does for a literal path. The constructor runs while the query is planned, and its fields are serialized into the job. Generated code passes such work in through `ctx.addReusableObject` or a reusable member, as `StringCallGen` does for a literal pattern.
+     - Create what each parallel task needs in `open(FunctionContext)`, such as a reusable buffer, a helper object or an evaluator handle, and keep it in a `transient` field, as `IsValidVariantFunction` and `ArrayContainsFunction` do. `open` runs once on each task, before the first `eval`. Don't create it lazily in `eval`, which adds a check to every record, and not in the constructor: a `transient` field set there is null on the TaskManager.
+     - Cache what depends on an argument that is not a literal but rarely changes. Compare the argument with a copy of the last internal value, such as a `BinaryStringData`, whose `equals` compares bytes. A cache hit then converts nothing.
+     - Stay on internal data structures. Converting to a Java object per record, such as `StringData#toString()`, allocates and copies. Don't allocate per record what can be reused, and avoid boxing.
+     - A `TRY_` variant doesn't build the error it would have thrown. On a rejected row, `TRY_PARSE_JSON` skips the message that `PARSE_JSON` builds for its exception.
+     - Don't log in the per-record path. A log line there can fill a TaskManager's disk.
+     - When two designs differ on the per-record path, measure both and put the numbers in the PR.
+5. **Add the Table API method** in `flink-table-api-java`: on `BaseExpressions` for a call on a value, such as `$("v").variantGet("$.a")`, or on `Expressions` for a call without one, such as `uuidV4()`. `ExpressionSerializationTest` checks the SQL that a Table API call prints, so add the call there. Keep the Javadoc to a few sentences: what the call returns, and when it returns NULL or fails. Refer to the SQL function for longer rules, such as a path syntax.
+6. **Add the PyFlink method.** CI fails without it.
+   - A `BaseExpressions` method goes on `Expression` in `flink-python/pyflink/table/expression.py`. An `Expressions` method goes into `flink-python/pyflink/table/expressions.py`, with `@PublicEvolving()` like the functions around it.
+   - Name it in snake_case after the Java method, such as `variantGet` and `variant_get`. `test_expression_completeness.py` and `test_expressions_completeness.py` turn every Python name back into camelCase, and fail on a Java method without a match.
+   - Call Java through the helpers in the same file, such as `_binary_op("variantGet")`. Convert a `DataType` argument with `_to_java_data_type`.
+   - Keep the docstring as short as the Javadoc. Write SQL NULL as NULL, not None, and give an example.
+   - In `flink-python/pyflink/table/tests/test_expression.py`, assert the SQL that the expression prints, such as `"VARIANT_GET(a, '$.x')"`.
+   - List the method in `flink-python/docs/reference/pyflink.table/expressions.rst`, under its category. No test checks this list.
+7. **Test each behavior once, with the cheapest test that covers it.** An ITCase runs every case as a query on a mini cluster, so it costs the most CI time.
+   - Test the type strategies with a unit test that extends `InputTypeStrategiesTestBase` or `TypeStrategiesTestBase` in `flink-table-common`, such as `RegexpExtractInputTypeStrategyTest`. Cover every argument type the strategy accepts, including lengths and precisions such as `CHAR(33)` and `TIMESTAMP_LTZ(9)`, the inferred result type, and each validation error with its exact message. The ITCase doesn't repeat these cases.
+   - Test a helper class, such as a path parser, with a plain unit test in its module, as `SimplePathTest` does.
+   - Add the ITCase cases to the existing ITCase of the function's category in `flink-table-planner`, such as `VariantFunctionsITCase` for a VARIANT function or `CollectionFunctionsITCase` for an array function. Don't create a file for one function.
+   - In the ITCase, cover what needs a running query: results, NULL inputs and runtime errors. Add a case for each input that the implementation handles differently, not for each type that the strategy accepts. Use `testResult` to run the SQL and the Table API call against one expected value, and `testSqlRuntimeError` with the exact message. Call the Table API method, not `call("NAME")`.
+   - Write the SQL of each `testResult` with the name the docs use. Together with the `ExpressionSerializationTest` case from step 5, this checks that SQL and the Table API use the same name.
+   - Don't add a case that another test already covers, directly or through a component the function reuses, such as a cast with its own tests.
+8. **Document it** on a page of its own: add `docs/data/functions/<category>/<name>.yml`, and a row with `sql`, `table` and `page` to the function's category in `docs/data/sql_functions.yml` and `docs/data/sql_functions_zh.yml`. See [Built-in function pages](docs/README.md#built-in-function-pages). Call an argument that takes any expression `expr`, or `expr1` and `expr2`, and don't name an argument after an SQL keyword, such as `type`, `key` or `variant`. Describe what a user can observe: the arguments, the result, the NULL cases and the errors. Leave out implementation details, such as class names, code generation or caching. Check every statement against the type strategies, the runtime class and the tests, and take every result in an example from running its SQL.
 
 ### Adding a new configuration option
 
@@ -282,13 +318,14 @@ This section maps common types of Flink changes to the modules they touch and th
 
 - `[FLINK-XXXX][component] Description` where FLINK-XXXX is the JIRA issue number
 - `[hotfix][component] Description` for typo fixes without JIRA
+- Backports to a release branch are prefixed with `[BP-<major>.<minor>]`, e.g. `[BP-1.20][FLINK-XXXX][component] Description`
 - Each commit must have a meaningful message including the JIRA ID. If you don't know the ticket number, ask.
 - Separate cleanup/refactoring from functional changes into distinct commits
 - When AI tools were used: add `Generated-by: <Tool Name and Version>` trailer per [ASF generative tooling guidance](https://www.apache.org/legal/generative-tooling.html)
 
 ### Pull request conventions
 
-- Title format: `[FLINK-XXXX][component] Title of the pull request`
+- Title format: `[FLINK-XXXX][component] Title of the pull request`; backports use `[BP-<major>.<minor>][FLINK-XXXX][component] ...`
 - A corresponding JIRA issue is required (except hotfixes for typos)
 - Fill out the PR template completely but concisely: describe purpose, change log, testing approach, impact assessment
 - Each PR should address exactly one issue
@@ -304,6 +341,18 @@ This section maps common types of Flink changes to the modules they touch and th
 - Never add `Co-Authored-By` with an AI agent as co-author; agents are assistants, not authors
 - You must be able to explain the design, code, and tests, debug them, and respond to review feedback substantively
 - Reviewer-ready quality bar: the author owns PR quality. PRs that look AI-generated without author refinement (walls of unreviewed prose, scaffolding without behaviour, tests that do not exercise the change, padded commit messages) will be closed without review
+
+## Code Review Guidelines
+
+When reviewing a PR or diff against this repo:
+
+- Look for opportunities to simplify the code, scoped to the diff itself (not pre-existing code outside the change).
+- Flag comments that are obvious (restate what the code already says) or overly verbose.
+- In test code, look for potential flakiness — e.g. `Thread.sleep` used outside a retry/poll loop, or similar timing-dependent, non-deterministic patterns. Where applicable, suggest clock injection (e.g. a manually-advanced `Clock`/`ManualClock`) instead of relying on wall-clock time, or waiting for the actual condition in a loop with a timeout, for deterministic tests.
+- Check that each commit message conforms to Flink conventions: it must start with `[FLINK-XXXX]` or `[hotfix]`, and must specify a subsystem/component (e.g. `[FLINK-XXXX][runtime] Description`).
+- If a change introduces a new feature controlled by a config option/flag, check that the resolved state (enabled/disabled, and the effective value) is logged at INFO level when the feature initializes/activates.
+- Consider whether a change should be hidden behind a feature flag, especially if it's non-trivial (touches core paths, changes default behavior, or is hard to reason about in isolation). This is mandatory if the change is risky (correctness, performance, backward-compatibility, or data-safety risk) and no flag/kill-switch already exists.
+- For changes to configuration options, check if the corresponding documentation has been regenerated (this should be covered by tests but flagging it earlier speeds up development)
 
 ## Boundaries
 

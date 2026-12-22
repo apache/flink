@@ -42,6 +42,7 @@ import org.apache.flink.runtime.jobgraph.OperatorID;
 import org.apache.flink.runtime.jobgraph.SavepointRestoreSettings;
 import org.apache.flink.runtime.jobmanager.slots.TaskManagerGateway;
 import org.apache.flink.runtime.messages.Acknowledge;
+import org.apache.flink.runtime.rest.handler.RestHandlerException;
 import org.apache.flink.runtime.scheduler.DefaultScheduler;
 import org.apache.flink.runtime.scheduler.DefaultSchedulerBuilder;
 import org.apache.flink.runtime.scheduler.SchedulerTestingUtils;
@@ -61,6 +62,8 @@ import org.apache.flink.testutils.executor.TestExecutorExtension;
 import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.concurrent.FutureUtils;
+
+import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseStatus;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Disabled;
@@ -446,6 +449,32 @@ class OperatorCoordinatorSchedulerTest {
                 .isEqualTo(checkpointId);
     }
 
+    // The event is still in flight when the task finishes. For a failed delivery, see
+    // OperatorCoordinatorHolderTest#testCheckpointSucceedsIfLossTolerantEventFindsTaskNotRunning.
+    @Test
+    void testCheckpointSucceedsIfTaskFinishesBeforeLossTolerantEventArrives() throws Exception {
+        // The event stays in flight until the task finishes.
+        final DefaultScheduler scheduler =
+                createSchedulerAndDeployTasks((task, operator, event) -> new CompletableFuture<>());
+        final TestingOperatorCoordinator coordinator = getCoordinator(scheduler);
+
+        coordinator.getSubtaskGateway(0).sendEvent(new TestOperatorEvent(0, true));
+        executor.triggerAll();
+
+        final CompletableFuture<byte[]> checkpointFuture = new CompletableFuture<>();
+        getCoordinatorHolder(scheduler).checkpointCoordinator(1L, checkpointFuture);
+        executor.triggerAll();
+        coordinator.getLastTriggeredCheckpoint().complete(new byte[0]);
+        executor.triggerAll();
+        assertThat(checkpointFuture).isNotDone();
+
+        SchedulerTestingUtils.setExecutionToState(
+                ExecutionState.FINISHED, scheduler, testVertexId, 0);
+        executor.triggerAll();
+
+        assertThat(checkpointFuture).isCompleted();
+    }
+
     // ------------------------------------------------------------------------
     //  tests for failover notifications in a batch setup (no checkpoints)
     // ------------------------------------------------------------------------
@@ -533,10 +562,16 @@ class OperatorCoordinatorSchedulerTest {
         final TestingCoordinationRequestHandler.Request<String> request =
                 new TestingCoordinationRequestHandler.Request<>(payload);
 
-        CommonTestUtils.assertThrows(
-                "cannot handle client event",
-                FlinkException.class,
-                () -> scheduler.deliverCoordinationRequestToCoordinator(testOperatorId, request));
+        assertThatThrownBy(
+                        () ->
+                                scheduler.deliverCoordinationRequestToCoordinator(
+                                        testOperatorId, request))
+                .isInstanceOfSatisfying(
+                        RestHandlerException.class,
+                        failure ->
+                                assertThat(failure.getHttpResponseStatus())
+                                        .isEqualTo(HttpResponseStatus.NOT_FOUND))
+                .hasMessageContaining("cannot handle client event");
     }
 
     @Test
@@ -963,7 +998,7 @@ class OperatorCoordinatorSchedulerTest {
                         1337L, Collections.singletonList(state), Collections.emptyList());
 
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Checkpoints.storeCheckpointMetadata(metadata, out);
+        Checkpoints.storeCheckpointMetadataWithoutExclusiveDir(metadata, out);
         return out.toByteArray();
     }
 
@@ -978,8 +1013,6 @@ class OperatorCoordinatorSchedulerTest {
     // ------------------------------------------------------------------------
     //  test mocks
     // ------------------------------------------------------------------------
-
-    private static final class TestOperatorEvent implements OperatorEvent {}
 
     private static final class TestException extends Exception {}
 

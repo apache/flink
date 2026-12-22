@@ -18,13 +18,14 @@
 package org.apache.flink.table.planner.plan.utils
 
 import org.apache.flink.table.api.ValidationException
+import org.apache.flink.table.planner.codegen.CodeGenException
 import org.apache.flink.table.planner.codegen.MatchCodeGenerator.ALL_PATTERN_VARIABLE
 import org.apache.flink.table.planner.functions.sql.FlinkSqlOperatorTable
 import org.apache.flink.table.planner.plan.logical.MatchRecognize
 import org.apache.flink.table.planner.plan.nodes.exec.spec.{MatchSpec, PartitionSpec}
 
 import _root_.scala.collection.JavaConversions._
-import org.apache.calcite.rex.{RexCall, RexNode, RexPatternFieldRef}
+import org.apache.calcite.rex.{RexCall, RexNode, RexNodeAndFieldIndex, RexPatternFieldRef}
 import org.apache.calcite.sql.fun.SqlStdOperatorTable
 
 object MatchUtil {
@@ -57,6 +58,10 @@ object MatchUtil {
     }
 
     override def visitNode(rexNode: RexNode): Option[String] = None
+
+    override def visitNodeAndFieldIndex(nodeAndFieldIndex: RexNodeAndFieldIndex): Option[String] = {
+      throw new CodeGenException("RexNodeAndFieldIndex are not supported yet.")
+    }
   }
 
   /** Convert [[MatchRecognize]] to [[MatchSpec]]. */
@@ -119,4 +124,16 @@ object MatchUtil {
       case _ => false
     }
   }
+
+  def optionalAfterGreedyMessage(optional: String, greedy: String): String =
+    s"The pattern variable '$optional' with the quantifier ?, ??, * or *? directly after " +
+      s"the greedy pattern variable '$greedy' is not supported yet."
+
+  // ? and *, which CEP builds with optional()
+  def isOptionalQuantifier(start: Long, end: Long): Boolean =
+    start == 0 && (end == 1 || end == -1)
+
+  // the quantifiers CEP builds with greedy()
+  def isGreedyQuantifier(start: Long, end: Long, greedy: Boolean): Boolean =
+    greedy && start != end && !(start == 0 && end == 1)
 }

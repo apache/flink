@@ -29,8 +29,6 @@ import org.apache.calcite.util.ImmutableBitSet
 import org.junit.jupiter.api.Assertions._
 import org.junit.jupiter.api.Test
 
-import scala.collection.JavaConversions._
-
 class FlinkRelMdColumnUniquenessTest extends FlinkRelMdHandlerTestBase {
 
   @Test
@@ -93,7 +91,7 @@ class FlinkRelMdColumnUniquenessTest extends FlinkRelMdHandlerTestBase {
 
     // project: id, cast(id as long not null), name, cast(name as varchar not null)
     relBuilder.push(studentLogicalScan)
-    val exprs = List(
+    val exprs = java.util.List.of(
       relBuilder.field(0),
       relBuilder.cast(relBuilder.field(0), BIGINT),
       relBuilder.field(1),
@@ -309,12 +307,15 @@ class FlinkRelMdColumnUniquenessTest extends FlinkRelMdHandlerTestBase {
   }
 
   @Test
-  def testAreColumnsUniqueCountOnStreamExecDropUpdateBefore(): Unit = {
-    assertFalse(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of()))
-    assertTrue(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(0)))
-    assertTrue(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(0, 1)))
-    assertTrue(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(0, 2)))
-    assertFalse(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(1, 2)))
+  def testAreColumnsUniqueCountOnStreamExecDropUpdateBeforeAndChangelogFilter(): Unit = {
+    Array(streamDropUpdateBefore, streamChangelogFilter).foreach {
+      rel =>
+        assertFalse(mq.areColumnsUnique(rel, ImmutableBitSet.of()))
+        assertTrue(mq.areColumnsUnique(rel, ImmutableBitSet.of(0)))
+        assertTrue(mq.areColumnsUnique(rel, ImmutableBitSet.of(0, 1)))
+        assertTrue(mq.areColumnsUnique(rel, ImmutableBitSet.of(0, 2)))
+        assertFalse(mq.areColumnsUnique(rel, ImmutableBitSet.of(1, 2)))
+    }
   }
 
   @Test

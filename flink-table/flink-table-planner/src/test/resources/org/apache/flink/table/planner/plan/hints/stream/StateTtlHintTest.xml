@@ -112,7 +112,7 @@ Calc(select=[EXPR$0])
             :- Exchange(distribution=[hash[a1]])
             :  +- TableSourceScan(table=[[default_catalog, default_database, T1]], fields=[a1, b1])
             +- Exchange(distribution=[hash[a2]])
-               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2], metadata=[]]], fields=[a2])
+               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2]]], fields=[a2])
 ]]>
     </Resource>
   </TestCase>
@@ -140,7 +140,7 @@ Calc(select=[EXPR$0])
             :- Exchange(distribution=[hash[a1]])
             :  +- TableSourceScan(table=[[default_catalog, default_database, T1]], fields=[a1, b1])
             +- Exchange(distribution=[hash[a2]])
-               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2], metadata=[]]], fields=[a2])
+               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2]]], fields=[a2])
 ]]>
     </Resource>
   </TestCase>
@@ -217,15 +217,15 @@ LogicalProject(a1=[$0], b1=[$1])
 Calc(select=[a1, b1])
 +- Join(joinType=[InnerJoin], where=[=(a1, a10)], select=[a1, b1, a10], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey], stateTtlHints=[[[STATE_TTL options:{LEFT=1d}]]])
    :- Exchange(distribution=[hash[a1]])
-   :  +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1], metadata=[]]], fields=[a1, b1])
+   :  +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1]]], fields=[a1, b1])
    +- Exchange(distribution=[hash[a1]])
       +- Calc(select=[a1])
          +- Join(joinType=[InnerJoin], where=[=(a1, a2)], select=[a1, a2], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
             :- Exchange(distribution=[hash[a1]])
             :  +- Calc(select=[a1])
-            :     +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1], metadata=[]]], fields=[a1, b1])
+            :     +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1]]], fields=[a1, b1])
             +- Exchange(distribution=[hash[a2]])
-               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2], metadata=[]]], fields=[a2])
+               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2]]], fields=[a2])
 ]]>
     </Resource>
   </TestCase>
@@ -249,15 +249,15 @@ LogicalProject(a1=[$0], b1=[$1])
 Calc(select=[a1, b1])
 +- Join(joinType=[InnerJoin], where=[=(a1, a10)], select=[a1, b1, a10], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
    :- Exchange(distribution=[hash[a1]])
-   :  +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1], metadata=[]]], fields=[a1, b1])
+   :  +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1]]], fields=[a1, b1])
    +- Exchange(distribution=[hash[a1]])
       +- Calc(select=[a1])
          +- Join(joinType=[InnerJoin], where=[=(a1, a2)], select=[a1, a2], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey], stateTtlHints=[[[STATE_TTL options:{LEFT=2d}]]])
             :- Exchange(distribution=[hash[a1]])
             :  +- Calc(select=[a1])
-            :     +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1], metadata=[]]], fields=[a1, b1])
+            :     +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1, b1]]], fields=[a1, b1])
             +- Exchange(distribution=[hash[a2]])
-               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2], metadata=[]]], fields=[a2])
+               +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[a2]]], fields=[a2])
 ]]>
     </Resource>
   </TestCase>
@@ -305,7 +305,7 @@ GroupAggregate(groupBy=[b1], select=[b1, SUM(a1) AS EXPR$1])
          :- Exchange(distribution=[hash[b1]])
          :  +- TableSourceScan(table=[[default_catalog, default_database, T1]], fields=[a1, b1])
          +- Exchange(distribution=[hash[b2]])
-            +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[b2], metadata=[]]], fields=[b2])
+            +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[b2]]], fields=[b2])
 ]]>
     </Resource>
   </TestCase>
@@ -360,6 +360,42 @@ Join(joinType=[InnerJoin], where=[=(a1, a2)], select=[a1, b1, a2, b2], leftInput
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testJoinStateTtlHintWithJoinReorder">
+    <Resource name="sql">
+      <![CDATA[select /*+ STATE_TTL('T2' = '2d') */* from T1, T2, T4, T3 where T1.a1 = T2.a2 and T2.b2 = T3.b3 and T3.a3 = T4.a4]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a1=[$0], b1=[$1], a2=[$2], b2=[$3], a4=[$4], b4=[$5], a3=[$6], b3=[$7])
++- LogicalFilter(condition=[AND(=($0, $2), =($3, $7), =($6, $4))])
+   +- LogicalJoin(condition=[true], joinType=[inner], stateTtlHints=[[[STATE_TTL inheritPath:[0, 0] options:{T2=2d}]]])
+      :- LogicalJoin(condition=[true], joinType=[inner], stateTtlHints=[[[STATE_TTL inheritPath:[0, 0, 0] options:{T2=2d}]]])
+      :  :- LogicalJoin(condition=[true], joinType=[inner], stateTtlHints=[[[STATE_TTL inheritPath:[0, 0, 0, 0] options:{T2=2d}]]])
+      :  :  :- LogicalTableScan(table=[[default_catalog, default_database, T1]], hints=[[[ALIAS inheritPath:[] options:[T1]]]])
+      :  :  +- LogicalTableScan(table=[[default_catalog, default_database, T2]], hints=[[[ALIAS inheritPath:[] options:[T2]]]])
+      :  +- LogicalTableScan(table=[[default_catalog, default_database, T4]], hints=[[[ALIAS inheritPath:[] options:[T4]]]])
+      +- LogicalTableScan(table=[[default_catalog, default_database, T3]], hints=[[[ALIAS inheritPath:[] options:[T3]]]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+Calc(select=[a1, b1, a2, b2, a4, b4, a3, b3])
++- Join(joinType=[InnerJoin], where=[=(a3, a4)], select=[a1, b1, a2, b2, a3, b3, a4, b4], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :- Exchange(distribution=[hash[a3]])
+   :  +- Join(joinType=[InnerJoin], where=[=(b2, b3)], select=[a1, b1, a2, b2, a3, b3], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :     :- Exchange(distribution=[hash[b2]])
+   :     :  +- Join(joinType=[InnerJoin], where=[=(a1, a2)], select=[a1, b1, a2, b2], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey], stateTtlHints=[[[STATE_TTL options:{RIGHT=2d}]]])
+   :     :     :- Exchange(distribution=[hash[a1]])
+   :     :     :  +- TableSourceScan(table=[[default_catalog, default_database, T1]], fields=[a1, b1])
+   :     :     +- Exchange(distribution=[hash[a2]])
+   :     :        +- TableSourceScan(table=[[default_catalog, default_database, T2]], fields=[a2, b2])
+   :     +- Exchange(distribution=[hash[b3]])
+   :        +- TableSourceScan(table=[[default_catalog, default_database, T3]], fields=[a3, b3])
+   +- Exchange(distribution=[hash[a4]])
+      +- TableSourceScan(table=[[default_catalog, default_database, T4]], fields=[a4, b4])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testJoinStateTtlHintWithView">
     <Resource name="sql">
       <![CDATA[select /*+ STATE_TTL('T1' = '2d', 'V4' = '1d') */* from T1 join V4 on T1.a1 = V4.a4]]>
@@ -400,7 +436,7 @@ LogicalProject(EXPR$0=[$1])
 Calc(select=[EXPR$0])
 +- GroupAggregate(groupBy=[a1], select=[a1, COUNT(*) AS EXPR$0], stateTtlHints=[[[STATE_TTL options:[2d]]]])
    +- Exchange(distribution=[hash[a1]])
-      +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1], metadata=[]]], fields=[a1])
+      +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1]]], fields=[a1])
 ]]>
     </Resource>
   </TestCase>
@@ -421,7 +457,7 @@ LogicalProject(EXPR$0=[$1])
 Calc(select=[EXPR$0])
 +- GroupAggregate(groupBy=[a1], select=[a1, COUNT(*) AS EXPR$0], stateTtlHints=[[[STATE_TTL options:[2d]]]])
    +- Exchange(distribution=[hash[a1]])
-      +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1], metadata=[]]], fields=[a1])
+      +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1]]], fields=[a1])
 ]]>
     </Resource>
   </TestCase>
@@ -464,7 +500,7 @@ LogicalProject(EXPR$0=[$1])
 Calc(select=[EXPR$0])
 +- GroupAggregate(groupBy=[a1], select=[a1, COUNT(*) AS EXPR$0], stateTtlHints=[[[STATE_TTL options:[8d]]]])
    +- Exchange(distribution=[hash[a1]])
-      +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1], metadata=[]]], fields=[a1])
+      +- TableSourceScan(table=[[default_catalog, default_database, T1, project=[a1]]], fields=[a1])
 ]]>
     </Resource>
   </TestCase>
@@ -490,7 +526,7 @@ GroupAggregate(groupBy=[b1], select=[b1, SUM(a1) AS EXPR$1])
          :- Exchange(distribution=[hash[b1]])
          :  +- TableSourceScan(table=[[default_catalog, default_database, T1]], fields=[a1, b1])
          +- Exchange(distribution=[hash[b2]])
-            +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[b2], metadata=[]]], fields=[b2])
+            +- TableSourceScan(table=[[default_catalog, default_database, T2, project=[b2]]], fields=[b2])
 ]]>
     </Resource>
   </TestCase>
@@ -529,7 +565,7 @@ Calc(select=[a, b, c])
             +- Calc(select=[b], where=[IS NOT NULL(b)])
                +- WatermarkAssigner(rowtime=[d], watermark=[-(d, 5000:INTERVAL SECOND)])
                   +- Calc(select=[b, +(c.c1, 5000:INTERVAL SECOND) AS d])
-                     +- TableSourceScan(table=[[default_catalog, default_database, tableWithWatermark2, project=[b, c], metadata=[]]], fields=[b, c])
+                     +- TableSourceScan(table=[[default_catalog, default_database, tableWithWatermark2, project=[b, c]]], fields=[b, c])
 ]]>
     </Resource>
   </TestCase>
@@ -568,7 +604,7 @@ Calc(select=[a, b, c])
             +- Calc(select=[b], where=[IS NOT NULL(b)])
                +- WatermarkAssigner(rowtime=[d], watermark=[-(d, 5000:INTERVAL SECOND)])
                   +- Calc(select=[b, +(c.c1, 5000:INTERVAL SECOND) AS d])
-                     +- TableSourceScan(table=[[default_catalog, default_database, tableWithWatermark2, project=[b, c], metadata=[]]], fields=[b, c])
+                     +- TableSourceScan(table=[[default_catalog, default_database, tableWithWatermark2, project=[b, c]]], fields=[b, c])
 ]]>
     </Resource>
   </TestCase>

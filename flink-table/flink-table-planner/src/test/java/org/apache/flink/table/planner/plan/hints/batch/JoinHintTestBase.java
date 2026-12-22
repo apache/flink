@@ -61,8 +61,9 @@ public abstract class JoinHintTestBase extends TableTestBase {
 
     private final List<String> allJoinHintNames =
             Lists.newArrayList(JoinStrategy.values()).stream()
-                    // LOOKUP hint has different kv-options against other join hints
-                    .filter(hint -> hint != JoinStrategy.LOOKUP)
+                    // LOOKUP and EARLY_FIRE hints only support key-value options, unlike the
+                    // list-option join hints exercised here
+                    .filter(hint -> hint != JoinStrategy.LOOKUP && hint != JoinStrategy.EARLY_FIRE)
                     .map(JoinStrategy::getJoinHintName)
                     .collect(Collectors.toList());
 
@@ -93,6 +94,16 @@ public abstract class JoinHintTestBase extends TableTestBase {
                         "CREATE TABLE T3 (\n"
                                 + "  a3 BIGINT,\n"
                                 + "  b3 VARCHAR\n"
+                                + ") WITH (\n"
+                                + " 'connector' = 'values',\n"
+                                + " 'bounded' = 'true'\n"
+                                + ")");
+
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE T4 (\n"
+                                + "  a4 BIGINT,\n"
+                                + "  b4 VARCHAR\n"
                                 + ") WITH (\n"
                                 + " 'connector' = 'values',\n"
                                 + " 'bounded' = 'true'\n"

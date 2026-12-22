@@ -31,7 +31,6 @@ import org.apache.flink.table.planner.calcite.RexTableArgCall;
 import org.apache.flink.table.planner.calcite.RexTableArgCall.SortOrder;
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlAggFunction;
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction;
-import org.apache.flink.table.planner.functions.sql.BuiltInSqlOperator;
 import org.apache.flink.table.planner.functions.sql.SqlDefaultArgOperator;
 import org.apache.flink.table.planner.typeutils.SymbolUtil.SerializableSymbol;
 
@@ -69,6 +68,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static com.google.common.collect.ImmutableRangeSet.Builder;
 import static com.google.common.collect.ImmutableRangeSet.builder;
@@ -80,6 +80,8 @@ import static com.google.common.collect.Range.lessThan;
 import static org.apache.flink.table.api.config.TableConfigOptions.CatalogPlanRestore.IDENTIFIER;
 import static org.apache.flink.table.api.config.TableConfigOptions.PLAN_COMPILE_CATALOG_OBJECTS;
 import static org.apache.flink.table.api.config.TableConfigOptions.PLAN_RESTORE_CATALOG_OBJECTS;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinition.extractNameFromQualifiedName;
+import static org.apache.flink.table.functions.BuiltInFunctionDefinition.extractVersionFromQualifiedName;
 import static org.apache.flink.table.planner.plan.nodes.exec.serde.CompiledPlanSerdeUtil.loadClass;
 import static org.apache.flink.table.planner.plan.nodes.exec.serde.RexNodeJsonSerializer.FIELD_NAME_ALPHA;
 import static org.apache.flink.table.planner.plan.nodes.exec.serde.RexNodeJsonSerializer.FIELD_NAME_BOUND_LOWER;
@@ -252,12 +254,14 @@ final class RexNodeJsonDeserializer extends StdDeserializer<RexNode> {
         switch (sqlTypeName) {
             case BOOLEAN:
                 return valueNode.booleanValue();
+            case FLOAT:
+            case DOUBLE:
+            case REAL:
+                return Double.parseDouble(valueNode.asText());
             case TINYINT:
             case SMALLINT:
             case INTEGER:
             case BIGINT:
-            case FLOAT:
-            case DOUBLE:
             case DECIMAL:
             case INTERVAL_YEAR:
             case INTERVAL_YEAR_MONTH:
@@ -329,30 +333,43 @@ final class RexNodeJsonDeserializer extends StdDeserializer<RexNode> {
 
         final int inputIndex = jsonNode.required(FIELD_NAME_INPUT_INDEX).intValue();
 
-        final JsonNode partitionKeysNode = jsonNode.required(FIELD_NAME_PARTITION_KEYS);
-        final int[] partitionKeys = new int[partitionKeysNode.size()];
-        for (int i = 0; i < partitionKeysNode.size(); ++i) {
-            partitionKeys[i] = partitionKeysNode.get(i).asInt();
-        }
+        final int[] partitionKeys = deserializeIntArray(jsonNode, FIELD_NAME_PARTITION_KEYS);
+        final int[] orderKeys = deserializeIntArray(jsonNode, FIELD_NAME_ORDER_KEYS);
+        final SortOrder[] sortOrders =
+                deserializeArray(
+                        jsonNode,
+                        FIELD_NAME_ORDER_DIRECTIONS,
+                        node -> SortOrder.valueOf(node.asText()),
+                        new SortOrder[0]);
 
-        final JsonNode orderKeysNode = jsonNode.required(FIELD_NAME_ORDER_KEYS);
-        final int[] orderKeys = new int[orderKeysNode.size()];
-        for (int i = 0; i < orderKeysNode.size(); ++i) {
-            orderKeys[i] = orderKeysNode.get(i).asInt();
-        }
+        return new RexTableArgCall(callType, inputIndex, partitionKeys, orderKeys, sortOrders);
+    }
 
-        final JsonNode orderDirectionsNode = jsonNode.get(FIELD_NAME_ORDER_DIRECTIONS);
-        final SortOrder[] order;
-        if (orderDirectionsNode != null && !orderDirectionsNode.isEmpty()) {
-            order = new SortOrder[orderDirectionsNode.size()];
-            for (int i = 0; i < orderDirectionsNode.size(); ++i) {
-                order[i] = SortOrder.valueOf(orderDirectionsNode.get(i).asText());
-            }
-        } else {
-            order = new SortOrder[0];
-        }
+    private static int[] deserializeIntArray(JsonNode jsonNode, String fieldName) {
+        return deserializeListOrEmpty(jsonNode, fieldName, JsonNode::asInt).stream()
+                .mapToInt(Integer::intValue)
+                .toArray();
+    }
 
-        return new RexTableArgCall(callType, inputIndex, partitionKeys, orderKeys, order);
+    private static <T> T[] deserializeArray(
+            JsonNode jsonNode,
+            String fieldName,
+            Function<JsonNode, T> elementDeserializer,
+            T[] emptyArray) {
+        return deserializeListOrEmpty(jsonNode, fieldName, elementDeserializer).toArray(emptyArray);
+    }
+
+    private static <T> List<T> deserializeListOrEmpty(
+            JsonNode jsonNode, String fieldName, Function<JsonNode, T> elementDeserializer) {
+        final JsonNode arrayNode = jsonNode.get(fieldName);
+        if (arrayNode == null || arrayNode.isEmpty()) {
+            return List.of();
+        }
+        final List<T> result = new ArrayList<>(arrayNode.size());
+        for (final JsonNode element : arrayNode) {
+            result.add(elementDeserializer.apply(element));
+        }
+        return result;
     }
 
     private static RexNode deserializeCall(JsonNode jsonNode, SerdeContext serdeContext)
@@ -438,18 +455,18 @@ final class RexNodeJsonDeserializer extends StdDeserializer<RexNode> {
             return internalOperator.get();
         }
         // Try FUNC
-        final String publicName = BuiltInSqlOperator.extractNameFromQualifiedName(internalName);
+        final String publicName = extractNameFromQualifiedName(internalName);
         final Optional<SqlOperator> latestOperator =
                 lookupOptionalSqlOperator(
                         FunctionIdentifier.of(publicName), syntax, serdeContext, true);
         if (latestOperator.isPresent()) {
-            return latestOperator.get();
+            return validateVersion(internalName, latestOperator.get());
         }
 
         Optional<SqlOperator> sqlStdOperator =
                 lookupOptionalSqlStdOperator(publicName, syntax, null);
         if (sqlStdOperator.isPresent()) {
-            return sqlStdOperator.get();
+            return validateVersion(internalName, sqlStdOperator.get());
         }
 
         throw new TableException(
@@ -457,6 +474,26 @@ final class RexNodeJsonDeserializer extends StdDeserializer<RexNode> {
                         "Could not resolve internal system function '%s'. "
                                 + "This is a bug, please file an issue.",
                         internalName));
+    }
+
+    /**
+     * The latest version of a function is registered under its plain name. It must only restore a
+     * plan with the same version, an older version must have been registered under its qualified
+     * name.
+     */
+    private static SqlOperator validateVersion(String internalName, SqlOperator operator) {
+        final String latestName = RexNodeJsonSerializer.toQualifiedName(operator);
+        final int version = extractVersionFromQualifiedName(internalName);
+        final int latestVersion = extractVersionFromQualifiedName(latestName);
+        if (version != latestVersion) {
+            throw new TableException(
+                    String.format(
+                            "Could not resolve internal system function '%s'. "
+                                    + "Only the latest version '%s' is available. "
+                                    + "This is a bug, please file an issue.",
+                            internalName, latestName));
+        }
+        return operator;
     }
 
     private static SqlOperator deserializeInternalFunction(SqlSyntax syntax, SqlKind sqlKind) {

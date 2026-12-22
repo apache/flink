@@ -24,6 +24,7 @@ import org.apache.flink.core.memory.DataOutputView;
 import org.apache.flink.core.memory.MemorySegment;
 import org.apache.flink.table.data.ArrayData;
 import org.apache.flink.table.data.DecimalData;
+import org.apache.flink.table.data.DecimalDataInternalUtils;
 import org.apache.flink.table.data.MapData;
 import org.apache.flink.table.data.RawValueData;
 import org.apache.flink.table.data.RowData;
@@ -31,6 +32,7 @@ import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.types.bitmap.Bitmap;
 import org.apache.flink.types.variant.BinaryVariant;
+import org.apache.flink.util.SwarUtils;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -1005,9 +1007,30 @@ public final class BinarySegmentUtils {
             int scale) {
         final int size = ((int) offsetAndSize);
         int subOffset = (int) (offsetAndSize >> 32);
+        // up to 8 bytes fit a long; size 0 keeps the old path
+        if (size > 0 && size <= 8) {
+            final int pos = baseOffset + subOffset;
+            final long unscaled =
+                    inFirstSegment(segments, pos, 8)
+                            // value is in the high bytes, the rest is shifted out
+                            ? segments[0].getLongBigEndian(pos) >> (64 - 8 * size)
+                            : readUnscaledLongMultiSegments(segments, pos, size);
+            // at most 19 digits, so it fits any non-compact precision
+            return DecimalDataInternalUtils.fromUnscaledLong(unscaled, precision, scale);
+        }
         byte[] bytes = new byte[size];
         copyToBytes(segments, baseOffset + subOffset, bytes, 0, size);
         return DecimalData.fromUnscaledBytes(bytes, precision, scale);
+    }
+
+    private static long readUnscaledLongMultiSegments(
+            MemorySegment[] segments, int offset, int size) {
+        // signed first byte sign-extends
+        long unscaled = getByte(segments, offset);
+        for (int i = 1; i < size; i++) {
+            unscaled = (unscaled << 8) | (getByte(segments, offset + i) & 0xFF);
+        }
+        return unscaled;
     }
 
     /**
@@ -1141,6 +1164,22 @@ public final class BinarySegmentUtils {
         if (numBytes2 == 0) { // quick way 1.
             return offset1;
         }
+        final byte[] bytes =
+                inFirstSegment(segments1, offset1, numBytes1) ? segments1[0].getHeapMemory() : null;
+        if (bytes != null) {
+            // jump from one byte equal to the first byte to the next; the needle can be in any
+            // segments
+            final byte first = getByte(segments2, offset2);
+            final int end = numBytes1 - numBytes2 + offset1;
+            int i = SwarUtils.indexOf(bytes, offset1, end + 1, first);
+            while (i >= 0) {
+                if (equals(segments1, i, segments2, offset2, numBytes2)) {
+                    return i;
+                }
+                i = SwarUtils.indexOf(bytes, i + 1, end + 1, first);
+            }
+            return -1;
+        }
         if (inFirstSegment(segments1, offset1, numBytes1)
                 && inFirstSegment(segments2, offset2, numBytes2)) {
             byte first = segments2[0].get(offset2);
@@ -1166,9 +1205,12 @@ public final class BinarySegmentUtils {
             MemorySegment[] segments2,
             int offset2,
             int numBytes2) {
+        final byte first = getByte(segments2, offset2);
         int end = numBytes1 - numBytes2 + offset1;
         for (int i = offset1; i <= end; i++) {
-            if (equalsMultiSegments(segments1, i, segments2, offset2, numBytes2)) {
+            // the whole needle is compared only where the first byte matches
+            if (getByte(segments1, i) == first
+                    && equalsMultiSegments(segments1, i, segments2, offset2, numBytes2)) {
                 return i;
             }
         }

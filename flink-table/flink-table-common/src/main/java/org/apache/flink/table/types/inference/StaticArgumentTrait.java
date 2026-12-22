@@ -42,16 +42,34 @@ public enum StaticArgumentTrait {
     // For TABLE
     ROW_SEMANTIC_TABLE(TABLE),
     SET_SEMANTIC_TABLE(TABLE),
+    BROADCAST_SEMANTIC_TABLE(TABLE),
     PASS_COLUMNS_THROUGH(TABLE),
     SUPPORT_UPDATES(TABLE),
     REQUIRE_ON_TIME(TABLE),
 
+    /**
+     * Specifies that the function emits rows of this table argument in accordance with the
+     * watermark strategy, so that the time attributes in the output columns remain valid. Reserved
+     * for built-in functions.
+     */
+    PRESERVE_TIME_ATTRIBUTES(TABLE),
+
     // For SET_SEMANTIC_TABLE
     OPTIONAL_PARTITION_BY(SET_SEMANTIC_TABLE),
 
+    /**
+     * Specifies that the table argument rejects an ORDER BY clause, for a function that orders
+     * records by an argument of its own. Reserved for built-in functions.
+     */
+    NO_ORDER_BY(SET_SEMANTIC_TABLE),
+
+    // For BROADCAST_SEMANTIC_TABLE
+    NOTIFY_STATEFUL_SETS(BROADCAST_SEMANTIC_TABLE),
+
     // For SUPPORT_UPDATES
     REQUIRE_UPDATE_BEFORE(SUPPORT_UPDATES),
-    REQUIRE_FULL_DELETE(SUPPORT_UPDATES);
+    REQUIRE_FULL_DELETE(SUPPORT_UPDATES),
+    IGNORE_RETRACTIONS(SUPPORT_UPDATES);
 
     private static final Set<StaticArgumentTrait> ROOTS = EnumSet.of(SCALAR, TABLE, MODEL);
 
@@ -72,14 +90,22 @@ public enum StaticArgumentTrait {
 
     /**
      * Returns the traits that are mutually exclusive with this one. Adding this trait to a set
-     * implies removing all returned traits. Empty by default.
+     * implies removing all returned traits. A declaration must not contain this trait together with
+     * any of the returned traits. Empty by default.
      */
     public Set<StaticArgumentTrait> getIncompatibleWith() {
         switch (this) {
             case SET_SEMANTIC_TABLE:
-                return Collections.singleton(ROW_SEMANTIC_TABLE);
+                return EnumSet.of(ROW_SEMANTIC_TABLE, BROADCAST_SEMANTIC_TABLE);
             case ROW_SEMANTIC_TABLE:
-                return Collections.singleton(SET_SEMANTIC_TABLE);
+                return EnumSet.of(SET_SEMANTIC_TABLE, BROADCAST_SEMANTIC_TABLE);
+            case BROADCAST_SEMANTIC_TABLE:
+                return EnumSet.of(ROW_SEMANTIC_TABLE, SET_SEMANTIC_TABLE, PASS_COLUMNS_THROUGH);
+            case REQUIRE_UPDATE_BEFORE:
+            case REQUIRE_FULL_DELETE:
+                return EnumSet.of(IGNORE_RETRACTIONS);
+            case IGNORE_RETRACTIONS:
+                return EnumSet.of(REQUIRE_UPDATE_BEFORE, REQUIRE_FULL_DELETE);
             default:
                 return Collections.emptySet();
         }

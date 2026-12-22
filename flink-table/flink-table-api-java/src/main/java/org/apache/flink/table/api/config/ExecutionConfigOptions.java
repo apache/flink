@@ -261,7 +261,7 @@ public class ExecutionConfigOptions {
     public static final ConfigOption<Boolean> TABLE_EXEC_SINK_REQUIRE_ON_CONFLICT =
             key("table.exec.sink.require-on-conflict")
                     .booleanType()
-                    .defaultValue(true)
+                    .defaultValue(false)
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -272,9 +272,9 @@ public class ExecutionConfigOptions {
                                     .linebreak()
                                     .linebreak()
                                     .text(
-                                            "Set this to false to restore the old behavior where no ON CONFLICT clause "
-                                                    + "was required. Note that disabling this check may lead to non-deterministic "
-                                                    + "results in certain streaming scenarios.")
+                                            "When disabled, a missing ON CONFLICT clause behaves like ON CONFLICT DO DEDUPLICATE. "
+                                                    + "Note that this may lead to non-deterministic results in certain streaming "
+                                                    + "scenarios.")
                                     .build());
 
     // ------------------------------------------------------------------------
@@ -504,7 +504,7 @@ public class ExecutionConfigOptions {
     // ------------------------------------------------------------------------
     //  Async Scalar Function
     // ------------------------------------------------------------------------
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Integer> TABLE_EXEC_ASYNC_SCALAR_MAX_CONCURRENT_OPERATIONS =
             key("table.exec.async-scalar.max-concurrent-operations")
                     .intType()
@@ -513,7 +513,7 @@ public class ExecutionConfigOptions {
                     .withDescription(
                             "The max number of async i/o operation that the async scalar function can trigger.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Duration> TABLE_EXEC_ASYNC_SCALAR_TIMEOUT =
             key("table.exec.async-scalar.timeout")
                     .durationType()
@@ -521,7 +521,7 @@ public class ExecutionConfigOptions {
                     .withDescription(
                             "The async timeout for the asynchronous operation to complete.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<RetryStrategy> TABLE_EXEC_ASYNC_SCALAR_RETRY_STRATEGY =
             key("table.exec.async-scalar.retry-strategy")
                     .enumType(RetryStrategy.class)
@@ -529,14 +529,14 @@ public class ExecutionConfigOptions {
                     .withDescription(
                             "Restart strategy which will be used, FIXED_DELAY by default.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Duration> TABLE_EXEC_ASYNC_SCALAR_RETRY_DELAY =
             key("table.exec.async-scalar.retry-delay")
                     .durationType()
                     .defaultValue(Duration.ofMillis(100))
                     .withDescription("The delay to wait before trying again.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Integer> TABLE_EXEC_ASYNC_SCALAR_MAX_ATTEMPTS =
             key("table.exec.async-scalar.max-attempts")
                     .intType()
@@ -548,7 +548,7 @@ public class ExecutionConfigOptions {
     // ------------------------------------------------------------------------
     //  Async Table Function
     // ------------------------------------------------------------------------
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Integer> TABLE_EXEC_ASYNC_TABLE_MAX_CONCURRENT_OPERATIONS =
             key("table.exec.async-table.max-concurrent-operations")
                     .intType()
@@ -556,7 +556,7 @@ public class ExecutionConfigOptions {
                     .withDescription(
                             "The max number of concurrent async i/o operations that the async table function can trigger.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Duration> TABLE_EXEC_ASYNC_TABLE_TIMEOUT =
             key("table.exec.async-table.timeout")
                     .durationType()
@@ -564,7 +564,7 @@ public class ExecutionConfigOptions {
                     .withDescription(
                             "The async timeout for the asynchronous operation to complete, including any retries which may occur.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<RetryStrategy> TABLE_EXEC_ASYNC_TABLE_RETRY_STRATEGY =
             key("table.exec.async-table.retry-strategy")
                     .enumType(RetryStrategy.class)
@@ -572,14 +572,14 @@ public class ExecutionConfigOptions {
                     .withDescription(
                             "Restart strategy which will be used, FIXED_DELAY by default.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Duration> TABLE_EXEC_ASYNC_TABLE_RETRY_DELAY =
             key("table.exec.async-table.retry-delay")
                     .durationType()
                     .defaultValue(Duration.ofMillis(100))
                     .withDescription("The delay to wait before trying again.");
 
-    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
     public static final ConfigOption<Integer> TABLE_EXEC_ASYNC_TABLE_MAX_RETRIES =
             key("table.exec.async-table.max-retries")
                     .intType()
@@ -698,6 +698,29 @@ public class ExecutionConfigOptions {
                                     + "NOTE: MiniBatch only works for non-windowed aggregations currently. If "
                                     + TABLE_EXEC_MINIBATCH_ENABLED.key()
                                     + " is set true, its value must be positive.");
+
+    // ------------------------------------------------------------------------
+    //  UDF Options
+    // ------------------------------------------------------------------------
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
+    public static final ConfigOption<Boolean> TABLE_EXEC_UDF_METRIC_ENABLED =
+            key("table.exec.udf-metric-enabled")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription(
+                            "When enabled, per-operator UDF metrics (udfProcessingTime, "
+                                    + "udfExceptionCount) are registered for SQL/Table user-defined functions. "
+                                    + "Disabled by default; nothing is registered and there is zero overhead when off.");
+
+    @Documentation.TableOption(execMode = Documentation.ExecMode.BATCH_STREAMING)
+    public static final ConfigOption<Integer> TABLE_EXEC_UDF_METRIC_SAMPLE_INTERVAL =
+            key("table.exec.udf-metric.sample-interval")
+                    .intType()
+                    .defaultValue(100)
+                    .withDescription(
+                            "When UDF metrics are enabled, udfProcessingTime is measured once every N "
+                                    + "invocations (default 100). Must be at least 1; a value of 1 measures every "
+                                    + "invocation. The non-sampled fast path is a single integer increment.");
 
     // ------------------------------------------------------------------------
     //  Other Exec Options

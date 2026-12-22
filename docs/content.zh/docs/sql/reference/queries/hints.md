@@ -84,6 +84,8 @@ insert into kafka_table1 /*+ OPTIONS('sink.partitioner'='round-robin') */ select
 查询提示（`Query Hints`）用于为优化器修改执行计划提供建议，该修改只能在当前查询提示所在的查询块中生效（`Query block`, [什么是查询块](#什么是查询块)）。
 目前，Flink 查询提示只支持联接提示（`Join Hints`）。
 
+启用联接重排序（[table.optimizer.join-reorder-enabled]({{< ref "docs/dev/table/config" >}}#table-optimizer-join-reorder-enabled)）时，带有查询提示的联接不会被重排序。它保持查询中写明的顺序，因此提示会生效。查询中的其他联接仍可以被重排序。当前执行模式忽略的提示（例如流模式下的 `BROADCAST`）也是如此。如果希望优化器重排序该联接，请移除它的提示。
+
 ### 语法
 Flink 中的查询提示语法与 Apache Calcite 的语法一致：
 ```sql
@@ -120,7 +122,7 @@ hintName '(' optionKey '=' optionVal [, optionKey '=' optionVal ]* ')'
 对于下面的例子，包含同相同 key 的查询提示 'max-attempts'：
 
 ```sql
-SELECT /*+ LOOKUP('table'='D', 'max-attempts'='3', 'max-attempts'='4') */ * FROM t1 T JOIN t2 AS OF T.proctime AS D ON T.id = D.id;
+SELECT /*+ LOOKUP('table'='D', 'max-attempts'='3', 'max-attempts'='4') */ * FROM t1 T JOIN t2 FOR SYSTEM_TIME AS OF T.proctime AS D ON T.id = D.id;
 ```
 
 在这个例子里，Flink 会选择 'max-attempts' = '4' 的查询提示覆盖 'max-attempts' = '3' 的提示，
@@ -596,13 +598,13 @@ SELECT /*+ BROADCAST(t1, t2, t3) */ * FROM t1 JOIN t2 ON t1.id = t2.id JOIN t3 O
 -- 不同联接提示间产生冲突
 
 -- BROADCAST(t1) 会被选择，且 t1 会被作为需 broadcast 的表。
-SELECT /*+ BROADCAST(t1) SHUFFLE_HASH(t1) */ * FROM t1 JOIN t2 ON t1.id = t2.id;
+SELECT /*+ BROADCAST(t1), SHUFFLE_HASH(t1) */ * FROM t1 JOIN t2 ON t1.id = t2.id;
 
 -- 尽管先指定的是 BROADCAST 策略。但是，因为 BROADCAST 不支持 Full Outer Join。所以，后一种策略会被选择。
-SELECT /*+ BROADCAST(t1) SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id = t2.id;
+SELECT /*+ BROADCAST(t1), SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id = t2.id;
 
 -- 由于指定的两种联接提示都不支持不等值的联接条件。所以，只能使用支持非等值联接条件的 nested loop join。
-SELECT /*+ BROADCAST(t1) SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id > t2.id;
+SELECT /*+ BROADCAST(t1), SHUFFLE_HASH(t1) */ * FROM t1 FULL OUTER JOIN t2 ON t1.id > t2.id;
 ```
 ### 状态生命周期提示
 
@@ -617,7 +619,8 @@ CREATE TABLE orders (
   o_orderkey INT,
   o_custkey INT,
   o_status BOOLEAN,
-  o_totalprice DOUBLE
+  o_totalprice DOUBLE,
+  o_shippriority INT
 ) WITH (...);
 
 CREATE TABLE lineitem (

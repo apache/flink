@@ -37,7 +37,7 @@
       "priority" : 0
     } ],
     "outputType" : "ROW<`op` VARCHAR(2147483647), `name` VARCHAR(2147483647) NOT NULL, `score` BIGINT>",
-    "description" : "ProcessTableFunction(invocation=[TO_CHANGELOG(TABLE(#0), DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], uid=[null], select=[op,name,score], rowType=[RecordType(VARCHAR(2147483647) op, VARCHAR(2147483647) name, BIGINT score)])",
+    "description" : "ProcessTableFunction(invocation=[TO_CHANGELOG(TABLE(#0), DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT(), DEFAULT())], uid=[null], select=[op,name,score], rowType=[RecordType(VARCHAR(2147483647) op, VARCHAR(2147483647) name, BIGINT score)])",
     "uid" : null,
     "functionCall" : {
       "kind" : "CALL",
@@ -45,9 +45,6 @@
       "operands" : [ {
         "kind" : "TABLE_ARG_CALL",
         "inputIndex" : 0,
-        "partitionKeys" : [ ],
-        "orderKeys" : [ ],
-        "orderDirections" : [ ],
         "type" : "ROW<`name` VARCHAR(2147483647) NOT NULL, `score` BIGINT> NOT NULL"
       }, {
         "kind" : "CALL",
@@ -63,6 +60,11 @@
         "kind" : "CALL",
         "syntax" : "SPECIAL",
         "internalName" : "$DEFAULT$1",
+        "type" : "BOOLEAN"
+      }, {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$DEFAULT$1",
         "type" : "DESCRIPTOR"
       }, {
         "kind" : "CALL",
@@ -73,7 +75,8 @@
       "type" : "ROW<`op` VARCHAR(2147483647), `name` VARCHAR(2147483647) NOT NULL, `score` BIGINT> NOT NULL"
     },
     "inputChangelogModes" : [ [ "INSERT", "UPDATE_BEFORE", "UPDATE_AFTER", "DELETE" ] ],
-    "outputChangelogMode" : [ "INSERT" ]
+    "outputChangelogMode" : [ "INSERT" ],
+    "inputUpsertKeys" : [ [ [ 0 ] ] ]
   }, {
     "id" : 3,
     "type" : "stream-exec-sink_2",

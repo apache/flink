@@ -27,12 +27,12 @@ import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.InternalKeyContext;
 import org.apache.flink.runtime.state.KeyExtractorFunction;
 import org.apache.flink.runtime.state.KeyGroupRange;
+import org.apache.flink.runtime.state.KeyGroupRangeAssignment;
 import org.apache.flink.runtime.state.KeyGroupedInternalPriorityQueue;
 import org.apache.flink.runtime.state.Keyed;
 import org.apache.flink.runtime.state.KeyedStateHandle;
@@ -103,7 +103,6 @@ public class MockKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
     private final Map<String, StateSnapshotTransformer<Object>> stateSnapshotFilters;
 
     MockKeyedStateBackend(
-            TaskKvStateRegistry kvStateRegistry,
             TypeSerializer<K> keySerializer,
             ClassLoader userCodeClassLoader,
             ExecutionConfig executionConfig,
@@ -116,7 +115,6 @@ public class MockKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
             InternalKeyContext<K> keyContext,
             MockSnapshotSupplier snapshotSupplier) {
         super(
-                kvStateRegistry,
                 keySerializer,
                 userCodeClassLoader,
                 executionConfig,
@@ -220,6 +218,17 @@ public class MockKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
                                         .map(Map.Entry::getKey))
                 .collect(Collectors.toSet())
                 .stream();
+    }
+
+    @Override
+    public <N> Stream<Tuple2<K, Integer>> getKeysAndKeyGroups(List<String> states, N namespace) {
+        return getKeys(states, namespace)
+                .map(
+                        key ->
+                                Tuple2.of(
+                                        key,
+                                        KeyGroupRangeAssignment.assignToKeyGroup(
+                                                key, getNumberOfKeyGroups())));
     }
 
     @Override

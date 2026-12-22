@@ -25,7 +25,7 @@ function github_num_commits() {
 		echo "ERROR: Extracted PR_ID is not a number, but this: '$PR_ID'"
 	 	return 0
 	fi
-	# check if it is docs only pull request
+	# fetch PR details to return the number of commits in the PR
 	# 1. Get PR details
 	GITHUB_PULL_DETAIL=`curl --silent "https://api.github.com/repos/apache/flink/pulls/$PR_ID"`
 
@@ -45,19 +45,48 @@ function github_num_commits() {
 	return $GITHUB_NUM_COMMITS
 }
 
-#
-# Returns 0 if the change is a documentation-only pull request
-#
-function is_docs_only_pullrequest() {
-	github_num_commits
-	GITHUB_NUM_COMMITS=$?
-	if [[ $GITHUB_NUM_COMMITS == 0 ]]; then
+# Single source of truth for paths that don't affect the build; a PR touching only these skips CI. Override via the IGNORE_PATHS env var.
+: "${IGNORE_PATHS:=docs/**
+**/*.md
+.github/**}"
+
+# Returns 0 if the PR only touches ignored paths (IGNORE_PATHS, newline-separated gitignore-style
+# globs). Uses the PR's changed-file list from GitHub, so it is unaffected by ci-bot rebases, and
+# fails open (treats the build as regular) on any API error.
+function is_ignored_pattern_pullrequest() {
+	[[ $BUILD_SOURCEBRANCHNAME == ci_* ]] || return 1
+	local pr_id
+	pr_id=$(cut -f2 -d_ <<< "$BUILD_SOURCEBRANCHNAME")
+	if ! [[ "$pr_id" =~ ^[0-9]+$ ]] ; then
+		echo "ERROR: Extracted PR_ID is not a number, but this: '$pr_id'"
 		return 1
 	fi
 
-	if [[ $(git diff --name-only HEAD..HEAD~$GITHUB_NUM_COMMITS | grep -v "docs/") == "" ]] ; then
-		echo "INFO: This is a docs only change. Changed files:"
-		git diff --name-only HEAD..HEAD~$GITHUB_NUM_COMMITS
+	local resp_headers files
+	resp_headers=$(mktemp)
+	files=$(curl --silent -D "$resp_headers" "https://api.github.com/repos/apache/flink/pulls/${pr_id}/files?per_page=100" | jq -r '.[]?.filename')
+	if grep -qi '^link:.*rel="next"' "$resp_headers" ; then
+		rm -f "$resp_headers"
+		echo "INFO: PR #${pr_id} has >100 changed files; treating as a regular build."
+		return 1
+	fi
+	rm -f "$resp_headers"
+	if [[ -z "$files" ]] ; then
+		echo "INFO: Could not determine changed files for PR #${pr_id}; treating as a regular build."
+		return 1
+	fi
+
+	local tmp
+	tmp=$(mktemp)
+	printf '%s\n' "$IGNORE_PATHS" > "$tmp"
+	# --no-index matches tracked files too; a non-ignored file prints a line starting with "::".
+	git -c core.excludesFile="$tmp" check-ignore --no-index -n -v --stdin <<< "$files" | grep -q '^::'
+	local has_non_ignored=$?
+	rm -f "$tmp"
+
+	if (( has_non_ignored != 0 )) ; then
+		echo "INFO: Only ignored paths changed ($IGNORE_PATHS). Changed files:"
+		printf '%s\n' "$files"
 		return 0
 	fi
 	return 1

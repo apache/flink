@@ -26,6 +26,7 @@ import org.apache.flink.table.catalog.CatalogTable;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.catalog.TableDistribution;
 import org.apache.flink.table.operations.CreateTableASOperation;
+import org.apache.flink.table.operations.ExplainOperation;
 import org.apache.flink.table.operations.Operation;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
 import org.apache.flink.table.planner.parse.CalciteParser;
@@ -97,6 +98,41 @@ class SqlCTASNodeToOperationTest extends SqlNodeToOperationConversionTestBase {
                 .hasMessageContaining(
                         "The number of columns in the column list "
                                 + "must match the number of columns in the source schema.");
+    }
+
+    @Test
+    void testCreateTableAsWithRepeatedColumnNames() {
+        CatalogTable catalogTable =
+                CatalogTable.newBuilder()
+                        .schema(
+                                Schema.newBuilder()
+                                        .column("f0", DataTypes.INT().notNull())
+                                        .column("f1", DataTypes.INT())
+                                        .build())
+                        .options(TABLE_OPTIONS)
+                        .build();
+
+        catalogManager.createTable(
+                catalogTable, ObjectIdentifier.of("builtin", "default", "src1"), false);
+
+        assertThatThrownBy(
+                        () ->
+                                parseAndConvert(
+                                        "create table tbl1 (f0, f0, f1) AS SELECT * FROM src1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A column named 'f0' already exists in the schema.");
+        assertThatThrownBy(
+                        () ->
+                                parseAndConvert(
+                                        "create table tbl1 (f0 int, f0 bigint) AS SELECT * FROM src1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A column named 'f0' already exists in the schema.");
+        assertThatThrownBy(
+                        () ->
+                                parseAndConvert(
+                                        "create table tbl1 (c0 int, c0 bigint) AS SELECT * FROM src1"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A column named 'c0' already exists in the schema.");
     }
 
     @Test
@@ -420,6 +456,15 @@ class SqlCTASNodeToOperationTest extends SqlNodeToOperationConversionTestBase {
                                                         .column("f1", DataTypes.TIMESTAMP(3))
                                                         .column("f2", DataTypes.INT().notNull())
                                                         .build()))));
+    }
+
+    @Test
+    void testExplainCreateTableAs() {
+        final Operation operation = parse("EXPLAIN CREATE TABLE myTable123 AS SELECT 123");
+
+        assertThat(operation).isInstanceOf(ExplainOperation.class);
+        assertThat(((ExplainOperation) operation).getChild())
+                .isInstanceOf(CreateTableASOperation.class);
     }
 
     private Operation parseAndConvert(String sql) {

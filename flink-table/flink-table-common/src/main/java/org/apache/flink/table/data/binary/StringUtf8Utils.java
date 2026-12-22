@@ -19,10 +19,11 @@ package org.apache.flink.table.data.binary;
 
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.core.memory.MemorySegment;
+import org.apache.flink.table.data.StringData;
+import org.apache.flink.util.SwarUtils;
+import org.apache.flink.util.Utf8Utils;
 
-import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 
 import static org.apache.flink.table.data.binary.BinarySegmentUtils.allocateReuseBytes;
 import static org.apache.flink.table.data.binary.BinarySegmentUtils.allocateReuseChars;
@@ -31,229 +32,29 @@ import static org.apache.flink.table.data.binary.BinarySegmentUtils.allocateReus
 @Internal
 public final class StringUtf8Utils {
 
-    private static final int MAX_BYTES_PER_CHAR = 3;
-
     private StringUtf8Utils() {
         // do not instantiate
     }
 
-    /** This method must have the same result with JDK's String.getBytes. */
     public static byte[] encodeUTF8(String str) {
-        byte[] bytes = allocateReuseBytes(str.length() * MAX_BYTES_PER_CHAR);
-        int len = encodeUTF8(str, bytes);
-        return Arrays.copyOf(bytes, len);
-    }
-
-    public static int encodeUTF8(String str, byte[] bytes) {
-        int offset = 0;
-        int len = str.length();
-        int sl = offset + len;
-        int dp = 0;
-        int dlASCII = dp + Math.min(len, bytes.length);
-
-        // ASCII only optimized loop
-        while (dp < dlASCII && str.charAt(offset) < '\u0080') {
-            bytes[dp++] = (byte) str.charAt(offset++);
-        }
-
-        while (offset < sl) {
-            char c = str.charAt(offset++);
-            if (c < 0x80) {
-                // Have at most seven bits
-                bytes[dp++] = (byte) c;
-            } else if (c < 0x800) {
-                // 2 bytes, 11 bits
-                bytes[dp++] = (byte) (0xc0 | (c >> 6));
-                bytes[dp++] = (byte) (0x80 | (c & 0x3f));
-            } else if (Character.isSurrogate(c)) {
-                final int uc;
-                int ip = offset - 1;
-                if (Character.isHighSurrogate(c)) {
-                    if (sl - ip < 2) {
-                        uc = -1;
-                    } else {
-                        char d = str.charAt(ip + 1);
-                        if (Character.isLowSurrogate(d)) {
-                            uc = Character.toCodePoint(c, d);
-                        } else {
-                            // for some illegal character
-                            // the jdk will ignore the origin character and cast it to '?'
-                            // this acts the same with jdk
-                            return defaultEncodeUTF8(str, bytes);
-                        }
-                    }
-                } else {
-                    if (Character.isLowSurrogate(c)) {
-                        // for some illegal character
-                        // the jdk will ignore the origin character and cast it to '?'
-                        // this acts the same with jdk
-                        return defaultEncodeUTF8(str, bytes);
-                    } else {
-                        uc = c;
-                    }
-                }
-
-                if (uc < 0) {
-                    bytes[dp++] = (byte) '?';
-                } else {
-                    bytes[dp++] = (byte) (0xf0 | ((uc >> 18)));
-                    bytes[dp++] = (byte) (0x80 | ((uc >> 12) & 0x3f));
-                    bytes[dp++] = (byte) (0x80 | ((uc >> 6) & 0x3f));
-                    bytes[dp++] = (byte) (0x80 | (uc & 0x3f));
-                    offset++; // 2 chars
-                }
-            } else {
-                // 3 bytes, 16 bits
-                bytes[dp++] = (byte) (0xe0 | ((c >> 12)));
-                bytes[dp++] = (byte) (0x80 | ((c >> 6) & 0x3f));
-                bytes[dp++] = (byte) (0x80 | (c & 0x3f));
-            }
-        }
-        return dp;
-    }
-
-    public static int defaultEncodeUTF8(String str, byte[] bytes) {
-        try {
-            byte[] buffer = str.getBytes("UTF-8");
-            System.arraycopy(buffer, 0, bytes, 0, buffer.length);
-            return buffer.length;
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException("encodeUTF8 error", e);
-        }
+        return str.getBytes(StandardCharsets.UTF_8);
     }
 
     public static String decodeUTF8(byte[] input, int offset, int byteLen) {
+        // Most real text is ASCII: route it to the JDK's compact-string path, which is a large win
+        // for longer strings. Anything with a multibyte sequence goes through the hand-rolled
+        // decoder; it beats the CharsetDecoder path for non-ASCII input.
+        if (SwarUtils.isAscii(input, offset, byteLen)) {
+            // Pure ASCII: bytes map 1:1 to chars; ISO-8859-1 is an intrinsic LATIN1 copy.
+            return new String(input, offset, byteLen, StandardCharsets.ISO_8859_1);
+        }
         char[] chars = allocateReuseChars(byteLen);
         int len = decodeUTF8Strict(input, offset, byteLen, chars);
         if (len < 0) {
-            return defaultDecodeUTF8(input, offset, byteLen);
+            // Malformed input; map to U+FFFD via the JDK decoder (matches the previous fallback).
+            return new String(input, offset, byteLen, StandardCharsets.UTF_8);
         }
         return new String(chars, 0, len);
-    }
-
-    // Bit-pattern predicates for UTF-8 byte categorization. The JIT inlines these so they cost
-    // nothing at runtime, but they make {@link #firstInvalidUtf8ByteIndex} read like prose.
-    private static boolean isAsciiByte(int b) {
-        return b >= 0;
-    }
-
-    private static boolean is2ByteLead(int b) {
-        // 110xxxxx; (b & 0x1e) != 0 rejects the overlong leads 0xC0 and 0xC1
-        return (b >> 5) == -2 && (b & 0x1e) != 0;
-    }
-
-    private static boolean is3ByteLead(int b) {
-        return (b >> 4) == -2; // 1110xxxx
-    }
-
-    private static boolean is4ByteLead(int b) {
-        return (b >> 3) == -2; // 11110xxx
-    }
-
-    private static boolean isContinuation(int b) {
-        return (b & 0xc0) == 0x80; // 10xxxxxx
-    }
-
-    private static boolean isOverlong3(int b1, int b2) {
-        // 0xE0 followed by 0x80-0x9F encodes a code point already representable in 2 bytes
-        return b1 == (byte) 0xe0 && (b2 & 0xe0) == 0x80;
-    }
-
-    private static char decode3ByteSequence(int b1, int b2, int b3) {
-        return (char)
-                ((b1 << 12)
-                        ^ (b2 << 6)
-                        ^ (b3 ^ (((byte) 0xE0 << 12) ^ ((byte) 0x80 << 6) ^ ((byte) 0x80))));
-    }
-
-    private static int decode4ByteSequence(int b1, int b2, int b3, int b4) {
-        return (b1 << 18)
-                ^ (b2 << 12)
-                ^ (b3 << 6)
-                ^ (b4
-                        ^ (((byte) 0xF0 << 18)
-                                ^ ((byte) 0x80 << 12)
-                                ^ ((byte) 0x80 << 6)
-                                ^ ((byte) 0x80)));
-    }
-
-    /**
-     * Returns the absolute index (into {@code bytes}) of the first byte that breaks UTF-8
-     * well-formedness, or {@code -1} if the range is valid. For a truncated trailing sequence the
-     * returned index is {@code offset + numBytes} (one past the last byte) since the failure is the
-     * absence of an expected continuation byte. Same byte-level checks as {@link
-     * #decodeUTF8Strict(byte[], int, int, char[])} but without the char-buffer write side effect.
-     *
-     * <p>This is a hot per-record path; it trusts its inputs and does not validate them. A non-null
-     * {@code bytes} with non-negative {@code offset} / {@code numBytes} that fits within the array
-     * is required; misuse may throw {@link NullPointerException} or {@link
-     * ArrayIndexOutOfBoundsException}.
-     */
-    public static int firstInvalidUtf8ByteIndex(
-            final byte[] bytes, final int offset, final int numBytes) {
-        int sp = offset;
-        final int sl = sp + numBytes;
-
-        // ASCII fast-path
-        while (sp < sl && isAsciiByte(bytes[sp])) {
-            sp++;
-        }
-
-        while (sp < sl) {
-            final int start = sp;
-            final int b1 = bytes[sp++];
-
-            if (isAsciiByte(b1)) {
-                continue;
-            }
-
-            if (is2ByteLead(b1)) {
-                if (sp >= sl) {
-                    return sl;
-                }
-                if (!isContinuation(bytes[sp++])) {
-                    return start;
-                }
-                continue;
-            }
-
-            if (is3ByteLead(b1)) {
-                if (sp + 1 >= sl) {
-                    return sl;
-                }
-                final int b2 = bytes[sp++];
-                final int b3 = bytes[sp++];
-                if (isOverlong3(b1, b2) || !isContinuation(b2) || !isContinuation(b3)) {
-                    return start;
-                }
-                if (Character.isSurrogate(decode3ByteSequence(b1, b2, b3))) {
-                    return start;
-                }
-                continue;
-            }
-
-            if (is4ByteLead(b1)) {
-                if (sp + 2 >= sl) {
-                    return sl;
-                }
-                final int b2 = bytes[sp++];
-                final int b3 = bytes[sp++];
-                final int b4 = bytes[sp++];
-                if (!isContinuation(b2) || !isContinuation(b3) || !isContinuation(b4)) {
-                    return start;
-                }
-                // Shortest-form check catches both overlong 4-byte forms and code points
-                // above U+10FFFF (anything not in the supplementary plane is invalid here).
-                if (!Character.isSupplementaryCodePoint(decode4ByteSequence(b1, b2, b3, b4))) {
-                    return start;
-                }
-                continue;
-            }
-
-            // Continuation byte without a lead, or a 5+-byte lead (RFC 3629 forbids).
-            return start;
-        }
-        return -1;
     }
 
     public static int decodeUTF8Strict(byte[] sa, int sp, int len, char[] da) {
@@ -343,6 +144,34 @@ public final class StringUtf8Utils {
         return dp;
     }
 
+    /**
+     * Returns the index of the first byte in the range that breaks UTF-8 well-formedness, or {@code
+     * -1} if the range is valid. See {@link Utf8Utils#firstInvalidUtf8ByteIndex}.
+     */
+    public static int firstInvalidUtf8ByteIndex(
+            final byte[] bytes, final int offset, final int numBytes) {
+        return Utf8Utils.firstInvalidUtf8ByteIndex(bytes, offset, numBytes);
+    }
+
+    /**
+     * Returns the UTF-8 bytes of the given string. Every malformed sequence is replaced by the
+     * U+FFFD replacement character, the same as {@link StringData#toString()} decodes it. The
+     * returned array may be shared with the string, so it must not be modified.
+     */
+    public static byte[] toValidUtf8Bytes(final StringData string) {
+        final BinaryStringData binaryString = (BinaryStringData) string;
+        if (binaryString.getBinarySection() == null) {
+            // A string that only exists as a Java object, such as a literal or a function result,
+            // is valid UTF-8 once encoded. Encoding it here skips the binary form and the check.
+            return encodeUTF8(binaryString.getJavaObject());
+        }
+        final byte[] bytes = binaryString.toBytes();
+        if (firstInvalidUtf8ByteIndex(bytes, 0, bytes.length) < 0) {
+            return bytes;
+        }
+        return encodeUTF8(defaultDecodeUTF8(bytes, 0, bytes.length));
+    }
+
     public static String decodeUTF8(MemorySegment input, int offset, int byteLen) {
         char[] chars = allocateReuseChars(byteLen);
         int len = decodeUTF8Strict(input, offset, byteLen, chars);
@@ -352,6 +181,10 @@ public final class StringUtf8Utils {
             return defaultDecodeUTF8(bytes, 0, byteLen);
         }
         return new String(chars, 0, len);
+    }
+
+    public static String defaultDecodeUTF8(byte[] bytes, int offset, int len) {
+        return new String(bytes, offset, len, StandardCharsets.UTF_8);
     }
 
     public static int decodeUTF8Strict(MemorySegment segment, int sp, int len, char[] da) {
@@ -439,9 +272,5 @@ public final class StringUtf8Utils {
             }
         }
         return dp;
-    }
-
-    public static String defaultDecodeUTF8(byte[] bytes, int offset, int len) {
-        return new String(bytes, offset, len, StandardCharsets.UTF_8);
     }
 }

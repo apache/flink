@@ -23,6 +23,10 @@ import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.functions.TableSemantics;
 import org.apache.flink.table.types.DataType;
 
+import javax.annotation.Nullable;
+
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 
 /** {@link TableSemantics} implementation for {@link ProcessTableFunctionTestHarness}. */
@@ -30,10 +34,56 @@ import java.util.Optional;
 class TestHarnessTableSemantics implements TableSemantics {
     private final DataType dataType;
     private final int[] partitionByColumns;
+    private final List<int[]> upsertKeyColumns;
+    private final int timeColumnIndex;
+    @Nullable private final ChangelogMode changelogMode;
 
-    TestHarnessTableSemantics(DataType dataType, int[] partitionByColumns) {
+    private TestHarnessTableSemantics(
+            DataType dataType,
+            int[] partitionByColumns,
+            List<int[]> upsertKeyColumns,
+            int timeColumnIndex,
+            @Nullable ChangelogMode changelogMode) {
         this.dataType = dataType;
         this.partitionByColumns = partitionByColumns;
+        this.upsertKeyColumns = upsertKeyColumns;
+        this.timeColumnIndex = timeColumnIndex;
+        this.changelogMode = changelogMode;
+    }
+
+    /** Table semantics at runtime, including the argument's changelog mode and upsert keys. */
+    static TestHarnessTableSemantics forRuntime(
+            ProcessTableFunctionTestHarness.TableArgumentInfo tableArg) {
+        return new TestHarnessTableSemantics(
+                tableArg.dataType,
+                tableArg.partitionColumnIndices(),
+                tableArg.upsertKeyIndices(),
+                tableArg.timeColumnIndex,
+                tableArg.effectiveChangelogMode());
+    }
+
+    /**
+     * Table semantics during type inference, before the changelog mode and upsert keys are known.
+     */
+    static TestHarnessTableSemantics forTypeInference(
+            ProcessTableFunctionTestHarness.TableArgumentInfo tableArg) {
+        return new TestHarnessTableSemantics(
+                tableArg.dataType,
+                tableArg.partitionColumnIndices(),
+                Collections.emptyList(),
+                tableArg.timeColumnIndex,
+                null);
+    }
+
+    /** Table semantics while the changelog mode is derived, before upsert keys are known. */
+    static TestHarnessTableSemantics forChangelogModeInference(
+            ProcessTableFunctionTestHarness.TableArgumentInfo tableArg) {
+        return new TestHarnessTableSemantics(
+                tableArg.dataType,
+                tableArg.partitionColumnIndices(),
+                Collections.emptyList(),
+                tableArg.timeColumnIndex,
+                tableArg.effectiveChangelogMode());
     }
 
     @Override
@@ -58,11 +108,16 @@ class TestHarnessTableSemantics implements TableSemantics {
 
     @Override
     public int timeColumn() {
-        return -1;
+        return timeColumnIndex;
     }
 
     @Override
     public Optional<ChangelogMode> changelogMode() {
-        return Optional.empty();
+        return Optional.ofNullable(changelogMode);
+    }
+
+    @Override
+    public List<int[]> upsertKeyColumns() {
+        return upsertKeyColumns;
     }
 }

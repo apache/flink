@@ -26,10 +26,6 @@ under the License.
 
 # Handling Application Parameters
 
-
-
-Handling Application Parameters
--------------------------------
 Almost all Flink applications, both batch and streaming, rely on external configuration parameters.
 They are used to specify input and output sources (like paths or addresses), system parameters (parallelism, runtime configuration), and application specific parameters (typically used within user functions).
 
@@ -53,7 +49,7 @@ ParameterTool parameters = ParameterTool.fromPropertiesFile(propertiesFilePath);
 File propertiesFile = new File(propertiesFilePath);
 ParameterTool parameters = ParameterTool.fromPropertiesFile(propertiesFile);
 
-InputStream propertiesFileInputStream = new FileInputStream(file);
+InputStream propertiesFileInputStream = new FileInputStream(propertiesFile);
 ParameterTool parameters = ParameterTool.fromPropertiesFile(propertiesFileInputStream);
 ```
 
@@ -65,6 +61,7 @@ This allows getting arguments like `--input hdfs:///mydata --elements 42` from t
 public static void main(String[] args) {
     ParameterTool parameters = ParameterTool.fromArgs(args);
     // .. regular code ..
+}
 ```
 
 
@@ -94,11 +91,11 @@ parameters.getNumberOfParameters();
 ```
 
 You can use the return values of these methods directly in the `main()` method of the client submitting the application.
-For example, you could set the parallelism of a operator like this:
+For example, you could set the parallelism of an operator like this:
 
 ```java
 ParameterTool parameters = ParameterTool.fromArgs(args);
-int parallelism = parameters.get("mapParallelism", 2);
+int parallelism = parameters.getInt("mapParallelism", 2);
 DataStream<Tuple2<String, Integer>> counts = text.flatMap(new Tokenizer()).setParallelism(parallelism);
 ```
 
@@ -121,7 +118,7 @@ Register the parameters globally:
 ParameterTool parameters = ParameterTool.fromArgs(args);
 
 // set up the execution environment
-final ExecutionEnvironment env = ExecutionEnvironment.getExecutionEnvironment();
+final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 env.getConfig().setGlobalJobParameters(parameters);
 ```
 

@@ -46,7 +46,6 @@ import org.apache.flink.runtime.jobgraph.tasks.TaskOperatorEventGateway;
 import org.apache.flink.runtime.memory.MemoryManager;
 import org.apache.flink.runtime.memory.SharedResources;
 import org.apache.flink.runtime.metrics.groups.TaskMetricGroup;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.CheckpointStorageAccess;
 import org.apache.flink.runtime.state.TaskStateManager;
 import org.apache.flink.runtime.taskexecutor.GlobalAggregateManager;
@@ -58,6 +57,7 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
+import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.apache.flink.util.Preconditions.checkNotNull;
 import static org.apache.flink.util.Preconditions.checkState;
 
@@ -93,6 +93,7 @@ public class RuntimeEnvironment implements Environment {
     private final Map<String, Future<Path>> distCacheEntries;
 
     private final ResultPartitionWriter[] writers;
+    private final int[] writerConsumerParallelisms;
     private final IndexedInputGate[] inputGates;
 
     private final TaskEventDispatcher taskEventDispatcher;
@@ -101,8 +102,6 @@ public class RuntimeEnvironment implements Environment {
     private final TaskOperatorEventGateway operatorEventGateway;
 
     private final AccumulatorRegistry accumulatorRegistry;
-
-    private final TaskKvStateRegistry kvStateRegistry;
 
     private final TaskManagerRuntimeInfo taskManagerInfo;
     private final TaskMetricGroup metrics;
@@ -141,10 +140,10 @@ public class RuntimeEnvironment implements Environment {
             TaskStateManager taskStateManager,
             GlobalAggregateManager aggregateManager,
             AccumulatorRegistry accumulatorRegistry,
-            TaskKvStateRegistry kvStateRegistry,
             InputSplitProvider splitProvider,
             Map<String, Future<Path>> distCacheEntries,
             ResultPartitionWriter[] writers,
+            int[] writerConsumerParallelisms,
             IndexedInputGate[] inputGates,
             TaskEventDispatcher taskEventDispatcher,
             CheckpointResponder checkpointResponder,
@@ -173,10 +172,11 @@ public class RuntimeEnvironment implements Environment {
         this.taskStateManager = checkNotNull(taskStateManager);
         this.aggregateManager = checkNotNull(aggregateManager);
         this.accumulatorRegistry = checkNotNull(accumulatorRegistry);
-        this.kvStateRegistry = checkNotNull(kvStateRegistry);
         this.splitProvider = checkNotNull(splitProvider);
         this.distCacheEntries = checkNotNull(distCacheEntries);
         this.writers = checkNotNull(writers);
+        this.writerConsumerParallelisms = checkNotNull(writerConsumerParallelisms);
+        checkArgument(writers.length == writerConsumerParallelisms.length);
         this.inputGates = checkNotNull(inputGates);
         this.taskEventDispatcher = checkNotNull(taskEventDispatcher);
         this.checkpointResponder = checkNotNull(checkpointResponder);
@@ -287,11 +287,6 @@ public class RuntimeEnvironment implements Environment {
     }
 
     @Override
-    public TaskKvStateRegistry getTaskKvStateRegistry() {
-        return kvStateRegistry;
-    }
-
-    @Override
     public InputSplitProvider getInputSplitProvider() {
         return splitProvider;
     }
@@ -304,6 +299,11 @@ public class RuntimeEnvironment implements Environment {
     @Override
     public ResultPartitionWriter getWriter(int index) {
         return writers[index];
+    }
+
+    @Override
+    public int getWriterConsumerParallelism(int index) {
+        return writerConsumerParallelisms[index];
     }
 
     @Override

@@ -95,6 +95,57 @@ class ExponentialDelayRestartBackoffTimeStrategyTest {
     }
 
     @Test
+    void testBackoffStaysAtMaxAfterManyAttempts() {
+        final long initialBackoffMS = 1000L;
+        final long maxBackoffMS = 300_000L;
+        final ManualClock clock = new ManualClock();
+        final ExponentialDelayRestartBackoffTimeStrategy restartStrategy =
+                new ExponentialDelayRestartBackoffTimeStrategy(
+                        clock,
+                        initialBackoffMS,
+                        maxBackoffMS,
+                        2.0,
+                        Duration.ofMinutes(15).toMillis(),
+                        0.1,
+                        Integer.MAX_VALUE);
+
+        for (int attempt = 0; attempt < 200; attempt++) {
+            assertThat(restartStrategy.notifyFailure(failure)).isTrue();
+            final long backoffMS = restartStrategy.getBackoffTime();
+            // 1000 * 2^9 * (1 - 0.1) > 300000, so from attempt 9 on the backoff must be the max.
+            if (attempt >= 9) {
+                assertThat(backoffMS).as("backoff at attempt %d", attempt).isEqualTo(maxBackoffMS);
+            }
+            clock.advanceTime(Duration.ofMillis(backoffMS + 1));
+        }
+    }
+
+    @Test
+    void testFullJitterAfterManyAttempts() {
+        final long initialBackoffMS = 1000L;
+        final long maxBackoffMS = 300_000L;
+        final ManualClock clock = new ManualClock();
+        final ExponentialDelayRestartBackoffTimeStrategy restartStrategy =
+                new ExponentialDelayRestartBackoffTimeStrategy(
+                        clock,
+                        initialBackoffMS,
+                        maxBackoffMS,
+                        2.0,
+                        Duration.ofMinutes(15).toMillis(),
+                        1.0,
+                        Integer.MAX_VALUE);
+
+        for (int attempt = 0; attempt < 200; attempt++) {
+            assertThat(restartStrategy.notifyFailure(failure)).isTrue();
+            final long backoffMS = restartStrategy.getBackoffTime();
+            assertThat(backoffMS)
+                    .as("backoff at attempt %d", attempt)
+                    .isBetween(initialBackoffMS, maxBackoffMS);
+            clock.advanceTime(Duration.ofMillis(backoffMS + 1));
+        }
+    }
+
+    @Test
     void testResetBackoff() {
         final long initialBackoffMS = 1L;
         final long resetBackoffThresholdMS = 8L;

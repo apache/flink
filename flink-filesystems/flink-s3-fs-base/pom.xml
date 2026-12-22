@@ -23,7 +23,7 @@ under the License.
 	<parent>
 		<groupId>org.apache.flink</groupId>
 		<artifactId>flink-filesystems</artifactId>
-		<version>2.4-SNAPSHOT</version>
+		<version>2.5-SNAPSHOT</version>
 	</parent>
 
 	<artifactId>flink-s3-fs-base</artifactId>
@@ -32,9 +32,11 @@ under the License.
 
 	<properties>
 		<fs.s3.aws.version>1.12.779</fs.s3.aws.version>
+		<!-- The AWS SDK v2 version that hadoop-aws ${fs.hadoopshaded.version} is built against -->
+		<fs.s3.aws.sdk2.version>2.35.4</fs.s3.aws.sdk2.version>
 		<japicmp.skip>true</japicmp.skip>
 		<surefire.module.config> <!--
-			S5CmdOnMinioITCase uses ArraysAsListSerializer indirectly
+			S5CmdOnSeaweedFsITCase uses ArraysAsListSerializer indirectly
 			-->--add-opens=java.base/java.util=ALL-UNNAMED
 		</surefire.module.config>
 	</properties>
@@ -86,6 +88,17 @@ under the License.
 				<exclusion>
 					<groupId>com.sun.jersey</groupId>
 					<artifactId>jersey-server</artifactId>
+				</exclusion>
+				<!-- hadoop-common 3.4 loads Bouncy Castle only for hadoop.security.crypto.jce.provider=BC,
+				     which S3A never reaches. -->
+				<exclusion>
+					<groupId>org.bouncycastle</groupId>
+					<artifactId>bcprov-jdk18on</artifactId>
+				</exclusion>
+				<!-- hadoop-common 3.4 declares jersey-json, but none of its classes use it. -->
+				<exclusion>
+					<groupId>com.github.pjfanning</groupId>
+					<artifactId>jersey-json</artifactId>
 				</exclusion>
 				<exclusion>
 					<groupId>org.apache.avro</groupId>
@@ -234,6 +247,11 @@ under the License.
 					<groupId>com.amazonaws</groupId>
 					<artifactId>aws-java-sdk-bundle</artifactId>
 				</exclusion>
+				<!-- The SDK v2 bundle shades everything; the modules below are what hadoop-aws needs -->
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>bundle</artifactId>
+				</exclusion>
 				<exclusion>
 					<groupId>ch.qos.reload4j</groupId>
 					<artifactId>reload4j</artifactId>
@@ -245,7 +263,39 @@ under the License.
 			</exclusions>
 		</dependency>
 
-		<!-- flink-runtime and curator dependencies are needed for the HAJobRunOnMinioS3StoreITCase -->
+		<!-- AWS SDK v2 modules used by hadoop-aws, instead of its shaded bundle -->
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3</artifactId>
+			<version>${fs.s3.aws.sdk2.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>sts</artifactId>
+			<version>${fs.s3.aws.sdk2.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>kms</artifactId>
+			<version>${fs.s3.aws.sdk2.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>sso</artifactId>
+			<version>${fs.s3.aws.sdk2.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>auth</artifactId>
+			<version>${fs.s3.aws.sdk2.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>software.amazon.awssdk</groupId>
+			<artifactId>s3-transfer-manager</artifactId>
+			<version>${fs.s3.aws.sdk2.version}</version>
+		</dependency>
+
+		<!-- flink-runtime and curator dependencies are needed for the HAJobRunOnSeaweedFsS3StoreITCase -->
 		<dependency>
 			<groupId>org.apache.flink</groupId>
 			<artifactId>flink-runtime</artifactId>

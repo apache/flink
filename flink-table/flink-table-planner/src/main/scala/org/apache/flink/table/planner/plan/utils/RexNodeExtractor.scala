@@ -25,9 +25,10 @@ import org.apache.flink.table.data.util.DataFormatConverters.{LocalDateConverter
 import org.apache.flink.table.expressions._
 import org.apache.flink.table.expressions.ApiExpressionUtils._
 import org.apache.flink.table.functions.{BuiltInFunctionDefinition, FunctionIdentifier}
-import org.apache.flink.table.functions.BuiltInFunctionDefinitions.{AND, CAST, OR, TRY_CAST}
+import org.apache.flink.table.functions.BuiltInFunctionDefinitions.{AND, AT, CAST, OR, TRY_CAST}
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory
-import org.apache.flink.table.planner.functions.sql.FlinkSqlOperatorTable
+import org.apache.flink.table.planner.codegen.CodeGenException
+import org.apache.flink.table.planner.functions.sql.{BuiltInSqlFunction, BuiltInSqlOperator, FlinkSqlOperatorTable}
 import org.apache.flink.table.planner.utils.Logging
 import org.apache.flink.table.planner.utils.TimestampStringUtils.toLocalDateTime
 import org.apache.flink.table.runtime.types.LogicalTypeDataTypeConverter.fromLogicalTypeToDataType
@@ -40,7 +41,7 @@ import org.apache.flink.util.Preconditions
 import org.apache.calcite.plan.RelOptUtil
 import org.apache.calcite.rel.`type`.RelDataType
 import org.apache.calcite.rex._
-import org.apache.calcite.sql.{SqlFunction, SqlKind, SqlPostfixOperator}
+import org.apache.calcite.sql.{SqlFunction, SqlKind, SqlOperator, SqlPostfixOperator}
 import org.apache.calcite.sql.fun.{SqlStdOperatorTable, SqlTrimFunction}
 import org.apache.calcite.util.{TimestampString, Util}
 
@@ -48,7 +49,6 @@ import java.time.{ZoneId, ZoneOffset}
 import java.util
 import java.util.{Collections, List => JList}
 
-import scala.collection.JavaConversions._
 import scala.collection.JavaConverters._
 import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
@@ -67,7 +67,7 @@ object RexNodeExtractor extends Logging {
   def extractRefInputFields(exprs: JList[RexNode]): Array[Int] = {
     val visitor = new InputRefVisitor
     // extract referenced input fields from expressions
-    exprs.foreach(_.accept(visitor))
+    exprs.asScala.foreach(_.accept(visitor))
     visitor.getFields
   }
 
@@ -86,7 +86,7 @@ object RexNodeExtractor extends Logging {
       exprs: JList[RexNode],
       usedFields: Array[Int]): Array[Array[JList[String]]] = {
     val visitor = new RefFieldAccessorVisitor(usedFields)
-    exprs.foreach(_.accept(visitor))
+    exprs.asScala.foreach(_.accept(visitor))
     visitor.getProjectedFields
   }
 
@@ -168,8 +168,9 @@ object RexNodeExtractor extends Logging {
       partitionFieldNames: Array[String]): (RexNode, RexNode) = {
     val (partitionPredicates, nonPartitionPredicates) =
       extractPartitionPredicateList(expr, inputFieldNames, rexBuilder, partitionFieldNames)
-    val partitionPredicate = RexUtil.composeConjunction(rexBuilder, partitionPredicates)
-    val nonPartitionPredicate = RexUtil.composeConjunction(rexBuilder, nonPartitionPredicates)
+    val partitionPredicate = RexUtil.composeConjunction(rexBuilder, partitionPredicates.asJava)
+    val nonPartitionPredicate =
+      RexUtil.composeConjunction(rexBuilder, nonPartitionPredicates.asJava)
     (partitionPredicate, nonPartitionPredicate)
   }
 
@@ -199,7 +200,8 @@ object RexNodeExtractor extends Logging {
     val conjunctions = RelOptUtil.conjunctions(cnf)
 
     val (partitionPredicates, nonPartitionPredicates) =
-      conjunctions.partition(isSupportedPartitionPredicate(_, partitionFieldNames, inputFieldNames))
+      conjunctions.asScala.toSeq.partition(
+        isSupportedPartitionPredicate(_, partitionFieldNames, inputFieldNames))
     (partitionPredicates, nonPartitionPredicates)
   }
 
@@ -282,7 +284,7 @@ class InputRefVisitor extends RexVisitorImpl[Unit](true) {
     fields += inputRef.getIndex
 
   override def visitCall(call: RexCall): Unit =
-    call.operands.foreach(operand => operand.accept(this))
+    call.operands.asScala.foreach(operand => operand.accept(this))
 }
 
 /** A RexVisitor to extract used nested input fields */
@@ -294,10 +296,10 @@ class RefFieldAccessorVisitor(usedFields: Array[Int]) extends RexVisitorImpl[Uni
   private val order: Map[Int, Int] = usedFields.zipWithIndex.toMap
 
   private def isPrefix(left: JList[String], right: JList[String]): Boolean = {
-    if (right.length < left.length) {
+    if (right.size < left.size) {
       false
     } else {
-      right.take(left.length).zip(left).foldLeft(true) {
+      right.asScala.take(left.size).zip(left.asScala).foldLeft(true) {
         case (ans, (lName, rName)) => {
           if (ans) {
             lName.equals(rName)
@@ -319,20 +321,21 @@ class RefFieldAccessorVisitor(usedFields: Array[Int]) extends RexVisitorImpl[Uni
         // get prefix field accesses
         val prefixAccesses = sorted.foldLeft(Nil: List[JList[String]]) {
           (prefixAccesses, nestedAccess) =>
+            val nestedAccessJava: JList[String] = nestedAccess.asJava
             prefixAccesses match {
               // first access => add access
-              case Nil => List[JList[String]](nestedAccess)
+              case Nil => List[JList[String]](nestedAccessJava)
               // top-level access already found => return top-level access
               case head :: Nil if head.get(0).equals("*") => prefixAccesses
               // access is top-level access => return top-level access
-              case _ :: _ if nestedAccess.get(0).equals("*") => List(util.Arrays.asList("*"))
+              case _ :: _ if nestedAccessJava.get(0).equals("*") => List(util.Arrays.asList("*"))
               case _ =>
-                if (isPrefix(prefixAccesses.head, nestedAccess)) {
+                if (isPrefix(prefixAccesses.head, nestedAccessJava)) {
                   // previous access is a prefix of this access => do not add access
                   prefixAccesses
                 } else {
                   // previous access is not prefix of this access => add access
-                  nestedAccess :: prefixAccesses
+                  nestedAccessJava :: prefixAccesses
                 }
             }
         }
@@ -370,11 +373,18 @@ class RefFieldAccessorVisitor(usedFields: Array[Int]) extends RexVisitorImpl[Uni
   }
 
   override def visitCall(call: RexCall): Unit =
-    call.operands.foreach(operand => operand.accept(this))
+    call.operands.asScala.foreach(operand => operand.accept(this))
 }
 
 /**
  * An RexVisitor to convert RexNode to Expression.
+ *
+ * <p>Function versioning is not supported. The resulting expressions are passed to connectors (e.g.
+ * for filter push down), which evaluate them independently of the runtime behavior of a function
+ * version. Therefore, the version of a call is dropped and a resulting
+ * [[BuiltInFunctionDefinition]] always represents the most recent version, also when restoring a
+ * compiled plan that contains an older version. When Flink is upgraded, connectors must adjust
+ * their logic to match the most recent function version, for example, in their filter push down.
  *
  * @param inputNames
  *   The input names of the relation node
@@ -491,6 +501,9 @@ class RexNodeToExpressionConverter(
       case BINARY | VARBINARY =>
         literal.getValueAs(classOf[Array[Byte]])
 
+      case UUID =>
+        literal.getValueAs(classOf[java.util.UUID])
+
       case _ =>
         literal.getValue
     }
@@ -505,7 +518,7 @@ class RexNodeToExpressionConverter(
 
   override def visitCall(oriRexCall: RexCall): Option[ResolvedExpression] = {
     val rexCall = FlinkRexUtil.expandSearch(rexBuilder, oriRexCall).asInstanceOf[RexCall]
-    val operands = rexCall.getOperands.map(operand => operand.accept(this).orNull)
+    val operands = rexCall.getOperands.asScala.toSeq.map(operand => operand.accept(this).orNull)
 
     val outputType = fromLogicalTypeToDataType(FlinkTypeFactory.toLogicalType(rexCall.getType))
 
@@ -513,22 +526,32 @@ class RexNodeToExpressionConverter(
     if (operands.contains(null)) {
       None
     } else {
-      rexCall.getOperator match {
+      dropVersion(rexCall.getOperator) match {
         case SqlStdOperatorTable.OR =>
-          Option(operands.reduceLeft((l, r) => CallExpression.permanent(OR, Seq(l, r), outputType)))
+          Option(
+            operands.reduceLeft(
+              (l, r) => CallExpression.permanent(OR, Seq(l, r).asJava, outputType)))
         case SqlStdOperatorTable.AND =>
           Option(
-            operands.reduceLeft((l, r) => CallExpression.permanent(AND, Seq(l, r), outputType)))
+            operands.reduceLeft(
+              (l, r) => CallExpression.permanent(AND, Seq(l, r).asJava, outputType)))
         case SqlStdOperatorTable.CAST =>
           Option(
-            CallExpression.permanent(CAST, Seq(operands.head, typeLiteral(outputType)), outputType))
+            CallExpression
+              .permanent(CAST, Seq(operands.head, typeLiteral(outputType)).asJava, outputType))
         case FlinkSqlOperatorTable.TRY_CAST =>
           Option(
             CallExpression
-              .permanent(TRY_CAST, Seq(operands.head, typeLiteral(outputType)), outputType))
-        case _: SqlFunction | _: SqlPostfixOperator =>
-          val names = new util.ArrayList[String](rexCall.getOperator.getNameAsId.names)
-          names.set(names.size() - 1, replace(names.get(names.size() - 1)))
+              .permanent(TRY_CAST, Seq(operands.head, typeLiteral(outputType)).asJava, outputType))
+        case FlinkSqlOperatorTable.ITEM =>
+          operands.head.getOutputDataType.getLogicalType.getTypeRoot match {
+            case ARRAY | MAP | VARIANT =>
+              Option(CallExpression.permanent(AT, operands.asJava, outputType))
+            case _ => None
+          }
+        case operator @ (_: SqlFunction | _: SqlPostfixOperator) =>
+          val names = new util.ArrayList[String](operator.getNameAsId.names)
+          names.set(names.size() - 1, replace(unversionedName(operator)))
           val id = UnresolvedIdentifier.of(names.asScala.toArray: _*)
           lookupFunction(id, operands, outputType)
         case operator @ _ =>
@@ -551,15 +574,15 @@ class RexNodeToExpressionConverter(
       case Some(dataType) =>
         val schema = NestedProjectionUtil.build(Collections.singletonList(fieldAccess), dataType)
         val fieldIndices = NestedProjectionUtil.convertToIndexArray(schema)
-        var (topLevelColumnName, nestedColumn) = schema.columns.head
+        var (topLevelColumnName, nestedColumn) = schema.columns.asScala.head
         val fieldNames = new ArrayBuffer[String]()
 
         while (!nestedColumn.isLeaf) {
-          fieldNames.add(topLevelColumnName)
-          topLevelColumnName = nestedColumn.children.head._1
-          nestedColumn = nestedColumn.children.head._2
+          fieldNames += topLevelColumnName
+          topLevelColumnName = nestedColumn.children.asScala.head._1
+          nestedColumn = nestedColumn.children.asScala.head._2
         }
-        fieldNames.add(topLevelColumnName)
+        fieldNames += topLevelColumnName
 
         Some(
           new NestedFieldReferenceExpression(
@@ -607,7 +630,7 @@ class RexNodeToExpressionConverter(
               resolvedFunction.isTemporary,
               identifier,
               resolvedFunction.getDefinition,
-              operands,
+              operands.asJava,
               outputType)
           )
         } else {
@@ -617,8 +640,30 @@ class RexNodeToExpressionConverter(
     }
   }
 
+  /** Returns the unversioned operator of a versioned copy. */
+  private def dropVersion(operator: SqlOperator): SqlOperator = operator match {
+    case op: BuiltInSqlOperator => op.getWrappedOperator
+    case f: BuiltInSqlFunction if f.getWrappedFunction.isPresent => f.getWrappedFunction.get
+    case _ => operator
+  }
+
+  /** Returns the name without version. */
+  private def unversionedName(function: SqlOperator): String = {
+    // `$FUNC$1` becomes `FUNC`
+    val name = function.getName
+    if (BuiltInFunctionDefinition.INTERNAL_NAME_PATTERN.matcher(name).matches()) {
+      BuiltInFunctionDefinition.extractNameFromQualifiedName(name)
+    } else {
+      name
+    }
+  }
+
   private def replace(str: String): String = {
     str.replaceAll("\\s|_", "")
   }
 
+  override def visitNodeAndFieldIndex(
+      nodeAndFieldIndex: RexNodeAndFieldIndex): Option[ResolvedExpression] = {
+    throw new CodeGenException("RexNodeAndFieldIndex are not supported yet.")
+  }
 }

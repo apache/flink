@@ -18,6 +18,7 @@
 
 package org.apache.flink.table.planner.plan.nodes.exec.stream;
 
+import org.apache.flink.table.planner.plan.nodes.exec.common.AsyncCorrelateTestPrograms;
 import org.apache.flink.table.planner.plan.nodes.exec.testutils.RestoreTestBase;
 import org.apache.flink.table.test.program.TableTestProgram;
 
@@ -28,7 +29,7 @@ import java.util.List;
 public class AsyncCorrelateRestoreTest extends RestoreTestBase {
 
     public AsyncCorrelateRestoreTest() {
-        super(StreamExecCorrelate.class);
+        super(StreamExecAsyncCorrelate.class);
     }
 
     @Override

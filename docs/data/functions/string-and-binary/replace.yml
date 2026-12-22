@@ -1,0 +1,103 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: REPLACE
+summary: Returns a string with every occurrence of a substring replaced by another string.
+
+syntax:
+  sql: REPLACE(str, search_str, replacement)
+  java: $("str").replace(searchStr, replacement)
+  python: col("str").replace(search_str, replacement)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to search.
+  - name: search_str
+    type: A character string
+    required: true
+    description: The text to replace. It is matched as written, not as a pattern.
+  - name: replacement
+    type: A character string
+    required: true
+    description: The text that replaces each occurrence. An empty string removes them.
+
+returns:
+  description: "`str` with every occurrence of `search_str` replaced by `replacement`. Occurrences are found from left to right and don't overlap."
+  nulls: Returns NULL if any argument is NULL.
+  type: "`STRING`, NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - An empty `search_str` inserts `replacement` before every character and at the end, so `REPLACE('abc', '', '+')` returns `+a+b+c+`. It also inserts `replacement` into the middle of a character above U+FFFF, such as the emoji `😀`, and each half of that character comes back as `?`.
+
+see_also:
+  - {name: REGEXP_REPLACE, ref: regular-expressions/regexp-replace}
+  - {name: TRANSLATE, ref: string-and-binary/translate}
+  - {name: OVERLAY, ref: string-and-binary/overlay}
+
+examples:
+  - title: Replace or remove a substring
+    description: The search is case-sensitive. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        REPLACE(s, 'world', 'Flink') AS `REPLACE(s, 'world', 'Flink')`,
+        REPLACE(s, 'o', '') AS `REPLACE(s, 'o', '')`
+      FROM (VALUES ('hello world'), ('Hello World'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s           | REPLACE(s, 'world', 'Flink') | REPLACE(s, 'o', '') |
+      |-------------|------------------------------|---------------------|
+      | hello world | hello Flink                  | hell wrld           |
+      | Hello World | Hello World                  | Hell Wrld           |
+      | NULL        | NULL                         | NULL                |
+
+  - title: The search string is literal text
+    description: A `.` matches only a dot, not any character.
+    sql: |
+      SELECT s, REPLACE(s, '.', '/') AS `REPLACE(s, '.', '/')`
+      FROM (VALUES ('www.apache.org'), ('flink')) AS t(s);
+    result: |
+      | s              | REPLACE(s, '.', '/') |
+      |----------------|----------------------|
+      | www.apache.org | www/apache/org       |
+      | flink          | flink                |
+
+  - title: Occurrences don't overlap
+    description: After a match, the search goes on after the end of the match.
+    sql: |
+      SELECT s,
+        REPLACE(s, 'abab', 'z') AS `REPLACE(s, 'abab', 'z')`,
+        REPLACE(s, 'aa', 'b') AS `REPLACE(s, 'aa', 'b')`
+      FROM (VALUES ('ababab'), ('aaaaa')) AS t(s);
+    result: |
+      | s      | REPLACE(s, 'abab', 'z') | REPLACE(s, 'aa', 'b') |
+      |--------|-------------------------|-----------------------|
+      | ababab | zab                     | ababab                |
+      | aaaaa  | aaaaa                   | bba                   |
+
+  - title: An empty search string
+    description: The replacement goes before every character and at the end, also in an empty string. The emoji `😀` is split in two, and each half comes back as `?`.
+    sql: |
+      SELECT s, REPLACE(s, '', '+') AS `REPLACE(s, '', '+')`
+      FROM (VALUES ('abc'), ('é'), (''), ('a😀')) AS t(s);
+    result: |
+      | s   | REPLACE(s, '', '+') |
+      |-----|---------------------|
+      | abc | +a+b+c+             |
+      | é   | +é+                 |
+      |     | +                   |
+      | a😀 | +a+?+?+             |

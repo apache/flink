@@ -49,20 +49,19 @@ import org.apache.flink.runtime.memory.MemoryManager;
 import org.apache.flink.runtime.memory.SharedResources;
 import org.apache.flink.runtime.metrics.groups.TaskMetricGroup;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
-import org.apache.flink.runtime.query.KvStateRegistry;
 import org.apache.flink.runtime.shuffle.ShuffleEnvironment;
 import org.apache.flink.runtime.state.TestTaskStateManager;
-import org.apache.flink.runtime.taskexecutor.KvStateService;
 import org.apache.flink.runtime.taskexecutor.PartitionProducerStateChecker;
 import org.apache.flink.runtime.taskexecutor.TestGlobalAggregateManager;
 import org.apache.flink.runtime.util.TestingTaskManagerRuntimeInfo;
 import org.apache.flink.runtime.util.TestingUserCodeClassLoader;
 import org.apache.flink.util.SerializedValue;
-import org.apache.flink.util.TestLogger;
+import org.apache.flink.util.TestLoggerExtension;
 
-import org.junit.After;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
@@ -70,13 +69,12 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 
 import static org.apache.flink.runtime.executiongraph.ExecutionGraphTestUtils.createExecutionAttemptId;
-import static org.hamcrest.Matchers.isOneOf;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 /** Testing asynchronous call of {@link Task}. */
-public class TaskAsyncCallTest extends TestLogger {
+@ExtendWith(TestLoggerExtension.class)
+class TaskAsyncCallTest {
 
     /** Number of expected checkpoints. */
     private static int numCalls;
@@ -92,8 +90,8 @@ public class TaskAsyncCallTest extends TestLogger {
 
     private ShuffleEnvironment<?, ?> shuffleEnvironment;
 
-    @Before
-    public void createQueuesAndActors() {
+    @BeforeEach
+    void createQueuesAndActors() {
         numCalls = 1000;
 
         awaitLatch = new OneShotLatch();
@@ -102,8 +100,8 @@ public class TaskAsyncCallTest extends TestLogger {
         shuffleEnvironment = new NettyShuffleEnvironmentBuilder().build();
     }
 
-    @After
-    public void teardown() throws Exception {
+    @AfterEach
+    void teardown() throws Exception {
         if (shuffleEnvironment != null) {
             shuffleEnvironment.close();
         }
@@ -114,7 +112,7 @@ public class TaskAsyncCallTest extends TestLogger {
     // ------------------------------------------------------------------------
 
     @Test
-    public void testCheckpointCallsInOrder() throws Exception {
+    void testCheckpointCallsInOrder() throws Exception {
 
         Task task = createTask(CheckpointsInOrderInvokable.class);
         try (TaskCleaner ignored = new TaskCleaner(task)) {
@@ -129,15 +127,15 @@ public class TaskAsyncCallTest extends TestLogger {
 
             triggerLatch.await();
 
-            assertFalse(task.isCanceledOrFailed());
+            assertThat(task.isCanceledOrFailed()).isFalse();
 
             ExecutionState currentState = task.getExecutionState();
-            assertThat(currentState, isOneOf(ExecutionState.RUNNING, ExecutionState.FINISHED));
+            assertThat(currentState).isIn(ExecutionState.RUNNING, ExecutionState.FINISHED);
         }
     }
 
     @Test
-    public void testMixedAsyncCallsInOrder() throws Exception {
+    void testMixedAsyncCallsInOrder() throws Exception {
 
         Task task = createTask(CheckpointsInOrderInvokable.class);
         try (TaskCleaner ignored = new TaskCleaner(task)) {
@@ -153,10 +151,10 @@ public class TaskAsyncCallTest extends TestLogger {
 
             triggerLatch.await();
 
-            assertFalse(task.isCanceledOrFailed());
+            assertThat(task.isCanceledOrFailed()).isFalse();
 
             ExecutionState currentState = task.getExecutionState();
-            assertThat(currentState, isOneOf(ExecutionState.RUNNING, ExecutionState.FINISHED));
+            assertThat(currentState).isIn(ExecutionState.RUNNING, ExecutionState.FINISHED);
         }
     }
 
@@ -206,7 +204,6 @@ public class TaskAsyncCallTest extends TestLogger {
                 new SharedResources(),
                 mock(IOManager.class),
                 shuffleEnvironment,
-                new KvStateService(new KvStateRegistry(), null, null),
                 mock(BroadcastVariableManager.class),
                 new TaskEventDispatcher(),
                 ExternalResourceInfoProvider.NO_EXTERNAL_RESOURCES,

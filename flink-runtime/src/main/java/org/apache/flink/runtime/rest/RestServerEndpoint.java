@@ -184,6 +184,7 @@ public abstract class RestServerEndpoint implements RestService {
             log.info("Starting rest endpoint.");
 
             final Router router = new Router();
+            final Router<ChannelInboundHandler> rawPathRouter = new Router<>();
             final CompletableFuture<String> restAddressFuture = new CompletableFuture<>();
 
             handlers = initializeHandlers(restAddressFuture);
@@ -198,7 +199,12 @@ public abstract class RestServerEndpoint implements RestService {
             Collections.sort(handlers, RestHandlerUrlComparator.INSTANCE);
 
             checkAllEndpointsAndHandlersAreUnique(handlers);
-            handlers.forEach(handler -> registerHandler(router, handler, log));
+            handlers.forEach(
+                    handler ->
+                            registerHandler(
+                                    handler.f0.requiresRawPath() ? rawPathRouter : router,
+                                    handler,
+                                    log));
 
             MultipartRoutes multipartRoutes = createMultipartRoutes(handlers);
             log.debug("Using {} for FileUploadHandler", multipartRoutes);
@@ -208,7 +214,8 @@ public abstract class RestServerEndpoint implements RestService {
 
                         @Override
                         protected void initChannel(SocketChannel ch) throws ConfigurationException {
-                            RouterHandler handler = new RouterHandler(router, responseHeaders);
+                            RouterHandler handler =
+                                    new RouterHandler(router, rawPathRouter, responseHeaders);
 
                             // SSL should be the first handler in the pipeline
                             if (isHttpsEnabled()) {
@@ -648,7 +655,8 @@ public abstract class RestServerEndpoint implements RestService {
         MultipartRoutes.Builder builder = new MultipartRoutes.Builder();
 
         for (Tuple2<RestHandlerSpecification, ChannelInboundHandler> handler : handlers) {
-            if (handler.f0.getHttpMethod() == HttpMethodWrapper.POST) {
+            if (handler.f0.getHttpMethod() == HttpMethodWrapper.POST
+                    && handler.f0.acceptsMultipartRequests()) {
                 for (String url : getHandlerRoutes(handler.f0)) {
                     builder.addPostRoute(url);
                 }

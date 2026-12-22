@@ -26,6 +26,8 @@ import org.apache.flink.table.catalog.ImmutableColumnsConstraint;
 import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.UniqueConstraint;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.TestTemplate;
@@ -36,6 +38,7 @@ import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.fail;
 
@@ -58,18 +61,17 @@ class UsingRemoteJarITCase extends HdfsITCaseBase {
             createDebeziumDeserializationSchema(USER_ORDER_SCHEMA);
 
     private TestInfo testInfo;
-    private org.apache.hadoop.fs.Path hdPath;
-    private org.apache.hadoop.fs.FileSystem hdfs;
+    private static org.apache.hadoop.fs.Path hdPath;
+    private static org.apache.hadoop.fs.FileSystem hdfs;
 
     @BeforeEach
     void captureTestInfo(TestInfo testInfo) {
         this.testInfo = testInfo;
     }
 
-    @Override
-    void createHDFS() {
-        super.createHDFS();
-        hdPath = new org.apache.hadoop.fs.Path("/test.jar");
+    @BeforeAll
+    static void uploadJar() {
+        hdPath = new org.apache.hadoop.fs.Path("/" + UUID.randomUUID() + "/test.jar");
         try {
             hdfs = hdPath.getFileSystem(hdConf);
 
@@ -80,14 +82,16 @@ class UsingRemoteJarITCase extends HdfsITCaseBase {
         }
     }
 
-    @Override
-    void destroyHDFS() {
+    @AfterAll
+    static void deleteJar() {
+        if (hdfs == null) {
+            return;
+        }
         try {
-            hdfs.delete(hdPath, false);
+            hdfs.delete(hdPath.getParent(), true);
         } catch (IOException e) {
             fail("Failed to cleanup HDFS path" + e.getMessage(), e);
         }
-        super.destroyHDFS();
     }
 
     @TestTemplate

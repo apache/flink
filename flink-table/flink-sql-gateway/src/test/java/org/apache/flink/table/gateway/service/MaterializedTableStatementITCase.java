@@ -33,6 +33,7 @@ import org.apache.flink.runtime.rest.messages.checkpoints.CheckpointingStatistic
 import org.apache.flink.runtime.rest.messages.checkpoints.CheckpointingStatisticsHeaders;
 import org.apache.flink.runtime.rest.util.RestMapperUtils;
 import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.LogicalRefreshMode;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshMode;
@@ -54,13 +55,15 @@ import org.apache.flink.table.gateway.workflow.EmbeddedRefreshHandler;
 import org.apache.flink.table.gateway.workflow.EmbeddedRefreshHandlerSerializer;
 import org.apache.flink.table.gateway.workflow.WorkflowInfo;
 import org.apache.flink.table.gateway.workflow.scheduler.EmbeddedQuartzScheduler;
-import org.apache.flink.table.planner.factories.TestValuesTableFactory;
 import org.apache.flink.table.refresh.ContinuousRefreshHandler;
 import org.apache.flink.table.refresh.ContinuousRefreshHandlerSerializer;
 import org.apache.flink.types.Row;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
 import org.quartz.Trigger;
@@ -98,6 +101,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * with the code in {@link SqlGatewayServiceITCase}.
  */
 class MaterializedTableStatementITCase extends AbstractMaterializedTableStatementITCase {
+
+    @AfterEach
+    void tearDown() throws Exception {
+        ObjectIdentifier userShopsIdentifier = getObjectIdentifier("users_shops");
+        dropMaterializedTable(userShopsIdentifier);
+    }
 
     @Test
     void testCreateMaterializedTableInContinuousMode() throws Exception {
@@ -161,9 +170,31 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         long checkpointInterval =
                 getCheckpointIntervalConfig(restClusterClient, activeRefreshHandler.getJobId());
         assertThat(checkpointInterval).isEqualTo(30 * 1000);
+    }
 
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
+    @Test
+    void testConfigureSessionCreatesMaterializedTableWithoutRefreshJob() throws Exception {
+        String materializedTableDDL =
+                "CREATE MATERIALIZED TABLE users_shops"
+                        + " WITH('format' = 'debezium-json')\n"
+                        + " FRESHNESS = INTERVAL '30' SECOND\n"
+                        + " REFRESH_MODE = CONTINUOUS\n"
+                        + " AS SELECT user_id, shop_id, payment_amount_cents FROM datagenSource";
+        service.configureSession(sessionHandle, materializedTableDDL, -1);
+
+        ObjectIdentifier userShopsIdentifier = getObjectIdentifier("users_shops");
+        String refreshJobName =
+                String.format(
+                        "Materialized_table_%s_continuous_refresh_job",
+                        userShopsIdentifier.asSerializableString());
+        ResolvedCatalogMaterializedTable actualMaterializedTable = getTable(userShopsIdentifier);
+        service.configureSession(sessionHandle, "DROP MATERIALIZED TABLE users_shops", -1);
+
+        assertThat(actualMaterializedTable.getRefreshMode()).isSameAs(RefreshMode.CONTINUOUS);
+        assertThat(actualMaterializedTable.getRefreshStatus()).isSameAs(RefreshStatus.INITIALIZING);
+        assertThat(actualMaterializedTable.getSerializedRefreshHandler()).isNullOrEmpty();
+        assertThat(restClusterClient.listJobs().get(10, TimeUnit.SECONDS))
+                .noneMatch(job -> job.getJobName().equals(refreshJobName));
     }
 
     @Test
@@ -244,9 +275,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .containsKey("table.catalog-store.file.path")
                 .doesNotContainKey(WORKFLOW_SCHEDULER_TYPE.key())
                 .doesNotContainKey(RESOURCES_DOWNLOAD_DIR.key());
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -316,9 +344,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         // default checkpoint interval is 3 minutes
         final int expectedCheckpointInterval = 60 * 3 * 1000;
         assertThat(checkpointInterval).isEqualTo(expectedCheckpointInterval);
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -370,31 +395,11 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         long actualCheckpointInterval =
                 getCheckpointIntervalConfig(restClusterClient, activeRefreshHandler.getJobId());
         assertThat(actualCheckpointInterval).isEqualTo(checkpointInterval);
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
     void testCreateMaterializedTableInFullMode() throws Exception {
-        String dataId = TestValuesTableFactory.registerData(List.of());
-        String sourceDdl =
-                String.format(
-                        "CREATE TABLE IF NOT EXISTS my_source (\n"
-                                + "  order_id BIGINT,\n"
-                                + "  user_id BIGINT,\n"
-                                + "  shop_id BIGINT,\n"
-                                + "  order_created_at STRING\n"
-                                + ")\n"
-                                + "WITH (\n"
-                                + "  'connector' = 'values',\n"
-                                + "  'bounded' = 'true',\n"
-                                + "  'data-id' = '%s'\n"
-                                + ")",
-                        dataId);
-
-        OperationHandle sourceHandle = executeStatement(sourceDdl);
-        awaitOperationTermination(service, sessionHandle, sourceHandle);
+        createBoundedValuesSource(List.of());
 
         String materializedTableDDL =
                 "CREATE MATERIALIZED TABLE users_shops"
@@ -457,9 +462,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .containsKey("table.catalog-store.file.path")
                 .doesNotContainKey(WORKFLOW_SCHEDULER_TYPE.key())
                 .doesNotContainKey(RESOURCES_DOWNLOAD_DIR.key());
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -492,8 +494,8 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .cause()
                 .hasMessageContaining(
                         String.format(
-                                "Failed to submit continuous refresh job for materialized table %s.",
-                                userShopsIdentifier.asSerializableString()));
+                                "Failed to submit continuous refresh job for materialized table '%s'.",
+                                userShopsIdentifier.asSummaryString()));
 
         // verify the materialized table is not created
         assertThatThrownBy(() -> getTable(userShopsIdentifier))
@@ -512,7 +514,7 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         data.add(Row.of(3L, 3L, 3L, "2024-01-02"));
 
         createAndVerifyCreateMaterializedTableWithData(
-                "my_materialized_table",
+                "users_shops",
                 data,
                 Collections.singletonMap("ds", "yyyy-MM-dd"),
                 RefreshMode.CONTINUOUS);
@@ -522,7 +524,7 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
 
         long currentTime = System.currentTimeMillis();
         String alterStatement =
-                "ALTER MATERIALIZED TABLE my_materialized_table REFRESH PARTITION (ds = '2024-01-02')";
+                "ALTER MATERIALIZED TABLE users_shops REFRESH PARTITION (ds = '2024-01-02')";
         OperationHandle alterHandle = executeStatement(alterStatement);
         awaitOperationTermination(service, sessionHandle, alterHandle);
         List<RowData> result = fetchAllResults(service, sessionHandle, alterHandle);
@@ -535,7 +537,7 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         // 2. verify the new job overwrite the data
         CommonTestUtils.waitUtil(
                 () ->
-                        fetchTableData(sessionHandle, "SELECT * FROM my_materialized_table").size()
+                        fetchTableData(sessionHandle, "SELECT * FROM users_shops").size()
                                 == data.size(),
                 Duration.ofMillis(timeout),
                 Duration.ofMillis(pause),
@@ -543,12 +545,9 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         assertThat(
                         fetchTableData(
                                         sessionHandle,
-                                        "SELECT * FROM my_materialized_table where ds = '2024-01-02'")
+                                        "SELECT * FROM users_shops where ds = '2024-01-02'")
                                 .size())
                 .isEqualTo(1);
-
-        // drop the materialized table
-        dropMaterializedTable(getObjectIdentifier("my_materialized_table"));
     }
 
     @Test
@@ -628,9 +627,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                         "Currently, refreshing materialized table only supports referring to char, varchar and string type partition keys. All specified partition keys in partition specs with unsupported types are:\n"
                                 + "\n"
                                 + "ds2");
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -736,9 +732,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 getJobRestoreSavepointPath(restClusterClient, resumeJobId);
         assertThat(actualRestorePath).isNotEmpty();
         assertThat(actualRestorePath.get()).isEqualTo(actualSavepointPath);
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -790,9 +783,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .isInstanceOf(ValidationException.class)
                 .hasMessageContaining(
                         "Savepoint directory is not configured, can't stop job with savepoint.");
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -855,11 +845,11 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                                         sessionHandle,
                                         repeatedAlterMaterializedTableSuspendHandle))
                 .rootCause()
-                .isInstanceOf(SqlExecutionException.class)
+                .isInstanceOf(TableException.class)
                 .hasMessageContaining(
                         String.format(
-                                "Materialized table %s continuous refresh job has been suspended",
-                                userShopsIdentifier));
+                                "Materialized table '%s' continuous refresh job has been suspended",
+                                userShopsIdentifier.asSummaryString()));
 
         // resume materialized table
         String alterMaterializedTableResumeDDL = "ALTER MATERIALIZED TABLE users_shops RESUME";
@@ -877,11 +867,11 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                                         sessionHandle,
                                         repeatedAlterMaterializedTableResumeHandle))
                 .rootCause()
-                .isInstanceOf(SqlExecutionException.class)
+                .isInstanceOf(TableException.class)
                 .hasMessageContaining(
                         String.format(
-                                "Materialized table %s continuous refresh job has been resumed",
-                                userShopsIdentifier));
+                                "Materialized table '%s' continuous refresh job has been resumed",
+                                userShopsIdentifier.asSummaryString()));
     }
 
     @Test
@@ -958,9 +948,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 fromJson((String) jobDetail.getJobDataMap().get(WORKFLOW_INFO), WorkflowInfo.class);
         assertThat(workflowInfo.getDynamicOptions())
                 .containsEntry("debezium-json.ignore-parse-errors", "true");
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -989,11 +976,11 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                                         sessionHandle,
                                         repeatedAlterMaterializedTableSuspendHandle))
                 .rootCause()
-                .isInstanceOf(SqlExecutionException.class)
+                .isInstanceOf(TableException.class)
                 .hasMessageContaining(
                         String.format(
-                                "Materialized table %s refresh workflow has been suspended.",
-                                userShopsIdentifier));
+                                "Materialized table '%s' refresh workflow has been suspended.",
+                                userShopsIdentifier.asSummaryString()));
 
         // resume materialized table
         String alterMaterializedTableResumeDDL =
@@ -1012,13 +999,11 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                                         sessionHandle,
                                         repeatedAlterMaterializedTableResumeHandle))
                 .rootCause()
-                .isInstanceOf(SqlExecutionException.class)
+                .isInstanceOf(TableException.class)
                 .hasMessageContaining(
                         String.format(
-                                "Materialized table %s refresh workflow has been resumed.",
-                                userShopsIdentifier));
-
-        dropMaterializedTable(userShopsIdentifier);
+                                "Materialized table '%s' refresh workflow has been resumed.",
+                                userShopsIdentifier.asSummaryString()));
     }
 
     @Test
@@ -1098,6 +1083,127 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         assertThat(oldTable.getSerializedRefreshHandler())
                 .isEqualTo(newTable.getSerializedRefreshHandler());
         assertThat(oldTable.getDefinitionFreshness()).isEqualTo(newTable.getDefinitionFreshness());
+    }
+
+    @Test
+    void testCreateOrAlterMaterializedTableColumnListReordersSchemaOnCreatePath() throws Exception {
+        createBoundedValuesSource(List.of());
+
+        // users_shops does not exist yet, so CREATE OR ALTER falls through to the create path and
+        // honors the DDL column list order, exactly like a plain CREATE.
+        String materializedTableDDL =
+                "CREATE OR ALTER MATERIALIZED TABLE users_shops (shop_id, user_id, oca, order_id)"
+                        + " WITH(\n"
+                        + "   'format' = 'debezium-json'\n"
+                        + " )\n"
+                        + " AS SELECT \n"
+                        + "  user_id,\n"
+                        + "  shop_id,\n"
+                        + "  order_created_at AS oca,\n"
+                        + "  order_id"
+                        + " FROM my_source";
+        OperationHandle handle = executeStatement(materializedTableDDL);
+        awaitOperationTermination(service, sessionHandle, handle);
+
+        ResolvedCatalogMaterializedTable table = getTable(getObjectIdentifier("users_shops"));
+        assertThat(table.getResolvedSchema().getColumnNames())
+                .containsExactly("shop_id", "user_id", "oca", "order_id");
+    }
+
+    @Test
+    void testCreateMaterializedTableNamesOnlyColumnListWritesEachColumn() throws Exception {
+        createBoundedValuesSource(List.of(Row.of(1L, 10L, 100L, "2024-01-01")));
+
+        String materializedTableDDL =
+                "CREATE MATERIALIZED TABLE users_shops (shop_id, user_id)"
+                        + " WITH ('format' = 'debezium-json')"
+                        + " FRESHNESS = INTERVAL '30' SECOND REFRESH_MODE = CONTINUOUS"
+                        + " AS SELECT user_id, shop_id FROM my_source";
+        OperationHandle handle = executeStatement(materializedTableDDL);
+        awaitOperationTermination(service, sessionHandle, handle);
+
+        CommonTestUtils.waitUtil(
+                () ->
+                        fetchTableData(sessionHandle, "SELECT shop_id, user_id FROM users_shops")
+                                        .size()
+                                == 1,
+                Duration.ofSeconds(20),
+                Duration.ofSeconds(2),
+                "Failed to verify the data in materialized table.");
+        RowData row =
+                fetchTableData(sessionHandle, "SELECT shop_id, user_id FROM users_shops").get(0);
+        assertThat(row.getLong(0)).isEqualTo(100L);
+        assertThat(row.getLong(1)).isEqualTo(10L);
+    }
+
+    // Swaps the first two projections so existing columns are reordered rather than appended.
+    private static final String REORDERED_QUERY =
+            " AS SELECT \n"
+                    + "  shop_id,\n"
+                    + "  user_id,\n"
+                    + "  ds,\n"
+                    + "  COUNT(order_id) AS order_cnt\n"
+                    + " FROM (\n"
+                    + "    SELECT user_id, shop_id, order_created_at AS ds, order_id FROM my_source"
+                    + " ) AS tmp\n"
+                    + " GROUP BY (user_id, shop_id, ds)";
+
+    /**
+     * Reordering existing columns of a materialized table is rejected on every query-carrying alter
+     * path, and the rejected statement leaves the stored schema untouched.
+     */
+    @ParameterizedTest(name = "[{index}]")
+    @ValueSource(
+            strings = {
+                // A bare column list orders columns on CREATE, so CREATE OR ALTER honors it on the
+                // alter path: listing the existing columns in a different order is a reorder.
+                "CREATE OR ALTER MATERIALIZED TABLE users_shops (shop_id, user_id, ds, order_cnt)"
+                        + " PARTITIONED BY (ds)\n"
+                        + " WITH(\n"
+                        + "   'format' = 'debezium-json'\n"
+                        + " )\n"
+                        + " AS SELECT \n"
+                        + "  user_id,\n"
+                        + "  shop_id,\n"
+                        + "  ds,\n"
+                        + "  COUNT(order_id) AS order_cnt\n"
+                        + " FROM (\n"
+                        + "    SELECT user_id, shop_id, order_created_at AS ds, order_id FROM my_source"
+                        + " ) AS tmp\n"
+                        + " GROUP BY (user_id, shop_id, ds)",
+                // ALTER ... AS reorders existing columns through the query projection.
+                "ALTER MATERIALIZED TABLE users_shops" + REORDERED_QUERY,
+                // CREATE OR ALTER ... AS reorders existing columns through the query projection.
+                "CREATE OR ALTER MATERIALIZED TABLE users_shops" + REORDERED_QUERY,
+                // Moving a column after the last existing one, with a new column in its old place.
+                "CREATE OR ALTER MATERIALIZED TABLE users_shops"
+                        + " PARTITIONED BY (ds)\n"
+                        + " WITH(\n"
+                        + "   'format' = 'debezium-json'\n"
+                        + " )\n"
+                        + " AS SELECT user_id, MAX(order_id) AS max_order, ds,"
+                        + " COUNT(order_id) AS order_cnt, shop_id\n"
+                        + " FROM (\n"
+                        + "    SELECT user_id, shop_id, order_created_at AS ds, order_id FROM my_source"
+                        + " ) AS tmp\n"
+                        + " GROUP BY (user_id, shop_id, ds)"
+            })
+    void rejectsReorderingExistingColumns(String statement) throws Exception {
+        createAndVerifyCreateMaterializedTableWithData(
+                "users_shops", List.of(), Map.of(), RefreshMode.FULL);
+
+        ObjectIdentifier userShopsIdentifier = getObjectIdentifier("users_shops");
+        ResolvedSchema oldSchema = getTable(userShopsIdentifier).getResolvedSchema();
+        assertThat(oldSchema.getColumnNames())
+                .containsExactly("user_id", "shop_id", "ds", "order_cnt");
+
+        OperationHandle handle = executeStatement(statement);
+
+        assertThatThrownBy(() -> awaitOperationTermination(service, sessionHandle, handle))
+                .hasStackTraceContaining("reordering columns are not supported");
+
+        // The rejected statement leaves the original schema untouched.
+        assertThat(getTable(userShopsIdentifier).getResolvedSchema()).isEqualTo(oldSchema);
     }
 
     @Test
@@ -1337,9 +1443,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 getJobRestoreSavepointPath(
                         restClusterClient, newContinuousRefreshHandler.getJobId());
         assertThat(restorePath).isEmpty();
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -1412,9 +1515,6 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         ContinuousRefreshHandler newContinuousRefreshHandler =
                 getContinuousRefreshHandler(newTable);
         assertThat(newContinuousRefreshHandler.getRestorePath()).isEmpty();
-
-        // drop the materialized table
-        dropMaterializedTable(userShopsIdentifier);
     }
 
     @Test
@@ -1515,8 +1615,8 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .isInstanceOf(ValidationException.class)
                 .hasMessage(
                         String.format(
-                                "Materialized table with identifier %s does not exist.",
-                                userShopsIdentifier.asSerializableString()));
+                                "Materialized table with identifier '%s' does not exist.",
+                                userShopsIdentifier.asSummaryString()));
 
         String dropNonExistMaterializedTableDDL2 = "DROP MATERIALIZED TABLE IF EXISTS users_shops";
         OperationHandle dropNonExistMaterializedTableHandle2 =
@@ -1531,8 +1631,8 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .isInstanceOf(ValidationException.class)
                 .hasMessage(
                         String.format(
-                                "Table %s is not a materialized table, does not support materialized table related operation.",
-                                getObjectIdentifier("datagenSource").asSerializableString()));
+                                "Table '%s' is not a materialized table, does not support materialized table related operation.",
+                                getObjectIdentifier("datagenSource").asSummaryString()));
     }
 
     @Test
@@ -1618,12 +1718,12 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         data.add(Row.of(2L, 2L, 2L, "2024-01-02"));
 
         createAndVerifyCreateMaterializedTableWithData(
-                "my_materialized_table",
+                "users_shops",
                 data,
                 Collections.singletonMap("ds", "yyyy-MM-dd"),
                 RefreshMode.CONTINUOUS);
 
-        ObjectIdentifier objectIdentifier = getObjectIdentifier("my_materialized_table");
+        ObjectIdentifier objectIdentifier = getObjectIdentifier("users_shops");
 
         // add more data to all data list
         data.add(Row.of(3L, 3L, 3L, "2024-01-01"));
@@ -1655,7 +1755,7 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         assertThat(
                         fetchTableData(
                                         sessionHandle,
-                                        "SELECT * FROM my_materialized_table where ds = '2024-01-02'")
+                                        "SELECT * FROM users_shops where ds = '2024-01-02'")
                                 .size())
                 .isEqualTo(getPartitionSize(data, "2024-01-02"));
 
@@ -1663,12 +1763,9 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         assertThat(
                         fetchTableData(
                                         sessionHandle,
-                                        "SELECT * FROM my_materialized_table where ds = '2024-01-01'")
+                                        "SELECT * FROM users_shops where ds = '2024-01-01'")
                                 .size())
                 .isNotEqualTo(getPartitionSize(data, "2024-01-01"));
-
-        // drop the materialized table
-        dropMaterializedTable(objectIdentifier);
     }
 
     @Test
@@ -1679,13 +1776,9 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
 
         // create materialized table without partition formatter
         createAndVerifyCreateMaterializedTableWithData(
-                "my_materialized_table_without_partition_options",
-                data,
-                Map.of(),
-                RefreshMode.CONTINUOUS);
+                "users_shops", data, Map.of(), RefreshMode.CONTINUOUS);
 
-        ObjectIdentifier tableWithoutFormatterIdentifier =
-                getObjectIdentifier("my_materialized_table_without_partition_options");
+        ObjectIdentifier tableWithoutFormatterIdentifier = getObjectIdentifier("users_shops");
 
         // add more data to all data list
         data.add(Row.of(3L, 3L, 3L, "2024-01-01"));
@@ -1719,19 +1812,16 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         assertThat(
                         fetchTableData(
                                         sessionHandle,
-                                        "SELECT * FROM my_materialized_table_without_partition_options where ds = '2024-01-01'")
+                                        "SELECT * FROM users_shops where ds = '2024-01-01'")
                                 .size())
                 .isEqualTo(getPartitionSize(data, "2024-01-01"));
 
         assertThat(
                         fetchTableData(
                                         sessionHandle,
-                                        "SELECT * FROM my_materialized_table_without_partition_options where ds = '2024-01-02'")
+                                        "SELECT * FROM users_shops where ds = '2024-01-02'")
                                 .size())
                 .isEqualTo(getPartitionSize(data, "2024-01-02"));
-
-        // drop the materialized table
-        dropMaterializedTable(tableWithoutFormatterIdentifier);
     }
 
     @Test
@@ -1740,12 +1830,12 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
 
         // create materialized table with partition formatter
         createAndVerifyCreateMaterializedTableWithData(
-                "my_materialized_table",
+                "users_shops",
                 data,
                 Collections.singletonMap("ds", "yyyy-MM-dd"),
                 RefreshMode.FULL);
 
-        ObjectIdentifier materializedTableIdentifier = getObjectIdentifier("my_materialized_table");
+        ObjectIdentifier materializedTableIdentifier = getObjectIdentifier("users_shops");
 
         // add more data to all data list
         data.add(Row.of(1L, 1L, 1L, "2024-01-01"));
@@ -1780,20 +1870,16 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         // data of partition '2024-01-01' is not changed
         assertThat(
                         fetchTableData(
-                                sessionHandle,
-                                "SELECT * FROM my_materialized_table where ds = '2024-01-02'"))
+                                sessionHandle, "SELECT * FROM users_shops where ds = '2024-01-02'"))
                 .size()
                 .isEqualTo(getPartitionSize(data, "2024-01-02"));
 
         assertThat(
                         fetchTableData(
                                         sessionHandle,
-                                        "SELECT * FROM my_materialized_table where ds = '2024-01-01'")
+                                        "SELECT * FROM users_shops where ds = '2024-01-01'")
                                 .size())
                 .isNotEqualTo(getPartitionSize(data, "2024-01-01"));
-
-        // drop the materialized table
-        dropMaterializedTable(materializedTableIdentifier);
     }
 
     @Test
@@ -1803,12 +1889,12 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
         data.add(Row.of(2L, 2L, 2L, "2024-01-02"));
 
         createAndVerifyCreateMaterializedTableWithData(
-                "my_materialized_table",
+                "users_shops",
                 data,
                 Collections.singletonMap("ds", "yyyy-MM-dd"),
                 RefreshMode.CONTINUOUS);
 
-        ObjectIdentifier objectIdentifier = getObjectIdentifier("my_materialized_table");
+        ObjectIdentifier objectIdentifier = getObjectIdentifier("users_shops");
 
         // refresh the materialized table with schedule time not specified
         OperationHandle invalidRefreshTableHandle1 =
@@ -1828,8 +1914,8 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                 .isInstanceOf(ValidationException.class)
                 .hasMessage(
                         String.format(
-                                "The scheduler time must not be null during the periodic refresh of the materialized table %s.",
-                                objectIdentifier.asSerializableString()));
+                                "The scheduler time must not be null during the periodic refresh of the materialized table '%s'.",
+                                objectIdentifier.asSummaryString()));
 
         // refresh the materialized table with invalid schedule time
         String invalidTime = "20240103 00:00:00.000";
@@ -1848,14 +1934,91 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
                                 awaitOperationTermination(
                                         service, sessionHandle, invalidRefreshTableHandle2))
                 .rootCause()
-                .isInstanceOf(SqlExecutionException.class)
+                .isInstanceOf(TableException.class)
                 .hasMessage(
                         String.format(
-                                "Failed to parse a valid partition value for the field 'ds' in materialized table %s using the scheduler time '20240103 00:00:00.000' based on the date format 'yyyy-MM-dd HH:mm:ss'.",
-                                objectIdentifier.asSerializableString()));
+                                "Failed to parse a valid partition value for the field 'ds' in materialized table '%s' using the scheduler time '20240103 00:00:00.000' based on the date format 'yyyy-MM-dd HH:mm:ss'.",
+                                objectIdentifier.asSummaryString()));
+    }
 
-        // drop the materialized table
-        dropMaterializedTable(getObjectIdentifier("my_materialized_table"));
+    @Test
+    void testExplainCreateOrAlterMaterializedTableOnExistingTable() throws Exception {
+        createAndVerifyCreateMaterializedTableWithData(
+                "users_shops", List.of(), Map.of(), RefreshMode.FULL);
+        ObjectIdentifier userShopsIdentifier = getObjectIdentifier("users_shops");
+        ResolvedCatalogMaterializedTable oldTable = getTable(userShopsIdentifier);
+
+        // CREATE OR ALTER on an existing table behaves like an alter-with-query. Re-state the same
+        // definition so EXPLAIN plans the sink over the (unchanged) table.
+        String explainDDL =
+                "EXPLAIN CREATE OR ALTER MATERIALIZED TABLE users_shops"
+                        + " PARTITIONED BY (ds)"
+                        + " WITH ('format' = 'debezium-json')"
+                        + " FRESHNESS = INTERVAL '30' SECOND"
+                        + " REFRESH_MODE = FULL"
+                        + " AS SELECT"
+                        + "  user_id,"
+                        + "  shop_id,"
+                        + "  ds,"
+                        + "  COUNT(order_id) AS order_cnt"
+                        + " FROM ("
+                        + "    SELECT user_id, shop_id, order_created_at AS ds, order_id FROM my_source"
+                        + " ) AS tmp"
+                        + " GROUP BY (user_id, shop_id, ds)";
+
+        OperationHandle explainHandle = executeStatement(explainDDL);
+        awaitOperationTermination(service, sessionHandle, explainHandle);
+        List<RowData> explainResults = fetchAllResults(service, sessionHandle, explainHandle);
+        assertThat(explainResults).hasSize(1);
+        assertThat(explainResults.get(0).getString(0).toString())
+                .contains(
+                        "== Abstract Syntax Tree ==",
+                        "== Optimized Physical Plan ==",
+                        "== Optimized Execution Plan ==",
+                        "Sink(table=[",
+                        "users_shops");
+
+        // EXPLAIN is side-effect-free: the existing materialized table is unchanged.
+        ResolvedCatalogMaterializedTable newTable = getTable(userShopsIdentifier);
+        assertThat(newTable.getResolvedSchema()).isEqualTo(oldTable.getResolvedSchema());
+        assertThat(newTable.getExpandedQuery()).isEqualTo(oldTable.getExpandedQuery());
+    }
+
+    @Test
+    void testExplainAlterMaterializedTableAsQuery() throws Exception {
+        createAndVerifyCreateMaterializedTableWithData(
+                "users_shops", List.of(), Map.of(), RefreshMode.FULL);
+        ObjectIdentifier userShopsIdentifier = getObjectIdentifier("users_shops");
+        ResolvedCatalogMaterializedTable oldTable = getTable(userShopsIdentifier);
+
+        String explainDDL =
+                "EXPLAIN ALTER MATERIALIZED TABLE users_shops"
+                        + " AS SELECT"
+                        + "  user_id,"
+                        + "  shop_id,"
+                        + "  ds,"
+                        + "  COUNT(order_id) AS order_cnt"
+                        + " FROM ("
+                        + "    SELECT user_id, shop_id, order_created_at AS ds, order_id FROM my_source"
+                        + " ) AS tmp"
+                        + " GROUP BY (user_id, shop_id, ds)";
+
+        OperationHandle explainHandle = executeStatement(explainDDL);
+        awaitOperationTermination(service, sessionHandle, explainHandle);
+        List<RowData> explainResults = fetchAllResults(service, sessionHandle, explainHandle);
+        assertThat(explainResults).hasSize(1);
+        assertThat(explainResults.get(0).getString(0).toString())
+                .contains(
+                        "== Abstract Syntax Tree ==",
+                        "== Optimized Physical Plan ==",
+                        "== Optimized Execution Plan ==",
+                        "Sink(table=[",
+                        "users_shops");
+
+        // EXPLAIN is side-effect-free: the materialized table definition is unchanged.
+        ResolvedCatalogMaterializedTable newTable = getTable(userShopsIdentifier);
+        assertThat(newTable.getResolvedSchema()).isEqualTo(oldTable.getResolvedSchema());
+        assertThat(newTable.getExpandedQuery()).isEqualTo(oldTable.getExpandedQuery());
     }
 
     private void setupSavepointDir(Path temporaryPath) throws Exception {
@@ -1872,14 +2035,14 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
     }
 
     private OperationHandle executeStatement(String statement) {
-        return executeStatement(statement, -1, new Configuration());
+        return MaterializedTableTestUtils.executeStatement(service, sessionHandle, statement);
     }
 
     private ContinuousRefreshHandler getContinuousRefreshHandler(
             ResolvedCatalogMaterializedTable resolvedTable)
             throws IOException, ClassNotFoundException {
-        return ContinuousRefreshHandlerSerializer.INSTANCE.deserialize(
-                resolvedTable.getSerializedRefreshHandler(), getClass().getClassLoader());
+        return MaterializedTableTestUtils.getContinuousRefreshHandler(
+                resolvedTable, getClass().getClassLoader());
     }
 
     private List<Column> getAddedColumns(ResolvedSchema newSchema, ResolvedSchema oldSchema) {
@@ -1934,7 +2097,7 @@ class MaterializedTableStatementITCase extends AbstractMaterializedTableStatemen
     }
 
     private ResolvedCatalogMaterializedTable getTable(ObjectIdentifier identifier) {
-        return (ResolvedCatalogMaterializedTable) service.getTable(sessionHandle, identifier);
+        return MaterializedTableTestUtils.getTable(service, sessionHandle, identifier);
     }
 
     private static <M extends JobMessageParameters, R extends RequestBody, P extends ResponseBody>

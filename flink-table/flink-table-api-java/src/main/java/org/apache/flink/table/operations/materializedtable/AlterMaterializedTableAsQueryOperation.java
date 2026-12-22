@@ -23,6 +23,7 @@ import org.apache.flink.table.api.internal.TableResultInternal;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.catalog.ResolvedCatalogMaterializedTable;
 import org.apache.flink.table.catalog.TableChange;
+import org.apache.flink.table.operations.QueryOperation;
 
 import java.util.List;
 import java.util.function.Function;
@@ -31,7 +32,7 @@ import java.util.function.Function;
  * Operation to describe an ALTER MATERIALIZED TABLE AS query operation. The operation is not
  * executable and only serves as a wrapper.
  *
- * <p>As an example see {@link MaterializedTableManager} where it is transformed to {@link
+ * <p>As an example see {@code DefaultMaterializedTableExecutor} where it is transformed to {@link
  * AlterMaterializedTableChangeOperation} before execution.
  */
 @Internal
@@ -40,8 +41,9 @@ public class AlterMaterializedTableAsQueryOperation extends AlterMaterializedTab
     public AlterMaterializedTableAsQueryOperation(
             ObjectIdentifier tableIdentifier,
             Function<ResolvedCatalogMaterializedTable, List<TableChange>> tableChangesForTable,
-            ResolvedCatalogMaterializedTable oldTable) {
-        super(tableIdentifier, tableChangesForTable, oldTable);
+            ResolvedCatalogMaterializedTable oldTable,
+            QueryOperation asQueryOperation) {
+        super(tableIdentifier, tableChangesForTable, oldTable, asQueryOperation);
     }
 
     @Override

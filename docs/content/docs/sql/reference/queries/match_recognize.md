@@ -267,7 +267,7 @@ look at the [event stream navigation](#pattern-navigation) section.
 ### Aggregations
 
 Aggregations can be used in `DEFINE` and `MEASURES` clauses. Both
-[built-in]({{< ref "docs/sql/functions/built-in-functions" >}}) and custom
+[built-in]({{< ref "docs/sql/built-in-functions" >}}) and custom
 [user defined]({{< ref "docs/dev/table/functions/udfs" >}}) functions are supported.
 
 Aggregate functions are applied to each subset of rows mapped to a match. In order to understand
@@ -1095,7 +1095,7 @@ DEFINE
 ```
 
 <span class="label label-danger">Attention</span> Please note that the `MATCH_RECOGNIZE` clause
-does not use a configured [state retention time]({{< ref "docs/dev/table/config" >}}#idle-state-retention-time).
+does not use a configured [state retention time]({{< ref "docs/dev/table/config" >}}#table-exec-state-ttl).
 One may want to use the `WITHIN` [clause](#time-constraint) for this purpose.
 
 Known Limitations
@@ -1117,6 +1117,9 @@ Unsupported features include:
   * Exclusion - `PATTERN ({- A -} B)` meaning that `A` will be looked for but will not participate
     in the output. This works only for the `ALL ROWS PER MATCH` mode.
   * Reluctant optional quantifier - `PATTERN A??` only the greedy optional quantifier is supported.
+  * Optional variable after a greedy variable - a variable with the `?`, `??`, `*` or `*?`
+    quantifier can not directly follow a variable with a greedy quantifier (e.g. `+`, `*`, `{2,}`).
+    Thus, `PATTERN (A+ B? C)` is not a valid pattern, while `PATTERN (A+ B{0,3} C)` is.
 * `ALL ROWS PER MATCH` output mode - which produces an output row for every row that participated
    in the creation of a found match. This also means:
   * that the only supported semantic for the `MEASURES` clause is `FINAL`

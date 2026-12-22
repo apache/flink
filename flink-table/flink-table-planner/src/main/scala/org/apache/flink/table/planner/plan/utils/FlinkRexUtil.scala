@@ -316,7 +316,7 @@ object FlinkRexUtil {
     getExpressionString(
       expr,
       inFields,
-      Option.empty[List[RexNode]],
+      Option.empty[IndexedSeq[RexNode]],
       ExpressionFormat.Prefix,
       expressionDetail)
   }
@@ -324,7 +324,7 @@ object FlinkRexUtil {
   def getExpressionString(
       expr: RexNode,
       inFields: Seq[String],
-      localExprsTable: Option[List[RexNode]],
+      localExprsTable: Option[IndexedSeq[RexNode]],
       expressionFormat: ExpressionFormat,
       expressionDetail: ExpressionDetail): String = {
     expr match {
@@ -348,7 +348,7 @@ object FlinkRexUtil {
               "null:" + l.getType
             } else {
               l.getTypeName match {
-                case SqlTypeName.DOUBLE => Util.toScientificNotation(value.asInstanceOf[BigDecimal])
+                case SqlTypeName.DOUBLE => Util.toScientificNotation(value.asInstanceOf[Double])
                 case SqlTypeName.BIGINT => s"${value.asInstanceOf[BigDecimal].longValue()}L"
                 case SqlTypeName.BINARY => s"X'${value.asInstanceOf[ByteString].toString(16)}'"
                 case SqlTypeName.VARCHAR | SqlTypeName.CHAR =>

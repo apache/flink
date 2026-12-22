@@ -33,7 +33,6 @@ import org.apache.flink.core.memory.DataInputDeserializer;
 import org.apache.flink.core.memory.DataOutputSerializer;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.SnapshotType;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.CompositeKeySerializationUtils;
@@ -95,6 +94,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -210,8 +210,13 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
     /**
      * The read options to use when creating iterators. We ensure total order seek in case user
      * misuse, see FLINK-17800 for more details.
+     *
+     * <p>They must not change after the first map state scan, see {@link #getReadOptions()}.
      */
     private final ReadOptions readOptions;
+
+    /** Creates the iterators that are bounded by a key prefix, such as the ones of map state. */
+    private final PrefixBoundedIteratorFactory prefixBoundedIteratorFactory;
 
     /** The max memory size for one batch in {@link RocksDBWriteBatchWrapper}. */
     private final long writeBatchSize;
@@ -279,7 +284,6 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
             File instanceBasePath,
             RocksDBResourceContainer optionsContainer,
             Function<String, ColumnFamilyOptions> columnFamilyOptionsFactory,
-            TaskKvStateRegistry kvStateRegistry,
             TypeSerializer<K> keySerializer,
             ExecutionConfig executionConfig,
             TtlTimeProvider ttlTimeProvider,
@@ -305,7 +309,6 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
             RocksDBManualCompactionManager rocksDBManualCompactionManager) {
 
         super(
-                kvStateRegistry,
                 keySerializer,
                 userCodeClassLoader,
                 executionConfig,
@@ -331,6 +334,7 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
 
         this.writeOptions = optionsContainer.getWriteOptions();
         this.readOptions = optionsContainer.getReadOptions();
+        this.prefixBoundedIteratorFactory = new PrefixBoundedIteratorFactory(readOptions);
         this.writeBatchSize = writeBatchSize;
         this.db = db;
         this.rocksDBResourceGuard = rocksDBResourceGuard;
@@ -406,9 +410,45 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         return targetStream.onClose(iteratorWrapper::close);
     }
 
-    @SuppressWarnings("unchecked")
     @Override
     public <N> Stream<K> getKeys(List<String> states, N namespace) {
+        final RocksMultiStateKeysIterator<K> iteratorWrapper =
+                openMultiStateKeysIterator(states, namespace);
+        Stream<K> targetStream =
+                StreamSupport.stream(
+                        Spliterators.spliteratorUnknownSize(iteratorWrapper, Spliterator.ORDERED),
+                        false);
+        return targetStream.onClose(iteratorWrapper::close);
+    }
+
+    @Override
+    public <N> Stream<Tuple2<K, Integer>> getKeysAndKeyGroups(List<String> states, N namespace) {
+        final RocksMultiStateKeysIterator<K> iteratorWrapper =
+                openMultiStateKeysIterator(states, namespace);
+        Iterator<Tuple2<K, Integer>> keyAndKeyGroupIterator =
+                new Iterator<Tuple2<K, Integer>>() {
+                    @Override
+                    public boolean hasNext() {
+                        return iteratorWrapper.hasNext();
+                    }
+
+                    @Override
+                    public Tuple2<K, Integer> next() {
+                        K key = iteratorWrapper.next();
+                        return Tuple2.of(key, iteratorWrapper.getKeyGroup());
+                    }
+                };
+        Stream<Tuple2<K, Integer>> targetStream =
+                StreamSupport.stream(
+                        Spliterators.spliteratorUnknownSize(
+                                keyAndKeyGroupIterator, Spliterator.ORDERED),
+                        false);
+        return targetStream.onClose(iteratorWrapper::close);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <N> RocksMultiStateKeysIterator<K> openMultiStateKeysIterator(
+            List<String> states, N namespace) {
         final List<Boolean> ambiguousKeyPossibles = new ArrayList<>();
         final List<RocksIteratorWrapper> iterators = new ArrayList<>();
         byte[] namespaceBytes = null;
@@ -457,20 +497,13 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         }
 
         Preconditions.checkNotNull(namespaceBytes, "Namespace must exist");
-        final RocksMultiStateKeysIterator<K> iteratorWrapper =
-                new RocksMultiStateKeysIterator<>(
-                        iterators,
-                        states,
-                        getKeySerializer(),
-                        keyGroupPrefixBytes,
-                        ambiguousKeyPossibles,
-                        namespaceBytes);
-
-        Stream<K> targetStream =
-                StreamSupport.stream(
-                        Spliterators.spliteratorUnknownSize(iteratorWrapper, Spliterator.ORDERED),
-                        false);
-        return targetStream.onClose(iteratorWrapper::close);
+        return new RocksMultiStateKeysIterator<>(
+                iterators,
+                states,
+                getKeySerializer(),
+                keyGroupPrefixBytes,
+                ambiguousKeyPossibles,
+                namespaceBytes);
     }
 
     @Override
@@ -524,6 +557,12 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
     }
 
     @Override
+    public void setCurrentKeyForStateAccess(K newKey) {
+        super.setCurrentKeyForStateAccess(newKey);
+        sharedRocksKeyBuilder.setKeyAndKeyGroup(getCurrentKey(), getCurrentKeyGroupIndex());
+    }
+
+    @Override
     public void setCurrentKeyAndKeyGroup(K newKey, int newKeyGroupIndex) {
         super.setCurrentKeyAndKeyGroup(newKey, newKeyGroupIndex);
         sharedRocksKeyBuilder.setKeyAndKeyGroup(getCurrentKey(), getCurrentKeyGroupIndex());
@@ -550,51 +589,47 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         // parallel.
         rocksDBResourceGuard.close();
 
-        // IMPORTANT: null reference to signal potential async checkpoint workers that the db was
-        // disposed, as
-        // working on the disposed object results in SEGFAULTS.
-        if (db != null) {
-            IOUtils.closeQuietly(writeBatchWrapper);
+        IOUtils.closeQuietly(writeBatchWrapper);
+        IOUtils.closeQuietly(prefixBoundedIteratorFactory);
 
-            // Metric collection occurs on a background thread. When this method returns
-            // it is guaranteed that thr RocksDB reference has been invalidated
-            // and no more metric collection will be attempted against the database.
-            if (nativeMetricMonitor != null) {
-                nativeMetricMonitor.close();
-            }
-
-            List<ColumnFamilyOptions> columnFamilyOptions =
-                    new ArrayList<>(kvStateInformation.values().size());
-
-            // RocksDB's native memory management requires that *all* CFs (including default) are
-            // closed before the
-            // DB is closed. See:
-            // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
-            // Start with default CF ...
-            RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
-                    columnFamilyOptions, defaultColumnFamily);
-            IOUtils.closeQuietly(defaultColumnFamily);
-
-            // ... continue with the ones created by Flink...
-            for (RocksDbKvStateInfo kvStateInfo : kvStateInformation.values()) {
-                RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
-                        columnFamilyOptions, kvStateInfo.columnFamilyHandle);
-                IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
-            }
-
-            // ... and finally close the DB instance ...
-            IOUtils.closeQuietly(db);
-
-            columnFamilyOptions.forEach(IOUtils::closeQuietly);
-
-            IOUtils.closeQuietly(optionsContainer);
-
-            ttlCompactFiltersManager.disposeAndClearRegisteredCompactionFactories();
-
-            kvStateInformation.clear();
-
-            cleanInstanceBasePath();
+        // Metric collection occurs on a background thread. When this method returns
+        // it is guaranteed that thr RocksDB reference has been invalidated
+        // and no more metric collection will be attempted against the database.
+        if (nativeMetricMonitor != null) {
+            nativeMetricMonitor.close();
         }
+
+        List<ColumnFamilyOptions> columnFamilyOptions =
+                new ArrayList<>(kvStateInformation.values().size());
+
+        // RocksDB's native memory management requires that *all* CFs (including default) are
+        // closed before the
+        // DB is closed. See:
+        // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
+        // Start with default CF ...
+        RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
+                columnFamilyOptions, defaultColumnFamily);
+        IOUtils.closeQuietly(defaultColumnFamily);
+
+        // ... continue with the ones created by Flink...
+        for (RocksDbKvStateInfo kvStateInfo : kvStateInformation.values()) {
+            RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
+                    columnFamilyOptions, kvStateInfo.columnFamilyHandle);
+            IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
+        }
+
+        // ... and finally close the DB instance ...
+        IOUtils.closeQuietly(db);
+
+        columnFamilyOptions.forEach(IOUtils::closeQuietly);
+
+        IOUtils.closeQuietly(optionsContainer);
+
+        ttlCompactFiltersManager.disposeAndClearRegisteredCompactionFactories();
+
+        kvStateInformation.clear();
+
+        cleanInstanceBasePath();
         IOUtils.closeQuietly(checkpointSnapshotStrategy);
         this.disposed = true;
     }
@@ -652,8 +687,17 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         return writeOptions;
     }
 
+    /**
+     * Returns the read options to use when creating iterators. They must not change after the first
+     * map state scan, and they must not carry a snapshot. See {@link
+     * PrefixBoundedIteratorFactory#PrefixBoundedIteratorFactory(ReadOptions)} for why.
+     */
     public ReadOptions getReadOptions() {
         return readOptions;
+    }
+
+    PrefixBoundedIteratorFactory getPrefixBoundedIteratorFactory() {
+        return prefixBoundedIteratorFactory;
     }
 
     SerializedCompositeKeyBuilder<K> getSharedRocksKeyBuilder() {
@@ -886,9 +930,12 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
             Tuple2<ColumnFamilyHandle, RegisteredKeyValueStateBackendMetaInfo<N, SV>> stateMetaInfo)
             throws Exception {
 
+        // The snapshot the state was written with. Preferred over one re-derived from the previous
+        // serializer, which is itself restored from this snapshot and does not always round trip.
+        TypeSerializerSnapshot<SV> previousSerializerSnapshot =
+                stateMetaInfo.f1.getPreviousStateSerializerSnapshot();
+
         if (stateDesc.getType() == StateDescriptor.Type.MAP) {
-            TypeSerializerSnapshot<SV> previousSerializerSnapshot =
-                    stateMetaInfo.f1.getPreviousStateSerializerSnapshot();
             checkState(
                     previousSerializerSnapshot != null,
                     "the previous serializer snapshot should exist.");
@@ -973,6 +1020,7 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
                         serializedValueInput,
                         migratedSerializedValueOutput,
                         previousTtlAwareSerializer,
+                        previousSerializerSnapshot,
                         currentTtlAwareSerializer,
                         this.ttlTimeProvider);
 

@@ -35,12 +35,16 @@ import org.apache.flink.state.api.output.TaggedOperatorSubtaskState;
 import org.apache.flink.state.api.output.operators.BroadcastStateBootstrapOperator;
 import org.apache.flink.state.api.output.operators.GroupReduceOperator;
 import org.apache.flink.state.api.runtime.MutableConfig;
+import org.apache.flink.state.api.runtime.StateBackendManagedMemory;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.graph.StreamConfig;
 import org.apache.flink.streaming.api.operators.SimpleUdfStreamOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperator;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
+import org.apache.flink.streaming.api.transformations.PartitionTransformation;
+import org.apache.flink.streaming.runtime.partitioner.KeyGroupStreamPartitioner;
+import org.apache.flink.streaming.util.keys.KeySelectorUtil;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -161,9 +165,10 @@ public class StateBootstrapTransformation<T> {
                 localMaxParallelism);
     }
 
-    private SingleOutputStreamOperator<TaggedOperatorSubtaskState> writeOperatorSubtaskStates(
+    @VisibleForTesting
+    SingleOutputStreamOperator<TaggedOperatorSubtaskState> writeOperatorSubtaskStates(
             OperatorIdentifier operatorIdentifier,
-            StateBackend stateBackend,
+            @Nullable StateBackend stateBackend,
             Configuration additionalConfig,
             Path savepointPath,
             int localMaxParallelism) {
@@ -178,9 +183,22 @@ public class StateBootstrapTransformation<T> {
         BootstrapStreamTaskRunner<T> operatorRunner =
                 new BootstrapStreamTaskRunner<>(config, localMaxParallelism);
 
+        // Deliberately not stream.keyBy(...): a KeyedStream marks this operator as keyed, but only
+        // the nested operator owns a keyed state backend. Partitioning by key group directly gives
+        // the same physical partitioning. The runner of keyed state declares its managed memory
+        // below and hands the fraction it is assigned to the nested state backend.
         DataStream<T> input = stream;
         if (keySelector != null) {
-            input = stream.keyBy(this.keySelector);
+            // keyBy() used to reject key types that cannot be hashed reliably; keep that check
+            // here now that the partitioning is built directly.
+            KeySelectorUtil.validateKeyType(keyType);
+            input =
+                    new DataStream<>(
+                            stream.getExecutionEnvironment(),
+                            new PartitionTransformation<>(
+                                    stream.getTransformation(),
+                                    new KeyGroupStreamPartitioner<>(
+                                            this.keySelector, localMaxParallelism)));
         }
 
         SingleOutputStreamOperator<TaggedOperatorSubtaskState> subtaskStates =
@@ -189,6 +207,16 @@ public class StateBootstrapTransformation<T> {
                                 TypeInformation.of(TaggedOperatorSubtaskState.class),
                                 operatorRunner)
                         .setMaxParallelism(localMaxParallelism);
+
+        // The state backends of Flink keep operator and broadcast state on the heap, so only the
+        // runner of keyed state needs managed memory.
+        if (keyType != null) {
+            StateBackendManagedMemory.declare(
+                    subtaskStates.getTransformation(),
+                    stream.getExecutionEnvironment().getConfiguration(),
+                    mergeConfiguration(additionalConfig),
+                    stateBackend);
+        }
 
         if (operator instanceof SimpleUdfStreamOperatorFactory
                 && ((SimpleUdfStreamOperatorFactory<?>) operator).getOperator()
@@ -209,14 +237,7 @@ public class StateBootstrapTransformation<T> {
             StateBackend stateBackend,
             Configuration additionalConfig,
             StreamOperatorFactory<TaggedOperatorSubtaskState> operator) {
-        // Eagerly perform a deep copy of the configuration, otherwise it will result in undefined
-        // behavior when deploying with multiple bootstrap transformations.
-        Configuration deepCopy =
-                new Configuration(
-                        MutableConfig.of(stream.getExecutionEnvironment().getConfiguration()));
-        deepCopy.addAll(additionalConfig);
-
-        final StreamConfig config = new StreamConfig(deepCopy);
+        final StreamConfig config = new StreamConfig(mergeConfiguration(additionalConfig));
         config.setChainStart();
 
         if (keyType != null) {
@@ -232,9 +253,21 @@ public class StateBootstrapTransformation<T> {
         config.setOperatorName(operatorIdentifier.getOperatorId().toHexString());
         config.setOperatorID(operatorIdentifier.getOperatorId());
         config.setStateBackend(stateBackend);
+        // The fraction of the slot's managed memory the bootstrap task runner is assigned replaces
+        // this default when the runner opens, see BootstrapStreamTaskRunner#open.
         config.setManagedMemoryFractionOperatorOfUseCase(ManagedMemoryUseCase.STATE_BACKEND, 1.0);
         config.serializeAllConfigs();
         return config;
+    }
+
+    private Configuration mergeConfiguration(Configuration additionalConfig) {
+        // Eagerly perform a deep copy of the configuration, otherwise it will result in undefined
+        // behavior when deploying with multiple bootstrap transformations.
+        final Configuration deepCopy =
+                new Configuration(
+                        MutableConfig.of(stream.getExecutionEnvironment().getConfiguration()));
+        deepCopy.addAll(additionalConfig);
+        return deepCopy;
     }
 
     private static int getParallelism(

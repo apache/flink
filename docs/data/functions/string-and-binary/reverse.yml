@@ -1,0 +1,66 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: REVERSE
+summary: Returns a string with its characters in reverse order.
+
+syntax:
+  sql: REVERSE(str)
+  java: $("str").reverse()
+  python: col("str").reverse
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to reverse.
+
+returns:
+  description: The characters of `str` in reverse order.
+  nulls: Returns NULL if `str` is NULL.
+  type: "`STRING`, nullable."
+
+notes:
+  - Characters are Unicode code points, so an emoji stays whole. An accent stored as a separate combining character follows its letter, so after the reversal it combines with another character, or with none.
+
+see_also:
+  - {name: SUBSTRING, ref: string-and-binary/substring}
+  - {name: RIGHT, ref: string-and-binary/right}
+
+examples:
+  - title: Reverse a string
+    description: An emoji and an accented letter stay whole. A NULL string returns NULL.
+    sql: |
+      SELECT str, REVERSE(str) AS `REVERSE(str)`
+      FROM (VALUES ('Flink'), ('é😀x'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str   | REVERSE(str) |
+      |-------|--------------|
+      | Flink | knilF        |
+      | é😀x  | x😀é         |
+      | NULL  | NULL         |
+
+  - title: Find palindromes
+    description: A palindrome reads the same in both directions.
+    sql: |
+      SELECT str, LOWER(str) = REVERSE(LOWER(str)) AS `LOWER(str) = REVERSE(LOWER(str))`
+      FROM (VALUES ('Level'), ('Flink')) AS t(str);
+    result: |
+      | str   | LOWER(str) = REVERSE(LOWER(str)) |
+      |-------|----------------------------------|
+      | Level | TRUE                             |
+      | Flink | FALSE                            |

@@ -40,12 +40,14 @@ import org.apache.flink.table.types.logical.utils.LogicalTypeCasts;
 import org.apache.flink.table.types.logical.utils.LogicalTypeChecks;
 import org.apache.flink.table.types.logical.utils.LogicalTypeMerging;
 import org.apache.flink.table.types.logical.utils.LogicalTypeUtils;
+import org.apache.flink.table.types.utils.DataTypeUtils;
 import org.apache.flink.types.ColumnList;
 
 import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -111,6 +113,9 @@ public class SystemTypeInference {
                         systemArgs,
                         origin.getInputTypeStrategy(),
                         origin.disableSystemArguments()));
+        if (functionKind == FunctionKind.PROCESS_TABLE) {
+            checkBroadcastTraits(systemArgs, origin.getStateTypeStrategies());
+        }
         builder.stateTypeStrategies(origin.getStateTypeStrategies());
         builder.outputTypeStrategy(
                 deriveSystemOutputStrategy(
@@ -124,6 +129,41 @@ public class SystemTypeInference {
 
     public static boolean isInvalidUidForProcessTableFunction(String uid) {
         return !UID_FORMAT.test(uid);
+    }
+
+    /**
+     * Rejects the implicit system arguments ({@code on_time}, {@code uid}) for a function that
+     * disables them via {@link TypeInference#disableSystemArguments()}.
+     *
+     * <p>The system arguments are not part of such a function's signature. Enforcing this from
+     * every translation path (SQL operand checking and Table API call resolution) rejects them
+     * consistently, regardless of whether the function is processed by the generic PTF rule or a
+     * dedicated optimizer rule (e.g. ML_PREDICT, LATERAL SNAPSHOT).
+     */
+    public static void checkNoSystemArguments(
+            boolean sysArgsDisabled,
+            Collection<String> suppliedArgumentNames,
+            Collection<String> declaredArgumentNames,
+            String functionName) {
+        if (!sysArgsDisabled) {
+            return;
+        }
+        for (StaticArgument systemArg : PROCESS_TABLE_FUNCTION_SYSTEM_ARGS) {
+            final String systemArgName = systemArg.getName();
+            // A function that disabled the automatic system arguments may still declare an argument
+            // with a reserved name. A supplied argument that matches such a declared name is
+            // handled as an ordinary argument, not a system argument.
+            if (declaredArgumentNames.contains(systemArgName)) {
+                continue;
+            }
+            if (suppliedArgumentNames.contains(systemArgName)) {
+                throw new ValidationException(
+                        String.format(
+                                "Invalid function call. The '%s' argument is not supported "
+                                        + "because function '%s' does not use system arguments.",
+                                systemArgName, functionName));
+            }
+        }
     }
 
     // --------------------------------------------------------------------------------------------
@@ -156,7 +196,9 @@ public class SystemTypeInference {
                     "Function requires a static signature that is not overloaded and doesn't contain varargs.");
         }
 
-        checkReservedArgs(declaredArgs);
+        if (!disableSystemArgs) {
+            checkReservedArgs(declaredArgs);
+        }
         checkMultipleTableArgs(declaredArgs);
         checkPassThroughColumns(declaredArgs);
 
@@ -213,13 +255,72 @@ public class SystemTypeInference {
                 staticArgs.stream()
                         .filter(arg -> arg.is(StaticArgumentTrait.TABLE))
                         .collect(Collectors.toList());
-        if (tableArgs.size() <= 1) {
+        if (tableArgs.isEmpty()) {
             return;
         }
-        if (tableArgs.stream().anyMatch(arg -> !arg.is(StaticArgumentTrait.SET_SEMANTIC_TABLE))) {
+        // Broadcast tables are side inputs and are excluded from the rules below
+        final List<StaticArgument> mainTableArgs =
+                tableArgs.stream()
+                        .filter(arg -> !arg.is(StaticArgumentTrait.BROADCAST_SEMANTIC_TABLE))
+                        .collect(Collectors.toList());
+        if (mainTableArgs.isEmpty()) {
             throw new ValidationException(
-                    "All table arguments must use set semantics if multiple table arguments are declared.");
+                    "Table arguments with broadcast semantics require at least one table argument "
+                            + "with row or set semantics.");
         }
+        if (mainTableArgs.size() == 1) {
+            return;
+        }
+        if (mainTableArgs.stream()
+                .anyMatch(arg -> !arg.is(StaticArgumentTrait.SET_SEMANTIC_TABLE))) {
+            throw new ValidationException(
+                    "All main table arguments must use set semantics if multiple table arguments are declared.");
+        }
+    }
+
+    private static void checkBroadcastTraits(
+            List<StaticArgument> staticArgs, Map<String, StateTypeStrategy> stateTypeStrategies) {
+        checkBroadcastState(staticArgs, stateTypeStrategies);
+        checkNotifyStatefulSets(staticArgs);
+    }
+
+    private static void checkBroadcastState(
+            List<StaticArgument> staticArgs, Map<String, StateTypeStrategy> stateTypeStrategies) {
+        final boolean hasBroadcastTables =
+                staticArgs.stream()
+                        .anyMatch(arg -> arg.is(StaticArgumentTrait.BROADCAST_SEMANTIC_TABLE));
+        if (hasBroadcastTables) {
+            return;
+        }
+        stateTypeStrategies.entrySet().stream()
+                .filter(e -> e.getValue().isBroadcast())
+                .findFirst()
+                .ifPresent(
+                        e -> {
+                            throw new ValidationException(
+                                    String.format(
+                                            "Broadcast state entry '%s' requires at least one table "
+                                                    + "argument with broadcast semantics.",
+                                            e.getKey()));
+                        });
+    }
+
+    private static void checkNotifyStatefulSets(List<StaticArgument> staticArgs) {
+        if (staticArgs.stream().anyMatch(arg -> arg.is(StaticArgumentTrait.SET_SEMANTIC_TABLE))) {
+            return;
+        }
+        staticArgs.stream()
+                .filter(arg -> arg.is(StaticArgumentTrait.NOTIFY_STATEFUL_SETS))
+                .findFirst()
+                .ifPresent(
+                        arg -> {
+                            throw new ValidationException(
+                                    String.format(
+                                            "Table argument '%s' notifies stateful sets which "
+                                                    + "requires at least one table argument with "
+                                                    + "set semantics.",
+                                            arg.getName()));
+                        });
     }
 
     private static void checkPassThroughColumns(List<StaticArgument> staticArgs) {
@@ -303,8 +404,16 @@ public class SystemTypeInference {
                                 // - Flink SESSION windows add pass-through columns at the beginning
                                 // - Oracle adds pass-through columns for all ROW semantics args, so
                                 // this whole topic is kind of vendor specific already
-                                fields.addAll(derivePassThroughFields(callContext, resolvedArgs));
-                                fields.addAll(deriveFunctionOutputFields(functionDataType));
+                                final boolean preservesTimeAttributes =
+                                        preservesTimeAttributes(resolvedArgs);
+                                fields.addAll(
+                                        derivePassThroughFields(
+                                                callContext,
+                                                resolvedArgs,
+                                                preservesTimeAttributes));
+                                fields.addAll(
+                                        deriveFunctionOutputFields(
+                                                functionDataType, preservesTimeAttributes));
 
                                 if (!disableSystemArgs) {
                                     fields.addAll(deriveRowtimeField(callContext, resolvedArgs));
@@ -334,7 +443,9 @@ public class SystemTypeInference {
         }
 
         private List<Field> derivePassThroughFields(
-                CallContext callContext, List<StaticArgument> staticArgs) {
+                CallContext callContext,
+                List<StaticArgument> staticArgs,
+                boolean preservesTimeAttributes) {
             if (functionKind != FunctionKind.PROCESS_TABLE) {
                 return List.of();
             }
@@ -358,26 +469,41 @@ public class SystemTypeInference {
                                 final DataType projectedRow =
                                         Projection.of(semantics.partitionByColumns())
                                                 .project(rowDataType);
-                                return DataType.getFields(projectedRow).stream();
+                                return DataType.getFields(projectedRow).stream()
+                                        .map(field -> forwardField(field, preservesTimeAttributes));
                             })
                     .flatMap(s -> s)
                     .collect(Collectors.toList());
         }
 
-        private List<Field> deriveFunctionOutputFields(DataType functionDataType) {
-            final List<DataType> fieldTypes = DataType.getFieldDataTypes(functionDataType);
-            final List<String> fieldNames = DataType.getFieldNames(functionDataType);
-
-            if (fieldTypes.isEmpty()) {
-                // Before the system type inference was introduced, SQL and
-                // Table API chose a different default field name.
-                // EXPR$0 is chosen for best-effort backwards compatibility for
-                // SQL users.
+        private List<Field> deriveFunctionOutputFields(
+                DataType functionDataType, boolean preservesTimeAttributes) {
+            final boolean isScalarOutput =
+                    !LogicalTypeChecks.isCompositeType(functionDataType.getLogicalType());
+            if (isScalarOutput) {
+                // Scalar output has no field name of its own; EXPR$0 is kept for
+                // backwards compatibility with the pre-system-type-inference default.
                 return List.of(DataTypes.FIELD("EXPR$0", functionDataType));
             }
-            return IntStream.range(0, fieldTypes.size())
-                    .mapToObj(pos -> DataTypes.FIELD(fieldNames.get(pos), fieldTypes.get(pos)))
+            return DataType.getFields(functionDataType).stream()
+                    .map(field -> forwardField(field, preservesTimeAttributes))
                     .collect(Collectors.toList());
+        }
+
+        private static Field forwardField(Field field, boolean preservesTimeAttributes) {
+            if (preservesTimeAttributes) {
+                return field;
+            }
+            return DataTypes.FIELD(
+                    field.getName(), DataTypeUtils.removeTimeAttribute(field.getDataType()));
+        }
+
+        /** A PTF might delay or reorder rows, which would invalidate forwarded time attributes. */
+        private boolean preservesTimeAttributes(List<StaticArgument> staticArgs) {
+            return functionKind != FunctionKind.PROCESS_TABLE
+                    || staticArgs.stream()
+                            .filter(arg -> arg.is(StaticArgumentTrait.TABLE))
+                            .allMatch(arg -> arg.is(StaticArgumentTrait.PRESERVE_TIME_ATTRIBUTES));
         }
 
         private List<Field> deriveRowtimeField(
@@ -656,7 +782,12 @@ public class SystemTypeInference {
                                 }
                                 checkRowSemantics(staticArg, semantics);
                                 checkSetSemantics(staticArg, semantics);
-                                tableSemantics.add(semantics);
+                                checkBroadcastSemantics(staticArg, semantics);
+                                // Broadcast tables are side inputs without a key context and are
+                                // therefore excluded from co-partitioning.
+                                if (!staticArg.is(StaticArgumentTrait.BROADCAST_SEMANTIC_TABLE)) {
+                                    tableSemantics.add(semantics);
+                                }
                             });
             checkCoPartitioning(tableSemantics);
         }
@@ -709,6 +840,18 @@ public class SystemTypeInference {
             }
         }
 
+        private static void checkBroadcastSemantics(
+                StaticArgument staticArg, TableSemantics semantics) {
+            if (!staticArg.is(StaticArgumentTrait.BROADCAST_SEMANTIC_TABLE)) {
+                return;
+            }
+            if (semantics.partitionByColumns().length > 0
+                    || semantics.orderByColumns().length > 0) {
+                throw new ValidationException(
+                        "PARTITION BY or ORDER BY are not supported for table arguments with broadcast semantics.");
+            }
+        }
+
         private static void checkSetSemantics(StaticArgument staticArg, TableSemantics semantics) {
             if (!staticArg.is(StaticArgumentTrait.SET_SEMANTIC_TABLE)) {
                 return;
@@ -718,6 +861,16 @@ public class SystemTypeInference {
                 throw new ValidationException(
                         String.format(
                                 "Table argument '%s' requires a PARTITION BY clause for parallel processing.",
+                                staticArg.getName()));
+            }
+
+            if (staticArg.is(StaticArgumentTrait.NO_ORDER_BY)
+                    && semantics.orderByColumns().length > 0) {
+                throw new ValidationException(
+                        String.format(
+                                "Table argument '%s' does not support an ORDER BY clause. "
+                                        + "Remove it, and use an argument of the function to "
+                                        + "order records if the function offers one.",
                                 staticArg.getName()));
             }
 
@@ -776,7 +929,11 @@ public class SystemTypeInference {
         }
     }
 
-    private static boolean isUnsupportedOnTimeColumn(LogicalType type) {
+    /**
+     * Checks whether a column referenced by an {@code on_time} argument has an unsupported data
+     * type. A supported column is a TIMESTAMP or TIMESTAMP_LTZ column up to precision 3.
+     */
+    public static boolean isUnsupportedOnTimeColumn(LogicalType type) {
         return !LogicalTypeChecks.canBeTimeAttributeType(type)
                 || LogicalTypeChecks.getPrecision(type) > 3;
     }

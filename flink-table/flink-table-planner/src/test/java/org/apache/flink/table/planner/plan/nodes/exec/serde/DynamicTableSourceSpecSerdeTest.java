@@ -40,12 +40,14 @@ import org.apache.flink.table.factories.TestFormatFactory;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.calcite.FlinkTypeSystem;
 import org.apache.flink.table.planner.factories.TestValuesTableFactory;
+import org.apache.flink.table.planner.functions.sql.FlinkSqlOperatorTable;
 import org.apache.flink.table.planner.plan.abilities.source.FilterPushDownSpec;
 import org.apache.flink.table.planner.plan.abilities.source.LimitPushDownSpec;
 import org.apache.flink.table.planner.plan.abilities.source.MetadataFilterPushDownSpec;
 import org.apache.flink.table.planner.plan.abilities.source.PartitionPushDownSpec;
 import org.apache.flink.table.planner.plan.abilities.source.ProjectPushDownSpec;
 import org.apache.flink.table.planner.plan.abilities.source.ReadingMetadataSpec;
+import org.apache.flink.table.planner.plan.abilities.source.SourceAbilitySpec;
 import org.apache.flink.table.planner.plan.abilities.source.SourceWatermarkSpec;
 import org.apache.flink.table.planner.plan.abilities.source.WatermarkPushDownSpec;
 import org.apache.flink.table.planner.plan.nodes.exec.spec.DynamicTableSourceSpec;
@@ -61,6 +63,7 @@ import org.apache.flink.table.watermark.WatermarkParams;
 
 import org.apache.calcite.avatica.util.TimeUnit;
 import org.apache.calcite.rex.RexBuilder;
+import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParserPos;
@@ -77,6 +80,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -87,6 +91,7 @@ import static org.apache.flink.table.factories.FactoryUtil.FORMAT;
 import static org.apache.flink.table.factories.TestDynamicTableFactory.PASSWORD;
 import static org.apache.flink.table.factories.TestDynamicTableFactory.TARGET;
 import static org.apache.flink.table.factories.TestFormatFactory.DELIMITER;
+import static org.apache.flink.table.planner.plan.abilities.source.FilterPushDownSpec.FIELD_NAME_PREDICATES;
 import static org.apache.flink.table.planner.plan.nodes.exec.serde.JsonSerdeTestUtil.configuredSerdeContext;
 import static org.apache.flink.table.planner.plan.nodes.exec.serde.JsonSerdeTestUtil.toJson;
 import static org.apache.flink.table.planner.plan.nodes.exec.serde.JsonSerdeTestUtil.toObject;
@@ -340,7 +345,57 @@ public class DynamicTableSourceSpecSerdeTest {
                                                                 new BigDecimal(10)))),
                                         predicateRowType3)));
 
-        return Stream.of(spec1, spec2, spec3);
+        final ResolvedSchema resolvedSchema4 =
+                ResolvedSchema.of(Column.physical("arr", DataTypes.ARRAY(DataTypes.INT())));
+
+        final CatalogTable catalogTable4 =
+                CatalogTable.newBuilder()
+                        .schema(Schema.newBuilder().fromResolvedSchema(resolvedSchema4).build())
+                        .options(
+                                Map.of(
+                                        "connector",
+                                        FileSystemTableFactory.IDENTIFIER,
+                                        "format",
+                                        TestCsvFormatFactory.IDENTIFIER,
+                                        "path",
+                                        "/tmp"))
+                        .build();
+
+        final RexNode arr =
+                rexBuilder.makeInputRef(
+                        factory.createArrayType(factory.createSqlType(SqlTypeName.INTEGER), -1), 0);
+        final RexNode one = rexBuilder.makeExactLiteral(BigDecimal.ONE);
+
+        // Plans compiled before version 2 of ITEM and ELEMENT restore version 1. The filesystem
+        // source accepts every filter.
+        DynamicTableSourceSpec spec4 =
+                new DynamicTableSourceSpec(
+                        ContextResolvedTable.temporary(
+                                ObjectIdentifier.of(
+                                        TableConfigOptions.TABLE_CATALOG_NAME.defaultValue(),
+                                        TableConfigOptions.TABLE_DATABASE_NAME.defaultValue(),
+                                        "MyTableVersion1"),
+                                new ResolvedCatalogTable(catalogTable4, resolvedSchema4)),
+                        List.of(
+                                new FilterPushDownSpec(
+                                        List.of(
+                                                // arr[1] > 1
+                                                rexBuilder.makeCall(
+                                                        SqlStdOperatorTable.GREATER_THAN,
+                                                        rexBuilder.makeCall(
+                                                                FlinkSqlOperatorTable.ITEM_V1,
+                                                                arr,
+                                                                one),
+                                                        one),
+                                                // ELEMENT(arr) > 1
+                                                rexBuilder.makeCall(
+                                                        SqlStdOperatorTable.GREATER_THAN,
+                                                        rexBuilder.makeCall(
+                                                                FlinkSqlOperatorTable.ELEMENT_V1,
+                                                                arr),
+                                                        one)))));
+
+        return Stream.of(spec1, spec2, spec3, spec4);
     }
 
     @ParameterizedTest
@@ -378,6 +433,42 @@ public class DynamicTableSourceSpecSerdeTest {
                                 plannerMocks.getPlannerContext().getFlinkContext(),
                                 serdeCtx.getTypeFactory()))
                 .isNotNull();
+    }
+
+    @Test
+    void testMetadataFilterPushDownSpecWithEmptyPredicates() throws IOException {
+        SerdeContext serdeCtx = configuredSerdeContext();
+        MetadataFilterPushDownSpec expected =
+                new MetadataFilterPushDownSpec(
+                        List.of(),
+                        RowType.of(new LogicalType[] {new BigIntType()}, new String[] {"offset"}));
+
+        String json = toJson(serdeCtx, expected);
+        assertThat(json)
+                .doesNotContain("\"" + MetadataFilterPushDownSpec.FIELD_NAME_PREDICATES + "\"");
+        assertThat(toObject(serdeCtx, json, SourceAbilitySpec.class)).isEqualTo(expected);
+
+        String jsonWithEmpty =
+                json.replaceFirst(
+                        "\\{", "{\"" + MetadataFilterPushDownSpec.FIELD_NAME_PREDICATES + "\":[],");
+        assertThat(toObject(serdeCtx, jsonWithEmpty, SourceAbilitySpec.class)).isEqualTo(expected);
+    }
+
+    @Test
+    void testFilterPushDownSpecWithEmptyPredicates() throws IOException {
+        SerdeContext serdeCtx = configuredSerdeContext();
+        FilterPushDownSpec expected = new FilterPushDownSpec(Collections.emptyList());
+
+        String json = toJson(serdeCtx, expected);
+        assertThat(json).doesNotContain(FIELD_NAME_PREDICATES);
+        assertThat(toObject(serdeCtx, json, SourceAbilitySpec.class)).isEqualTo(expected);
+
+        assertThat(
+                        toObject(
+                                serdeCtx,
+                                "{\"type\":\"FilterPushDown\",\"predicates\":[]}",
+                                SourceAbilitySpec.class))
+                .isEqualTo(expected);
     }
 
     @Test

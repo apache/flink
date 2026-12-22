@@ -51,8 +51,6 @@ import org.apache.flink.runtime.mailbox.SyncMailboxExecutor;
 import org.apache.flink.runtime.memory.MemoryManager;
 import org.apache.flink.runtime.memory.SharedResources;
 import org.apache.flink.runtime.metrics.groups.TaskMetricGroup;
-import org.apache.flink.runtime.query.KvStateRegistry;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.CheckpointStorageAccess;
 import org.apache.flink.runtime.state.TaskStateManager;
 import org.apache.flink.runtime.taskexecutor.GlobalAggregateManager;
@@ -124,10 +122,6 @@ public class MockEnvironment implements Environment, AutoCloseable {
 
     private final AccumulatorRegistry accumulatorRegistry;
 
-    private final TaskKvStateRegistry taskKvStateRegistry;
-
-    private final KvStateRegistry kvStateRegistry;
-
     private final int bufferSize;
 
     private final UserCodeClassLoader userCodeClassLoader;
@@ -179,13 +173,14 @@ public class MockEnvironment implements Environment, AutoCloseable {
             TaskManagerRuntimeInfo taskManagerRuntimeInfo,
             MemoryManager memManager,
             ExternalResourceInfoProvider externalResourceInfoProvider,
-            ChannelStateWriteRequestExecutorFactory channelStateExecutorFactory) {
+            ChannelStateWriteRequestExecutorFactory channelStateExecutorFactory,
+            Configuration jobConfiguration) {
 
         this.jobInfo = new JobInfoImpl(jobID, jobName);
         this.jobVertexID = jobVertexID;
         this.jobType = jobType;
         this.taskInfo = new TaskInfoImpl(taskName, maxParallelism, subtaskIndex, parallelism, 0);
-        this.jobConfiguration = new Configuration();
+        this.jobConfiguration = jobConfiguration;
         this.taskConfiguration = taskConfiguration;
         this.inputs = new LinkedList<>();
         this.outputs = new LinkedList<ResultPartitionWriter>();
@@ -201,9 +196,6 @@ public class MockEnvironment implements Environment, AutoCloseable {
         this.bufferSize = bufferSize;
 
         this.accumulatorRegistry = new AccumulatorRegistry(jobID, getExecutionId());
-
-        this.kvStateRegistry = new KvStateRegistry();
-        this.taskKvStateRegistry = kvStateRegistry.createTaskRegistry(jobID, getJobVertexId());
 
         this.userCodeClassLoader = Preconditions.checkNotNull(userCodeClassLoader);
         this.taskStateManager = Preconditions.checkNotNull(taskStateManager);
@@ -312,10 +304,6 @@ public class MockEnvironment implements Environment, AutoCloseable {
         return taskInfo;
     }
 
-    public KvStateRegistry getKvStateRegistry() {
-        return kvStateRegistry;
-    }
-
     @Override
     public UserCodeClassLoader getUserCodeClassLoader() {
         return userCodeClassLoader;
@@ -329,6 +317,12 @@ public class MockEnvironment implements Environment, AutoCloseable {
     @Override
     public ResultPartitionWriter getWriter(int index) {
         return outputs.get(index);
+    }
+
+    /** Outputs are consumed with the same parallelism as this task. */
+    @Override
+    public int getWriterConsumerParallelism(int index) {
+        return taskInfo.getNumberOfParallelSubtasks();
     }
 
     @Override
@@ -384,11 +378,6 @@ public class MockEnvironment implements Environment, AutoCloseable {
     @Override
     public AccumulatorRegistry getAccumulatorRegistry() {
         return this.accumulatorRegistry;
-    }
-
-    @Override
-    public TaskKvStateRegistry getTaskKvStateRegistry() {
-        return taskKvStateRegistry;
     }
 
     @Override

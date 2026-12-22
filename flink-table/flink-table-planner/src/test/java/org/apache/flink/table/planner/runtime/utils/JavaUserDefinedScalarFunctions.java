@@ -34,6 +34,9 @@ import java.time.LocalDateTime;
 import java.util.Random;
 import java.util.TimeZone;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.fail;
 
@@ -155,6 +158,10 @@ public class JavaUserDefinedScalarFunctions {
             return i + j;
         }
 
+        public int eval() {
+            return 0;
+        }
+
         public String eval(String a) {
             return a;
         }
@@ -172,6 +179,120 @@ public class JavaUserDefinedScalarFunctions {
         @Override
         public PythonEnv getPythonEnv() {
             return new PythonEnv(PythonEnv.ExecType.PROCESS);
+        }
+    }
+
+    /** Test for non-deterministic Python Scalar Function. */
+    public static class NonDeterministicPythonScalarFunction extends ScalarFunction
+            implements PythonFunction {
+        private final String name;
+
+        public NonDeterministicPythonScalarFunction(String name) {
+            this.name = name;
+        }
+
+        public int eval(Integer i, Integer j) {
+            return i + j;
+        }
+
+        public int eval() {
+            return 0;
+        }
+
+        @Override
+        public boolean isDeterministic() {
+            return false;
+        }
+
+        @Override
+        public String toString() {
+            return name;
+        }
+
+        @Override
+        public byte[] getSerializedPythonFunction() {
+            return new byte[0];
+        }
+
+        @Override
+        public PythonEnv getPythonEnv() {
+            return new PythonEnv(PythonEnv.ExecType.PROCESS);
+        }
+    }
+
+    /** Test Python scalar function with explicitly configured parallelism. */
+    public static class ParallelPythonScalarFunction extends PythonScalarFunction {
+        private final int parallelism;
+
+        public ParallelPythonScalarFunction(String name, int parallelism) {
+            super(name);
+            this.parallelism = parallelism;
+        }
+
+        @Override
+        public int getParallelism() {
+            return parallelism;
+        }
+    }
+
+    /** Python scalar fixture with execution options. */
+    public static class ResourcePythonScalarFunction extends ParallelPythonScalarFunction {
+        private final PythonFunctionKind kind;
+        private final int maxArrowBatchSize;
+
+        public ResourcePythonScalarFunction(
+                String name, int parallelism, PythonFunctionKind kind, int maxArrowBatchSize) {
+            super(name, parallelism);
+            this.kind = kind;
+            this.maxArrowBatchSize = maxArrowBatchSize;
+        }
+
+        @Override
+        public PythonFunctionKind getPythonFunctionKind() {
+            return kind;
+        }
+
+        @Override
+        public int getMaxArrowBatchSize() {
+            return maxArrowBatchSize;
+        }
+    }
+
+    /** Async Python fixture with explicit concurrency. */
+    public static class ParallelAsyncPythonScalarFunction extends AsyncPythonScalarFunction {
+        private final int parallelism;
+
+        public ParallelAsyncPythonScalarFunction(String name, int parallelism) {
+            super(name);
+            this.parallelism = parallelism;
+        }
+
+        @Override
+        public int getParallelism() {
+            return parallelism;
+        }
+    }
+
+    /** Vectorized row fixture with execution options. */
+    public static class ResourceRowPythonScalarFunction extends RowPandasScalarFunction {
+        private final int parallelism;
+        private final int maxArrowBatchSize;
+
+        public ResourceRowPythonScalarFunction(
+                String name, int parallelism, int maxArrowBatchSize) {
+            super(name);
+            this.parallelism = parallelism;
+            this.maxArrowBatchSize = maxArrowBatchSize;
+        }
+
+        @Override
+        public int getParallelism() {
+            return parallelism;
+        }
+
+        @Override
+        public int getMaxArrowBatchSize() {
+            return maxArrowBatchSize;
         }
     }
 
@@ -351,6 +472,54 @@ public class JavaUserDefinedScalarFunctions {
         @Override
         public PythonEnv getPythonEnv() {
             return new PythonEnv(PythonEnv.ExecType.PROCESS);
+        }
+    }
+
+    /** Increment input after a delay, so that calls are still in flight when the input ends. */
+    public static class AsyncDelayedFuncAdd10 extends AsyncScalarFunction {
+
+        private transient ScheduledExecutorService executor;
+
+        @Override
+        public void open(FunctionContext context) {
+            executor = Executors.newSingleThreadScheduledExecutor();
+        }
+
+        public void eval(CompletableFuture<Integer> future, Integer param) {
+            executor.schedule(() -> future.complete(param + 10), 10, TimeUnit.MILLISECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (executor != null) {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    /**
+     * Returns the input, completing odd values later than even ones, so that calls complete out of
+     * input order.
+     */
+    public static class AsyncOutOfOrderFunc extends AsyncScalarFunction {
+
+        private transient ScheduledExecutorService executor;
+
+        @Override
+        public void open(FunctionContext context) {
+            executor = Executors.newScheduledThreadPool(4);
+        }
+
+        public void eval(CompletableFuture<Integer> future, Integer param) {
+            long delayMs = param % 2 == 0 ? 5 : 50;
+            executor.schedule(() -> future.complete(param), delayMs, TimeUnit.MILLISECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (executor != null) {
+                executor.shutdownNow();
+            }
         }
     }
 }

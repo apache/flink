@@ -90,6 +90,19 @@ public abstract class AbstractS3FileSystemFactory implements FileSystemFactory {
                     .defaultValue(100)
                     .withDescription("Maximum number of files to download per one call to s5cmd");
 
+    public static final ConfigOption<Boolean> S5CMD_ADJUST_PART_SIZE =
+            ConfigOptions.key("s3.s5cmd.adjust-part-size")
+                    .booleanType()
+                    .defaultValue(true)
+                    .withDescription(
+                            "When set to true, s5cmd will dynamically adjust the part size for copy commands to fully utilize all "
+                                    + FlinkS3FileSystem.DEFAULT_S5CMD_CONCURRENCY
+                                    + " channels. "
+                                    + "A smaller part size will improve operations speed but might incur in increased S3 request costs. "
+                                    + "When set to false, part size will default to "
+                                    + FlinkS3FileSystem.DEFAULT_S5CMD_PART_SIZE_MB
+                                    + " MiB.");
+
     public static final ConfigOption<Long> PART_UPLOAD_MIN_SIZE =
             ConfigOptions.key("s3.upload.min.part.size")
                     .longType()
@@ -173,7 +186,8 @@ public abstract class AbstractS3FileSystemFactory implements FileSystemFactory {
             // create the Hadoop FileSystem
             org.apache.hadoop.conf.Configuration hadoopConfig =
                     hadoopConfigLoader.getOrLoadHadoopConfig();
-            AbstractS3DelegationTokenReceiver.updateHadoopConfig(hadoopConfig);
+            applyHadoopConfigDefaults(hadoopConfig);
+            updateDelegationTokenConfig(hadoopConfig);
             org.apache.hadoop.fs.FileSystem fs = createHadoopFileSystem();
             fs.initialize(getInitURI(fsUri, hadoopConfig), hadoopConfig);
 
@@ -245,4 +259,21 @@ public abstract class AbstractS3FileSystemFactory implements FileSystemFactory {
 
     @Nullable
     protected abstract S3AccessHelper getS3AccessHelper(org.apache.hadoop.fs.FileSystem fs);
+
+    /**
+     * Applies Flink-side defaults to the loaded Hadoop configuration before the file system is
+     * initialized. Subclasses override this to pin Hadoop defaults that would otherwise change
+     * behavior across Hadoop upgrades. Implementations must only set keys the user has not
+     * configured and must stay idempotent, because the loaded Hadoop configuration is cached across
+     * {@link #create(URI)} calls.
+     */
+    protected void applyHadoopConfigDefaults(org.apache.hadoop.conf.Configuration hadoopConfig) {}
+
+    /**
+     * Updates the Hadoop configuration with delegation token credentials provider. Subclasses can
+     * override this method to use a different credentials provider (e.g., SDK v2 only).
+     */
+    protected void updateDelegationTokenConfig(org.apache.hadoop.conf.Configuration hadoopConfig) {
+        AbstractS3DelegationTokenReceiver.updateHadoopConfig(hadoopConfig);
+    }
 }

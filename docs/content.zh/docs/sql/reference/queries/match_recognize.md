@@ -219,7 +219,7 @@ Define & Measures
 
 ### Aggregations
 
-Aggregations 可以在 `DEFINE` 和 `MEASURES` 子句中使用。支持[内置函数]({{< ref "docs/sql/functions/built-in-functions" >}})和[用户自定义函数]({{< ref "docs/dev/table/functions/udfs" >}})。
+Aggregations 可以在 `DEFINE` 和 `MEASURES` 子句中使用。支持[内置函数]({{< ref "docs/sql/built-in-functions" >}})和[用户自定义函数]({{< ref "docs/dev/table/functions/udfs" >}})。
 
 对相应匹配项的行子集可以使用 Aggregate functions。请查看[事件流导航](#pattern-navigation)部分以了解如何计算这些子集。
 
@@ -980,7 +980,7 @@ DEFINE
   C as C.price > 20
 ```
 
-<span class="label label-danger">注意</span> 请注意，`MATCH_RECOGNIZE` 子句未使用配置的 [state retention time]({{< ref "docs/dev/table/config" >}}#idle-state-retention-time)。为此，可能需要使用 `WITHIN` [子句](#time-constraint)。
+<span class="label label-danger">注意</span> 请注意，`MATCH_RECOGNIZE` 子句未使用配置的 [state retention time]({{< ref "docs/dev/table/config" >}}#table-exec-state-ttl)。为此，可能需要使用 `WITHIN` [子句](#time-constraint)。
 
 <a name="known-limitations"></a>
 
@@ -997,6 +997,9 @@ Flink 对 `MATCH_RECOGNIZE` 子句实现是一项长期持续的工作，目前�
   * Anchors - `^, $`，表示分区的开始/结束，在流上下文中没有意义，将不被支持。
   * Exclusion - `PATTERN ({- A -} B)` 表示将查找 `A`，但是不会参与输出。这只适用于 `ALL ROWS PER MATCH` 方式。
   * Reluctant optional quantifier - `PATTERN A??` 只支持贪婪的可选量词。
+  * Optional variable after a greedy variable - a variable with the `?`, `??`, `*` or `*?`
+    quantifier can not directly follow a variable with a greedy quantifier (e.g. `+`, `*`, `{2,}`).
+    Thus, `PATTERN (A+ B? C)` is not a valid pattern, while `PATTERN (A+ B{0,3} C)` is.
 * `ALL ROWS PER MATCH` 输出方式 - 为参与创建匹配项的每一行产生一个输出行。这也意味着：
   * `MEASURES` 子句唯一支持的语义是 `FINAL`
   * `CLASSIFIER` 函数，尚不支持返回行映射到的模式变量。

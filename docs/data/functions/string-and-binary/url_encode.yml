@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: URL_ENCODE
+summary: Returns a string encoded in the application/x-www-form-urlencoded format of URL query strings.
+
+syntax:
+  sql: URL_ENCODE(str)
+  java: $("str").urlEncode()
+  python: col("str").url_encode()
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The text to encode, such as the value of a query parameter.
+
+returns:
+  description: "`str` with each space replaced by `+`, and each character other than `a` to `z`, `A` to `Z`, `0` to `9`, `.`, `-`, `*` and `_` replaced by a `%` escape for each of its UTF-8 bytes, such as `%C3%A9` for `é`. The escapes use upper-case hexadecimal digits."
+  nulls: Returns NULL if `str` is NULL.
+  type: "`STRING`, nullable."
+
+notes:
+  - The characters with a meaning in a URL, such as `/`, `?`, `&`, `=` and `#`, are encoded too. Encode each value of a query string, not the whole URL.
+  - This is the encoding of HTML form data. It differs from the percent-encoding of RFC 3986, which some tools expect, in that a space becomes `+`, not `%20`, `*` stays `*`, not `%2A`, and `~` becomes `%7E`.
+
+see_also:
+  - {name: URL_DECODE, ref: string-and-binary/url-decode}
+  - {name: PARSE_URL, ref: string-and-binary/parse-url}
+
+examples:
+  - title: Encode strings for a query string
+    description: A space becomes `+`. ASCII letters and digits, `.`, `-`, `*` and `_` stay as they are. A NULL string returns NULL.
+    sql: |
+      SELECT str, URL_ENCODE(str) AS `URL_ENCODE(str)`
+      FROM (VALUES ('https://flink.apache.org/'), ('a b+c'), ('café'), ('~*-_.'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                       | URL_ENCODE(str)                   |
+      |---------------------------|-----------------------------------|
+      | https://flink.apache.org/ | https%3A%2F%2Fflink.apache.org%2F |
+      | a b+c                     | a+b%2Bc                           |
+      | café                      | caf%C3%A9                         |
+      | ~*-_.                     | %7E*-_.                           |
+      | NULL                      | NULL                              |
+
+  - title: Encode and decode back
+    description: URL_DECODE returns the string that URL_ENCODE encoded.
+    sql: |
+      SELECT str, URL_DECODE(URL_ENCODE(str)) AS `URL_DECODE(URL_ENCODE(str))`
+      FROM (VALUES ('k=v&x=a b'), ('😀')) AS t(str);
+    result: |
+      | str       | URL_DECODE(URL_ENCODE(str)) |
+      |-----------|-----------------------------|
+      | k=v&x=a b | k=v&x=a b                   |
+      | 😀        | 😀                          |
+
+  - title: Build a URL
+    description: Encode only the value of the query parameter, so that its `&` and `=` don't split the query string.
+    sql: |
+      SELECT str, 'https://example.com/search?q=' || URL_ENCODE(str) AS `'https://example.com/search?q=' || URL_ENCODE(str)`
+      FROM (VALUES ('a&b=c'), ('Flink SQL')) AS t(str);
+    result: |
+      | str       | 'https://example.com/search?q=' \|\| URL_ENCODE(str) |
+      |-----------|------------------------------------------------------|
+      | a&b=c     | https://example.com/search?q=a%26b%3Dc               |
+      | Flink SQL | https://example.com/search?q=Flink+SQL               |

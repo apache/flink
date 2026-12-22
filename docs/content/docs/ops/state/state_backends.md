@@ -45,6 +45,7 @@ Out of the box, Flink bundles these state backends:
 
  - *HashMapStateBackend*
  - *EmbeddedRocksDBStateBackend*
+ - *ForStStateBackend*
 
 If nothing else is configured, the system will use the HashMapStateBackend.
 
@@ -100,7 +101,7 @@ Certain RocksDB native metrics are available but disabled by default, you can fi
 
 The total memory amount of RocksDB instance(s) per slot can also be bounded, please refer to documentation [here]({{< ref "docs/ops/state/large_state_tuning" >}}#bounding-rocksdb-memory-usage) for details.
 
-## The ForStStateBackend
+### The ForStStateBackend
 
 The *ForStStateBackend* is a state backend that is based on [ForSt project](https://github.com/ververica/ForSt),
 which is also a LSM-tree structured key-value store and built on top of the RocksDB.
@@ -218,7 +219,7 @@ A sample section in the configuration file could look as follows:
 
 ```yaml
 # The backend that will be used to store operator state checkpoints
-state.backend: hashmap
+state.backend.type: hashmap
 
 # Directory for storing checkpoints
 execution.checkpointing.dir: hdfs://namenode:40010/flink/checkpoints
@@ -304,7 +305,7 @@ See [configuration docs]({{< ref "docs/deployment/config" >}}#rocksdb-native-met
 Enabling RocksDB's native metrics may have a negative performance impact on your application.
 {{< /hint >}}
 
-### Advanced RocksDB Memory Turning
+### Advanced RocksDB Memory Tuning
 
 {{< hint info >}}
 Flink offers sophisticated default [memory management for RocksDB](#memory-management) that should work for most use-cases. The below mechanisms should mainly be used for *expert tuning* or *trouble shooting*.
@@ -473,7 +474,7 @@ env.enableChangelogStateBackend(true);
 {{< tab "Python" >}}
 ```python
 env = StreamExecutionEnvironment.get_execution_environment()
-env.enable_changelog_statebackend(true)
+env.enable_changelog_state_backend(True)
 ```
 {{< /tab >}}
 {{< /tabs >}}
@@ -505,7 +506,7 @@ Resuming from both savepoints and checkpoints is supported:
 ### Limitations
  - At most one concurrent checkpoint
  - As of Flink 1.15, only `filesystem` changelog implementation is available
-- [NO_CLAIM]({{< ref "docs/deployment/config#execution-savepoint-restore-mode" >}}) mode not supported
+- [NO_CLAIM]({{< ref "docs/deployment/config#execution-state-recovery-claim-mode" >}}) mode not supported
 
 ## Migrating from Legacy Backends
 
@@ -520,7 +521,7 @@ The legacy `MemoryStateBackend` is equivalent to using [`HashMapStateBackend`](#
 #### Configuration using Flink configuration file
 
 ```yaml
-state.backend: hashmap
+state.backend.type: hashmap
 
 # Optional, Flink will automatically default to JobManagerCheckpointStorage
 # when no checkpoint directory is specified.
@@ -555,7 +556,7 @@ The legacy `FsStateBackend` is equivalent to using [`HashMapStateBackend`](#the-
 #### Configuration using Flink configuration file
 
 ```yaml
-state.backend: hashmap
+state.backend.type: hashmap
 execution.checkpointing.dir: file:///checkpoint-dir/
 
 # Optional, Flink will automatically default to FileSystemCheckpointStorage
@@ -592,7 +593,7 @@ env = StreamExecutionEnvironment.get_execution_environment(config)
 
 # Advanced FsStateBackend configurations, such as write buffer size
 # can be set manually by using CheckpointingOptions.
-config.set_string('state.storage.fs.write-buffer-size', '4096');
+config.set_string('execution.checkpointing.write-buffer-size', '4096');
 env.configure(config);
 ```
 {{< /tab >}}
@@ -605,7 +606,7 @@ The legacy `RocksDBStateBackend` is equivalent to using [`EmbeddedRocksDBStateBa
 #### Configuration using Flink configuration file
 
 ```yaml
-state.backend: rocksdb
+state.backend.type: rocksdb
 execution.checkpointing.dir: file:///checkpoint-dir/
 
 # Optional, Flink will automatically default to FileSystemCheckpointStorage
@@ -644,7 +645,7 @@ env = StreamExecutionEnvironment.get_execution_environment(config)
 # If you manually passed FsStateBackend into the RocksDBStateBackend constructor
 # to specify advanced checkpointing configurations such as write buffer size,
 # you can achieve the same results by using CheckpointingOptions.
-config.set_string('state.storage.fs.write-buffer-size', '4096');
+config.set_string('execution.checkpointing.write-buffer-size', '4096');
 env.configure(config);
 ```
 {{< /tab >}}

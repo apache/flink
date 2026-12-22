@@ -22,15 +22,15 @@ import org.apache.flink.cep.Event;
 import org.apache.flink.cep.configuration.SharedBufferCacheConfig;
 import org.apache.flink.cep.nfa.DeweyNumber;
 import org.apache.flink.cep.utils.TestSharedBuffer;
-import org.apache.flink.util.TestLogger;
+import org.apache.flink.testutils.junit.extensions.parameterized.Parameter;
+import org.apache.flink.testutils.junit.extensions.parameterized.ParameterizedTestExtension;
+import org.apache.flink.testutils.junit.extensions.parameterized.Parameters;
 
-import org.junit.Test;
-import org.junit.runner.RunWith;
-import org.junit.runners.Parameterized;
+import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -38,25 +38,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** Tests for {@link SharedBuffer}. */
-@RunWith(Parameterized.class)
-public class SharedBufferTest extends TestLogger {
+@ExtendWith(ParameterizedTestExtension.class)
+class SharedBufferTest {
 
-    @Parameterized.Parameter public SharedBufferCacheConfig cacheConfig;
+    @Parameter public SharedBufferCacheConfig cacheConfig;
 
-    @Parameterized.Parameters
+    @Parameters
     public static Collection<SharedBufferCacheConfig> prepareSharedBufferCacheConfig() {
-        return Arrays.asList(
+        return List.of(
                 new SharedBufferCacheConfig(1, 1, Duration.ofSeconds(1L)),
                 new SharedBufferCacheConfig(10240, 10240, Duration.ofSeconds(1L)));
     }
 
-    @Test
-    public void testSharedBuffer() throws Exception {
+    @TestTemplate
+    void testSharedBuffer() throws Exception {
         SharedBuffer<Event> sharedBuffer =
                 TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
         int numberEvents = 8;
@@ -145,25 +143,27 @@ public class SharedBufferTest extends TestLogger {
 
             List<Map<String, List<EventId>>> patterns3 =
                     sharedBufferAccessor.extractPatterns(b3, b3Version);
-            assertEquals(1L, patterns3.size());
-            assertEquals(expectedPattern3, sharedBufferAccessor.materializeMatch(patterns3.get(0)));
+            assertThat(patterns3).hasSize(1);
+            assertThat(sharedBufferAccessor.materializeMatch(patterns3.get(0)))
+                    .isEqualTo(expectedPattern3);
             sharedBufferAccessor.releaseNode(b3, b3Version);
 
             List<Map<String, List<EventId>>> patterns4 =
                     sharedBufferAccessor.extractPatterns(b3, b3Version);
-            assertEquals(0L, patterns4.size());
-            assertTrue(patterns4.isEmpty());
+            assertThat(patterns4).isEmpty();
 
             List<Map<String, List<EventId>>> patterns1 =
                     sharedBufferAccessor.extractPatterns(b1, b1Version);
-            assertEquals(1L, patterns1.size());
-            assertEquals(expectedPattern1, sharedBufferAccessor.materializeMatch(patterns1.get(0)));
+            assertThat(patterns1).hasSize(1);
+            assertThat(sharedBufferAccessor.materializeMatch(patterns1.get(0)))
+                    .isEqualTo(expectedPattern1);
             sharedBufferAccessor.releaseNode(b1, b1Version);
 
             List<Map<String, List<EventId>>> patterns2 =
                     sharedBufferAccessor.extractPatterns(b0, b0Version);
-            assertEquals(1L, patterns2.size());
-            assertEquals(expectedPattern2, sharedBufferAccessor.materializeMatch(patterns2.get(0)));
+            assertThat(patterns2).hasSize(1);
+            assertThat(sharedBufferAccessor.materializeMatch(patterns2.get(0)))
+                    .isEqualTo(expectedPattern2);
             sharedBufferAccessor.releaseNode(b0, b0Version);
 
             for (EventId eventId : eventIds) {
@@ -171,11 +171,11 @@ public class SharedBufferTest extends TestLogger {
             }
         }
 
-        assertTrue(sharedBuffer.isEmpty());
+        assertThat(sharedBuffer.isEmpty()).isTrue();
     }
 
-    @Test
-    public void testClearingSharedBufferWithMultipleEdgesBetweenEntries() throws Exception {
+    @TestTemplate
+    void testClearingSharedBufferWithMultipleEdgesBetweenEntries() throws Exception {
         SharedBuffer<Event> sharedBuffer =
                 TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
         int numberEvents = 8;
@@ -218,11 +218,11 @@ public class SharedBufferTest extends TestLogger {
         }
 
         // There should be still events[1] and events[2] in the buffer
-        assertFalse(sharedBuffer.isEmpty());
+        assertThat(sharedBuffer.isEmpty()).isFalse();
     }
 
-    @Test
-    public void testSharedBufferExtractOrder() throws Exception {
+    @TestTemplate
+    void testSharedBufferExtractOrder() throws Exception {
         SharedBuffer<Event> sharedBuffer =
                 TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
         int numberEvents = 5;
@@ -277,33 +277,127 @@ public class SharedBufferTest extends TestLogger {
                 sharedBufferAccessor.releaseEvent(eventId);
             }
             List<String> resultOrder = new ArrayList<>(patternsResult.keySet());
-            assertEquals(expectedOrder, resultOrder);
+            assertThat(resultOrder).isEqualTo(expectedOrder);
         }
     }
 
-    @Test
-    public void testSharedBufferCountersClearing() throws Exception {
+    @TestTemplate
+    void testSharedBufferCountersClearing() throws Exception {
         SharedBuffer<Event> sharedBuffer =
                 TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
         int numberEvents = 4;
-        Event[] events = new Event[numberEvents];
+        EventId[] eventIds = new EventId[numberEvents];
 
         for (int i = 0; i < numberEvents; i++) {
-            events[i] = new Event(i + 1, "e" + (i + 1), i);
-            sharedBuffer.registerEvent(events[i], i);
+            eventIds[i] = sharedBuffer.registerEvent(new Event(i + 1, "e" + (i + 1), i), i);
         }
 
-        sharedBuffer.advanceTime(3);
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            for (int i = 0; i < 3; i++) {
+                sharedBufferAccessor.releaseEvent(eventIds[i]);
+            }
+        }
 
         Iterator<Map.Entry<Long, Integer>> counters = sharedBuffer.getEventCounters();
         Map.Entry<Long, Integer> entry = counters.next();
-        assertEquals(3, entry.getKey().longValue());
-        assertEquals(1, entry.getValue().intValue());
-        assertFalse(counters.hasNext());
+        assertThat(entry.getKey().longValue()).isEqualTo(3);
+        assertThat(entry.getValue().intValue()).isOne();
+        assertThat(counters).isExhausted();
     }
 
-    @Test
-    public void testSharedBufferAccessor() throws Exception {
+    @TestTemplate
+    void testEventIdNotReusedWhileAnEventWithTheSameTimestampIsInUse() throws Exception {
+        SharedBuffer<Event> sharedBuffer =
+                TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
+
+        EventId first = sharedBuffer.registerEvent(new Event(1, "a", 1.0), 1L);
+        EventId second = sharedBuffer.registerEvent(new Event(2, "b", 2.0), 1L);
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            sharedBufferAccessor.releaseEvent(first);
+        }
+        EventId third = sharedBuffer.registerEvent(new Event(3, "c", 3.0), 1L);
+
+        assertThat(third).isNotEqualTo(second);
+
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            sharedBufferAccessor.releaseEvent(second);
+            sharedBufferAccessor.releaseEvent(third);
+        }
+        assertThat(sharedBuffer.getEventCounters()).isExhausted();
+    }
+
+    @TestTemplate
+    void testEventIdOfAReleasedEventIsReused() throws Exception {
+        SharedBuffer<Event> sharedBuffer =
+                TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
+        Event a = new Event(1, "a", 1.0);
+
+        EventId first = sharedBuffer.registerEvent(a, 1L);
+        EventId second = sharedBuffer.registerEvent(new Event(2, "b", 2.0), 1L);
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            sharedBufferAccessor.releaseEvent(second);
+        }
+        EventId third = sharedBuffer.registerEvent(new Event(3, "c", 3.0), 1L);
+
+        assertThat(third).isEqualTo(second);
+        assertThat(sharedBuffer.getEvent(first).getElement()).isEqualTo(a);
+    }
+
+    @TestTemplate
+    void testEventIdNotReusedWhenAnEventInUseHasNoCounter() throws Exception {
+        SharedBuffer<Event> sharedBuffer =
+                TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
+        Event b = new Event(2, "b", 2.0);
+        Event c = new Event(3, "c", 3.0);
+
+        EventId first = sharedBuffer.registerEvent(new Event(1, "a", 1.0), 1L);
+        EventId second = sharedBuffer.registerEvent(b, 1L);
+        EventId third = sharedBuffer.registerEvent(c, 1L);
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            sharedBufferAccessor.releaseEvent(first);
+        }
+        // Before FLINK-41553 counters were removed as time advanced, so a snapshot from then can
+        // hold events in use without a counter for their timestamp.
+        Iterator<Map.Entry<Long, Integer>> counters = sharedBuffer.getEventCounters();
+        counters.next();
+        counters.remove();
+
+        EventId fourth = sharedBuffer.registerEvent(new Event(4, "d", 4.0), 1L);
+        EventId fifth = sharedBuffer.registerEvent(new Event(5, "e", 5.0), 1L);
+
+        assertThat(List.of(fourth, fifth)).doesNotContain(second, third).doesNotHaveDuplicates();
+        assertThat(sharedBuffer.getEvent(second).getElement()).isEqualTo(b);
+        assertThat(sharedBuffer.getEvent(third).getElement()).isEqualTo(c);
+    }
+
+    @TestTemplate
+    void testReleasingEventsWithTheSameTimestampInOrderReadsLinearly() throws Exception {
+        TestSharedBuffer<Event> sharedBuffer =
+                TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
+        int numberEvents = 64;
+        EventId[] eventIds = new EventId[numberEvents];
+        // closing the accessor flushes the cache, in which events are found without a state read
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            for (int i = 0; i < numberEvents; i++) {
+                eventIds[i] = sharedBufferAccessor.registerEvent(new Event(i, "e", i), 1L);
+            }
+        }
+
+        long readsBefore = sharedBuffer.getStateReads();
+        try (SharedBufferAccessor<Event> sharedBufferAccessor = sharedBuffer.getAccessor()) {
+            for (EventId eventId : eventIds) {
+                sharedBufferAccessor.releaseEvent(eventId);
+            }
+        }
+
+        // Each release reads the event and its counter, and releasing the highest id checks the
+        // ids below it once: 3 * numberEvents - 1 reads.
+        assertThat(sharedBuffer.getStateReads() - readsBefore).isLessThan(4L * numberEvents);
+        assertThat(sharedBuffer.getEventCounters()).isExhausted();
+    }
+
+    @TestTemplate
+    void testSharedBufferAccessor() throws Exception {
         TestSharedBuffer<Event> sharedBuffer =
                 TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
         int numberEvents = 8;
@@ -317,8 +411,8 @@ public class SharedBufferTest extends TestLogger {
                 eventIds[i] = sharedBufferAccessor.registerEvent(events[i], timestamp);
             }
             int expectedEvents = Math.min(cacheConfig.getEventsBufferCacheSlots(), numberEvents);
-            assertEquals(expectedEvents, sharedBuffer.getEventsBufferCacheSize());
-            assertEquals(0, sharedBuffer.getSharedBufferNodeCacheSize());
+            assertThat(sharedBuffer.getEventsBufferCacheSize()).isEqualTo(expectedEvents);
+            assertThat(sharedBuffer.getSharedBufferNodeCacheSize()).isZero();
 
             NodeId start =
                     sharedBufferAccessor.put(
@@ -336,9 +430,9 @@ public class SharedBufferTest extends TestLogger {
                     "branching", eventIds[4], b00, DeweyNumber.fromString("1.0.0.0"));
 
             int expectedEntries = Math.min(cacheConfig.getEntryCacheSlots(), 4);
-            assertEquals(expectedEntries, sharedBuffer.getSharedBufferNodeCacheSize());
+            assertThat(sharedBuffer.getSharedBufferNodeCacheSize()).isEqualTo(expectedEntries);
             System.out.println(expectedEntries);
-            assertEquals(4 - expectedEntries, sharedBuffer.getSharedBufferNodeSize());
+            assertThat(sharedBuffer.getSharedBufferNodeSize()).isEqualTo(4 - expectedEntries);
 
             sharedBufferAccessor.lockNode(b0, DeweyNumber.fromString("1.0.0"));
 
@@ -346,10 +440,10 @@ public class SharedBufferTest extends TestLogger {
                 sharedBufferAccessor.releaseEvent(eventId);
             }
         }
-        assertEquals(0, sharedBuffer.getEventsBufferCacheSize());
-        assertEquals(4, sharedBuffer.getEventsBufferSize());
-        assertEquals(0, sharedBuffer.getSharedBufferNodeCacheSize());
-        assertEquals(4, sharedBuffer.getSharedBufferNodeSize());
+        assertThat(sharedBuffer.getEventsBufferCacheSize()).isZero();
+        assertThat(sharedBuffer.getEventsBufferSize()).isEqualTo(4);
+        assertThat(sharedBuffer.getSharedBufferNodeCacheSize()).isZero();
+        assertThat(sharedBuffer.getSharedBufferNodeSize()).isEqualTo(4);
     }
 
     /**
@@ -358,8 +452,8 @@ public class SharedBufferTest extends TestLogger {
      *
      * @throws Exception if creating the shared buffer accessor fails.
      */
-    @Test
-    public void testReleaseNodesWithLongPath() throws Exception {
+    @TestTemplate
+    void testReleaseNodesWithLongPath() throws Exception {
         SharedBuffer<Event> sharedBuffer =
                 TestSharedBuffer.createTestBuffer(Event.createTypeSerializer(), cacheConfig);
 
@@ -392,6 +486,6 @@ public class SharedBufferTest extends TestLogger {
             }
         }
 
-        assertTrue(sharedBuffer.isEmpty());
+        assertThat(sharedBuffer.isEmpty()).isTrue();
     }
 }

@@ -21,8 +21,6 @@ package org.apache.flink.fs.s3.common.writer;
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
 
-import com.amazonaws.services.s3.model.PartETag;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -41,6 +39,9 @@ final class S3RecoverableSerializer implements SimpleVersionedSerializer<S3Recov
 
     private static final int MAGIC_NUMBER = 0x98761432;
 
+    // One-time copy: flink-s3-fs-native duplicates this decoder (FLINK-40943).
+    // Later format changes are not mirrored there.
+
     /** Do not instantiate, use reusable {@link #INSTANCE} instead. */
     private S3RecoverableSerializer() {}
 
@@ -52,7 +53,7 @@ final class S3RecoverableSerializer implements SimpleVersionedSerializer<S3Recov
     @Override
     public byte[] serialize(S3Recoverable obj) throws IOException {
         final List<PartETag> partList = obj.parts();
-        final PartETag[] parts = partList.toArray(new PartETag[partList.size()]);
+        final PartETag[] parts = partList.toArray(new PartETag[0]);
 
         final byte[] keyBytes = obj.getObjectName().getBytes(CHARSET);
         final byte[] uploadIdBytes = obj.uploadId().getBytes(CHARSET);

@@ -37,6 +37,8 @@ import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.core.execution.CheckpointType;
 import org.apache.flink.core.execution.RecoveryClaimMode;
 import org.apache.flink.core.execution.SavepointFormatType;
+import org.apache.flink.core.failure.FailureEnricher;
+import org.apache.flink.core.plugin.PluginManager;
 import org.apache.flink.runtime.application.AbstractApplication;
 import org.apache.flink.runtime.application.ArchivedApplication;
 import org.apache.flink.runtime.application.SingleJobApplication;
@@ -118,6 +120,7 @@ import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
 import org.apache.flink.util.concurrent.ExponentialBackoffRetryStrategy;
 import org.apache.flink.util.concurrent.FutureUtils;
+import org.apache.flink.util.concurrent.ScheduledExecutor;
 import org.apache.flink.util.function.BiFunctionWithException;
 import org.apache.flink.util.function.FunctionUtils;
 
@@ -172,9 +175,6 @@ public class MiniCluster implements AutoCloseableAsync {
     @GuardedBy("lock")
     private final List<TaskExecutor> taskManagers;
 
-    private final TerminatingFatalErrorHandlerFactory
-            taskManagerTerminatingFatalErrorHandlerFactory =
-                    new TerminatingFatalErrorHandlerFactory();
     private final Supplier<Reference<RpcSystem>> rpcSystemSupplier;
 
     private CompletableFuture<Void> terminationFuture;
@@ -428,15 +428,14 @@ public class MiniCluster implements AutoCloseableAsync {
                                 new ExecutorThreadFactory("mini-cluster-io"));
 
                 delegationTokenManager =
-                        DefaultDelegationTokenManagerFactory.create(
+                        createDelegationTokenManager(
                                 configuration,
                                 miniClusterConfiguration.getPluginManager(),
                                 commonRpcService.getScheduledExecutor(),
                                 ioExecutor);
-                // Obtaining delegation tokens and propagating them to the local JVM receivers in a
-                // one-time fashion is required because BlobServer may connect to external file
-                // systems
-                delegationTokenManager.obtainDelegationTokens();
+                // Obtaining delegation tokens and propagating them to the local JVM receivers is
+                // required because BlobServer may connect to external file systems
+                delegationTokenManager.start();
 
                 delegationTokenReceiverRepository =
                         new DelegationTokenReceiverRepository(
@@ -500,6 +499,13 @@ public class MiniCluster implements AutoCloseableAsync {
                 clusterRestEndpointLeaderRetrievalService.start(webMonitorLeaderRetriever);
             } catch (Exception e) {
                 // cleanup everything
+                if (delegationTokenManager != null) {
+                    try {
+                        delegationTokenManager.stop();
+                    } catch (Throwable t) {
+                        e.addSuppressed(t);
+                    }
+                }
                 try {
                     close();
                 } catch (Exception ee) {
@@ -533,7 +539,7 @@ public class MiniCluster implements AutoCloseableAsync {
                         delegationTokenManager,
                         metricRegistry,
                         metricQueryServiceRetriever,
-                        new ShutDownFatalErrorHandler()));
+                        createJobManagerFatalErrorHandler()));
 
         FutureUtils.completeAll(
                         dispatcherResourceManagerComponents.stream()
@@ -570,7 +576,7 @@ public class MiniCluster implements AutoCloseableAsync {
                         metricRegistry,
                         new MemoryArchivedApplicationStore(),
                         metricQueryServiceRetriever,
-                        Collections.emptySet(),
+                        createFailureEnrichers(configuration),
                         fatalErrorHandler);
         FutureUtils.assertNoException(
                 dispatcherResourceManagerComponent
@@ -618,6 +624,17 @@ public class MiniCluster implements AutoCloseableAsync {
         } else {
             return new RegularHighAvailabilityServicesFactory();
         }
+    }
+
+    @VisibleForTesting
+    protected DelegationTokenManager createDelegationTokenManager(
+            Configuration configuration,
+            @Nullable PluginManager pluginManager,
+            ScheduledExecutor scheduledExecutor,
+            ExecutorService ioExecutor)
+            throws IOException {
+        return DefaultDelegationTokenManagerFactory.create(
+                configuration, pluginManager, scheduledExecutor, ioExecutor);
     }
 
     @VisibleForTesting
@@ -686,9 +703,16 @@ public class MiniCluster implements AutoCloseableAsync {
                     final FutureUtils.ConjunctFuture<Void> componentsTerminationFuture =
                             FutureUtils.completeAll(componentTerminationFutures);
 
+                    // Every leader session of the ResourceManager attaches to the manager, so the
+                    // manager outlives the components. It still stops before the services which
+                    // its scheduled obtains run on.
+                    final CompletableFuture<Void> tokenManagerTerminationFuture =
+                            FutureUtils.runAfterwards(
+                                    componentsTerminationFuture, this::stopDelegationTokenManager);
+
                     final CompletableFuture<Void> metricSystemTerminationFuture =
                             FutureUtils.composeAfterwards(
-                                    componentsTerminationFuture, this::closeMetricSystem);
+                                    tokenManagerTerminationFuture, this::closeMetricSystem);
 
                     final CompletableFuture<Void> rpcServicesTerminationFuture =
                             FutureUtils.composeAfterwards(
@@ -723,6 +747,12 @@ public class MiniCluster implements AutoCloseableAsync {
             }
 
             return terminationFuture;
+        }
+    }
+
+    private void stopDelegationTokenManager() {
+        if (delegationTokenManager != null) {
+            delegationTokenManager.stop();
         }
     }
 
@@ -780,15 +810,49 @@ public class MiniCluster implements AutoCloseableAsync {
                             metricRegistry,
                             blobCacheService,
                             useLocalCommunication(),
-                            ExternalResourceInfoProvider.NO_EXTERNAL_RESOURCES,
+                            createExternalResourceInfoProvider(configuration),
                             workingDirectory.createSubWorkingDirectory("tm_" + taskManagers.size()),
-                            taskManagerTerminatingFatalErrorHandlerFactory.create(
-                                    taskManagers.size()),
+                            createTaskManagerFatalErrorHandler(taskManagers.size()),
                             delegationTokenReceiverRepository);
 
             taskExecutor.start();
             taskManagers.add(taskExecutor);
         }
+    }
+
+    /** Creates {@link FailureEnricher}s for the dispatcher's jobs. By default, none are created. */
+    protected Collection<FailureEnricher> createFailureEnrichers(Configuration configuration) {
+        return Collections.emptySet();
+    }
+
+    /**
+     * Creates {@link ExternalResourceInfoProvider} for the TaskManagers. By default, there are no
+     * external resources.
+     */
+    protected ExternalResourceInfoProvider createExternalResourceInfoProvider(
+            Configuration configuration) {
+        return ExternalResourceInfoProvider.NO_EXTERNAL_RESOURCES;
+    }
+
+    /**
+     * Creates the {@link FatalErrorHandler} for the JobManager components and the high availability
+     * services. By default, a fatal error closes the MiniCluster.
+     */
+    protected FatalErrorHandler createJobManagerFatalErrorHandler() {
+        return new ShutDownFatalErrorHandler();
+    }
+
+    /**
+     * Creates the {@link FatalErrorHandler} for the {@link TaskExecutor} with the given index. By
+     * default, a fatal error closes that TaskManager and leaves the rest of the MiniCluster
+     * running.
+     *
+     * @param index into the {@link #taskManagers} collection to identify the correct {@link
+     *     TaskExecutor}.
+     */
+    @GuardedBy("lock")
+    protected FatalErrorHandler createTaskManagerFatalErrorHandler(int index) {
+        return new TerminatingFatalErrorHandler(index);
     }
 
     @VisibleForTesting
@@ -1577,22 +1641,6 @@ public class MiniCluster implements AutoCloseableAsync {
         }
     }
 
-    private class TerminatingFatalErrorHandlerFactory {
-
-        /**
-         * Create a new {@link TerminatingFatalErrorHandler} for the {@link TaskExecutor} with the
-         * given index.
-         *
-         * @param index into the {@link #taskManagers} collection to identify the correct {@link
-         *     TaskExecutor}.
-         * @return {@link TerminatingFatalErrorHandler} for the given index
-         */
-        @GuardedBy("lock")
-        private TerminatingFatalErrorHandler create(int index) {
-            return new TerminatingFatalErrorHandler(index);
-        }
-    }
-
     /** HA Services to use. */
     public enum HaServices {
         /** Uses the configured HA Services in {@link HighAvailabilityOptions#HA_MODE} option. */
@@ -1645,7 +1693,7 @@ public class MiniCluster implements AutoCloseableAsync {
         public HighAvailabilityServices createHAServices(
                 Configuration configuration, Executor executor) throws Exception {
             return HighAvailabilityServicesUtils.createAvailableOrEmbeddedServices(
-                    configuration, executor, new ShutDownFatalErrorHandler());
+                    configuration, executor, createJobManagerFatalErrorHandler());
         }
     }
 }

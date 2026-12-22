@@ -44,6 +44,7 @@ import org.apache.flink.table.connector.ChangelogMode
 import org.apache.flink.table.connector.source.{DynamicTableSource, InputFormatProvider, ScanTableSource}
 import org.apache.flink.table.data.{DecimalDataUtils, RowData}
 import org.apache.flink.table.delegation.{Executor, ExecutorFactory}
+import org.apache.flink.table.delegation.materializedtable.MaterializedTableExecutorFactory
 import org.apache.flink.table.descriptors.ConnectorDescriptorValidator.CONNECTOR_TYPE
 import org.apache.flink.table.descriptors.DescriptorProperties
 import org.apache.flink.table.expressions.Expression
@@ -82,7 +83,6 @@ import org.apache.flink.util.jackson.JacksonMapperFactory
 
 import _root_.java.math.{BigDecimal => JBigDecimal}
 import _root_.java.util
-import _root_.scala.collection.JavaConversions._
 import _root_.scala.io.Source
 import org.apache.calcite.avatica.util.TimeUnit
 import org.apache.calcite.rel.RelNode
@@ -1168,7 +1168,7 @@ abstract class TableTestUtilBase(test: TableTestBase, isStreamingMode: Boolean) 
       withDuplicateChanges: Boolean): Unit = {
     val testStmtSet = stmtSet.asInstanceOf[StatementSetImpl[_]]
 
-    val relNodes = testStmtSet.getOperations.map(getPlanner.translateToRel)
+    val relNodes = testStmtSet.getOperations.asScala.map(getPlanner.translateToRel)
     if (relNodes.isEmpty) {
       throw new TableException(
         "No output table have been created yet. " +
@@ -1523,7 +1523,7 @@ case class StreamTableTestUtil(
   def buildStreamProgram(firstProgramNameToRemove: String): Unit = {
     val program = FlinkStreamProgram.buildProgram(tableEnv.getConfig)
     var startRemove = false
-    program.getProgramNames.foreach {
+    program.getProgramNames.asScala.foreach {
       name =>
         if (name.equals(firstProgramNameToRemove)) {
           startRemove = true
@@ -1576,7 +1576,7 @@ case class BatchTableTestUtil(
   def buildBatchProgram(firstProgramNameToRemove: String): Unit = {
     val program = FlinkBatchProgram.buildProgram(tableEnv.getConfig)
     var startRemove = false
-    program.getProgramNames.foreach {
+    program.getProgramNames.asScala.foreach {
       name =>
         if (name.equals(firstProgramNameToRemove)) {
           startRemove = true
@@ -1715,7 +1715,8 @@ class TestingTableEnvironment private (
     executor: Executor,
     functionCatalog: FunctionCatalog,
     planner: PlannerBase,
-    isStreamingMode: Boolean)
+    isStreamingMode: Boolean,
+    materializedTableExecutorFactory: MaterializedTableExecutorFactory)
   extends TableEnvironmentImpl(
     catalogManager,
     moduleManager,
@@ -1724,7 +1725,9 @@ class TestingTableEnvironment private (
     executor,
     functionCatalog,
     planner,
-    isStreamingMode) {
+    isStreamingMode,
+    materializedTableExecutorFactory,
+    null) {
 
   def getResourceManager: ResourceManager = resourceManager
 
@@ -1841,6 +1844,11 @@ object TestingTableEnvironment {
         functionCatalog)
       .asInstanceOf[PlannerBase]
 
+    val materializedTableExecutorFactory = FactoryUtil.discoverFactory(
+      userClassLoader,
+      classOf[MaterializedTableExecutorFactory],
+      MaterializedTableExecutorFactory.DEFAULT_IDENTIFIER)
+
     new TestingTableEnvironment(
       catalogMgr,
       moduleManager,
@@ -1849,7 +1857,8 @@ object TestingTableEnvironment {
       executor,
       functionCatalog,
       planner,
-      settings.isStreamingMode)
+      settings.isStreamingMode,
+      materializedTableExecutorFactory)
   }
 }
 
@@ -1961,7 +1970,7 @@ object TableTestUtil {
     } else if (file.isHidden) {
       Seq.empty[String]
     } else {
-      Files.readAllLines(Paths.get(file.toURI)).toSeq
+      Files.readAllLines(Paths.get(file.toURI)).asScala
     }
   }
 

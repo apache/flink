@@ -43,7 +43,9 @@ import org.apache.flink.table.catalog.WatermarkSpec;
 import org.apache.flink.table.catalog.exceptions.DatabaseNotExistException;
 import org.apache.flink.table.catalog.exceptions.TableAlreadyExistException;
 import org.apache.flink.table.catalog.exceptions.TableNotExistException;
+import org.apache.flink.table.operations.ExplainOperation;
 import org.apache.flink.table.operations.Operation;
+import org.apache.flink.table.operations.QueryOperation;
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableAsQueryOperation;
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableChangeOperation;
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableRefreshOperation;
@@ -51,7 +53,10 @@ import org.apache.flink.table.operations.materializedtable.AlterMaterializedTabl
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableSuspendOperation;
 import org.apache.flink.table.operations.materializedtable.CreateMaterializedTableOperation;
 import org.apache.flink.table.operations.materializedtable.DropMaterializedTableOperation;
+import org.apache.flink.table.operations.materializedtable.FullAlterMaterializedTableOperation;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.SetSemanticTableFunction;
 import org.apache.flink.table.planner.utils.TableFunc0;
+import org.apache.flink.table.types.logical.LogicalTypeRoot;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,6 +71,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -150,7 +156,8 @@ class SqlMaterializedTableNodeToOperationConverterTest
                         + ")\n"
                         + "FRESHNESS = INTERVAL '30' SECOND\n"
                         + "REFRESH_MODE = FULL\n"
-                        + "AS SELECT t1.* FROM t1";
+                        // the persisted metadata column has to be produced by the query
+                        + "AS SELECT CAST(NULL AS STRING) AS m_p, t1.* FROM t1";
         createMaterializedTableInCatalog(sqlWithMetadataColumn, "base_mtbl_with_metadata");
 
         // MATERIALIZED TABLE without constraint
@@ -192,6 +199,21 @@ class SqlMaterializedTableNodeToOperationConverterTest
 
         createMaterializedTableInCatalog(
                 sqlWithNonPersistedLast, "base_mtbl_with_non_persisted_last");
+    }
+
+    @Test
+    void testCreateMaterializedTableAsSelectWithSetSemanticTablePtf() {
+        functionCatalog.registerTemporarySystemFunction("f", new SetSemanticTableFunction(), false);
+        final String sql =
+                "CREATE MATERIALIZED TABLE mt_ptf\n"
+                        + "WITH (\n"
+                        + "  'connector' = 'filesystem',\n"
+                        + "  'format' = 'json'\n"
+                        + ")\n"
+                        + "AS SELECT * FROM f(r => TABLE t1 PARTITION BY a, i => 1)";
+
+        final Operation operation = parse(sql);
+        assertThat(operation).isInstanceOf(CreateMaterializedTableOperation.class);
     }
 
     @Test
@@ -320,6 +342,66 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "LATERAL TABLE(`builtin`.`default`.`myFunc`(`b`)) AS `T` (`f1`, `f2`)");
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("originalQueryCases")
+    void testOriginalQuery(String name, String sql, String expectedOriginalQuery) {
+        final String originalQuery =
+                createMaterializedTableOperation(sql)
+                        .getCatalogMaterializedTable()
+                        .getOriginalQuery();
+        assertThat(originalQuery).isEqualTo(expectedOriginalQuery);
+    }
+
+    private static Stream<Arguments> originalQueryCases() {
+        final String query = "SELECT * FROM t1";
+        return Stream.of(
+                // The AS query is sliced verbatim from just after AS to the end of the statement,
+                // preserving the user's wording (case, formatting, comments).
+                asQueryCase(
+                        "AS query with a leading comment is kept verbatim",
+                        "/* keep me */\nselect a, b from t1"),
+                asQueryCase(
+                        "trailing comment after the AS query is kept",
+                        "select a, b from t1 -- trailing comment"),
+                asQueryCase(
+                        "WITH query is kept whole (its node position is narrower than its text)",
+                        "WITH q AS (SELECT a FROM t1) SELECT a FROM q"),
+                Arguments.of(
+                        "As-query is stripped and comments are kept",
+                        "CREATE MATERIALIZED TABLE mtbl1 AS \n\n\n\n--keep\n--me\nSELECT * FROM t1\n\n",
+                        "--keep\n--me\nSELECT * FROM t1"),
+                // Everything before AS must be excluded and must not shift the slice, regardless of
+                // comments, identifier quoting, or a multi-line clause prefix.
+                Arguments.of(
+                        "comment before AS is dropped",
+                        "CREATE MATERIALIZED TABLE mtbl1\n-- note before AS\nAS " + query,
+                        query),
+                Arguments.of(
+                        "escaped-backtick identifier and COMMENT before AS are dropped",
+                        "CREATE MATERIALIZED TABLE `m``tbl` COMMENT 'a''b' AS " + query,
+                        query),
+                Arguments.of(
+                        "multi-line DDL prefix before AS is dropped",
+                        "CREATE MATERIALIZED TABLE mtbl1 (\n"
+                                + "   CONSTRAINT ct1 PRIMARY KEY(a) NOT ENFORCED\n"
+                                + ")\n"
+                                + "COMMENT 'materialized table comment'\n"
+                                + "PARTITIONED BY (a)\n"
+                                + "WITH (\n"
+                                + "  'connector' = 'filesystem',\n"
+                                + "  'format' = 'json'\n"
+                                + ")\n"
+                                + "FRESHNESS = INTERVAL '30' SECOND\n"
+                                + "REFRESH_MODE = FULL\n"
+                                + "AS "
+                                + query,
+                        query));
+    }
+
+    private static Arguments asQueryCase(String name, String query) {
+        return Arguments.of(name, "CREATE MATERIALIZED TABLE mtbl1 AS " + query, query);
+    }
+
     @Test
     void testCreateMaterializedTableWithUDTFQueryWithoutAlias() {
         functionCatalog.registerCatalogFunction(
@@ -339,6 +421,179 @@ class SqlMaterializedTableNodeToOperationConverterTest
                         "SELECT `t1`.`a`, `t1`.`b`, `t1`.`c`, `t1`.`d`, `EXPR$0`.`name`, `EXPR$0`.`age`\n"
                                 + "FROM `builtin`.`default`.`t1` AS `t1`,\n"
                                 + "LATERAL TABLE(`builtin`.`default`.`myFunc`(`b`)) AS `EXPR$0`");
+    }
+
+    @Test
+    void testCreateNamesOnlyColumnListReorderStoresQueryInTableOrder() {
+        final CreateMaterializedTableOperation op =
+                createMaterializedTableOperation(
+                        "CREATE MATERIALIZED TABLE mtbl1 (b, a) AS SELECT a, b FROM t1");
+
+        assertThat(op.getCatalogMaterializedTable().getExpandedQuery())
+                .isEqualTo(
+                        "SELECT `t1`.`b` AS `b`, `t1`.`a` AS `a`\n"
+                                + "FROM `builtin`.`default`.`t1` AS `t1`");
+    }
+
+    @Test
+    void testCreateNamesOnlyColumnListInQueryOrderKeepsQueryText() {
+        final CreateMaterializedTableOperation op =
+                createMaterializedTableOperation(
+                        "CREATE MATERIALIZED TABLE mtbl1 (a, b) AS SELECT a, b FROM t1");
+
+        assertThat(op.getCatalogMaterializedTable().getExpandedQuery())
+                .isEqualTo("SELECT `t1`.`a`, `t1`.`b`\nFROM `builtin`.`default`.`t1` AS `t1`");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderRemapsOrdinalOrderBy() {
+        final CreateMaterializedTableOperation op =
+                createMaterializedTableOperation(
+                        "CREATE MATERIALIZED TABLE mtbl1 (b, a, c)"
+                                + " AS SELECT a, b, c FROM t1 ORDER BY 1 DESC NULLS LAST, 2 NULLS FIRST, 3");
+
+        assertThat(op.getCatalogMaterializedTable().getExpandedQuery())
+                .endsWith("ORDER BY 2 DESC NULLS LAST, 1 NULLS FIRST, 3");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderRemapsOrdinalOrderByOverUnion() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (b, a)"
+                                        + " AS SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t1"
+                                        + " ORDER BY 1")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(outputColumnNames(expandedQuery)).containsExactly("b", "a");
+        assertThat(expandedQuery).endsWith("ORDER BY 2");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderKeepsOrderByName() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (b, a, c)"
+                                        + " AS SELECT a, b, c FROM t1 ORDER BY c")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(outputColumnNames(expandedQuery)).containsExactly("b", "a", "c");
+        assertThat(expandedQuery).endsWith("ORDER BY `c`");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderPermutesUnionBranches() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (b, a)"
+                                        + " AS SELECT a, b FROM t1 UNION ALL SELECT a, b FROM t1")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(outputColumnNames(expandedQuery)).containsExactly("b", "a");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderKeepsUnionBranchAliases() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (y, x)"
+                                        + " AS SELECT a AS x, c AS y FROM t1"
+                                        + " UNION ALL"
+                                        + " (SELECT a AS y, c AS x FROM t1 ORDER BY x LIMIT 1)")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(expandedQuery)
+                .isEqualTo(
+                        "SELECT `t1`.`c` AS `y`, `t1`.`a` AS `x`\n"
+                                + "FROM `builtin`.`default`.`t1` AS `t1`\n"
+                                + "UNION ALL\n"
+                                + "(SELECT `t1`.`c` AS `x`, `t1`.`a` AS `y`\n"
+                                + "FROM `builtin`.`default`.`t1` AS `t1`\n"
+                                + "ORDER BY `x`\n"
+                                + "FETCH NEXT 1 ROWS ONLY)");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderKeepsNestedUnionBranchAliases() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (y, x)"
+                                        + " AS (SELECT a AS x, c AS y FROM t1"
+                                        + " UNION ALL"
+                                        + " (SELECT a AS y, c AS x FROM t1 ORDER BY x LIMIT 1))"
+                                        + " UNION ALL SELECT a, c FROM t1")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(expandedQuery)
+                .isEqualTo(
+                        "SELECT `t1`.`c` AS `y`, `t1`.`a` AS `x`\n"
+                                + "FROM `builtin`.`default`.`t1` AS `t1`\n"
+                                + "UNION ALL\n"
+                                + "(SELECT `t1`.`c` AS `x`, `t1`.`a` AS `y`\n"
+                                + "FROM `builtin`.`default`.`t1` AS `t1`\n"
+                                + "ORDER BY `x`\n"
+                                + "FETCH NEXT 1 ROWS ONLY)\n"
+                                + "UNION ALL\n"
+                                + "SELECT `t1`.`c`, `t1`.`a`\n"
+                                + "FROM `builtin`.`default`.`t1` AS `t1`");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderUnderWith() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (b, a)"
+                                        + " AS WITH w AS (SELECT a, b FROM t1) SELECT a, b FROM w")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(outputColumnNames(expandedQuery)).containsExactly("b", "a");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderKeepsUnnamedExpressionNames() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (`EXPR$1`, `EXPR$0`)"
+                                        + " AS SELECT a + 1, c + 1 FROM t1")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        final ResolvedSchema outputSchema =
+                ((QueryOperation) parse(expandedQuery)).getResolvedSchema();
+        assertThat(outputSchema.getColumnNames()).containsExactly("EXPR$1", "EXPR$0");
+        assertThat(outputSchema.getColumnDataTypes())
+                .extracting(dataType -> dataType.getLogicalType().getTypeRoot())
+                .containsExactly(LogicalTypeRoot.INTEGER, LogicalTypeRoot.BIGINT);
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderKeepsDeduplicatedNames() {
+        final String expandedQuery =
+                createMaterializedTableOperation(
+                                "CREATE MATERIALIZED TABLE mtbl1 (b, a0, a)"
+                                        + " AS SELECT t1.a, t2.a, t1.b FROM t1, t1 AS t2")
+                        .getCatalogMaterializedTable()
+                        .getExpandedQuery();
+
+        assertThat(outputColumnNames(expandedQuery)).containsExactly("b", "a0", "a");
+    }
+
+    @Test
+    void testCreateNamesOnlyReorderOfValuesIsRejected() {
+        assertThatThrownBy(
+                        () ->
+                                createMaterializedTableOperation(
+                                        "CREATE MATERIALIZED TABLE mtbl1 (`EXPR$1`, `EXPR$0`)"
+                                                + " AS VALUES (1, 'x')"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining(
+                        "Wrap the query in a SELECT that lists the columns in the column list's order");
     }
 
     @Test
@@ -572,7 +827,7 @@ class SqlMaterializedTableNodeToOperationConverterTest
     @Test
     void testAlterMaterializedTableAsQuery() throws TableNotExistException {
         String sql =
-                "ALTER MATERIALIZED TABLE base_mtbl AS SELECT a, b, c, d, d as e, cast('123' as string) as f FROM t3";
+                "ALTER MATERIALIZED TABLE base_mtbl AS SELECT a, b, c, d, d as e, cast('123' as string) as f\n FROM\n t3";
         Operation operation = parse(sql);
 
         assertThat(operation).isInstanceOf(AlterMaterializedTableAsQueryOperation.class);
@@ -584,7 +839,7 @@ class SqlMaterializedTableNodeToOperationConverterTest
                         TableChange.add(Column.physical("e", DataTypes.VARCHAR(Integer.MAX_VALUE))),
                         TableChange.add(Column.physical("f", DataTypes.VARCHAR(Integer.MAX_VALUE))),
                         TableChange.modifyDefinitionQuery(
-                                "SELECT `a`, `b`, `c`, `d`, `d` AS `e`, CAST('123' AS STRING) AS `f`\nFROM `t3`",
+                                "SELECT a, b, c, d, d as e, cast('123' as string) as f\n FROM\n t3",
                                 "SELECT `t3`.`a`, `t3`.`b`, `t3`.`c`, `t3`.`d`, `t3`.`d` AS `e`, CAST('123' AS STRING) AS `f`\n"
                                         + "FROM `builtin`.`default`.`t3` AS `t3`"));
         assertThat(operation.asSummaryString())
@@ -638,7 +893,7 @@ class SqlMaterializedTableNodeToOperationConverterTest
                 .containsExactly(
                         TableChange.add(Column.physical("a0", DataTypes.INT())),
                         TableChange.modifyDefinitionQuery(
-                                "SELECT `a`, `b`, `c`, `d`, `c` AS `a`\nFROM `t3`",
+                                "SELECT a, b, c, d, c as a FROM t3",
                                 "SELECT `t3`.`a`, `t3`.`b`, `t3`.`c`, `t3`.`d`, `t3`.`c` AS `a`\n"
                                         + "FROM `builtin`.`default`.`t3` AS `t3`"));
     }
@@ -696,6 +951,46 @@ class SqlMaterializedTableNodeToOperationConverterTest
         assertThat(materializedTable.getOrigin()).isEqualTo(expected);
     }
 
+    @Test
+    void testExplainCreateOrAlterMaterializedTable() {
+        final Operation operation =
+                parse("EXPLAIN CREATE OR ALTER MATERIALIZED TABLE myTable123 AS SELECT 123");
+
+        assertThat(operation).isInstanceOf(ExplainOperation.class);
+        assertThat(((ExplainOperation) operation).getChild())
+                .isInstanceOf(CreateMaterializedTableOperation.class);
+    }
+
+    @Test
+    void testExplainCreateMaterializedTable() {
+        final Operation operation =
+                parse("EXPLAIN CREATE MATERIALIZED TABLE myTable123 AS SELECT 123");
+
+        assertThat(operation).isInstanceOf(ExplainOperation.class);
+        assertThat(((ExplainOperation) operation).getChild())
+                .isInstanceOf(CreateMaterializedTableOperation.class);
+    }
+
+    @Test
+    void testExplainFullAlterMaterializedTable() {
+        // base_mtbl exists so the ALTER path is taken
+        final Operation operation =
+                parse("EXPLAIN CREATE OR ALTER MATERIALIZED TABLE base_mtbl AS SELECT 123");
+        assertThat(operation).isInstanceOf(ExplainOperation.class);
+        assertThat(((ExplainOperation) operation).getChild())
+                .isInstanceOf(FullAlterMaterializedTableOperation.class);
+    }
+
+    @Test
+    void testExplainAlterMaterializedTable() {
+        final Operation operation =
+                parse("EXPLAIN ALTER MATERIALIZED TABLE base_mtbl AS SELECT 123");
+
+        assertThat(operation).isInstanceOf(ExplainOperation.class);
+        assertThat(((ExplainOperation) operation).getChild())
+                .isInstanceOf(AlterMaterializedTableChangeOperation.class);
+    }
+
     private static Collection<TestSpec> testDataForCreateAlterMaterializedTableFailedCase() {
         final Collection<TestSpec> list = new ArrayList<>();
         list.addAll(createWithInvalidSchema());
@@ -730,13 +1025,6 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "Column mismatch at position 4: Original column is [`d` STRING], "
                                 + "but new column is [`d` INT]."),
                 TestSpec.of(
-                        "ALTER MATERIALIZED TABLE base_mtbl AS SELECT a, b, c, CAST('d' AS STRING) AS d FROM t3",
-                        "When modifying the query of a materialized table, currently only support "
-                                + "appending columns at the end of original schema, dropping, "
-                                + "renaming, and reordering columns are not supported.\n"
-                                + "Column mismatch at position 4: Original column is [`d` STRING], "
-                                + "but new column is [`d` STRING NOT NULL]."),
-                TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl_with_non_persisted AS SELECT '123'",
                         "ALTER query for MATERIALIZED TABLE "
                                 + "with schema containing non persisted columns is not supported, "
@@ -760,8 +1048,8 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "`t` AS CURRENT_TIMESTAMP - INTERVAL '5' SECOND. You might want to drop it before adding a new one."),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl ADD `physical_not_used_in_query` BIGINT NOT NULL",
-                        "Failed to execute ALTER MATERIALIZED TABLE statement.\n"
-                                + "Invalid schema change. All persisted (physical and metadata) "
+                        "Failed to execute ALTER MATERIALIZED TABLE ADD statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
                                 + "columns in the schema part need to be present in the query part.\n"
                                 + "However, physical column `physical_not_used_in_query` could not be found in the query."),
                 TestSpec.of(
@@ -783,8 +1071,8 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "Referenced column `q2` by 'AFTER' does not exist in the table."),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl ADD `m1` INT METADATA",
-                        "Failed to execute ALTER MATERIALIZED TABLE statement.\n"
-                                + "Invalid schema change. All persisted (physical and metadata) "
+                        "Failed to execute ALTER MATERIALIZED TABLE ADD statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
                                 + "columns in the schema part need to be present in the query part.\n"
                                 + "However, metadata persisted column `m1` could not be found in the query."));
     }
@@ -801,14 +1089,14 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "Invalid column name 'invalid_column' for rowtime attribute in watermark declaration. Available columns are: [t, a, b, c, d]"),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl MODIFY `physical_not_used_in_query` BIGINT NOT NULL",
-                        "Failed to execute ALTER MATERIALIZED TABLE statement.\n"
-                                + "Invalid schema change. All persisted (physical and metadata) "
+                        "Failed to execute ALTER MATERIALIZED TABLE MODIFY statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
                                 + "columns in the schema part need to be present in the query part.\n"
                                 + "However, physical column `physical_not_used_in_query` could not be found in the query."),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl MODIFY `not_existed_column` BIGINT NOT NULL",
-                        "Failed to execute ALTER MATERIALIZED TABLE statement.\n"
-                                + "Invalid schema change. All persisted (physical and metadata) columns in the schema part need to be present in the query part.\n"
+                        "Failed to execute ALTER MATERIALIZED TABLE MODIFY statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) columns in the schema part need to be present in the query part.\n"
                                 + "However, physical column `not_existed_column` could not be found in the query."),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl MODIFY `a` AS `non_existing_column` + 2",
@@ -828,8 +1116,8 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "Referenced column `q2` by 'AFTER' does not exist in the table."),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl MODIFY `m1` INT METADATA",
-                        "Failed to execute ALTER MATERIALIZED TABLE statement.\n"
-                                + "Invalid schema change. All persisted (physical and metadata) "
+                        "Failed to execute ALTER MATERIALIZED TABLE MODIFY statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
                                 + "columns in the schema part need to be present in the query part.\n"
                                 + "However, metadata persisted column `m1` could not be found in the query."),
                 TestSpec.of(
@@ -864,6 +1152,21 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + " AS SELECT 1 AS shop_id, 2 AS user_id",
                         "Column 'id' not found in the source schema."),
                 TestSpec.of(
+                        "CREATE MATERIALIZED TABLE users_shops (shop_id, shop_id)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        "A column named 'shop_id' already exists in the schema."),
+                TestSpec.of(
+                        "CREATE MATERIALIZED TABLE users_shops (shop_id INT, shop_id BIGINT)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        "A column named 'shop_id' already exists in the schema."),
+                TestSpec.of(
+                        "CREATE MATERIALIZED TABLE users_shops (next_id AS shop_id + 1, next_id AS shop_id + 2)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        "A column named 'next_id' already exists in the schema."),
+                TestSpec.of(
                         "CREATE MATERIALIZED TABLE users_shops (shop_id STRING, user_id STRING)"
                                 + " FRESHNESS = INTERVAL '30' SECOND"
                                 + " AS SELECT 1 AS shop_id, 2 AS user_id",
@@ -890,12 +1193,42 @@ class SqlMaterializedTableNodeToOperationConverterTest
                         "CREATE MATERIALIZED TABLE users_shops (a INT, b INT)"
                                 + " FRESHNESS = INTERVAL '30' SECOND"
                                 + " AS SELECT 1 AS shop_id, 2 AS user_id",
-                        "Invalid as physical column 'a' is defined in the DDL, but is not used in a query column."),
+                        "Failed to execute CREATE MATERIALIZED TABLE statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
+                                + "columns in the schema part need to be present in the query part.\n"
+                                + "However, physical column `a` could not be found in the query."),
                 TestSpec.of(
                         "CREATE MATERIALIZED TABLE users_shops (shop_id INT, b INT)"
                                 + " FRESHNESS = INTERVAL '30' SECOND"
                                 + " AS SELECT 1 AS shop_id, 2 AS user_id",
-                        "Invalid as physical column 'b' is defined in the DDL, but is not used in a query column."),
+                        "Failed to execute CREATE MATERIALIZED TABLE statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
+                                + "columns in the schema part need to be present in the query part.\n"
+                                + "However, physical column `b` could not be found in the query."),
+                TestSpec.of(
+                        "CREATE MATERIALIZED TABLE users_shops (shop_id INT, user_id INT, m1 INT METADATA)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        "Failed to execute CREATE MATERIALIZED TABLE statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
+                                + "columns in the schema part need to be present in the query part.\n"
+                                + "However, metadata persisted column `m1` could not be found in the query."),
+                TestSpec.of(
+                        "CREATE MATERIALIZED TABLE users_shops (shop_id INT, user_id INT, m1 INT METADATA FROM 'k1')"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        "Failed to execute CREATE MATERIALIZED TABLE statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
+                                + "columns in the schema part need to be present in the query part.\n"
+                                + "However, metadata persisted column `m1` could not be found in the query."),
+                TestSpec.of(
+                        "CREATE OR ALTER MATERIALIZED TABLE users_shops (shop_id INT, user_id INT, m1 INT METADATA)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        "Failed to execute CREATE OR ALTER MATERIALIZED TABLE statement.\n"
+                                + "Invalid schema. All persisted (physical and metadata) "
+                                + "columns in the schema part need to be present in the query part.\n"
+                                + "However, metadata persisted column `m1` could not be found in the query."),
                 // test unsupported constraint
                 TestSpec.of(
                         "CREATE MATERIALIZED TABLE mtbl1 (\n"
@@ -1042,7 +1375,8 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 + "Column(s) ('d') are used in query."),
                 TestSpec.of(
                         "ALTER MATERIALIZED TABLE base_mtbl_with_metadata DROP m_p",
-                        "Dropping of persisted column `m_p` is not supported."));
+                        "Failed to execute ALTER MATERIALIZED TABLE statement.\n"
+                                + "Column(s) ('m_p') are used in query."));
     }
 
     private static Collection<TestSpec> alterSet() {
@@ -1356,7 +1690,27 @@ class SqlMaterializedTableNodeToOperationConverterTest
                                 List.of(),
                                 UniqueConstraint.primaryKey("PK_user_id", List.of("user_id")),
                                 List.of(),
-                                null)));
+                                null)),
+                // a persisted metadata column is written by the query column of the same name
+                Arguments.of(
+                        operation
+                                + "MATERIALIZED TABLE users_shops (m1 INT METADATA)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id, 3 AS m1",
+                        ResolvedSchema.of(
+                                Column.physical("shop_id", DataTypes.INT().notNull()),
+                                Column.physical("user_id", DataTypes.INT().notNull()),
+                                Column.metadata("m1", DataTypes.INT(), null, false))),
+                // a virtual metadata column is read-only and needs no query column
+                Arguments.of(
+                        operation
+                                + "MATERIALIZED TABLE users_shops (m2 STRING METADATA VIRTUAL)"
+                                + " FRESHNESS = INTERVAL '30' SECOND"
+                                + " AS SELECT 1 AS shop_id, 2 AS user_id",
+                        ResolvedSchema.of(
+                                Column.metadata("m2", DataTypes.STRING(), null, true),
+                                Column.physical("shop_id", DataTypes.INT().notNull()),
+                                Column.physical("user_id", DataTypes.INT().notNull()))));
     }
 
     /** Boilerplate CatalogMaterializedTable builder for tests. */
@@ -1373,7 +1727,7 @@ class SqlMaterializedTableNodeToOperationConverterTest
                 .comment("materialized table comment")
                 .options(Map.of("connector", "filesystem", "format", "json"))
                 .partitionKeys(List.of("a", "d"))
-                .originalQuery("SELECT *\nFROM `t1`")
+                .originalQuery("SELECT * FROM t1")
                 .expandedQuery(
                         "SELECT `t1`.`a`, `t1`.`b`, `t1`.`c`, `t1`.`d`\n"
                                 + "FROM `builtin`.`default`.`t1` AS `t1`");

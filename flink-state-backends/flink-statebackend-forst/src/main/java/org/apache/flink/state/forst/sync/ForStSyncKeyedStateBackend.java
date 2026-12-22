@@ -34,7 +34,6 @@ import org.apache.flink.core.memory.DataInputDeserializer;
 import org.apache.flink.core.memory.DataOutputSerializer;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.SnapshotType;
-import org.apache.flink.runtime.query.TaskKvStateRegistry;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.CompositeKeySerializationUtils;
@@ -88,7 +87,9 @@ import javax.annotation.Nullable;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -262,7 +263,6 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
             ClassLoader userCodeClassLoader,
             ForStResourceContainer optionsContainer,
             Function<String, ColumnFamilyOptions> columnFamilyOptionsFactory,
-            TaskKvStateRegistry kvStateRegistry,
             TypeSerializer<K> keySerializer,
             ExecutionConfig executionConfig,
             TtlTimeProvider ttlTimeProvider,
@@ -287,7 +287,6 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
             @Nullable CompletableFuture<Void> asyncCompactFuture) {
 
         super(
-                kvStateRegistry,
                 keySerializer,
                 userCodeClassLoader,
                 executionConfig,
@@ -383,8 +382,98 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
 
     @Override
     public <N> Stream<K> getKeys(List<String> states, N namespace) {
-        // TODO
-        throw new UnsupportedOperationException();
+        final ForStMultiStateKeysIterator<K> iteratorWrapper =
+                openMultiStateKeysIterator(states, namespace);
+        Stream<K> targetStream =
+                StreamSupport.stream(
+                        Spliterators.spliteratorUnknownSize(iteratorWrapper, Spliterator.ORDERED),
+                        false);
+        return targetStream.onClose(iteratorWrapper::close);
+    }
+
+    @Override
+    public <N> Stream<Tuple2<K, Integer>> getKeysAndKeyGroups(List<String> states, N namespace) {
+        final ForStMultiStateKeysIterator<K> iteratorWrapper =
+                openMultiStateKeysIterator(states, namespace);
+        Iterator<Tuple2<K, Integer>> keyAndKeyGroupIterator =
+                new Iterator<Tuple2<K, Integer>>() {
+                    @Override
+                    public boolean hasNext() {
+                        return iteratorWrapper.hasNext();
+                    }
+
+                    @Override
+                    public Tuple2<K, Integer> next() {
+                        K key = iteratorWrapper.next();
+                        return Tuple2.of(key, iteratorWrapper.getKeyGroup());
+                    }
+                };
+        Stream<Tuple2<K, Integer>> targetStream =
+                StreamSupport.stream(
+                        Spliterators.spliteratorUnknownSize(
+                                keyAndKeyGroupIterator, Spliterator.ORDERED),
+                        false);
+        return targetStream.onClose(iteratorWrapper::close);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <N> ForStMultiStateKeysIterator<K> openMultiStateKeysIterator(
+            List<String> states, N namespace) {
+        final List<Boolean> ambiguousKeyPossibles = new ArrayList<>();
+        final List<ForStIteratorWrapper> iterators = new ArrayList<>();
+        byte[] namespaceBytes = null;
+
+        for (String state : states) {
+            ForStOperationUtils.ForStKvStateInfo columnInfo = kvStateInformation.get(state);
+            if (columnInfo == null
+                    || !(columnInfo.metaInfo instanceof RegisteredKeyValueStateBackendMetaInfo)) {
+                continue;
+            }
+
+            RegisteredKeyValueStateBackendMetaInfo<N, ?> registeredKeyValueStateBackendMetaInfo =
+                    (RegisteredKeyValueStateBackendMetaInfo<N, ?>) columnInfo.metaInfo;
+
+            final TypeSerializer<N> namespaceSerializer =
+                    registeredKeyValueStateBackendMetaInfo.getNamespaceSerializer();
+            final DataOutputSerializer namespaceOutputView = new DataOutputSerializer(8);
+            boolean ambiguousKeyPossible =
+                    CompositeKeySerializationUtils.isAmbiguousKeyPossible(
+                            getKeySerializer(), namespaceSerializer);
+            ambiguousKeyPossibles.add(ambiguousKeyPossible);
+            try {
+                CompositeKeySerializationUtils.writeNameSpace(
+                        namespace, namespaceSerializer, namespaceOutputView, ambiguousKeyPossible);
+                final byte[] stateNamespaceBytes = namespaceOutputView.getCopyOfBuffer();
+                if (namespaceBytes == null) {
+                    namespaceBytes = stateNamespaceBytes;
+                } else {
+                    if (!Arrays.equals(namespaceBytes, stateNamespaceBytes)) {
+                        throw new FlinkRuntimeException(
+                                "Key namespaces are different for states ["
+                                        + String.join(",", states)
+                                        + "]");
+                    }
+                }
+            } catch (IOException ex) {
+                throw new FlinkRuntimeException(
+                        "Failed to get keys from ForSt sync state backend.", ex);
+            }
+
+            ForStIteratorWrapper iterator =
+                    ForStOperationUtils.getForStIterator(
+                            db, columnInfo.columnFamilyHandle, readOptions);
+            iterator.seekToFirst();
+            iterators.add(iterator);
+        }
+
+        Preconditions.checkNotNull(namespaceBytes, "Namespace must exist");
+        return new ForStMultiStateKeysIterator<>(
+                iterators,
+                states,
+                getKeySerializer(),
+                keyGroupPrefixBytes,
+                ambiguousKeyPossibles,
+                namespaceBytes);
     }
 
     @Override
@@ -433,6 +522,12 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
     }
 
     @Override
+    public void setCurrentKeyForStateAccess(K newKey) {
+        super.setCurrentKeyForStateAccess(newKey);
+        sharedRocksKeyBuilder.setKeyAndKeyGroup(getCurrentKey(), getCurrentKeyGroupIndex());
+    }
+
+    @Override
     public void setCurrentKeyAndKeyGroup(K newKey, int newKeyGroupIndex) {
         super.setCurrentKeyAndKeyGroup(newKey, newKeyGroupIndex);
         sharedRocksKeyBuilder.setKeyAndKeyGroup(getCurrentKey(), getCurrentKeyGroupIndex());
@@ -452,57 +547,52 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
         // parallel.
         forstResourceGuard.close();
 
-        // IMPORTANT: null reference to signal potential async checkpoint workers that the db was
-        // disposed, as
-        // working on the disposed object results in SEGFAULTS.
-        if (db != null) {
-            IOUtils.closeQuietly(writeBatchWrapper);
+        IOUtils.closeQuietly(writeBatchWrapper);
 
-            // Metric collection occurs on a background thread. When this method returns
-            // it is guaranteed that thr ForSt reference has been invalidated
-            // and no more metric collection will be attempted against the database.
-            if (nativeMetricMonitor != null) {
-                nativeMetricMonitor.close();
-            }
-
-            List<ColumnFamilyOptions> columnFamilyOptions =
-                    new ArrayList<>(kvStateInformation.values().size());
-
-            // RocksDB's native memory management requires that *all* CFs (including default) are
-            // closed before the
-            // DB is closed. See:
-            // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
-            // Start with default CF ...
-            ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
-                    columnFamilyOptions, defaultColumnFamily);
-            IOUtils.closeQuietly(defaultColumnFamily);
-
-            // ... continue with the ones created by Flink...
-            for (ForStOperationUtils.ForStKvStateInfo kvStateInfo : kvStateInformation.values()) {
-                ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
-                        columnFamilyOptions, kvStateInfo.columnFamilyHandle);
-                IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
-            }
-
-            // ... and finally close the DB instance ...
-            IOUtils.closeQuietly(db);
-
-            columnFamilyOptions.forEach(IOUtils::closeQuietly);
-
-            LOG.info(
-                    "Closed ForSt State Backend. Cleaning up ForSt: {}.",
-                    optionsContainer.getPathContainer());
-
-            try {
-                optionsContainer.clearDirectories();
-            } catch (Exception ex) {
-                LOG.warn("Could not delete ForSt: {}.", optionsContainer.getPathContainer(), ex);
-            }
-
-            IOUtils.closeQuietly(optionsContainer);
-
-            kvStateInformation.clear();
+        // Metric collection occurs on a background thread. When this method returns
+        // it is guaranteed that thr ForSt reference has been invalidated
+        // and no more metric collection will be attempted against the database.
+        if (nativeMetricMonitor != null) {
+            nativeMetricMonitor.close();
         }
+
+        List<ColumnFamilyOptions> columnFamilyOptions =
+                new ArrayList<>(kvStateInformation.values().size());
+
+        // RocksDB's native memory management requires that *all* CFs (including default) are
+        // closed before the
+        // DB is closed. See:
+        // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
+        // Start with default CF ...
+        ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
+                columnFamilyOptions, defaultColumnFamily);
+        IOUtils.closeQuietly(defaultColumnFamily);
+
+        // ... continue with the ones created by Flink...
+        for (ForStOperationUtils.ForStKvStateInfo kvStateInfo : kvStateInformation.values()) {
+            ForStOperationUtils.addColumnFamilyOptionsToCloseLater(
+                    columnFamilyOptions, kvStateInfo.columnFamilyHandle);
+            IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
+        }
+
+        // ... and finally close the DB instance ...
+        IOUtils.closeQuietly(db);
+
+        columnFamilyOptions.forEach(IOUtils::closeQuietly);
+
+        LOG.info(
+                "Closed ForSt State Backend. Cleaning up ForSt: {}.",
+                optionsContainer.getPathContainer());
+
+        try {
+            optionsContainer.clearDirectories();
+        } catch (Exception ex) {
+            LOG.warn("Could not delete ForSt: {}.", optionsContainer.getPathContainer(), ex);
+        }
+
+        IOUtils.closeQuietly(optionsContainer);
+
+        kvStateInformation.clear();
         IOUtils.closeQuietly(checkpointSnapshotStrategy);
         this.disposed = true;
     }

@@ -46,6 +46,7 @@ Flink 内置了以下这些开箱即用的 state backends ：
 
  - *HashMapStateBackend*
  - *EmbeddedRocksDBStateBackend*
+ - *ForStStateBackend*
 
 如果不设置，默认使用 HashMapStateBackend。
 
@@ -101,6 +102,44 @@ EmbeddedRocksDBStateBackend 是目前唯一支持增量 CheckPoint 的 State Bac
 可以使用一些 RocksDB 的本地指标(metrics)，但默认是关闭的。你能在 [这里]({{< ref "docs/deployment/config" >}}#rocksdb-native-metrics) 找到关于 RocksDB 本地指标的文档。
 
 每个 slot 中的 RocksDB instance 的内存大小是有限制的，详情请见 [这里]({{< ref "docs/ops/state/large_state_tuning" >}})。
+
+<a name="the-forststatebackend"></a>
+
+### The ForStStateBackend
+
+The *ForStStateBackend* is a state backend that is based on [ForSt project](https://github.com/ververica/ForSt),
+which is also a LSM-tree structured key-value store and built on top of the RocksDB.
+It is designed for disaggregated state management, for more details, see [here]({{< ref "docs/ops/state/disaggregated_state" >}}).
+Most importantly, it can hold its sst files on remote file systems that Flink supports, such as HDFS, S3, etc.
+This allows Flink to scale the state size beyond the local disk capacity of the TaskManager.
+Moreover, by putting the sst files on remote file systems, it can also provide a more lightweight
+way to perform checkpoint and recovery.
+
+The ForStStateBackend is still in the experimental stage and is not fully available for production.
+It always performs asynchronous incremental snapshots.
+
+The ForStStateBackend is encouraged for:
+
+- Jobs with very large state, long windows, large key/value states. Local disk may not be enough to 
+store the state.
+- All high-availability setups.
+- Asynchronous state access is preferred. Since the ForStStateBackend is the only one supporting 
+asynchronous state access.
+- Jobs that require lightweight checkpoint and recovery, such as cloud-native applications.
+
+Limitations of the ForStStateBackend (for now):
+
+- Same as EmbeddedRocksDBStateBackend, the maximum supported size per key and per value is 2^31 bytes each.
+- Does not support canonical savepoint, full snapshot, changelog and file-merging checkpoints.
+Always perform incremental snapshots.
+
+Compared with EmbeddedRocksDBStateBackend, ForStStateBackend stores data on remote file system, thus
+the amount of state that you can keep is unlimited. The local disk of TaskManager is only used to
+store cache of file, to provide better performance. Note that when most of the active state is on
+remote file system, the performance of state access may be affected by the network latency. Flink
+introduces asynchronous state access to mitigate this issue. If you are using the asynchronous state
+methods in State API V2, you can benefit from the asynchronous state access. To get familiar with the
+State API V2, please refer to the [State API V2 documentation]({{< ref "docs/dev/datastream/fault-tolerance/state_v2" >}}).
 
 <a name="choose-the-right-state-backend"></a>
 
@@ -178,7 +217,7 @@ env = StreamExecutionEnvironment.get_execution_environment(config)
 ```yaml
 # 用于存储 operator state 快照的 State Backend
 
-state.backend: hashmap
+state.backend.type: hashmap
 
 
 # 存储快照的目录
@@ -423,7 +462,7 @@ env.enableChangelogStateBackend(true);
 {{< tab "Python" >}}
 ```python
 env = StreamExecutionEnvironment.get_execution_environment()
-env.enable_changelog_statebackend(true)
+env.enable_changelog_state_backend(True)
 ```
 {{< /tab >}}
 {{< /tabs >}}
@@ -461,7 +500,7 @@ env.enable_changelog_statebackend(true)
 ### 限制
 - 最多同时创建一个 checkpoint
 - 到 Flink 1.15 为止, 只有 `filesystem` changelog 实现可用
-- 尚不支持 [NO_CLAIM]({{< ref "docs/deployment/config#execution-savepoint-restore-mode" >}}) 模式
+- 尚不支持 [NO_CLAIM]({{< ref "docs/deployment/config#execution-state-recovery-claim-mode" >}}) 模式
 
 {{< top >}}
 
@@ -481,7 +520,7 @@ env.enable_changelog_statebackend(true)
 ####  使用 Flink 配置文件
 
 ```yaml
-state.backend: hashmap
+state.backend.type: hashmap
 
 # Optional, Flink will automatically default to JobManagerCheckpointStorage
 # when no checkpoint directory is specified.
@@ -516,7 +555,7 @@ env = StreamExecutionEnvironment.get_execution_environment(config)
 #### 使用 Flink 配置文件
 
 ```yaml
-state.backend: hashmap
+state.backend.type: hashmap
 execution.checkpointing.dir: file:///checkpoint-dir/
 
 # Optional, Flink will automatically default to FileSystemCheckpointStorage
@@ -553,7 +592,7 @@ env = StreamExecutionEnvironment.get_execution_environment(config)
 
 # Advanced FsStateBackend configurations, such as write buffer size
 # can be set manually by using CheckpointingOptions.
-config.set_string('state.storage.fs.write-buffer-size', '4096');
+config.set_string('execution.checkpointing.write-buffer-size', '4096');
 env.configure(config);
 ```
 {{< /tab >}}
@@ -566,7 +605,7 @@ env.configure(config);
 #### 使用 Flink 配置文件
 
 ```yaml
-state.backend: rocksdb
+state.backend.type: rocksdb
 execution.checkpointing.dir: file:///checkpoint-dir/
 
 # Optional, Flink will automatically default to FileSystemCheckpointStorage
@@ -605,7 +644,7 @@ env = StreamExecutionEnvironment.get_execution_environment(config)
 # If you manually passed FsStateBackend into the RocksDBStateBackend constructor
 # to specify advanced checkpointing configurations such as write buffer size,
 # you can achieve the same results by using CheckpointingOptions.
-config.set_string('state.storage.fs.write-buffer-size', '4096');
+config.set_string('execution.checkpointing.write-buffer-size', '4096');
 env.configure(config);
 ```
 {{< /tab >}}

@@ -118,14 +118,16 @@ from pyflink.table.data_view import DataView, ListView, MapView
 from pyflink.table.environment_settings import EnvironmentSettings
 from pyflink.table.explain_detail import ExplainDetail
 from pyflink.table.expression import Expression
+from pyflink.table.model import Model
+from pyflink.table.model_descriptor import ModelDescriptor
 from pyflink.table.module import Module, ModuleEntry
 from pyflink.table.plan_reference import PlanReference
 from pyflink.table.result_kind import ResultKind
 from pyflink.table.schema import Schema
 from pyflink.table.sql_dialect import SqlDialect
 from pyflink.table.statement_set import StatementSet
-from pyflink.table.table import GroupWindowedTable, GroupedTable, OverWindowedTable, Table, \
-    WindowGroupedTable
+from pyflink.table.table import GroupWindowedTable, GroupedTable, OverWindowedTable, \
+    PartitionedTable, Table, WindowGroupedTable
 from pyflink.table.table_config import TableConfig
 from pyflink.table.table_descriptor import TableDescriptor, FormatDescriptor
 from pyflink.table.table_environment import (TableEnvironment, StreamTableEnvironment)
@@ -140,6 +142,7 @@ __all__ = [
     'TableEnvironment',
     'StreamTableEnvironment',
     'Table',
+    'PartitionedTable',
     'StatementSet',
     'EnvironmentSettings',
     'TableConfig',
@@ -159,6 +162,8 @@ __all__ = [
     'TableDescriptor',
     'FormatDescriptor',
     'Schema',
+    'Model',
+    'ModelDescriptor',
     'Module',
     'ModuleEntry',
     'SqlDialect',

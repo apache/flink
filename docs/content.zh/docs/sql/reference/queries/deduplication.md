@@ -53,7 +53,7 @@ QUALIFY ROW_NUMBER() OVER ([PARTITION BY col1[, col2...]] ORDER BY time_attr [as
 ```sql
 CREATE TABLE Orders (
   order_id  STRING,
-  user        STRING,
+  `user`      STRING,
   product     STRING,
   num         BIGINT,
   proctime AS PROCTIME()
@@ -67,6 +67,244 @@ FROM (
     ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY proctime ASC) AS row_num
   FROM Orders)
 WHERE row_num = 1
+```
+
+## DEDUPLICATE
+
+{{< label Streaming >}}
+
+The `DEDUPLICATE` process table function (PTF) keeps the first or the last row per key of a table. Rows are ordered by arrival or by `sequence_by` columns.
+
+### Syntax
+
+```sql
+SELECT * FROM DEDUPLICATE(
+  input => TABLE source_table PARTITION BY key_col[, ...],
+  [keep => 'first' | 'last',]
+  [sequence_by => DESCRIPTOR(col[, ...]),]
+  [state_ttl => INTERVAL '1' HOUR,]
+  [on_time => DESCRIPTOR(time_col),]
+  [uid => 'my-id']
+)
+```
+
+### Parameters
+
+| Parameter | Required | Description |
+|:----------|:---------|:------------|
+| `input` | Yes | The input table. `PARTITION BY` is required and its columns are the key of the output. See [Updating input](#updating-input).|
+| `keep` | No | `'first'` (default) keeps the earliest arrival or the lowest `sequence_by` value, `'last'` keeps the latest arrival or the highest. Must be a literal. Arrival order is not deterministic across reruns, use `sequence_by` for a repeatable result. |
+| `sequence_by` | No | One or more columns that order the records of a key instead of their arrival, ascending, with strings and binaries compared lexicographically. The first column decides, later columns break ties, and `NULL` orders below every other value. On a tie, the later arrival wins for `'last'` and the earlier one for `'first'`. Columns must be of a type that `ORDER BY` supports, and not part of `PARTITION BY`. |
+| `state_ttl` | No | How long the state of an idle key is retained, as an `INTERVAL` literal. Defaults to `table.exec.state.ttl`, and `INTERVAL '0' SECOND` disables expiry. A key that expired is emitted again with its next record. |
+| `on_time` | No | A time attribute to forward as a `rowtime` column. Only on append-only input with `keep => 'first'` and no `sequence_by`. See [Keep time attributes](#keep-time-attributes). |
+| `uid` | No | A unique identifier for the PTF invocation. Defaults to `DEDUPLICATE`. Can be omitted if the PTF is invoked only once per job. See [Query Evolution with UIDs]({{< ref "docs/dev/table/functions/ptfs" >}}#query-evolution-with-uids). |
+
+
+### Output
+
+The output columns are the `PARTITION BY` columns, in the order listed, followed by the remaining input columns. Time attributes are emitted as regular timestamps.
+
+The result has one row per key. When a later row replaces the kept one, the row of that key is updated, so the result must be written to a table that accepts updates, for example one with a primary key on the `PARTITION BY` columns.
+
+On append-only input with `keep => 'first'` and no `sequence_by`, the kept row of a key never changes, so the result only contains inserts and can be written to an append-only table.
+
+{{< hint info >}}
+The first record of a key is emitted as `+I`. A record that replaces the kept one is emitted as `+U`, preceded by `-U` if the consumer needs retractions. A record that equals the kept one, or does not replace it, emits nothing. On updating input, a key with one row follows the input's changes, and a deleted kept row is replaced by the next best row or emitted as `-D`. See [Updates and Changelogs]({{< ref "docs/dev/table/functions/ptfs" >}}#updates-and-changelogs).
+{{< /hint >}}
+
+### Updating input
+
+On updating input, such as a CDC table, `DEDUPLICATE` keeps the first or the last of the rows each key has right now, as a batch query on the table would.
+
+- **One row per key.** If each key has at most one row, for example when a CDC table is partitioned by its primary key, the result is that row. An update always replaces it, so `keep` and `sequence_by` don't change the result.
+- **Several rows per key.** If a key can have several rows, all of them are kept in state. When the kept row is deleted, the next best row takes its place. Without `sequence_by`, an updated row counts as a new arrival. With `sequence_by`, if several rows tie for the next best, any of them can take its place. With `state_ttl`, a row that hasn't changed for the TTL is forgotten and can no longer take the kept row's place, while the kept row is retained as long as its key gets records.
+
+To discard versions of a row that arrive out of order, deduplicate the change events as an append-only table, as in [Order by a column](#order-by-a-column).
+
+### Examples
+
+#### Keep the first or the last record
+
+Rows of `user_events` arrive in this order:
+
+| `user_events`   |
+|:----------------|
+| `(u1, login)`   |
+| `(u2, login)`   |
+| `(u1, click)`   |
+
+`keep` defaults to `'first'`, which keeps the first row of each user:
+
+```sql
+SELECT * FROM DEDUPLICATE(
+  input => TABLE user_events PARTITION BY user_id)
+```
+
+| Result          |
+|:----------------|
+| `(u1, login)`   |
+| `(u2, login)`   |
+
+With `keep => 'last'`, a later row replaces the kept one:
+
+```sql
+SELECT * FROM DEDUPLICATE(
+  input => TABLE user_events PARTITION BY user_id,
+  keep => 'last')
+```
+
+| Result          |
+|:----------------|
+| `(u1, click)`   |
+| `(u2, login)`   |
+
+#### Order by a column
+
+`sequence_by` orders the rows of a key by a column instead of by arrival, so a row that arrives late with a smaller value does not replace the kept one (a time attribute is ordered by its value only, without waiting for the watermark or dropping late rows):
+
+| `customer_changes`          |
+|:----------------------------|
+| `(c1, Berlin, 100)`         |
+| `(c1, Munich, 120)`         |
+| `(c1, Hamburg, 110)`        |
+
+```sql
+SELECT * FROM DEDUPLICATE(
+  input => TABLE customer_changes PARTITION BY customer_id,
+  keep => 'last',
+  sequence_by => DESCRIPTOR(lsn),
+  state_ttl => INTERVAL '1' DAY)
+```
+
+| Result                |
+|:----------------------|
+| `(c1, Munich, 120)`   |
+
+`(c1, Hamburg, 110)` is dropped because its `lsn` is smaller than that of the kept row.
+
+#### Deduplicate exact matches
+
+In external systems, at-least-once delivery, retries, and reprocessing after a failure can write the same row more than once. To drop these copies, partition by the columns that identify a row and keep the default `keep => 'first'`.
+
+Here, a payment is delivered twice. Both copies share the `payment_id`, but each has its own `ingested_at`:
+
+| `payments` (`payment_id`, `amount`, `ingested_at`) |
+|:---------------------------------------------------|
+| `(p1, 50, 10:00:01)`                               |
+| `(p2, 20, 10:00:02)`                               |
+| `(p1, 50, 10:00:07)`                               |
+
+```sql
+INSERT INTO unique_payments
+SELECT * FROM DEDUPLICATE(
+  input => TABLE payments PARTITION BY payment_id,
+  state_ttl => INTERVAL '1' HOUR)
+```
+
+| Result                 |
+|:-----------------------|
+| `(p1, 50, 10:00:01)`   |
+| `(p2, 20, 10:00:02)`   |
+
+The second `p1` is dropped. Partition by the columns that are equal in every copy, here `payment_id`, and leave out columns that differ between copies, such as `ingested_at`.
+
+This query:
+
+- **Only emits inserts.** The first row of a key is emitted as soon as it arrives and never updated, so `unique_payments` can be an append-only table, and operations that require an insert-only input can consume the result.
+- **Does not depend on watermarks.** No row waits for a watermark or is dropped as late.
+- **Keeps one entry per key in state.** Set `state_ttl` to how long copies can keep arriving, for example the time a source needs to recover from a failure. Every copy, including a dropped one, restarts the TTL of its key, and a copy that arrives after its key expired is emitted again.
+
+#### Keep time attributes
+
+PTFs take an optional [`on_time`]({{< ref "docs/dev/table/functions/ptfs" >}}#time) argument to forward a time attribute: the output gets a `rowtime` column with the time of each row, which event-time operations such as window aggregations can use. For `DEDUPLICATE`, this works when the result only contains inserts, that is on append-only input with `keep => 'first'` and no `sequence_by`:
+
+| `clicks` (`event_id`, `ts`) |
+|:----------------------------|
+| `(e1, 10:01)`               |
+| `(e2, 10:02)`               |
+| `(e1, 10:03)`               |
+| `(e3, 10:12)`               |
+
+```sql
+WITH unique_clicks AS (
+  SELECT * FROM DEDUPLICATE(
+    input => TABLE clicks PARTITION BY event_id,
+    on_time => DESCRIPTOR(ts))
+)
+SELECT window_start, COUNT(*) AS events
+FROM TUMBLE(TABLE unique_clicks, DESCRIPTOR(rowtime), INTERVAL '10' MINUTES)
+GROUP BY window_start, window_end;
+```
+
+| Result          |
+|:----------------|
+| `(10:00, 2)`    |
+| `(10:10, 1)`    |
+
+The repeated `e1` is not counted. The first copy of a row is kept even if it arrives late, so a later window can drop it.
+
+#### Updating input with several rows per key
+
+A CDC table `customers_cdc` with primary key `customer_id`, partitioned by `city`, so a city can have several customers. The query returns the customer of each city that changed last:
+
+| `customers_cdc` (`customer_id`, `city`) |
+|:----------------------------------------|
+| `+I(c1, Berlin)`                        |
+| `+I(c2, Berlin)`                        |
+| `+U(c2, Munich)`                        |
+| `-D(c1)`                                |
+
+```sql
+SELECT * FROM DEDUPLICATE(
+  input => TABLE customers_cdc PARTITION BY city,
+  keep => 'last')
+```
+
+| After            | Result                         |
+|:-----------------|:-------------------------------|
+| `+I(c1, Berlin)` | `(Berlin, c1)`                 |
+| `+I(c2, Berlin)` | `(Berlin, c2)`                 |
+| `+U(c2, Munich)` | `(Berlin, c1)`, `(Munich, c2)` |
+| `-D(c1)`         | `(Munich, c2)`                 |
+
+When `c2` moves to Munich, Berlin falls back to `c1`, its remaining customer. When `c1` is deleted, Berlin has no customer left and leaves the result.
+
+#### Composite key
+
+The columns of `PARTITION BY` come first in the output, in the order listed:
+
+| `sessions` (`user_id`, `page`, `device`) |
+|:-----------------------------------------|
+| `(u1, a, web)`                           |
+| `(u1, b, mobile)`                        |
+| `(u1, c, web)`                           |
+
+```sql
+SELECT * FROM DEDUPLICATE(
+  input => TABLE sessions PARTITION BY (device, user_id),
+  keep => 'last')
+```
+
+| Result (`device`, `user_id`, `page`) |
+|:-------------------------------------|
+| `(web, u1, c)`                       |
+| `(mobile, u1, b)`                    |
+
+#### Table API
+
+```java
+// Keep the first record of each payment
+Table result = payments
+    .partitionBy($("payment_id"))
+    .deduplicate();
+
+// Keep the record with the highest lsn per customer
+Table result = customerChanges
+    .partitionBy($("customer_id"))
+    .deduplicate(
+        lit("last").asArgument("keep"),
+        descriptor("lsn").asArgument("sequence_by"),
+        lit(Duration.ofDays(1)).asArgument("state_ttl"));
 ```
 
 {{< top >}}

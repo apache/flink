@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.operators.coordination;
 
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.JobInfoImpl;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
@@ -44,6 +45,7 @@ import org.apache.flink.runtime.scheduler.GlobalFailureHandler;
 import org.apache.flink.runtime.state.storage.JobManagerCheckpointStorage;
 import org.apache.flink.runtime.testtasks.NoOpInvokable;
 import org.apache.flink.util.ExceptionUtils;
+import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.concurrent.ScheduledExecutor;
 
 import org.apache.commons.collections.iterators.IteratorChain;
@@ -441,6 +443,44 @@ class OperatorCoordinatorHolderTest {
         assertThat(checkpointResult).isCompletedExceptionally();
     }
 
+    // The delivery fails. For an event still in flight when the task finishes, see
+    // OperatorCoordinatorSchedulerTest#testCheckpointSucceedsIfTaskFinishesBeforeLossTolerantEventArrives.
+    @Test
+    void testCheckpointSucceedsIfLossTolerantEventFindsTaskNotRunning() throws Exception {
+        assertThat(checkpointWithEventFindingTaskNotRunning(true)).isCompleted();
+    }
+
+    @Test
+    void testCheckpointFailsIfEventFindsTaskNotRunning() throws Exception {
+        assertThat(checkpointWithEventFindingTaskNotRunning(false)).isCompletedExceptionally();
+    }
+
+    private CompletableFuture<byte[]> checkpointWithEventFindingTaskNotRunning(
+            boolean lossTolerantEvent) throws Exception {
+        CompletableFuture<Acknowledge> eventSendingResult = new CompletableFuture<>();
+        final EventReceivingTasks tasks =
+                EventReceivingTasks.createForRunningTasksWithRpcResult(eventSendingResult);
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        // Send one event without finishing it.
+        CompletableFuture<Acknowledge> sendResult =
+                getCoordinator(holder)
+                        .getSubtaskGateway(0)
+                        .sendEvent(new TestOperatorEvent(0, lossTolerantEvent));
+
+        CompletableFuture<byte[]> checkpointResult = new CompletableFuture<>();
+        holder.checkpointCoordinator(1L, checkpointResult);
+        getCoordinator(holder).getLastTriggeredCheckpoint().complete(new byte[0]);
+
+        // The target task finished before the event reached it.
+        eventSendingResult.completeExceptionally(
+                new FlinkException(new TaskNotRunningException("test")));
+
+        assertThat(sendResult).isCompletedExceptionally();
+        return checkpointResult;
+    }
+
     @Test
     void testControlGatewayAtSubtaskGranularity() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
@@ -541,6 +581,7 @@ class OperatorCoordinatorHolderTest {
                                 1,
                                 NoOpInvokable.class.getName(),
                                 new Configuration()),
+                        new JobInfoImpl(new JobID(), "test-job"),
                         UnregisteredMetricGroups.createUnregisteredJobManagerJobMetricGroup());
 
         JobID jobId = new JobID();
