@@ -186,7 +186,8 @@ final class StreamingJoinLogic {
     /**
      * Removes a retract record (-U or -D) from the state and retracts the joined rows it produced,
      * as -D if the input side is outer and with the RowKind of the record otherwise. The retraction
-     * of a mini-batch pair leaves the state to the accumulation of the pair.
+     * of a mini-batch pair leaves the state to the accumulation of the pair. A DELETE whose record
+     * is not stored is dropped, see {@link JoinInputLookups#dropsDeletesOfRecordsNotStored}.
      */
     private void retract(
             RowData record,
@@ -199,6 +200,9 @@ final class StreamingJoinLogic {
         final RowData retractedRecord =
                 lookUpRetractedRecord(
                         record, recordKind, inputSideStateView, inputIsLeft, pairedRecord);
+        if (retractedRecord == null) {
+            return;
+        }
         if (pairedRecord == null) {
             inputSideStateView.retractRecord(retractedRecord);
         }
@@ -238,17 +242,19 @@ final class StreamingJoinLogic {
     }
 
     /**
-     * Returns the full record that a retract record retracts. The retraction of a mini-batch pair
-     * is used as it is.
+     * Returns the full record that a retract record retracts, or null if it is a DELETE that is
+     * dropped because its record is not stored. A record whose join key can never match is never
+     * stored, but its null padding may have been sent, so its retraction is used as it is. So is
+     * the retraction of a mini-batch pair, which is never a DELETE that may be dropped.
      */
-    private RowData lookUpRetractedRecord(
+    private @Nullable RowData lookUpRetractedRecord(
             RowData record,
             RowKind recordKind,
             JoinRecordStateView inputSideStateView,
             boolean inputIsLeft,
             @Nullable RowData pairedRecord)
             throws Exception {
-        if (pairedRecord != null) {
+        if (joinCondition.currentKeyCannotMatch() || pairedRecord != null) {
             return record;
         }
         return lookups.retractedRecord(record, recordKind, inputSideStateView, inputIsLeft);

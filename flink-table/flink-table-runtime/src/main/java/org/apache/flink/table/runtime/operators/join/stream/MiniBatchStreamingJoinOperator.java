@@ -82,8 +82,8 @@ public abstract class MiniBatchStreamingJoinOperator extends StreamingJoinOperat
     public void open() throws Exception {
         super.open();
 
-        this.leftBuffer = initialBuffer(leftInputSideSpec);
-        this.rightBuffer = initialBuffer(rightInputSideSpec);
+        this.leftBuffer = initialBuffer(leftInputSideSpec, true);
+        this.rightBuffer = initialBuffer(rightInputSideSpec, false);
 
         coBundleTrigger.registerCallback(this);
         coBundleTrigger.reset();
@@ -181,12 +181,15 @@ public abstract class MiniBatchStreamingJoinOperator extends StreamingJoinOperat
     protected abstract void processBundles(BufferBundle<?> leftBuffer, BufferBundle<?> rightBuffer)
             throws Exception;
 
-    private BufferBundle<?> initialBuffer(JoinInputSideSpec inputSideSpec) {
+    private BufferBundle<?> initialBuffer(JoinInputSideSpec inputSideSpec, boolean inputIsLeft) {
+        // the join handles an upsert or a DELETE of an upsert input based on the stored record, so
+        // only the last record of a unique key matters
+        final boolean keepsOnlyLastRecord = lookups.dropsDeletesOfRecordsNotStored(inputIsLeft);
         if (inputSideSpec.joinKeyContainsUniqueKey()) {
-            return new JoinKeyContainsUniqueKeyBundle();
+            return new JoinKeyContainsUniqueKeyBundle(keepsOnlyLastRecord);
         }
         if (inputSideSpec.hasUniqueKey()) {
-            return new InputSideHasUniqueKeyBundle();
+            return new InputSideHasUniqueKeyBundle(keepsOnlyLastRecord);
         }
         return new InputSideHasNoUniqueKeyBundle();
     }

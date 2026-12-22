@@ -35,6 +35,21 @@ import java.util.Optional;
  */
 public class JoinKeyContainsUniqueKeyBundle extends BufferBundle<List<RowData>> {
 
+    private final boolean keepsOnlyLastRecord;
+
+    public JoinKeyContainsUniqueKeyBundle() {
+        this(false);
+    }
+
+    /**
+     * @param keepsOnlyLastRecord whether to keep only the last record of a unique key instead of
+     *     folding by the rule below. An upsert input needs this: its +I/+U may replace a stored
+     *     record, which a following -D has to delete.
+     */
+    public JoinKeyContainsUniqueKeyBundle(boolean keepsOnlyLastRecord) {
+        this.keepsOnlyLastRecord = keepsOnlyLastRecord;
+    }
+
     @Override
     public int addRecord(RowData joinKey, @Nullable RowData uniqueKey, RowData record) {
         bundle.computeIfAbsent(joinKey, key -> new ArrayList<>());
@@ -84,7 +99,10 @@ public class JoinKeyContainsUniqueKeyBundle extends BufferBundle<List<RowData>> 
                 list.isEmpty() ? Optional.empty() : Optional.of(list.get(list.size() - 1));
         if (lastElement.isPresent()) {
             RowData last = lastElement.get();
-            if (RowDataUtil.isAccumulateMsg(last)) {
+            if (keepsOnlyLastRecord) {
+                actualSize--;
+                list.remove(list.size() - 1);
+            } else if (RowDataUtil.isAccumulateMsg(last)) {
                 if (RowDataUtil.isRetractMsg(record)) {
                     shouldFoldRecord = true;
                 }

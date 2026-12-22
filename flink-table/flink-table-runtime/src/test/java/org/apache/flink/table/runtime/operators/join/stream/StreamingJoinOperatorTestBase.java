@@ -107,6 +107,9 @@ public abstract class StreamingJoinOperatorTestBase {
     protected static final RuntimeChangelogMode UPSERT_WITH_FULL_DELETES =
             RuntimeChangelogMode.serialize(ChangelogMode.upsert(false));
 
+    protected static final RuntimeChangelogMode RETRACT =
+            RuntimeChangelogMode.serialize(ChangelogMode.all());
+
     /**
      * Only rows whose last field is neither null nor {@link #UNKNOWN} join. As that is symmetric,
      * the condition also checks that it gets the left row first, which generated conditions assume.

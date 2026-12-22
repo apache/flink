@@ -52,6 +52,7 @@ import static org.apache.flink.table.runtime.util.StreamRecordUtils.deleteRecord
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.insertRecord;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.updateAfterRecord;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.updateBeforeRecord;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /** Test for MiniBatch buffer only which verify the logic of folding in MiniBatch. */
@@ -140,6 +141,26 @@ class BufferBundleTest {
                         ? new JoinKeyContainsUniqueKeyBundle()
                         : new InputSideHasUniqueKeyBundle();
         testPatternCombinationInternal();
+    }
+
+    @ParameterizedTest(name = "joinKeyContainsUniqueKey: {0}")
+    @ValueSource(booleans = {true, false})
+    void testKeepsOnlyLastRecord(boolean joinKeyContainsUniqueKey) throws Exception {
+        buffer =
+                joinKeyContainsUniqueKey
+                        ? new JoinKeyContainsUniqueKeyBundle(true)
+                        : new InputSideHasUniqueKeyBundle(true);
+        final StreamRecord<RowData> insert = insertRecord("Ord#1", "LineOrd#1", "a");
+        final StreamRecord<RowData> update = updateAfterRecord("Ord#1", "LineOrd#1", "b");
+        final StreamRecord<RowData> delete = deleteRecord("Ord#1", "LineOrd#1", "b");
+
+        for (StreamRecord<RowData> last : List.of(insert, update, delete, delete, insert)) {
+            final RowData record = last.getValue();
+            buffer.addRecord(
+                    joinKeySelector.getKey(record), uniqueKeySelector.getKey(record), record);
+            assertThat(buffer.getRecords().values()).containsExactly(List.of(record));
+        }
+        assertThat(buffer.reducedSize()).isEqualTo(4);
     }
 
     @Test

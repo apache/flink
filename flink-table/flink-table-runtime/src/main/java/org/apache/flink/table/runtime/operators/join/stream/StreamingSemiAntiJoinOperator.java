@@ -92,6 +92,9 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
      * <p>Following is the pseudo code to describe the core logic of this method.
      *
      * <pre>
+     * if record is a DELETE of an upsert input with a unique key, and its join key can match
+     *   record = the stored record with the same unique key
+     *   if there is none, skip, as the record was never sent
      * if record is a DELETE that may contain only the unique key and the condition is non-equi
      *   record = the stored record with the same unique key, if any
      * if record replaces a stored record (upsert) and the condition is non-equi
@@ -132,8 +135,16 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
                 leftRecordStateView.addRecord(input, numOfAssociations);
             }
         } else {
+            // a record whose join key can never match is never stored, but an anti join sent it
             final RowData retractedRecord =
-                    lookups.retractedRecord(input, inputRowKind, leftRecordStateView, true);
+                    joinCondition.currentKeyCannotMatch()
+                            ? input
+                            : lookups.retractedRecord(
+                                    input, inputRowKind, leftRecordStateView, true);
+            if (retractedRecord == null) {
+                // a DELETE of an upsert input whose record is not stored was never sent
+                return;
+            }
             final boolean hasMatches =
                     AbstractStreamingJoinOperator.iterator(
                                     retractedRecord, true, rightRecordStateView, joinCondition)
@@ -170,6 +181,10 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
      * | endfor
      * endif
      * if input record is retract
+     * | if record is a DELETE of an upsert input with a unique key
+     * | | record = the stored record with the same unique key
+     * | | if there is none, skip, as the record was never counted
+     * | endif
      * | if record is a DELETE that may contain only the unique key and the condition is non-equi
      * | | record = the stored record with the same unique key, if any
      * | endif
@@ -225,6 +240,10 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
         } else { // retract input
             final RowData retractedRecord =
                     lookups.retractedRecord(input, inputRowKind, rightRecordStateView, false);
+            if (retractedRecord == null) {
+                // a DELETE of an upsert input whose record is not stored was never counted
+                return;
+            }
             rightRecordStateView.retractRecord(retractedRecord);
             Iterator<OuterRecord> associatedRecords =
                     AbstractStreamingJoinOperator.iterator(

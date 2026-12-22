@@ -229,6 +229,39 @@ class StreamingMultiJoinUpsertOperatorTest extends StreamingMultiJoinOperatorTes
                 row(USER, ORDER, PAYMENT, NO_ROW));
     }
 
+    /**
+     * A DELETE whose record is not stored, e.g. a repeated tombstone of an upsert source, is
+     * dropped, so the null padding is retracted by the next match.
+     */
+    @TestTemplate
+    void testRepeatedDeleteIsDropped() throws Exception {
+        insertUserAndOrderAndPayment();
+        deletePayment(PAYMENT);
+        emits(DELETE, row(USER, ORDER, PAYMENT, NO_ROW), INSERT, row(USER, ORDER, NO_ROW, NO_ROW));
+
+        deletePayment(PAYMENT);
+        emitsNothing();
+
+        insertPayment(PAYMENT);
+        emits(DELETE, row(USER, ORDER, NO_ROW, NO_ROW), INSERT, row(USER, ORDER, PAYMENT, NO_ROW));
+    }
+
+    /** DELETEs of records that were never stored are dropped, both of inner and of outer inputs. */
+    @TestTemplate
+    void testDeletesOfUnknownRecordsAreDropped() throws Exception {
+        insertUserAndOrder();
+
+        deleteOrder("1", "o2", "B");
+        emitsNothing();
+
+        deletePayment("1", "p2", "X");
+        emitsNothing();
+
+        // the stored records still join as before
+        updateAfterUser("1", "Bob", "A");
+        emits(UPDATE_AFTER, row(r("1", "Bob", "A"), ORDER, NO_ROW, NO_ROW));
+    }
+
     private void insertUserAndOrder() throws Exception {
         insertUser(USER);
         insertOrder(ORDER);

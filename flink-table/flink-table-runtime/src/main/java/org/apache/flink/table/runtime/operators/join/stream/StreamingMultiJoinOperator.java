@@ -449,6 +449,10 @@ public class StreamingMultiJoinOperator extends AbstractStreamOperatorV2<RowData
             }
         } else {
             input = retractedRecord(input, joinKey, inputId);
+            if (input == null) {
+                // a DELETE of an upsert input whose record is not stored was never joined
+                return;
+            }
         }
         performMultiJoin(input, inputId);
         addRecordToState(input, joinKey, inputId);
@@ -475,20 +479,28 @@ public class StreamingMultiJoinOperator extends AbstractStreamOperatorV2<RowData
     }
 
     /**
-     * Returns the full record to retract. A DELETE may contain only the unique key, e.g. from an
-     * upsert source, so the stored record with the same unique key is returned if there is one.
+     * Returns the full record to retract, or null if the retraction is dropped.
+     *
+     * <p>An upsert input may delete a record that it never inserted or already deleted, e.g. an
+     * upsert source whose changelog is not normalized. So a DELETE of an upsert input is dropped if
+     * no record with its unique key is stored, and the stored record is returned otherwise. A
+     * DELETE may also contain only the unique key, so the stored record is returned if there is one
+     * and the conditions read other fields.
      */
-    private RowData retractedRecord(RowData retraction, @Nullable RowData joinKey, int inputId)
-            throws Exception {
-        if (retraction.getRowKind() != RowKind.DELETE
-                || !hasKeyOnlyDeletes[inputId]
-                || !inputSpecs.get(inputId).hasUniqueKey()
-                || conditionFields[inputId].length == 0) {
+    private @Nullable RowData retractedRecord(
+            RowData retraction, @Nullable RowData joinKey, int inputId) throws Exception {
+        if (retraction.getRowKind() != RowKind.DELETE || !inputSpecs.get(inputId).hasUniqueKey()) {
+            return retraction;
+        }
+        final boolean dropsIfNotStored = isUpsertInput[inputId];
+        final boolean needsFullRecord =
+                hasKeyOnlyDeletes[inputId] && conditionFields[inputId].length > 0;
+        if (!dropsIfNotStored && !needsFullRecord) {
             return retraction;
         }
         final RowData storedRecord = stateHandlers.get(inputId).getRecord(joinKey, retraction);
         if (storedRecord == null) {
-            return retraction;
+            return dropsIfNotStored ? null : retraction;
         }
         // the stored record is removed from state with this retraction
         storedRecord.setRowKind(RowKind.DELETE);

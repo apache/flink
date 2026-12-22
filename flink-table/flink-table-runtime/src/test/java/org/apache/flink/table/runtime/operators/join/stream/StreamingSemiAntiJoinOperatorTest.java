@@ -641,6 +641,64 @@ class StreamingSemiAntiJoinOperatorTest extends StreamingJoinOperatorTestBase {
                         rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", UNKNOWN)));
     }
 
+    /**
+     * A DELETE of an upsert input whose right row is not stored, e.g. a repeated tombstone of an
+     * upsert source, is dropped. With a unique key wider than the join key, the left row counts
+     * several right rows, so it would otherwise remove a match of another right row.
+     */
+    @ParameterizedTest(name = "isAntiJoin = {0}")
+    @ValueSource(booleans = {false, true})
+    void testRightRepeatedDeleteWithUniqueKeyWiderThanJoinKey(boolean isAntiJoin) throws Exception {
+        useSemiAntiJoinOperator(isAntiJoin, rightHasUniqueKeySpec(), joinCondition, false);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        testHarness.processElement2(insertRecord("LineOrd#1", "SHIP"));
+        testHarness.getOutput().clear();
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "SHIP"));
+        assertor.shouldEmit(
+                testHarness,
+                emitted(
+                        isAntiJoin,
+                        rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS),
+                        rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS)));
+    }
+
+    /**
+     * A DELETE of an upsert input whose left row was never stored is dropped, so that no row is
+     * retracted that was never sent.
+     */
+    @ParameterizedTest(name = "isAntiJoin = {0}")
+    @ValueSource(booleans = {false, true})
+    void testLeftDeleteOfUnknownRecordIsDropped(boolean isAntiJoin) throws Exception {
+        useSemiAntiJoinOperator(isAntiJoin, rightInputSpec, joinCondition, false);
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", ADDRESS));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement1(deleteRecord("Ord#2", "LineOrd#2", ADDRESS));
+        assertor.shouldEmitNothing(testHarness);
+    }
+
+    /**
+     * A left row whose join key can never match is not stored, so an anti join still retracts it
+     * for an upsert input.
+     */
+    @ParameterizedTest(name = "isAntiJoin = {0}")
+    @ValueSource(booleans = {false, true})
+    void testSkipsNullKeysOfUpsertInputs(boolean isAntiJoin) throws Exception {
+        useSemiAntiJoinOperator(isAntiJoin, rightInputSpec, joinCondition, false);
+        assertSkipsNullKeys(isAntiJoin);
+    }
+
     /** A negative number of matches, as state written before Flink 2.4 may contain, recovers. */
     @ParameterizedTest(name = "isAntiJoin = {0}")
     @ValueSource(booleans = {false, true})

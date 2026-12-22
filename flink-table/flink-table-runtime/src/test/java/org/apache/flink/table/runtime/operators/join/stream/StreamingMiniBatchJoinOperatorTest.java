@@ -26,6 +26,7 @@ import org.apache.flink.table.runtime.operators.bundle.trigger.CountCoBundleTrig
 import org.apache.flink.table.runtime.operators.join.FlinkJoinType;
 import org.apache.flink.table.runtime.operators.join.stream.utils.JoinInputSideSpec;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
+import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
 import org.apache.flink.table.types.logical.BigIntType;
 import org.apache.flink.table.types.logical.CharType;
 import org.apache.flink.table.types.logical.LogicalType;
@@ -192,6 +193,122 @@ final class StreamingMiniBatchJoinOperatorTest extends StreamingJoinOperatorTest
                         "Ord#X",
                         "LineOrd#2",
                         "AIR"));
+    }
+
+    /**
+     * A DELETE of an upsert input whose row is not stored is dropped, also if it is paired with the
+     * next INSERT of the same key within a bundle, which then retracts the null padding of the
+     * right row.
+     */
+    @Tag("miniBatchSize=10")
+    @Test
+    void testRightJoinJoinKeyContainsUniqueKeyDropsDeletesOfUnknownRecordsOfUpsertInputs()
+            throws Exception {
+        final String address = "3 Bellevue Drive, Pottstown, PA 19464";
+        testHarness.processElement2(insertRecord("Ord#X", "LineOrd#1", "AIR"));
+        testHarness.prepareSnapshotPreBarrier(1L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.INSERT, null, null, null, "Ord#X", "LineOrd#1", "AIR"));
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", address));
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", address));
+        testHarness.prepareSnapshotPreBarrier(2L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, null, null, null, "Ord#X", "LineOrd#1", "AIR"),
+                rowOfKind(
+                        RowKind.INSERT,
+                        "Ord#1",
+                        "LineOrd#1",
+                        address,
+                        "Ord#X",
+                        "LineOrd#1",
+                        "AIR"));
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", null));
+        testHarness.prepareSnapshotPreBarrier(3L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(
+                        RowKind.DELETE, "Ord#1", "LineOrd#1", address, "Ord#X", "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, null, null, null, "Ord#X", "LineOrd#1", "AIR"));
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", null));
+        testHarness.prepareSnapshotPreBarrier(4L);
+        assertor.shouldEmitNothing(testHarness);
+    }
+
+    /**
+     * A DELETE and the next INSERT of the same key of an upsert input within a bundle are an update
+     * of the stored row, so the joined row is updated and the null padding stays retracted.
+     */
+    @Tag("miniBatchSize=10")
+    @Test
+    void testRightJoinJoinKeyContainsUniqueKeyNonEquiFoldsDeleteAndInsertOfUpsertInputs()
+            throws Exception {
+        final String address = "3 Bellevue Drive, Pottstown, PA 19464";
+        final String newAddress = "8 Elm Street, Pottstown, PA 19464";
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", address));
+        testHarness.processElement2(insertRecord("Ord#X", "LineOrd#1", "AIR"));
+        testHarness.prepareSnapshotPreBarrier(1L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(
+                        RowKind.INSERT,
+                        "Ord#1",
+                        "LineOrd#1",
+                        address,
+                        "Ord#X",
+                        "LineOrd#1",
+                        "AIR"));
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", null));
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", newAddress));
+        testHarness.prepareSnapshotPreBarrier(2L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(
+                        RowKind.INSERT,
+                        "Ord#1",
+                        "LineOrd#1",
+                        newAddress,
+                        "Ord#X",
+                        "LineOrd#1",
+                        "AIR"));
+    }
+
+    /**
+     * An update and the DELETE of the same key of an upsert input within a bundle delete the row
+     * that was stored before the bundle.
+     */
+    @Tag("miniBatchSize=10")
+    @Test
+    void testRightJoinJoinKeyContainsUniqueKeyDeletesStoredRowAfterUpdateOfUpsertInputs()
+            throws Exception {
+        final String address = "3 Bellevue Drive, Pottstown, PA 19464";
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", address));
+        testHarness.processElement2(insertRecord("Ord#X", "LineOrd#1", "AIR"));
+        testHarness.prepareSnapshotPreBarrier(1L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(
+                        RowKind.INSERT,
+                        "Ord#1",
+                        "LineOrd#1",
+                        address,
+                        "Ord#X",
+                        "LineOrd#1",
+                        "AIR"));
+
+        testHarness.processElement1(updateAfterRecord("Ord#1", "LineOrd#1", "8 Elm Street"));
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", null));
+        testHarness.prepareSnapshotPreBarrier(2L);
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(
+                        RowKind.DELETE, "Ord#1", "LineOrd#1", address, "Ord#X", "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, null, null, null, "Ord#X", "LineOrd#1", "AIR"));
     }
 
     @Tag("miniBatchSize=1")
@@ -2008,6 +2125,11 @@ final class StreamingMiniBatchJoinOperatorTest extends StreamingJoinOperatorTest
         int batchSize = miniBatchSizeExtractor.apply(testInfo.getTags());
         Long[] ttl = STATE_RETENTION_TIME_EXTRACTOR.apply(testInfo.getTags());
         final boolean hasNonEquiCondition = testInfo.getDisplayName().contains("NonEqui");
+        // the other tests send both retract and upsert inputs
+        final RuntimeChangelogMode inputChangelogMode =
+                testInfo.getDisplayName().contains("UpsertInputs")
+                        ? UPSERT_WITH_KEY_ONLY_DELETES
+                        : null;
 
         return MiniBatchStreamingJoinOperator.newMiniBatchStreamJoinOperator(
                 joinType,
@@ -2018,9 +2140,8 @@ final class StreamingMiniBatchJoinOperatorTest extends StreamingJoinOperatorTest
                 inputSideSpecs[1],
                 isOuter[0],
                 isOuter[1],
-                // the tests send both retract and upsert inputs
-                null,
-                null,
+                inputChangelogMode,
+                inputChangelogMode,
                 hasNonEquiCondition,
                 new boolean[] {true},
                 ttl[0],

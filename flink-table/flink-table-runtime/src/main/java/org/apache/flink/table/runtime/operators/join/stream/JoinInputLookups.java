@@ -32,7 +32,8 @@ import java.io.Serializable;
 /**
  * Decides when a streaming join looks up stored records of the input a record comes from, and looks
  * them up. These two lookups are the only reads of an input's own records: the record an upsert
- * replaces, and the full record of a DELETE that may contain only the unique key.
+ * replaces, and the stored record of a DELETE, which may contain only the unique key or delete a
+ * record that is not stored.
  */
 final class JoinInputLookups implements Serializable {
 
@@ -49,6 +50,11 @@ final class JoinInputLookups implements Serializable {
     // to be looked up in state to evaluate a non-equi condition
     private final boolean leftHasKeyOnlyDeletesOrUnknown;
     private final boolean rightHasKeyOnlyDeletesOrUnknown;
+    // whether the input is known to update a record without retracting it first, so that it may
+    // also delete a record that it never inserted or already deleted, e.g. an upsert source that
+    // sends a tombstone twice
+    private final boolean leftIsKnownUpsert;
+    private final boolean rightIsKnownUpsert;
     // whether the join condition has a non-equi part, e.g. A JOIN B ON A.k = B.k AND A.v > B.v
     private final boolean hasNonEquiCondition;
 
@@ -64,6 +70,8 @@ final class JoinInputLookups implements Serializable {
         this.rightIsUpsertOrUnknown = isUpsertOrUnknown(rightInputChangelogMode);
         this.leftHasKeyOnlyDeletesOrUnknown = hasKeyOnlyDeletesOrUnknown(leftInputChangelogMode);
         this.rightHasKeyOnlyDeletesOrUnknown = hasKeyOnlyDeletesOrUnknown(rightInputChangelogMode);
+        this.leftIsKnownUpsert = isKnownUpsert(leftInputChangelogMode);
+        this.rightIsKnownUpsert = isKnownUpsert(rightInputChangelogMode);
         this.hasNonEquiCondition = hasNonEquiCondition;
     }
 
@@ -95,23 +103,33 @@ final class JoinInputLookups implements Serializable {
     }
 
     /**
-     * Returns the full record to retract.
+     * Returns the full record to retract, or null if the retraction is dropped.
      *
-     * <p>A DELETE may contain only the unique key, e.g. from an upsert source, but a non-equi
-     * condition needs all fields. In that case, the stored record with the same unique key is
-     * returned, or the given retraction if nothing is stored.
+     * <p>A DELETE of an upsert input is joined with the stored record with the same unique key, and
+     * dropped if nothing is stored, see {@link #dropsDeletesOfRecordsNotStored}. A DELETE may also
+     * contain only the unique key, e.g. from an upsert source, but a non-equi condition needs all
+     * fields. In that case, the stored record is returned, or the given retraction if nothing is
+     * stored.
      */
+    @Nullable
     RowData retractedRecord(
             RowData retraction,
             RowKind retractionKind,
             JoinRecordStateView stateView,
             boolean isLeft)
             throws Exception {
-        if (retractionKind != RowKind.DELETE || !needsStoredRecordOfDelete(isLeft)) {
+        if (retractionKind != RowKind.DELETE) {
+            return retraction;
+        }
+        final boolean dropsIfNotStored = dropsDeletesOfRecordsNotStored(isLeft);
+        if (!dropsIfNotStored && !needsStoredRecordOfDelete(isLeft)) {
             return retraction;
         }
         final RowData storedRecord = stateView.getRecord(retraction);
-        return storedRecord != null ? storedRecord : retraction;
+        if (storedRecord != null) {
+            return storedRecord;
+        }
+        return dropsIfNotStored ? null : retraction;
     }
 
     /**
@@ -122,6 +140,19 @@ final class JoinInputLookups implements Serializable {
         final boolean inputHasKeyOnlyDeletesOrUnknown =
                 isLeft ? leftHasKeyOnlyDeletesOrUnknown : rightHasKeyOnlyDeletesOrUnknown;
         return inputHasKeyOnlyDeletesOrUnknown && hasUniqueKey(isLeft) && hasNonEquiCondition;
+    }
+
+    /**
+     * Returns whether a DELETE of the input is dropped if no record with its unique key is stored.
+     *
+     * <p>An upsert input may delete a record that it never inserted or already deleted, e.g. an
+     * upsert source whose changelog is not normalized. Joining such a DELETE would retract joined
+     * rows that were never sent and remove matches that were never counted. Compiled plans before
+     * Flink 2.4 do not contain the changelog mode, and a record that is not stored may have expired
+     * there, so their DELETEs are still joined.
+     */
+    boolean dropsDeletesOfRecordsNotStored(boolean isLeft) {
+        return (isLeft ? leftIsKnownUpsert : rightIsKnownUpsert) && hasUniqueKey(isLeft);
     }
 
     boolean joinKeyContainsUniqueKey(boolean isLeft) {
@@ -146,6 +177,13 @@ final class JoinInputLookups implements Serializable {
         final ChangelogMode changelogMode = inputChangelogMode.deserialize();
         return changelogMode.contains(RowKind.UPDATE_AFTER)
                 && !changelogMode.contains(RowKind.UPDATE_BEFORE);
+    }
+
+    /** Returns whether the input is known to update a record without retracting it first. */
+    private static boolean isKnownUpsert(@Nullable RuntimeChangelogMode inputChangelogMode) {
+        // compiled plans before Flink 2.4 do not contain the changelog mode, and a record that is
+        // not stored may have expired there, so their inputs are not handled as known upsert
+        return inputChangelogMode != null && isUpsertOrUnknown(inputChangelogMode);
     }
 
     /** Returns whether a DELETE of the input may contain only the unique key. */

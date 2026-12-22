@@ -1090,26 +1090,35 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
     }
 
     /**
-     * A DELETE is joined as it is if every stored row of the join key matches, if the input sends
-     * full deletes, or if the input has no unique key.
+     * A DELETE of an upsert input with a unique key is joined with the stored row, whether it
+     * contains only the key or all fields.
      */
     @TestTemplate
-    void testLeftOuterJoinDeletesWithoutLookup() throws Exception {
+    void testLeftOuterJoinJoinsDeletesOfUpsertInputWithStoredRow() throws Exception {
         assumeFalse(enableAsyncState);
         useStreamingJoinOperator(leftInputSpec, rightInputSpec, true, false);
-        assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", null), null);
+        assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", null), "AIR");
 
         useStreamingJoinOperator(
                 leftInputSpec,
                 rightInputSpec,
                 true,
                 false,
-                knownValuesNonEquiCondition(),
-                true,
+                joinCondition,
+                false,
                 UPSERT_WITH_FULL_DELETES);
-        // differs from the stored row to show that it is not looked up
-        assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", "SHIP"), "SHIP");
+        // differs from the stored row to show that it is looked up
+        assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", "SHIP"), "AIR");
+    }
 
+    /**
+     * A DELETE is joined as it is if the input has no unique key, if the input retracts a row
+     * before updating it, or if every stored row of the join key matches in a plan compiled before
+     * Flink 2.4.
+     */
+    @TestTemplate
+    void testLeftOuterJoinDeletesWithoutLookup() throws Exception {
+        assumeFalse(enableAsyncState);
         useStreamingJoinOperator(
                 leftInputSpec,
                 JoinInputSideSpec.withoutUniqueKey(),
@@ -1118,6 +1127,131 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
                 knownValuesNonEquiCondition(),
                 true);
         assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", "AIR"), "AIR");
+
+        useStreamingJoinOperator(
+                leftInputSpec,
+                rightInputSpec,
+                true,
+                false,
+                knownValuesNonEquiCondition(),
+                true,
+                RETRACT);
+        // differs from the stored row to show that it is not looked up
+        assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", "SHIP"), "SHIP");
+
+        useStreamingJoinOperator(
+                leftInputSpec, rightInputSpec, true, false, joinCondition, false, null);
+        assertJoinedDeleteOfRight(deleteRecord("LineOrd#1", null), null);
+    }
+
+    /**
+     * A DELETE of an upsert input whose row is not stored, e.g. a repeated tombstone of an upsert
+     * source, is dropped. Joined, it would retract the joined row again and remove the match of the
+     * right row twice, so that the next match would not retract the null padding of the right row.
+     */
+    @TestTemplate
+    void testRightOuterJoinDropsRepeatedDeleteOfLeft() throws Exception {
+        assumeFalse(enableAsyncState);
+        useStreamingJoinOperator(leftHasUniqueKeySpec(), rightInputSpec, false, true);
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.getOutput().clear();
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, null, null, null, "LineOrd#1", "AIR"));
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", ADDRESS));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement1(insertRecord("Ord#2", "LineOrd#1", NEW_ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, null, null, null, "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, "Ord#2", "LineOrd#1", NEW_ADDRESS, "LineOrd#1", "AIR"));
+    }
+
+    /**
+     * A DELETE of an upsert input whose row was never stored is dropped. Joined, it would make the
+     * number of matches of the left row negative, so that its next match would not retract its null
+     * padding.
+     */
+    @TestTemplate
+    void testLeftOuterJoinDropsDeleteOfUnknownRight() throws Exception {
+        assumeFalse(enableAsyncState);
+        useStreamingJoinOperator(leftInputSpec, rightHasUniqueKeySpec(), true, false);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.getOutput().clear();
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "SHIP"));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, null, null),
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"));
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, null, null));
+    }
+
+    /** The same holds if both sides are outer and the DELETE is repeated. */
+    @TestTemplate
+    void testFullOuterJoinDropsRepeatedDeleteOfRight() throws Exception {
+        assumeFalse(enableAsyncState);
+        useStreamingJoinOperator(leftInputSpec, rightInputSpec, true, true);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        testHarness.getOutput().clear();
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, null, null));
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement2(insertRecord("LineOrd#1", "SHIP"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, null, null),
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "SHIP"));
+    }
+
+    /** An inner join does not retract a joined row that a DELETE of an unknown row never sent. */
+    @TestTemplate
+    void testInnerJoinDropsDeleteOfUnknownRight() throws Exception {
+        assumeFalse(enableAsyncState);
+        useStreamingJoinOperator(leftInputSpec, rightInputSpec, false, false);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmitNothing(testHarness);
+    }
+
+    /**
+     * A row whose join key can never match is null padded without being stored, so its DELETE still
+     * retracts the null padding.
+     */
+    @TestTemplate
+    void testLeftOuterJoinRetractsNullPaddingOfNullKeyOfUpsertInput() throws Exception {
+        assumeFalse(enableAsyncState);
+        useStreamingJoinOperator(leftHasUniqueKeySpec(), rightInputSpec, true, false);
+        testHarness.processElement1(insertRecord("Ord#1", null, ADDRESS));
+        assertor.shouldEmit(
+                testHarness, rowOfKind(RowKind.INSERT, "Ord#1", null, ADDRESS, null, null));
+
+        testHarness.processElement1(deleteRecord("Ord#1", null, null));
+        assertor.shouldEmit(
+                testHarness, rowOfKind(RowKind.DELETE, "Ord#1", null, null, null, null));
     }
 
     private void assertJoinedDeleteOfRight(StreamRecord<RowData> delete, String joinedShipMode)
