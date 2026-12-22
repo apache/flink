@@ -29,9 +29,16 @@ import javax.annotation.Nullable;
 @PublicEvolving
 public class CatalogException extends FlinkRuntimeException {
 
+    // The value that Java computes for this class in Flink 2.3, for compatibility.
     private static final long serialVersionUID = -7850460857654362102L;
 
     /**
+     * Creates an exception with a free-text message.
+     *
+     * <p>This constructor is soft-deprecated: it stays supported, but new code should use {@link
+     * #CatalogException(FlinkError, Object...)}, so that the exception carries a {@link
+     * FlinkError}.
+     *
      * @param message the detail message.
      */
     public CatalogException(String message) {
@@ -39,6 +46,12 @@ public class CatalogException extends FlinkRuntimeException {
     }
 
     /**
+     * Creates an exception with a cause.
+     *
+     * <p>This constructor is soft-deprecated: it stays supported, but new code should use {@link
+     * #CatalogException(FlinkError, Throwable, Object...)}, so that the exception carries a {@link
+     * FlinkError}.
+     *
      * @param cause the cause.
      */
     public CatalogException(Throwable cause) {
@@ -46,6 +59,12 @@ public class CatalogException extends FlinkRuntimeException {
     }
 
     /**
+     * Creates an exception with a free-text message and a cause.
+     *
+     * <p>This constructor is soft-deprecated: it stays supported, but new code should use {@link
+     * #CatalogException(FlinkError, Throwable, Object...)}, so that the exception carries a {@link
+     * FlinkError}.
+     *
      * @param message the detail message.
      * @param cause the cause.
      */
@@ -54,7 +73,7 @@ public class CatalogException extends FlinkRuntimeException {
     }
 
     /**
-     * Creates an exception for the given error, such as a {@link TableError}.
+     * Creates an exception for the given {@link FlinkError}, such as a {@link TableError}.
      *
      * @see FlinkRuntimeException#FlinkRuntimeException(FlinkError, Object...)
      */
@@ -63,7 +82,8 @@ public class CatalogException extends FlinkRuntimeException {
     }
 
     /**
-     * Creates an exception for the given error, such as a {@link TableError}, with a cause.
+     * Creates an exception for the given {@link FlinkError}, such as a {@link TableError}, with a
+     * cause.
      *
      * @see FlinkRuntimeException#FlinkRuntimeException(FlinkError, Throwable, Object...)
      */
