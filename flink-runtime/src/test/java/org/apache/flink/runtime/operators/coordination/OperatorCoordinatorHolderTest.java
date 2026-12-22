@@ -149,7 +149,26 @@ class OperatorCoordinatorHolderTest {
 
         triggerAndCompleteCheckpoint(holder, 123L);
         getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
-        holder.abortCurrentTriggering();
+        holder.abortCurrentTriggering(123L);
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
+    void abortedTriggeringOfLaterCheckpointKeepsEventsOfPendingCheckpointBlocked()
+            throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+        // checkpoint 124 failed before it reached the coordinator
+        holder.abortCurrentTriggering(124L);
+
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(123L));
 
         assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
     }
@@ -191,7 +210,7 @@ class OperatorCoordinatorHolderTest {
 
         final CompletableFuture<byte[]> future1 =
                 getCoordinator(holder).getLastTriggeredCheckpoint();
-        holder.abortCurrentTriggering();
+        holder.abortCurrentTriggering(1000L);
 
         triggerAndCompleteCheckpoint(holder, 1010L);
         holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1010L));
@@ -244,7 +263,7 @@ class OperatorCoordinatorHolderTest {
 
         triggerAndCompleteCheckpoint(holder, 22L);
         getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1));
-        holder.abortCurrentTriggering();
+        holder.abortCurrentTriggering(22L);
 
         getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(2));
 

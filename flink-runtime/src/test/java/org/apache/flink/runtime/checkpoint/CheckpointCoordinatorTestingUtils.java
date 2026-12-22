@@ -1002,7 +1002,7 @@ public class CheckpointCoordinatorTestingUtils {
         }
 
         @Override
-        public void abortCurrentTriggering() {
+        public void abortCurrentTriggering(long checkpointId) {
             if (onCallingAbortCurrentTriggering != null) {
                 onCallingAbortCurrentTriggering.run();
             }
