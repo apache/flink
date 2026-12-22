@@ -21,8 +21,10 @@ package org.apache.flink.table.runtime.operators.sort;
 import org.apache.flink.api.common.typeutils.base.NormalizedKeyUtil;
 import org.apache.flink.core.memory.MemorySegment;
 import org.apache.flink.table.data.DecimalData;
+import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.data.TimestampData;
+import org.apache.flink.table.data.binary.BinarySection;
 import org.apache.flink.table.data.binary.BinaryStringData;
 
 import java.nio.ByteOrder;
@@ -136,6 +138,18 @@ public class SortUtil {
 
     public static int compareBinary(byte[] a, byte[] b) {
         return compareBinary(a, 0, a.length, b, 0, b.length);
+    }
+
+    /**
+     * Compares binary field {@code pos1} of {@code row1} with binary field {@code pos2} of {@code
+     * row2}. Fields of binary rows are compared without copying them.
+     */
+    public static int compareBinary(RowData row1, int pos1, RowData row2, int pos2) {
+        if (row1 instanceof BinarySection && row2 instanceof BinarySection) {
+            // binary fields are stored like strings, and getString() is a view of the bytes
+            return row1.getString(pos1).compareTo(row2.getString(pos2));
+        }
+        return compareBinary(row1.getBinary(pos1), row2.getBinary(pos2));
     }
 
     public static int compareBinary(
