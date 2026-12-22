@@ -18,6 +18,7 @@
 
 package org.apache.flink.changelog.fs;
 
+import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.core.fs.Path;
@@ -92,15 +93,20 @@ class ChangelogStreamHandleReaderWithCache implements ChangelogStreamHandleReade
         final FileStateHandle fileHandle = (FileStateHandle) handle;
         final RefCountedFile refCountedFile = getRefCountedFile(fileHandle);
 
-        FileInputStream fin = openAndSeek(refCountedFile, offset);
+        try {
+            FileInputStream fin = openAndSeek(refCountedFile, offset);
 
-        LOG.debug(
-                "return cached file {} (rc={}) for {} (offset={})",
-                refCountedFile.getFile(),
-                refCountedFile.getReferenceCounter(),
-                handle.getStreamStateHandleID(),
-                offset);
-        return wrapStream(fileHandle.getFilePath(), fin);
+            LOG.debug(
+                    "return cached file {} (rc={}) for {} (offset={})",
+                    refCountedFile.getFile(),
+                    refCountedFile.getReferenceCounter(),
+                    handle.getStreamStateHandleID(),
+                    offset);
+            return wrapStream(fileHandle.getFilePath(), fin);
+        } catch (IOException e) {
+            releaseCacheFile(fileHandle.getFilePath());
+            throw e;
+        }
     }
 
     private boolean canBeCached(StreamStateHandle handle) throws IOException {
@@ -144,6 +150,17 @@ class ChangelogStreamHandleReaderWithCache implements ChangelogStreamHandleReade
 
             return new RefCountedFile(file);
         } catch (IOException e) {
+            LOG.warn(
+                    "Failed to download cache file. Deleting partially downloaded file {}",
+                    file.getPath());
+            try {
+                Files.deleteIfExists(file.toPath());
+            } catch (IOException deleteException) {
+                LOG.warn(
+                        "Could not delete partially downloaded cache file {}",
+                        file.getPath(),
+                        deleteException);
+            }
             ExceptionUtils.rethrow(e);
             return null;
         }
@@ -151,12 +168,22 @@ class ChangelogStreamHandleReaderWithCache implements ChangelogStreamHandleReade
 
     private FileInputStream openAndSeek(RefCountedFile refCountedFile, long offset)
             throws IOException {
-        FileInputStream fin = new FileInputStream(refCountedFile.getFile());
-        if (offset != 0) {
-            LOG.trace("seek to {}", offset);
-            fin.getChannel().position(offset);
+        FileInputStream fin = openCacheFile(refCountedFile.getFile());
+        try {
+            if (offset != 0) {
+                LOG.trace("seek to {}", offset);
+                fin.getChannel().position(offset);
+            }
+            return fin;
+        } catch (IOException e) {
+            IOUtils.closeQuietly(fin);
+            throw e;
         }
-        return fin;
+    }
+
+    @VisibleForTesting
+    FileInputStream openCacheFile(File file) throws IOException {
+        return new FileInputStream(file);
     }
 
     private DataInputStream wrapStream(Path dfsPath, FileInputStream fin) {
@@ -170,22 +197,26 @@ class ChangelogStreamHandleReaderWithCache implements ChangelogStreamHandleReade
                     try {
                         super.close();
                     } finally {
-                        cache.computeIfPresent(
-                                dfsPath,
-                                (key, value) -> {
-                                    value.release();
-                                    if (value.getReferenceCounter() == NO_USING_REF_COUNT) {
-                                        cacheCleanScheduler.schedule(
-                                                () -> cleanCacheFile(dfsPath),
-                                                cacheIdleMillis,
-                                                TimeUnit.MILLISECONDS);
-                                    }
-                                    return value;
-                                });
+                        releaseCacheFile(dfsPath);
                     }
                 }
             }
         };
+    }
+
+    private void releaseCacheFile(Path dfsPath) {
+        cache.computeIfPresent(
+                dfsPath,
+                (key, value) -> {
+                    value.release();
+                    if (value.getReferenceCounter() == NO_USING_REF_COUNT) {
+                        cacheCleanScheduler.schedule(
+                                () -> cleanCacheFile(dfsPath),
+                                cacheIdleMillis,
+                                TimeUnit.MILLISECONDS);
+                    }
+                    return value;
+                });
     }
 
     private void cleanCacheFile(Path dfsPath) {
