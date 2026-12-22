@@ -3286,6 +3286,19 @@ public final class BuiltInFunctionDefinitions {
                             "org.apache.flink.table.runtime.functions.scalar.IsValidVariantFunction")
                     .build();
 
+    public static final BuiltInFunctionDefinition SCHEMA_OF_VARIANT =
+            BuiltInFunctionDefinition.newBuilder()
+                    .name("SCHEMA_OF_VARIANT")
+                    .kind(SCALAR)
+                    .inputTypeStrategy(
+                            sequence(
+                                    List.of("variant_expr"),
+                                    List.of(logical(LogicalTypeRoot.VARIANT))))
+                    .outputTypeStrategy(nullableIfArgs(explicit(DataTypes.STRING())))
+                    .runtimeClass(
+                            "org.apache.flink.table.runtime.functions.scalar.SchemaOfVariantFunction")
+                    .build();
+
     // --------------------------------------------------------------------------------------------
     // Bitmap functions
     // --------------------------------------------------------------------------------------------
