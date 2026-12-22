@@ -310,6 +310,14 @@ class DecimalDataTest {
 
         assertThat(castToIntegral(castFrom(5, 5, 0))).isEqualTo(5);
         assertThat(castToIntegral(castFrom("5", 5, 0))).isEqualTo(5);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(1299, 5, 2))).isEqualTo(12);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(-1299, 5, 2))).isEqualTo(-12);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(99, 5, 2))).isZero();
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(-99, 5, 2))).isZero();
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(Long.MIN_VALUE, 18, 0)))
+                .isEqualTo(Long.MIN_VALUE);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(Long.MIN_VALUE, 18, 2)))
+                .isEqualTo(Long.MIN_VALUE / 100);
 
         DecimalData newDecimal = castFrom(castFrom(10, 5, 2), 10, 4);
         assertThat(newDecimal.precision()).isEqualTo(10);
