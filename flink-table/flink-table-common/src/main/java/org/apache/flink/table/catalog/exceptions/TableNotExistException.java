@@ -19,28 +19,19 @@
 package org.apache.flink.table.catalog.exceptions;
 
 import org.apache.flink.annotation.PublicEvolving;
-import org.apache.flink.table.api.TableError;
 import org.apache.flink.table.catalog.ObjectPath;
-import org.apache.flink.util.FlinkException;
 
-/**
- * Exception for trying to operate on a table (or view) that doesn't exist.
- *
- * <p>The exception carries {@link TableError#TABLE_OR_VIEW_NOT_FOUND}.
- */
+/** Exception for trying to operate on a table (or view) that doesn't exist. */
 @PublicEvolving
-public class TableNotExistException extends FlinkException {
+public class TableNotExistException extends Exception {
 
-    private static final long serialVersionUID = 5097273420879597470L;
+    private static final String MSG = "Table (or view) %s does not exist in Catalog %s.";
 
     public TableNotExistException(String catalogName, ObjectPath tablePath) {
         this(catalogName, tablePath, null);
     }
 
     public TableNotExistException(String catalogName, ObjectPath tablePath, Throwable cause) {
-        super(
-                TableError.TABLE_OR_VIEW_NOT_FOUND,
-                cause,
-                CatalogExceptionUtils.toObjectIdentifier(catalogName, tablePath));
+        super(String.format(MSG, tablePath.getFullName(), catalogName), cause);
     }
 }

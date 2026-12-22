@@ -19,28 +19,19 @@
 package org.apache.flink.table.catalog.exceptions;
 
 import org.apache.flink.annotation.PublicEvolving;
-import org.apache.flink.table.api.TableError;
 import org.apache.flink.table.catalog.ObjectPath;
-import org.apache.flink.util.FlinkException;
 
-/**
- * Exception for trying to create a table (or view) that already exists.
- *
- * <p>The exception carries {@link TableError#TABLE_OR_VIEW_ALREADY_EXISTS}.
- */
+/** Exception for trying to create a table (or view) that already exists. */
 @PublicEvolving
-public class TableAlreadyExistException extends FlinkException {
+public class TableAlreadyExistException extends Exception {
 
-    private static final long serialVersionUID = 8007516829092595106L;
+    private static final String MSG = "Table (or view) %s already exists in Catalog %s.";
 
     public TableAlreadyExistException(String catalogName, ObjectPath tablePath) {
         this(catalogName, tablePath, null);
     }
 
     public TableAlreadyExistException(String catalogName, ObjectPath tablePath, Throwable cause) {
-        super(
-                TableError.TABLE_OR_VIEW_ALREADY_EXISTS,
-                cause,
-                CatalogExceptionUtils.toObjectIdentifier(catalogName, tablePath));
+        super(String.format(MSG, tablePath.getFullName(), catalogName), cause);
     }
 }
