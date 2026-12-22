@@ -38,6 +38,8 @@ import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.QueryStringDec
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.Nullable;
+
 import java.util.Map;
 
 import static java.util.Objects.requireNonNull;
@@ -62,9 +64,14 @@ public class RouterHandler extends SimpleChannelInboundHandler<HttpRequest> {
 
     private final Map<String, String> responseHeaders;
     private final Router router;
+    @Nullable private final Router<ChannelInboundHandler> rawPathRouter;
 
-    public RouterHandler(Router router, final Map<String, String> responseHeaders) {
+    public RouterHandler(
+            Router router,
+            @Nullable Router<ChannelInboundHandler> rawPathRouter,
+            Map<String, String> responseHeaders) {
         this.router = requireNonNull(router);
+        this.rawPathRouter = rawPathRouter;
         this.responseHeaders = requireNonNull(responseHeaders);
     }
 
@@ -84,7 +91,14 @@ public class RouterHandler extends SimpleChannelInboundHandler<HttpRequest> {
         // Route
         HttpMethod method = httpRequest.method();
         QueryStringDecoder qsd = new QueryStringDecoder(httpRequest.uri());
-        RouteResult<?> routeResult = router.route(method, qsd.path(), qsd.parameters());
+        RouteResult<?> routeResult = null;
+        if (rawPathRouter != null && rawPathRouter.allAllowedMethods().contains(method)) {
+            // Split the original path to keep an encoded slash inside its parameter value.
+            routeResult = rawPathRouter.routeRawPath(method, qsd.rawPath(), qsd.parameters());
+        }
+        if (routeResult == null) {
+            routeResult = router.route(method, qsd.path(), qsd.parameters());
+        }
 
         if (routeResult == null) {
             respondNotFound(channelHandlerContext, httpRequest);

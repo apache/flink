@@ -35,6 +35,10 @@ public final class SwarUtils {
     private static final VarHandle LONG_VIEW =
             MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.nativeOrder());
 
+    // Little-endian, so that the lowest match bit of a word is the first matching byte.
+    private static final VarHandle LONG_VIEW_LE =
+            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+
     private static final long ONES = 0x0101010101010101L;
     private static final long HIGH_BITS = 0x8080808080808080L;
 
@@ -42,19 +46,52 @@ public final class SwarUtils {
 
     /** Whether {@code bytes[offset, offset + len)} contains only ASCII bytes. */
     public static boolean isAscii(byte[] bytes, int offset, int len) {
+        return asciiPrefix(bytes, offset, len) == len;
+    }
+
+    /** The number of leading ASCII bytes of {@code bytes[offset, offset + len)}. */
+    public static int asciiPrefix(byte[] bytes, int offset, int len) {
         int i = offset;
         final int end = offset + len;
+        // four words per test: any high bit in any of them stops the run
+        while (end - i >= 4 * Long.BYTES
+                && ((readWord(bytes, i)
+                                        | readWord(bytes, i + Long.BYTES)
+                                        | readWord(bytes, i + 2 * Long.BYTES)
+                                        | readWord(bytes, i + 3 * Long.BYTES))
+                                & HIGH_BITS)
+                        == 0) {
+            i += 4 * Long.BYTES;
+        }
+        while (end - i >= Long.BYTES) {
+            final long high = (long) LONG_VIEW_LE.get(bytes, i) & HIGH_BITS;
+            if (high != 0) {
+                // the lowest high bit is the first non-ASCII byte
+                return i - offset + (Long.numberOfTrailingZeros(high) >>> 3);
+            }
+            i += Long.BYTES;
+        }
+        while (i < end && bytes[i] >= 0) {
+            i++;
+        }
+        return i - offset;
+    }
+
+    /** The index of the first {@code b} in {@code bytes[from, end)}, or -1. */
+    public static int indexOf(byte[] bytes, int from, int end, byte b) {
+        int i = from;
         for (; end - i >= Long.BYTES; i += Long.BYTES) {
-            if ((readWord(bytes, i) & HIGH_BITS) != 0) {
-                return false;
+            final long found = hasByte((long) LONG_VIEW_LE.get(bytes, i), b);
+            if (found != 0) {
+                return i + (Long.numberOfTrailingZeros(found) >>> 3);
             }
         }
         for (; i < end; i++) {
-            if (bytes[i] < 0) {
-                return false;
+            if (bytes[i] == b) {
+                return i;
             }
         }
-        return true;
+        return -1;
     }
 
     /**
@@ -99,6 +136,46 @@ public final class SwarUtils {
             }
         }
         return false;
+    }
+
+    /**
+     * Copies {@code src[offset, offset + dst.length)} to {@code dst} in upper case, if all the
+     * bytes are ASCII. {@code src} may be {@code dst}.
+     *
+     * @return false, with {@code dst} partly written, if a byte is not ASCII
+     */
+    public static boolean toUpperCaseAscii(byte[] src, int offset, byte[] dst) {
+        return flipCaseAscii(src, offset, dst, 'a', 'z');
+    }
+
+    /** Like {@link #toUpperCaseAscii}, but to lower case. */
+    public static boolean toLowerCaseAscii(byte[] src, int offset, byte[] dst) {
+        return flipCaseAscii(src, offset, dst, 'A', 'Z');
+    }
+
+    // Flips the case bit (0x20) of the bytes in [first, last].
+    private static boolean flipCaseAscii(
+            byte[] src, int offset, byte[] dst, char first, char last) {
+        int i = 0;
+        for (; dst.length - i >= Long.BYTES; i += Long.BYTES) {
+            final long word = readWord(src, offset + i);
+            if ((word & HIGH_BITS) != 0) {
+                return false;
+            }
+            // high bit of each byte >= first and not > last (ASCII, so the sums never carry);
+            // shifted down by 2 it is 0x20, the case bit
+            final long inRange =
+                    (word + ONES * (0x80 - first)) & ~(word + ONES * (0x80 - last - 1));
+            LONG_VIEW.set(dst, i, word ^ ((inRange & HIGH_BITS) >>> 2));
+        }
+        for (; i < dst.length; i++) {
+            final byte b = src[offset + i];
+            if (b < 0) {
+                return false;
+            }
+            dst[i] = b >= first && b <= last ? (byte) (b ^ 0x20) : b;
+        }
+        return true;
     }
 
     private static long readWord(byte[] bytes, int index) {

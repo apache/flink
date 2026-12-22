@@ -22,6 +22,7 @@ import org.apache.flink.api.common.eventtime.WatermarkGenerator;
 import org.apache.flink.api.common.eventtime.WatermarkOutput;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.connector.source.Boundedness;
+import org.apache.flink.api.connector.source.ReaderOutput;
 import org.apache.flink.api.connector.source.SourceReader;
 import org.apache.flink.api.connector.source.SourceSplit;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplit;
@@ -70,6 +71,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -134,6 +137,77 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                         })
                 .isInstanceOf(RuntimeException.class)
                 .hasMessage("One or more fetchers have encountered exception");
+    }
+
+    @ParameterizedTest(name = "Empty batch queued before the failure: {0}")
+    @ValueSource(booleans = {false, true})
+    void testExceptionInSplitReaderBetweenErrorCheckAndPoll(boolean emptyBatchQueued)
+            throws Exception {
+        final CompletableFuture<Void> failFetch = new CompletableFuture<>();
+        final AtomicInteger fetchCalls = new AtomicInteger();
+        final AfterErrorCheckSplitFetcherManager<int[], MockSourceSplit> fetcherManager =
+                new AfterErrorCheckSplitFetcherManager<>(
+                        () ->
+                                new SplitReader<int[], MockSourceSplit>() {
+                                    @Override
+                                    public RecordsWithSplitIds<int[]> fetch() {
+                                        if (emptyBatchQueued && fetchCalls.getAndIncrement() == 0) {
+                                            return new RecordsBySplits<>(
+                                                    Collections.emptyMap(), Collections.emptySet());
+                                        }
+                                        failFetch.join();
+                                        throw new RuntimeException("Testing Exception");
+                                    }
+
+                                    @Override
+                                    public void handleSplitsChanges(
+                                            SplitsChange<MockSourceSplit> splitsChanges) {}
+
+                                    @Override
+                                    public void wakeUp() {}
+
+                                    @Override
+                                    public void close() {}
+                                },
+                        getConfig());
+
+        try (MockSourceReader reader =
+                new MockSourceReader(fetcherManager, getConfig(), new TestingReaderContext())) {
+            ValidatingSourceOutput output = new ValidatingSourceOutput();
+            reader.addSplits(
+                    Collections.singletonList(
+                            getSplit(0, NUM_RECORDS_PER_SPLIT, Boundedness.CONTINUOUS_UNBOUNDED)));
+            if (emptyBatchQueued) {
+                CommonTestUtils.waitUtil(
+                        () -> fetcherManager.getQueue().size() == 1,
+                        Duration.ofSeconds(30),
+                        "The empty batch was not queued.");
+            } else {
+                assertThat(reader.pollNext(output)).isEqualTo(InputStatus.NOTHING_AVAILABLE);
+            }
+
+            fetcherManager.runAfterNextErrorCheck(
+                    () -> {
+                        failFetch.complete(null);
+                        try {
+                            CommonTestUtils.waitUtil(
+                                    () ->
+                                            fetcherManager.hasFetcherError()
+                                                    && fetcherManager
+                                                            .getQueue()
+                                                            .getAvailabilityFuture()
+                                                            .isDone(),
+                                    Duration.ofSeconds(30),
+                                    "The fetcher failure was not recorded and notified.");
+                        } catch (Exception e) {
+                            throw new RuntimeException(e);
+                        }
+                    });
+
+            assertThatThrownBy(() -> reader.pollNext(output))
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessage("One or more fetchers have encountered exception");
+        }
     }
 
     @Test
@@ -232,6 +306,47 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
         assertThat(System.currentTimeMillis() - startTime)
                 .isGreaterThan(Duration.ofSeconds(85).toMillis())
                 .isLessThan(Duration.ofSeconds(95).toMillis());
+    }
+
+    @Test
+    void testWaitsForRateLimiterPermitInsteadOfPolling() throws Exception {
+        final TestingRecordsWithSplitIds<String> records =
+                new TestingRecordsWithSplitIds<>("test-split", "value1", "value2");
+        final CompletableFuture<Void> permit = new CompletableFuture<>();
+        final SourceReader<String, ?> reader =
+                createReaderAndAwaitAvailable(
+                        Collections.singletonList("test-split"),
+                        Collections.singletonList(records),
+                        parallelism -> numberOfEvents -> permit);
+        final TestingReaderOutput<String> output = new TestingReaderOutput<>();
+
+        // The first poll emits a record and asks for the permit of the next one, so the second
+        // poll finds no permit and the reader is not polled again until it gets one.
+        assertThat(pollLikeSourceTask(reader, output, 100)).isEqualTo(2);
+        assertThat(output.getEmittedRecords()).containsExactly("value1");
+
+        // With the permit, one poll emits the last record and the next finds nothing left.
+        permit.complete(null);
+        assertThat(pollLikeSourceTask(reader, output, 100)).isEqualTo(2);
+        assertThat(output.getEmittedRecords()).containsExactly("value1", "value2");
+    }
+
+    /**
+     * Polls the reader as a source task does, at most {@code maxPolls} times: again at once after
+     * {@code MORE_AVAILABLE}, otherwise only once {@code isAvailable()} has completed. Returns the
+     * number of polls.
+     */
+    private static int pollLikeSourceTask(
+            SourceReader<String, ?> reader, ReaderOutput<String> output, int maxPolls)
+            throws Exception {
+        int polls = 0;
+        InputStatus status = InputStatus.MORE_AVAILABLE;
+        while (polls < maxPolls
+                && (status == InputStatus.MORE_AVAILABLE || reader.isAvailable().isDone())) {
+            status = reader.pollNext(output);
+            polls++;
+        }
+        return polls;
     }
 
     /** A rate limiter that reduce the maxPerSecond for specific splits. */
@@ -623,6 +738,39 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
                 } catch (InterruptedException e) {
                     e.printStackTrace();
                 }
+            }
+        }
+    }
+
+    private static class AfterErrorCheckSplitFetcherManager<E, SplitT extends SourceSplit>
+            extends SingleThreadFetcherManager<E, SplitT> {
+
+        private final AtomicReference<Runnable> afterNextErrorCheck = new AtomicReference<>();
+
+        AfterErrorCheckSplitFetcherManager(
+                Supplier<SplitReader<E, SplitT>> splitReaderSupplier, Configuration configuration) {
+            super(splitReaderSupplier, configuration);
+        }
+
+        void runAfterNextErrorCheck(Runnable action) {
+            afterNextErrorCheck.set(action);
+        }
+
+        boolean hasFetcherError() {
+            try {
+                super.checkErrors();
+                return false;
+            } catch (RuntimeException e) {
+                return true;
+            }
+        }
+
+        @Override
+        public void checkErrors() {
+            super.checkErrors();
+            final Runnable action = afterNextErrorCheck.getAndSet(null);
+            if (action != null) {
+                action.run();
             }
         }
     }

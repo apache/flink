@@ -48,6 +48,7 @@ import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctio
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.NoSystemArgsTableFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RequiredTimeFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RowSemanticTableFunction;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RowSemanticTableIgnoreRetractionsArgFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.RowSemanticTablePassThroughFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.ScalarArgsFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.SetSemanticTableFunction;
@@ -57,7 +58,9 @@ import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctio
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.TypedSetSemanticTableFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingRetractRowSemanticFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingUpsertFunction;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.UpdatingUpsertKeyOnlyDeletesFunction;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.ProcessTableFunctionTestUtils.User;
+import org.apache.flink.table.planner.utils.JavaScalaConversionUtil;
 import org.apache.flink.table.planner.utils.TableTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
 import org.apache.flink.table.types.inference.StaticArgument;
@@ -80,6 +83,7 @@ import java.util.stream.Stream;
 import static java.util.Collections.singletonList;
 import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
 import static org.apache.flink.table.annotation.ArgumentTrait.BROADCAST_SEMANTIC_TABLE;
+import static org.apache.flink.table.annotation.ArgumentTrait.IGNORE_RETRACTIONS;
 import static org.apache.flink.table.annotation.ArgumentTrait.NOTIFY_STATEFUL_SETS;
 import static org.apache.flink.table.annotation.ArgumentTrait.OPTIONAL_PARTITION_BY;
 import static org.apache.flink.table.annotation.ArgumentTrait.PASS_COLUMNS_THROUGH;
@@ -139,6 +143,15 @@ class ProcessTableFunctionTest extends TableTestBase {
                         "CREATE TABLE t_upsert_source (`name` STRING PRIMARY KEY NOT ENFORCED, `score` INT) "
                                 + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D', "
                                 + "'source.produces-delete-by-key' = 'true')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE t_full_delete_upsert_source (`name` STRING PRIMARY KEY NOT ENFORCED, `score` INT) "
+                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D')");
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE t_key_only_delete_sink (`name` STRING PRIMARY KEY NOT ENFORCED, `name0` STRING, `count` BIGINT, `mode` STRING) "
+                                + "WITH ('connector' = 'values', 'sink-insert-only' = 'false', "
+                                + "'sink.supports-delete-by-key' = 'true')");
         util.tableEnv()
                 .executeSql(
                         "CREATE TABLE t_no_pk_sink (`name` STRING, `name0` STRING, `count` BIGINT, `mode` STRING) "
@@ -309,6 +322,12 @@ class ProcessTableFunctionTest extends TableTestBase {
     }
 
     @Test
+    void testPartitionByTimeAttributeIsNotForwardedAsTimeAttribute() {
+        util.addTemporarySystemFunction("f", SetSemanticTableFunction.class);
+        util.verifyRelPlan("SELECT * FROM f(r => TABLE t_watermarked PARTITION BY ts, i => 42)");
+    }
+
+    @Test
     void testOrderBy() {
         util.addTemporarySystemFunction("f", SetSemanticTableFunction.class);
         util.verifyRelPlan(
@@ -473,10 +492,6 @@ class ProcessTableFunctionTest extends TableTestBase {
     @Test
     void testUpsertInputWithRowSemanticsAndFullDeletes() {
         util.addTemporarySystemFunction("f", RowSemanticUpdatingFunction.class);
-        util.tableEnv()
-                .executeSql(
-                        "CREATE TABLE t_full_delete_upsert_source (`name` STRING PRIMARY KEY NOT ENFORCED, `score` INT) "
-                                + "WITH ('connector' = 'values', 'changelog-mode' = 'I,UA,D')");
         util.verifyRelPlan(
                 "SELECT * FROM f(r => TABLE t_full_delete_upsert_source)",
                 singletonList(ExplainDetail.CHANGELOG_MODE));
@@ -496,6 +511,49 @@ class ProcessTableFunctionTest extends TableTestBase {
         util.tableEnv().executeSql("CREATE VIEW v AS SELECT * FROM t_updating WHERE `EXPR$1` > 1");
         util.verifyRelPlan(
                 "SELECT * FROM f(r => TABLE v)", singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testUpsertInputIgnoringRetractions() {
+        util.addTemporarySystemFunction("f", RowSemanticTableIgnoreRetractionsArgFunction.class);
+        util.tableEnv()
+                .executeSql("CREATE VIEW v AS SELECT score FROM t_upsert_source WHERE score > 1");
+        util.verifyRelPlan(
+                "SELECT * FROM f(r => TABLE v)", singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testUpsertInputIgnoringRetractionsPartitionedByKey() {
+        util.addTemporarySystemFunction("f", SetSemanticIgnoreRetractionsFunction.class);
+        util.verifyRelPlan(
+                "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)",
+                singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testUpsertInputIgnoringRetractionsPartitionedByNonKey() {
+        util.addTemporarySystemFunction("f", SetSemanticIgnoreRetractionsFunction.class);
+        util.verifyRelPlan(
+                "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY score)",
+                singletonList(ExplainDetail.CHANGELOG_MODE));
+    }
+
+    @Test
+    void testKeyOnlyDeletesInputChangelogFunction() {
+        util.addTemporarySystemFunction("f", UpdatingUpsertKeyOnlyDeletesFunction.class);
+        util.verifyRelPlanInsert(
+                "INSERT INTO t_key_only_delete_sink "
+                        + "SELECT * FROM f(r => TABLE t_upsert_source PARTITION BY name)",
+                JavaScalaConversionUtil.toScala(singletonList(ExplainDetail.CHANGELOG_MODE)));
+    }
+
+    @Test
+    void testFullDeletesInputChangelogFunction() {
+        util.addTemporarySystemFunction("f", UpdatingUpsertKeyOnlyDeletesFunction.class);
+        util.verifyRelPlanInsert(
+                "INSERT INTO t_key_only_delete_sink "
+                        + "SELECT * FROM f(r => TABLE t_full_delete_upsert_source PARTITION BY name)",
+                JavaScalaConversionUtil.toScala(singletonList(ExplainDetail.CHANGELOG_MODE)));
     }
 
     @Test
@@ -771,6 +829,13 @@ class ProcessTableFunctionTest extends TableTestBase {
                         "PTFs that take table arguments with row semantics don't support upsert output. "
                                 + "Table argument 'r' of function 'f' must use set semantics."),
                 ErrorSpec.ofSelect(
+                        "ORDER BY on a table argument that rejects it",
+                        NoOrderByFunction.class,
+                        "SELECT * FROM f(r => TABLE t_watermarked PARTITION BY name ORDER BY ts)",
+                        "Table argument 'r' does not support an ORDER BY clause. Remove it, and use "
+                                + "an argument of the function to order records if the function "
+                                + "offers one."),
+                ErrorSpec.ofSelect(
                         "on_time is not supported on updating output",
                         UpdatingUpsertFunction.class,
                         "SELECT * FROM f(r => TABLE t_watermarked PARTITION BY name, on_time => DESCRIPTOR(ts))",
@@ -954,6 +1019,29 @@ class ProcessTableFunctionTest extends TableTestBase {
     }
 
     /** Testing function. */
+    public static class NoOrderByFunction extends ProcessTableFunction<String> {
+
+        @Override
+        public TypeInference getTypeInference(DataTypeFactory typeFactory) {
+            return TypeInference.newBuilder()
+                    .staticArguments(
+                            StaticArgument.table(
+                                    "r",
+                                    Row.class,
+                                    false,
+                                    EnumSet.of(
+                                            StaticArgumentTrait.TABLE,
+                                            StaticArgumentTrait.SET_SEMANTIC_TABLE,
+                                            StaticArgumentTrait.NO_ORDER_BY)))
+                    .outputTypeStrategy(callContext -> Optional.of(DataTypes.STRING()))
+                    .build();
+        }
+
+        @SuppressWarnings("unused")
+        public void eval(Row r) {}
+    }
+
+    /** Testing function. */
     public static class ReservedArgFunction extends ProcessTableFunction<String> {
         @SuppressWarnings("unused")
         public void eval(String uid) {}
@@ -963,6 +1051,13 @@ class ProcessTableFunctionTest extends TableTestBase {
     public static class RowSemanticUpdatingFunction extends ProcessTableFunction<String> {
         @SuppressWarnings("unused")
         public void eval(@ArgumentHint({ROW_SEMANTIC_TABLE, SUPPORT_UPDATES}) Row r) {}
+    }
+
+    /** Testing function. */
+    public static class SetSemanticIgnoreRetractionsFunction extends ProcessTableFunction<String> {
+        @SuppressWarnings("unused")
+        public void eval(
+                @ArgumentHint({SET_SEMANTIC_TABLE, SUPPORT_UPDATES, IGNORE_RETRACTIONS}) Row r) {}
     }
 
     /** Testing function. */

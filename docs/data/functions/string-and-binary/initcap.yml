@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: INITCAP
+summary: Returns a string with the first letter of each word in upper case and the other letters in lower case.
+
+syntax:
+  sql: INITCAP(str)
+  java: $("str").initCap()
+  python: col("str").init_cap
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to convert.
+
+returns:
+  description: "`str` with the first letter of each word in upper case and the other letters of the word in lower case. A word is a run of ASCII letters and digits."
+  nulls: Returns NULL if `str` is NULL.
+  type: The type of `str`. NOT NULL if `str` is NOT NULL.
+
+notes:
+  - A word can start with a digit. Its letters are then all in lower case, so `3RD` becomes `3rd`.
+  - Only ASCII letters change. A letter outside ASCII, such as `é` or `ü`, stays as it is and ends the word, so `élan` becomes `éLan` instead of `Élan`.
+
+see_also:
+  - {name: UPPER, ref: string-and-binary/upper}
+  - {name: LOWER, ref: string-and-binary/lower}
+
+examples:
+  - title: Capitalize each word
+    description: Punctuation, also `'` and `_`, ends a word. A NULL string returns NULL.
+    sql: |
+      SELECT str, INITCAP(str) AS `INITCAP(str)`
+      FROM (VALUES ('hello wORLD'), ('jean-luc picard'), ('o''neil'), ('don''t stop'), ('snake_case'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str             | INITCAP(str)    |
+      |-----------------|-----------------|
+      | hello wORLD     | Hello World     |
+      | jean-luc picard | Jean-Luc Picard |
+      | o'neil          | O'Neil          |
+      | don't stop      | Don'T Stop      |
+      | snake_case      | Snake_Case      |
+      | NULL            | NULL            |
+
+  - title: Digits
+    description: Digits belong to the word, so a letter after a digit is in lower case.
+    sql: |
+      SELECT str, INITCAP(str) AS `INITCAP(str)`
+      FROM (VALUES ('3RD place'), ('a1b2 c3d')) AS t(str);
+    result: |
+      | str       | INITCAP(str) |
+      |-----------|--------------|
+      | 3RD place | 3rd Place    |
+      | a1b2 c3d  | A1b2 C3d     |
+
+  - title: Letters outside ASCII
+    description: "`é`, `ü` and `ß` stay as they are, and the next ASCII letter starts a new word."
+    sql: |
+      SELECT str, INITCAP(str) AS `INITCAP(str)`
+      FROM (VALUES ('élan vital'), ('über straße')) AS t(str);
+    result: |
+      | str         | INITCAP(str) |
+      |-------------|--------------|
+      | élan vital  | éLan Vital   |
+      | über straße | üBer StraßE  |

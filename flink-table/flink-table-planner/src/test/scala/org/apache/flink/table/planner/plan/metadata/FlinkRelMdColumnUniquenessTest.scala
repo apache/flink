@@ -307,12 +307,15 @@ class FlinkRelMdColumnUniquenessTest extends FlinkRelMdHandlerTestBase {
   }
 
   @Test
-  def testAreColumnsUniqueCountOnStreamExecDropUpdateBefore(): Unit = {
-    assertFalse(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of()))
-    assertTrue(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(0)))
-    assertTrue(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(0, 1)))
-    assertTrue(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(0, 2)))
-    assertFalse(mq.areColumnsUnique(streamDropUpdateBefore, ImmutableBitSet.of(1, 2)))
+  def testAreColumnsUniqueCountOnStreamExecDropUpdateBeforeAndChangelogFilter(): Unit = {
+    Array(streamDropUpdateBefore, streamChangelogFilter).foreach {
+      rel =>
+        assertFalse(mq.areColumnsUnique(rel, ImmutableBitSet.of()))
+        assertTrue(mq.areColumnsUnique(rel, ImmutableBitSet.of(0)))
+        assertTrue(mq.areColumnsUnique(rel, ImmutableBitSet.of(0, 1)))
+        assertTrue(mq.areColumnsUnique(rel, ImmutableBitSet.of(0, 2)))
+        assertFalse(mq.areColumnsUnique(rel, ImmutableBitSet.of(1, 2)))
+    }
   }
 
   @Test

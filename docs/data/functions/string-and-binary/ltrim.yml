@@ -1,0 +1,104 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: LTRIM
+summary: Removes the characters of a set, spaces by default, from the start of a string.
+
+syntax:
+  sql: LTRIM(str [, trim_str])
+  java: |
+    $("str").ltrim()
+    $("str").ltrim(trimStr)
+  python: |
+    col("str").ltrim()
+    col("str").ltrim(trim_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to trim.
+  - name: trim_str
+    type: A character string
+    required: false
+    default: "`' '`, a single space"
+    description: The characters to remove. Each character of `trim_str` is removed on its own, so `'ab'` removes every `a` and `b` at the start, in any order.
+
+returns:
+  description: "`str` without the characters of `trim_str` at its start. Removing every character gives an empty string."
+  nulls: Returns NULL if `str` or `trim_str` is NULL.
+  type: "`VARCHAR(n)` for a `CHAR(n)` or `VARCHAR(n)` `str`, `STRING` for a `STRING`. NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - Without `trim_str`, only the space character is removed. Tabs, line breaks and the no-break space U+00A0 stay.
+  - "`LTRIM(str, trim_str)` returns the same string as `TRIM(LEADING trim_str FROM str)`."
+
+see_also:
+  - {name: RTRIM, ref: string-and-binary/rtrim}
+  - {name: BTRIM, ref: string-and-binary/btrim}
+  - {name: TRIM, ref: string-and-binary/trim}
+
+examples:
+  - title: Remove spaces from the start
+    description: Without `trim_str`, the spaces at the start are removed, and those at the end stay. The brackets show where each string starts and ends.
+    sql: |
+      SELECT CONCAT('[', str, ']') AS `CONCAT('[', str, ']')`,
+        CONCAT('[', LTRIM(str), ']') AS `CONCAT('[', LTRIM(str), ']')`
+      FROM (VALUES ('  Flink'), ('SQL  '), ('  a  ')) AS t(str);
+    result: |
+      | CONCAT('[', str, ']') | CONCAT('[', LTRIM(str), ']') |
+      |-----------------------|------------------------------|
+      | [  Flink]             | [Flink]                      |
+      | [SQL  ]               | [SQL  ]                      |
+      | [  a  ]               | [a  ]                        |
+
+  - title: Remove leading zeros
+    description: A string of zeros only becomes empty.
+    sql: |
+      SELECT str, LTRIM(str, '0') AS `LTRIM(str, '0')`
+      FROM (VALUES ('000123'), ('0100'), ('000')) AS t(str);
+    result: |
+      | str    | LTRIM(str, '0') |
+      |--------|-----------------|
+      | 000123 | 123             |
+      | 0100   | 100             |
+      | 000    |                 |
+
+  - title: The characters are a set
+    description: Every `x` and `y` at the start is removed, in any order.
+    sql: |
+      SELECT str, LTRIM(str, 'xy') AS `LTRIM(str, 'xy')`
+      FROM (VALUES ('xyyxabc'), ('yxaxy'), ('abc')) AS t(str);
+    result: |
+      | str     | LTRIM(str, 'xy') |
+      |---------|------------------|
+      | xyyxabc | abc              |
+      | yxaxy   | axy              |
+      | abc     | abc              |
+
+  - title: NULL arguments
+    description: A NULL string or a NULL `trim_str` returns NULL.
+    sql: |
+      SELECT str, trim_str, LTRIM(str, trim_str) AS `LTRIM(str, trim_str)`
+      FROM (VALUES ('xxab', 'x'), (CAST(NULL AS STRING), 'x'), ('xxab', CAST(NULL AS STRING))) AS t(str, trim_str);
+    result: |
+      | str  | trim_str | LTRIM(str, trim_str) |
+      |------|----------|----------------------|
+      | xxab | x        | ab                   |
+      | NULL | x        | NULL                 |
+      | xxab | NULL     | NULL                 |

@@ -72,21 +72,6 @@ class MaterializedPipelineImplTest {
         tEnv.createTable("source", TABLE_DESCRIPTOR);
     }
 
-    @Test
-    void regularTableAtThePathIsRejected() throws Exception {
-        tEnv.createTable("mt", TABLE_DESCRIPTOR);
-        final MaterializedPipeline pipeline = tEnv.from("source").materializeInto("mt");
-
-        assertThatThrownBy(pipeline::execute)
-                .isInstanceOf(ValidationException.class)
-                .hasMessage(
-                        "Cannot create or alter materialized table default_catalog.default_database.mt,"
-                                + " because a regular table with the same identifier exists."
-                                + " Table#materializeInto does not support regular table conversion.");
-
-        assertThat(getPermanentTableKind()).contains(TableKind.TABLE);
-    }
-
     @ParameterizedTest(name = "{0}")
     @MethodSource("createModesWithVerbs")
     void temporaryTableAtThePathIsRejected(CreateMode mode, String verb) throws Exception {

@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: IS_ALPHA
+summary: Returns whether every character of a string is a letter.
+
+syntax:
+  sql: IS_ALPHA(str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to test.
+
+returns:
+  description: TRUE if `str` isn't empty and every character is a letter, such as `é`, `Ω` or `字`. FALSE otherwise, such as for a digit, a space or punctuation.
+  nulls: Never returns NULL. A NULL `str` returns FALSE.
+  type: "`BOOLEAN NOT NULL`."
+
+notes:
+  - A combining mark isn't a letter, so a word with vowel signs, as is common in Hindi or Thai, returns FALSE, and so does an accent stored as a separate character. A letter above U+FFFF, such as `𠀀`, returns FALSE too.
+  - There is no Table API method. Use `callSql("IS_ALPHA(str)")` in Java or `call_sql("IS_ALPHA(str)")` in Python.
+
+see_also:
+  - {name: IS_DIGIT, ref: string-and-binary/is-digit}
+  - {name: IS_DECIMAL, ref: string-and-binary/is-decimal}
+  - {name: REGEXP, ref: regular-expressions/regexp}
+
+examples:
+  - title: Letters outside ASCII
+    description: Letters outside ASCII count too, not only `a` to `z`.
+    sql: |
+      SELECT str, IS_ALPHA(str) AS `IS_ALPHA(str)`
+      FROM (VALUES ('Flink'), ('Ωμέγα'), ('漢字'), ('café')) AS t(str);
+    result: |
+      | str   | IS_ALPHA(str) |
+      |-------|---------------|
+      | Flink | TRUE          |
+      | Ωμέγα | TRUE          |
+      | 漢字    | TRUE          |
+      | café  | TRUE          |
+
+  - title: Other characters
+    description: A digit, a space or a hyphen returns FALSE, and so does an empty string.
+    sql: |
+      SELECT str, IS_ALPHA(str) AS `IS_ALPHA(str)`
+      FROM (VALUES ('a1'), ('ab c'), ('x-y'), ('')) AS t(str);
+    result: |
+      | str  | IS_ALPHA(str) |
+      |------|---------------|
+      | a1   | FALSE         |
+      | ab c | FALSE         |
+      | x-y  | FALSE         |
+      |      | FALSE         |
+
+  - title: A NULL string returns FALSE
+    description: A NULL string returns FALSE, so `NOT IS_ALPHA(str)` is TRUE for it.
+    sql: |
+      SELECT str, IS_ALPHA(str) AS `IS_ALPHA(str)`, NOT IS_ALPHA(str) AS `NOT IS_ALPHA(str)`
+      FROM (VALUES ('abc'), ('123'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str  | IS_ALPHA(str) | NOT IS_ALPHA(str) |
+      |------|---------------|-------------------|
+      | abc  | TRUE          | FALSE             |
+      | 123  | FALSE         | TRUE              |
+      | NULL | FALSE         | TRUE              |

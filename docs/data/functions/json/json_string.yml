@@ -42,8 +42,8 @@ notes:
   - A `FLOAT` value is written with the digits of a `DOUBLE`, such as `1.100000023841858` instead of `1.1`.
 
 see_also:
-  - {name: JSON_OBJECT, ref: json/json-object}
   - {name: JSON_ARRAY, ref: json/json-array}
+  - {name: JSON_OBJECT, ref: json/json-object}
   - {name: PARSE_JSON, ref: variant/parse-json}
 
 examples:

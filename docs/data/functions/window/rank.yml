@@ -33,8 +33,8 @@ notes:
 
 see_also:
   - {name: DENSE_RANK, ref: window/dense-rank}
-  - {name: ROW_NUMBER, ref: window/row-number}
   - {name: PERCENT_RANK, ref: window/percent-rank}
+  - {name: ROW_NUMBER, ref: window/row-number}
 
 examples:
   - title: Rank with ties

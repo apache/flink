@@ -101,7 +101,12 @@ class SqlNodeToOperationConvertTableToMaterializedTableTest
             assertThatThrownBy(() -> parse(sql))
                     .isInstanceOf(ValidationException.class)
                     .hasMessageContaining(
-                            "Regular table does not support create or alter operation.");
+                            "The table 'builtin.default.src_table' is a regular table. To convert"
+                                    + " it into a materialized table, set"
+                                    + " 'table.materialized-table.conversion-from-table.enabled'"
+                                    + " to true in config.yaml or in the configuration the session"
+                                    + " is created with. Setting it in a running session has no"
+                                    + " effect.");
         }
 
         @Test
@@ -171,7 +176,12 @@ class SqlNodeToOperationConvertTableToMaterializedTableTest
             assertThatThrownBy(() -> parse(conversionSql()))
                     .isInstanceOf(ValidationException.class)
                     .hasMessageContaining(
-                            "Regular table does not support create or alter operation.");
+                            "The table 'builtin.default.src_table' is a regular table. To convert"
+                                    + " it into a materialized table, set"
+                                    + " 'table.materialized-table.conversion-from-table.enabled'"
+                                    + " to true in config.yaml or in the configuration the session"
+                                    + " is created with. Setting it in a running session has no"
+                                    + " effect.");
         }
 
         @Test
@@ -198,7 +208,12 @@ class SqlNodeToOperationConvertTableToMaterializedTableTest
             assertThatThrownBy(() -> parse(conversionSql()))
                     .isInstanceOf(ValidationException.class)
                     .hasMessageContaining(
-                            "Regular table does not support create or alter operation.");
+                            "The table 'builtin.default.src_table' is a regular table. To convert"
+                                    + " it into a materialized table, set"
+                                    + " 'table.materialized-table.conversion-from-table.enabled'"
+                                    + " to true in config.yaml or in the configuration the session"
+                                    + " is created with. Setting it in a running session has no"
+                                    + " effect.");
         }
 
         private String conversionSql() {
@@ -492,6 +507,26 @@ class SqlNodeToOperationConvertTableToMaterializedTableTest
                                     + " AS SELECT a, b, ts FROM t1_with_ts");
 
             assertThat(newSchema.getColumnNames()).containsExactly("b", "a", "ts");
+        }
+
+        @Test
+        void columnIdentifiersOnlyReorderStoresQueryInTableOrder() throws Exception {
+            sourceTable("src_reorder_query").create();
+
+            final ConvertTableToMaterializedTableOperation op =
+                    convertedOperation(
+                            "CREATE OR ALTER MATERIALIZED TABLE src_reorder_query (b, a, ts)"
+                                    + " AS SELECT a, b, ts FROM t1_with_ts");
+
+            final String expandedQuery = op.getMaterializedTable().getExpandedQuery();
+            assertThat(outputColumnNames(expandedQuery)).containsExactly("b", "a", "ts");
+            assertThat(op.getTableChanges())
+                    .filteredOn(TableChange.ModifyDefinitionQuery.class::isInstance)
+                    .map(
+                            change ->
+                                    ((TableChange.ModifyDefinitionQuery) change)
+                                            .getDefinitionQuery())
+                    .containsExactly(expandedQuery);
         }
 
         @Test

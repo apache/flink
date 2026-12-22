@@ -30,6 +30,7 @@ import org.apache.flink.table.catalog.CatalogMaterializedTable;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.LogicalRefreshMode;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshMode;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshStatus;
+import org.apache.flink.table.catalog.Interval;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.catalog.ResolvedCatalogBaseTable;
 import org.apache.flink.table.catalog.ResolvedCatalogMaterializedTable;
@@ -87,10 +88,44 @@ public final class MaterializedTableOperationFactory {
     /** Builds the operation for the declaration against the current catalog state. */
     public Operation build(
             ObjectIdentifier identifier, Mode mode, MaterializedTableMergeContext declaration) {
+        // An alter builds its table changes only after the running refresh job is stopped, so a
+        // rejected start mode must fail here to keep that job running.
+        validateStartMode(declaration.getStartMode());
         if (mode == Mode.CREATE_OR_ALTER) {
             return handleCreateOrAlter(identifier, declaration);
         }
         return handleCreate(identifier, declaration);
+    }
+
+    private static void validateStartMode(@Nullable StartMode startMode) {
+        if (startMode == null) {
+            return;
+        }
+        if (StartMode.requiresParameters(startMode.getKind()) && startMode.getTimestamp() == null) {
+            throw new ValidationException(
+                    String.format(
+                            "Start mode '%s' requires a timestamp. Create it with StartMode.fromTimestamp(Instant) or StartMode.resumeOrFromTimestamp(Instant).",
+                            startMode.getKind()));
+        }
+        final Interval offset = startMode.getInterval();
+        if (offset != null && offset.getInterval() <= 0) {
+            throw new ValidationException(
+                    String.format("The start mode offset must be positive, but was: %s.", offset));
+        }
+    }
+
+    /** Builds the CREATE OR ALTER derivation of the definition against the stored table. */
+    public AlterMaterializedTableChangeOperation alter(
+            ObjectIdentifier identifier,
+            ResolvedCatalogMaterializedTable oldTable,
+            MaterializedTableMergeContext definition) {
+        return new AlterMaterializedTableChangeOperation(
+                identifier,
+                currentTable ->
+                        buildTableChanges(
+                                currentTable, definition, catalogManager.getSchemaResolver()),
+                oldTable,
+                definition.getQueryOperation());
     }
 
     private Operation handleCreateOrAlter(
@@ -147,7 +182,11 @@ public final class MaterializedTableOperationFactory {
                         .get(TableConfigOptions.MATERIALIZED_TABLE_CONVERSION_FROM_TABLE_ENABLED);
         if (!conversionEnabled) {
             throw new ValidationException(
-                    "Regular table does not support create or alter operation.");
+                    String.format(
+                            "The table '%s' is a regular table. To convert it into a materialized table, set '%s' to true in config.yaml or in the configuration the session is created with. Setting it in a running session has no effect.",
+                            identifier.asSummaryString(),
+                            TableConfigOptions.MATERIALIZED_TABLE_CONVERSION_FROM_TABLE_ENABLED
+                                    .key()));
         }
 
         if (!oldBaseTable.getPartitionKeys().isEmpty()
@@ -307,7 +346,7 @@ public final class MaterializedTableOperationFactory {
             boolean hasConstraintDefinition) {
         final List<TableChange> changes =
                 new ArrayList<>(
-                        MaterializedTableSchemaUtils.validateAndExtractColumnChanges(
+                        MaterializedTableDefinitionUtils.validateAndExtractColumnChanges(
                                 oldSchema, newSchema, hasSchemaDefinition));
         getConstraintChange(oldSchema, newSchema, hasConstraintDefinition).ifPresent(changes::add);
         getWatermarkChange(oldSchema, newSchema, hasSchemaDefinition).ifPresent(changes::add);

@@ -49,8 +49,8 @@ notes:
   - A comma or a colon can take the place of `VALUE`, such as in `JSON_OBJECT('a', 1)`.
 
 see_also:
-  - {name: JSON_ARRAY, ref: json/json-array}
   - {name: JSON, ref: json/json}
+  - {name: JSON_ARRAY, ref: json/json-array}
   - {name: JSON_OBJECTAGG, ref: aggregate}
 
 examples:

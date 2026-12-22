@@ -79,7 +79,18 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
         this.bytes = bytes;
     }
 
+    /**
+     * Creates a memory size from a count of mebibytes.
+     *
+     * @param mebiBytes the number of mebibytes
+     * @return the corresponding memory size
+     * @throws IllegalArgumentException if the count is negative or its byte count exceeds {@link
+     *     Long#MAX_VALUE}
+     */
     public static MemorySize ofMebiBytes(long mebiBytes) {
+        if (mebiBytes < 0 || mebiBytes > (Long.MAX_VALUE >> 20)) {
+            throw new IllegalArgumentException("Value in mebibytes is out of range: " + mebiBytes);
+        }
         return new MemorySize(mebiBytes << 20);
     }
 
@@ -149,11 +160,13 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
                                         return ORDERED_UNITS.get(idx - 1);
                                     }
                                 })
-                        .orElse(BYTES);
+                        .orElse(bytes == 0 ? BYTES : TERA_BYTES);
 
         return String.format(
+                Locale.ROOT,
                 "%d %s",
-                bytes / highestIntegerUnit.getMultiplier(), highestIntegerUnit.getUnits()[1]);
+                bytes / highestIntegerUnit.getMultiplier(),
+                highestIntegerUnit.units[1]);
     }
 
     public String toHumanReadableString() {
@@ -175,15 +188,11 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
                         .orElse(BYTES);
 
         if (highestUnit == BYTES) {
-            return String.format("%d %s", bytes, BYTES.getUnits()[1]);
+            return String.format("%d %s", bytes, BYTES.units[1]);
         } else {
             double approximate = 1.0 * bytes / highestUnit.getMultiplier();
             return String.format(
-                    Locale.ROOT,
-                    "%.3f%s (%d bytes)",
-                    approximate,
-                    highestUnit.getUnits()[1],
-                    bytes);
+                    Locale.ROOT, "%.3f%s (%d bytes)", approximate, highestUnit.units[1], bytes);
         }
     }
 
@@ -250,7 +259,7 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
     public static MemorySize parse(String text, MemoryUnit defaultUnit)
             throws IllegalArgumentException {
         if (!hasUnit(text)) {
-            return parse(text + defaultUnit.getUnits()[0]);
+            return parse(text + defaultUnit.units[0]);
         }
 
         return parse(text);
@@ -334,7 +343,7 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
     }
 
     private static boolean matchesAny(String str, MemoryUnit unit) {
-        for (String s : unit.getUnits()) {
+        for (String s : unit.units) {
             if (s.equals(str)) {
                 return true;
             }
@@ -371,8 +380,9 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
             this.multiplier = multiplier;
         }
 
+        /** Returns a copy of the suffixes accepted for this unit. */
         public String[] getUnits() {
-            return units;
+            return units.clone();
         }
 
         public long getMultiplier() {
@@ -381,11 +391,11 @@ public class MemorySize implements java.io.Serializable, Comparable<MemorySize> 
 
         public static String getAllUnits() {
             return concatenateUnits(
-                    BYTES.getUnits(),
-                    KILO_BYTES.getUnits(),
-                    MEGA_BYTES.getUnits(),
-                    GIGA_BYTES.getUnits(),
-                    TERA_BYTES.getUnits());
+                    BYTES.units,
+                    KILO_BYTES.units,
+                    MEGA_BYTES.units,
+                    GIGA_BYTES.units,
+                    TERA_BYTES.units);
         }
 
         public static boolean hasUnit(String text) {

@@ -6,8 +6,8 @@ The Apache Software Foundation (http://www.apache.org/).
 
 This project bundles the following dependencies under the Apache Software License 2.0. (http://www.apache.org/licenses/LICENSE-2.0.txt)
 
-- com.google.guava:guava:33.4.0-jre
-- com.google.guava:failureaccess:1.0.2
+- com.google.guava:guava:33.7.2-jre
+- com.google.guava:failureaccess:1.0.3
 - org.apache.calcite:calcite-core:1.43.0-SNAPSHOT
 - org.apache.calcite:calcite-annotations:1.43.0-SNAPSHOT
 - org.apache.calcite:calcite-linq4j:1.43.0-SNAPSHOT

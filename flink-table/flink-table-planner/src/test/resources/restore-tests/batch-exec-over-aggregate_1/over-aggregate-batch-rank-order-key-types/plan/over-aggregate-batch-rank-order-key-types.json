@@ -1,0 +1,2135 @@
+{
+  "flinkVersion" : "2.5",
+  "nodes" : [ {
+    "id" : 1,
+    "type" : "batch-exec-table-source-scan_1",
+    "scanTableSource" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`rank_source`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "a",
+              "dataType" : "INT"
+            }, {
+              "name" : "b",
+              "dataType" : "INT"
+            } ]
+          }
+        }
+      }
+    },
+    "outputType" : "ROW<`a` INT, `b` INT>",
+    "description" : "TableSourceScan(table=[[default_catalog, default_database, rank_source]], fields=[a, b])",
+    "dynamicFilteringDataListenerID" : "db0d3667-96d7-4d65-9653-2de07fb4c1b4"
+  }, {
+    "id" : 2,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "BLOCKING",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT>",
+    "description" : "Exchange(distribution=[hash[a]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 3,
+    "type" : "batch-exec-calc_1",
+    "projection" : [ {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 0,
+      "type" : "INT"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 1,
+      "type" : "INT"
+    }, {
+      "kind" : "CALL",
+      "internalName" : "$TO_TIMESTAMP_LTZ$1",
+      "operands" : [ {
+        "kind" : "INPUT_REF",
+        "inputIndex" : 1,
+        "type" : "INT"
+      }, {
+        "kind" : "LITERAL",
+        "value" : 3,
+        "type" : "INT NOT NULL"
+      } ],
+      "type" : "TIMESTAMP(3) WITH LOCAL TIME ZONE"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "SPECIAL",
+      "internalName" : "$CAST$1",
+      "operands" : [ {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$CAST$1",
+        "operands" : [ {
+          "kind" : "INPUT_REF",
+          "inputIndex" : 1,
+          "type" : "INT"
+        } ],
+        "type" : "VARCHAR(2147483647)"
+      } ],
+      "type" : "VARBINARY(2147483647)"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "BINARY",
+      "internalName" : "$*$1",
+      "operands" : [ {
+        "kind" : "INPUT_REF",
+        "inputIndex" : 1,
+        "type" : "INT"
+      }, {
+        "kind" : "LITERAL",
+        "value" : "1000",
+        "type" : "INTERVAL SECOND(6) NOT NULL"
+      } ],
+      "type" : "INTERVAL SECOND(6)"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "BINARY",
+      "internalName" : "$*$1",
+      "operands" : [ {
+        "kind" : "INPUT_REF",
+        "inputIndex" : 1,
+        "type" : "INT"
+      }, {
+        "kind" : "LITERAL",
+        "value" : "1",
+        "type" : "INTERVAL MONTH NOT NULL"
+      } ],
+      "type" : "INTERVAL MONTH"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "SPECIAL",
+      "internalName" : "$ARRAY$1",
+      "operands" : [ {
+        "kind" : "INPUT_REF",
+        "inputIndex" : 1,
+        "type" : "INT"
+      } ],
+      "type" : "ARRAY<INT> NOT NULL"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "SPECIAL",
+      "internalName" : "$CAST$1",
+      "operands" : [ {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$ROW$1",
+        "operands" : [ {
+          "kind" : "INPUT_REF",
+          "inputIndex" : 1,
+          "type" : "INT"
+        }, {
+          "kind" : "INPUT_REF",
+          "inputIndex" : 1,
+          "type" : "INT"
+        } ],
+        "type" : "ROW<`EXPR$0` INT, `EXPR$1` INT> NOT NULL"
+      } ],
+      "type" : "ROW<`x` INT, `y` INT> NOT NULL"
+    }, {
+      "kind" : "CALL",
+      "internalName" : "$COALESCE$1",
+      "operands" : [ {
+        "kind" : "INPUT_REF",
+        "inputIndex" : 1,
+        "type" : "INT"
+      }, {
+        "kind" : "LITERAL",
+        "value" : 0,
+        "type" : "INT NOT NULL"
+      } ],
+      "type" : "INT NOT NULL"
+    }, {
+      "kind" : "CALL",
+      "internalName" : "$COALESCE$1",
+      "operands" : [ {
+        "kind" : "CALL",
+        "syntax" : "SPECIAL",
+        "internalName" : "$CAST$1",
+        "operands" : [ {
+          "kind" : "INPUT_REF",
+          "inputIndex" : 1,
+          "type" : "INT"
+        } ],
+        "type" : "VARCHAR(2147483647)"
+      }, {
+        "kind" : "LITERAL",
+        "value" : "",
+        "type" : {
+          "type" : "CHAR",
+          "nullable" : false,
+          "length" : 0
+        }
+      } ],
+      "type" : "VARCHAR(2147483647) NOT NULL"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "SPECIAL",
+      "internalName" : "$CAST$1",
+      "operands" : [ {
+        "kind" : "CALL",
+        "internalName" : "$COALESCE$1",
+        "operands" : [ {
+          "kind" : "INPUT_REF",
+          "inputIndex" : 1,
+          "type" : "INT"
+        }, {
+          "kind" : "LITERAL",
+          "value" : 0,
+          "type" : "INT NOT NULL"
+        } ],
+        "type" : "INT NOT NULL"
+      } ],
+      "type" : "DECIMAL(20, 0) NOT NULL"
+    }, {
+      "kind" : "CALL",
+      "syntax" : "SPECIAL",
+      "internalName" : "$CAST$1",
+      "operands" : [ {
+        "kind" : "CALL",
+        "internalName" : "$TO_TIMESTAMP_LTZ$1",
+        "operands" : [ {
+          "kind" : "CALL",
+          "internalName" : "$COALESCE$1",
+          "operands" : [ {
+            "kind" : "INPUT_REF",
+            "inputIndex" : 1,
+            "type" : "INT"
+          }, {
+            "kind" : "LITERAL",
+            "value" : 0,
+            "type" : "INT NOT NULL"
+          } ],
+          "type" : "INT NOT NULL"
+        }, {
+          "kind" : "LITERAL",
+          "value" : 3,
+          "type" : "INT NOT NULL"
+        } ],
+        "type" : "TIMESTAMP(3) WITH LOCAL TIME ZONE"
+      } ],
+      "type" : "TIMESTAMP(9) WITH LOCAL TIME ZONE"
+    } ],
+    "condition" : null,
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE>",
+    "description" : "Calc(select=[a, b, TO_TIMESTAMP_LTZ(b, 3) AS $2, CAST(CAST(b AS VARCHAR(2147483647)) AS VARBINARY(2147483647)) AS $3, (b * 1000:INTERVAL SECOND) AS $4, (b * 1:INTERVAL MONTH) AS $5, ARRAY(b) AS $6, CAST(ROW(b, b) AS RecordType:peek_no_expand(INTEGER x, INTEGER y)) AS $7, COALESCE(b, 0) AS $8, COALESCE(CAST(b AS VARCHAR(2147483647)), '') AS $9, CAST(COALESCE(b, 0) AS DECIMAL(20, 0)) AS $10, CAST(TO_TIMESTAMP_LTZ(COALESCE(b, 0), 3) AS TIMESTAMP_WITH_LOCAL_TIME_ZONE(9)) AS $11])"
+  }, {
+    "id" : 26,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 4,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 2,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE>",
+    "description" : "Sort(orderBy=[a ASC, $2 ASC])"
+  }, {
+    "id" : 27,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 5,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 2,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w0$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w0$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w0$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$2 ASC], window#0=[RANK(*) AS w0$o0, DENSE_RANK(*) AS w0$o1, PERCENT_RANK(*) AS w0$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2])"
+  }, {
+    "id" : 28,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 6,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 3,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $3 ASC])"
+  }, {
+    "id" : 29,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 7,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 3,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w1$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w1$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w1$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$3 ASC], window#0=[RANK(*) AS w1$o0, DENSE_RANK(*) AS w1$o1, PERCENT_RANK(*) AS w1$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2])"
+  }, {
+    "id" : 30,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 8,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 4,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $4 ASC])"
+  }, {
+    "id" : 31,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 9,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 4,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w2$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w2$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w2$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$4 ASC], window#0=[RANK(*) AS w2$o0, DENSE_RANK(*) AS w2$o1, PERCENT_RANK(*) AS w2$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2])"
+  }, {
+    "id" : 32,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 10,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 5,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $5 ASC])"
+  }, {
+    "id" : 33,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 11,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 5,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w3$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w3$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w3$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$5 ASC], window#0=[RANK(*) AS w3$o0, DENSE_RANK(*) AS w3$o1, PERCENT_RANK(*) AS w3$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2])"
+  }, {
+    "id" : 34,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 12,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 6,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $6 ASC])"
+  }, {
+    "id" : 35,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 13,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 6,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w4$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w4$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w4$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$6 ASC], window#0=[RANK(*) AS w4$o0, DENSE_RANK(*) AS w4$o1, PERCENT_RANK(*) AS w4$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2, w4$o0, w4$o1, w4$o2])"
+  }, {
+    "id" : 36,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 14,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 7,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $7 ASC])"
+  }, {
+    "id" : 37,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 15,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 7,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w5$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w5$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w5$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$7 ASC], window#0=[RANK(*) AS w5$o0, DENSE_RANK(*) AS w5$o1, PERCENT_RANK(*) AS w5$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2, w4$o0, w4$o1, w4$o2, w5$o0, w5$o1, w5$o2])"
+  }, {
+    "id" : 38,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 16,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 8,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $8 ASC])"
+  }, {
+    "id" : 39,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 17,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 8,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w6$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w6$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w6$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$8 ASC], window#0=[RANK(*) AS w6$o0, DENSE_RANK(*) AS w6$o1, PERCENT_RANK(*) AS w6$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2, w4$o0, w4$o1, w4$o2, w5$o0, w5$o1, w5$o2, w6$o0, w6$o1, w6$o2])"
+  }, {
+    "id" : 40,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 18,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 9,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $9 ASC])"
+  }, {
+    "id" : 41,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 19,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 9,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w7$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w7$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w7$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$9 ASC], window#0=[RANK(*) AS w7$o0, DENSE_RANK(*) AS w7$o1, PERCENT_RANK(*) AS w7$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2, w4$o0, w4$o1, w4$o2, w5$o0, w5$o1, w5$o2, w6$o0, w6$o1, w6$o2, w7$o0, w7$o1, w7$o2])"
+  }, {
+    "id" : 42,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 20,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 10,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $10 ASC])"
+  }, {
+    "id" : 43,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 21,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 10,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w8$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w8$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w8$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL, `w8$o0` BIGINT NOT NULL, `w8$o1` BIGINT NOT NULL, `w8$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$10 ASC], window#0=[RANK(*) AS w8$o0, DENSE_RANK(*) AS w8$o1, PERCENT_RANK(*) AS w8$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2, w4$o0, w4$o1, w4$o2, w5$o0, w5$o1, w5$o2, w6$o0, w6$o1, w6$o2, w7$o0, w7$o1, w7$o2, w8$o0, w8$o1, w8$o2])"
+  }, {
+    "id" : 44,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : false
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL, `w8$o0` BIGINT NOT NULL, `w8$o1` BIGINT NOT NULL, `w8$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[keep_input_as_is[hash[a]]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 22,
+    "type" : "batch-exec-sort_1",
+    "configuration" : {
+      "table.exec.resource.sort.memory" : "128 mb",
+      "table.exec.sort.async-merge-enabled" : "true",
+      "table.exec.sort.max-num-file-handles" : "128",
+      "table.exec.spill-compression.block-size" : "64 kb",
+      "table.exec.spill-compression.enabled" : "true"
+    },
+    "sortSpec" : {
+      "fields" : [ {
+        "index" : 0,
+        "isAscending" : true,
+        "nullIsLast" : false
+      }, {
+        "index" : 11,
+        "isAscending" : true,
+        "nullIsLast" : false
+      } ]
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL, `w8$o0` BIGINT NOT NULL, `w8$o1` BIGINT NOT NULL, `w8$o2` DOUBLE NOT NULL>",
+    "description" : "Sort(orderBy=[a ASC, $11 ASC])"
+  }, {
+    "id" : 45,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "KEEP_INPUT_AS_IS",
+        "inputDistribution" : {
+          "type" : "HASH",
+          "keys" : [ 0 ]
+        },
+        "isStrict" : true
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL, `w8$o0` BIGINT NOT NULL, `w8$o1` BIGINT NOT NULL, `w8$o2` DOUBLE NOT NULL>",
+    "description" : "Exchange(distribution=[forward])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 23,
+    "type" : "batch-exec-over-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.external-buffer-memory" : "10 mb"
+    },
+    "overSpec" : {
+      "partition" : {
+        "fields" : [ 0 ]
+      },
+      "groups" : [ {
+        "orderBy" : {
+          "fields" : [ {
+            "index" : 11,
+            "isAscending" : true,
+            "nullIsLast" : false
+          } ]
+        },
+        "isRows" : false,
+        "lowerBound" : {
+          "kind" : "UNBOUNDED_PRECEDING"
+        },
+        "upperBound" : {
+          "kind" : "CURRENT_ROW"
+        },
+        "aggCalls" : [ {
+          "name" : "w9$o0",
+          "internalName" : "$RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w9$o1",
+          "internalName" : "$DENSE_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "BIGINT NOT NULL"
+        }, {
+          "name" : "w9$o2",
+          "internalName" : "$PERCENT_RANK$1",
+          "argList" : [ ],
+          "filterArg" : -1,
+          "distinct" : false,
+          "approximate" : false,
+          "ignoreNulls" : false,
+          "type" : "DOUBLE NOT NULL"
+        } ]
+      } ],
+      "constants" : [ ],
+      "originalInputFields" : 12
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` TIMESTAMP(3) WITH LOCAL TIME ZONE, `$3` VARBINARY(2147483647), `$4` INTERVAL SECOND(3), `$5` INTERVAL MONTH, `$6` ARRAY<INT> NOT NULL, `$7` ROW<`x` INT, `y` INT> NOT NULL, `$8` INT NOT NULL, `$9` VARCHAR(2147483647) NOT NULL, `$10` DECIMAL(20, 0) NOT NULL, `$11` TIMESTAMP(9) WITH LOCAL TIME ZONE, `w0$o0` BIGINT NOT NULL, `w0$o1` BIGINT NOT NULL, `w0$o2` DOUBLE NOT NULL, `w1$o0` BIGINT NOT NULL, `w1$o1` BIGINT NOT NULL, `w1$o2` DOUBLE NOT NULL, `w2$o0` BIGINT NOT NULL, `w2$o1` BIGINT NOT NULL, `w2$o2` DOUBLE NOT NULL, `w3$o0` BIGINT NOT NULL, `w3$o1` BIGINT NOT NULL, `w3$o2` DOUBLE NOT NULL, `w4$o0` BIGINT NOT NULL, `w4$o1` BIGINT NOT NULL, `w4$o2` DOUBLE NOT NULL, `w5$o0` BIGINT NOT NULL, `w5$o1` BIGINT NOT NULL, `w5$o2` DOUBLE NOT NULL, `w6$o0` BIGINT NOT NULL, `w6$o1` BIGINT NOT NULL, `w6$o2` DOUBLE NOT NULL, `w7$o0` BIGINT NOT NULL, `w7$o1` BIGINT NOT NULL, `w7$o2` DOUBLE NOT NULL, `w8$o0` BIGINT NOT NULL, `w8$o1` BIGINT NOT NULL, `w8$o2` DOUBLE NOT NULL, `w9$o0` BIGINT NOT NULL, `w9$o1` BIGINT NOT NULL, `w9$o2` DOUBLE NOT NULL>",
+    "description" : "OverAggregate(partitionBy=[a], orderBy=[$11 ASC], window#0=[RANK(*) AS w9$o0, DENSE_RANK(*) AS w9$o1, PERCENT_RANK(*) AS w9$o2 RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW], select=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, w0$o0, w0$o1, w0$o2, w1$o0, w1$o1, w1$o2, w2$o0, w2$o1, w2$o2, w3$o0, w3$o1, w3$o2, w4$o0, w4$o1, w4$o2, w5$o0, w5$o1, w5$o2, w6$o0, w6$o1, w6$o2, w7$o0, w7$o1, w7$o2, w8$o0, w8$o1, w8$o2, w9$o0, w9$o1, w9$o2])"
+  }, {
+    "id" : 24,
+    "type" : "batch-exec-calc_1",
+    "projection" : [ {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 0,
+      "type" : "INT"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 1,
+      "type" : "INT"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 12,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 13,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 14,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 15,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 16,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 17,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 18,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 19,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 20,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 21,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 22,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 23,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 24,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 25,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 26,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 27,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 28,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 29,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 30,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 31,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 32,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 33,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 34,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 35,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 36,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 37,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 38,
+      "type" : "DOUBLE NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 39,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 40,
+      "type" : "BIGINT NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 41,
+      "type" : "DOUBLE NOT NULL"
+    } ],
+    "condition" : null,
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` BIGINT NOT NULL, `$3` BIGINT NOT NULL, `$4` DOUBLE NOT NULL, `$5` BIGINT NOT NULL, `$6` BIGINT NOT NULL, `$7` DOUBLE NOT NULL, `$8` BIGINT NOT NULL, `$9` BIGINT NOT NULL, `$10` DOUBLE NOT NULL, `$11` BIGINT NOT NULL, `$12` BIGINT NOT NULL, `$13` DOUBLE NOT NULL, `$14` BIGINT NOT NULL, `$15` BIGINT NOT NULL, `$16` DOUBLE NOT NULL, `$17` BIGINT NOT NULL, `$18` BIGINT NOT NULL, `$19` DOUBLE NOT NULL, `$20` BIGINT NOT NULL, `$21` BIGINT NOT NULL, `$22` DOUBLE NOT NULL, `$23` BIGINT NOT NULL, `$24` BIGINT NOT NULL, `$25` DOUBLE NOT NULL, `$26` BIGINT NOT NULL, `$27` BIGINT NOT NULL, `$28` DOUBLE NOT NULL, `$29` BIGINT NOT NULL, `$30` BIGINT NOT NULL, `$31` DOUBLE NOT NULL>",
+    "description" : "Calc(select=[a, b, w0$o0 AS $2, w0$o1 AS $3, w0$o2 AS $4, w1$o0 AS $5, w1$o1 AS $6, w1$o2 AS $7, w2$o0 AS $8, w2$o1 AS $9, w2$o2 AS $10, w3$o0 AS $11, w3$o1 AS $12, w3$o2 AS $13, w4$o0 AS $14, w4$o1 AS $15, w4$o2 AS $16, w5$o0 AS $17, w5$o1 AS $18, w5$o2 AS $19, w6$o0 AS $20, w6$o1 AS $21, w6$o2 AS $22, w7$o0 AS $23, w7$o1 AS $24, w7$o2 AS $25, w8$o0 AS $26, w8$o1 AS $27, w8$o2 AS $28, w9$o0 AS $29, w9$o1 AS $30, w9$o2 AS $31])"
+  }, {
+    "id" : 25,
+    "type" : "batch-exec-sink_1",
+    "configuration" : {
+      "table.exec.sink.not-null-enforcer" : "ERROR",
+      "table.exec.sink.type-length-enforcer" : "IGNORE"
+    },
+    "dynamicTableSink" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`rank_sink`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "a",
+              "dataType" : "INT"
+            }, {
+              "name" : "b",
+              "dataType" : "INT"
+            }, {
+              "name" : "r0",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d0",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p0",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r1",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d1",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p1",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r2",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d2",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p2",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r3",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d3",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p3",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r4",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d4",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p4",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r5",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d5",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p5",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r6",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d6",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p6",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r7",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d7",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p7",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r8",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d8",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p8",
+              "dataType" : "DOUBLE"
+            }, {
+              "name" : "r9",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "d9",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "p9",
+              "dataType" : "DOUBLE"
+            } ]
+          }
+        }
+      }
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "BLOCKING",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`a` INT, `b` INT, `$2` BIGINT NOT NULL, `$3` BIGINT NOT NULL, `$4` DOUBLE NOT NULL, `$5` BIGINT NOT NULL, `$6` BIGINT NOT NULL, `$7` DOUBLE NOT NULL, `$8` BIGINT NOT NULL, `$9` BIGINT NOT NULL, `$10` DOUBLE NOT NULL, `$11` BIGINT NOT NULL, `$12` BIGINT NOT NULL, `$13` DOUBLE NOT NULL, `$14` BIGINT NOT NULL, `$15` BIGINT NOT NULL, `$16` DOUBLE NOT NULL, `$17` BIGINT NOT NULL, `$18` BIGINT NOT NULL, `$19` DOUBLE NOT NULL, `$20` BIGINT NOT NULL, `$21` BIGINT NOT NULL, `$22` DOUBLE NOT NULL, `$23` BIGINT NOT NULL, `$24` BIGINT NOT NULL, `$25` DOUBLE NOT NULL, `$26` BIGINT NOT NULL, `$27` BIGINT NOT NULL, `$28` DOUBLE NOT NULL, `$29` BIGINT NOT NULL, `$30` BIGINT NOT NULL, `$31` DOUBLE NOT NULL>",
+    "description" : "Sink(table=[default_catalog.default_database.rank_sink], fields=[a, b, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31])"
+  } ],
+  "edges" : [ {
+    "source" : 1,
+    "target" : 2,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 2,
+    "target" : 3,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 3,
+    "target" : 26,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 26,
+    "target" : 4,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 4,
+    "target" : 27,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 27,
+    "target" : 5,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 5,
+    "target" : 28,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 28,
+    "target" : 6,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 6,
+    "target" : 29,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 29,
+    "target" : 7,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 7,
+    "target" : 30,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 30,
+    "target" : 8,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 8,
+    "target" : 31,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 31,
+    "target" : 9,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 9,
+    "target" : 32,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 32,
+    "target" : 10,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 10,
+    "target" : 33,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 33,
+    "target" : 11,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 11,
+    "target" : 34,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 34,
+    "target" : 12,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 12,
+    "target" : 35,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 35,
+    "target" : 13,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 13,
+    "target" : 36,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 36,
+    "target" : 14,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 14,
+    "target" : 37,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 37,
+    "target" : 15,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 15,
+    "target" : 38,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 38,
+    "target" : 16,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 16,
+    "target" : 39,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 39,
+    "target" : 17,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 17,
+    "target" : 40,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 40,
+    "target" : 18,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 18,
+    "target" : 41,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 41,
+    "target" : 19,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 19,
+    "target" : 42,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 42,
+    "target" : 20,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 20,
+    "target" : 43,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 43,
+    "target" : 21,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 21,
+    "target" : 44,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 44,
+    "target" : 22,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 22,
+    "target" : 45,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 45,
+    "target" : 23,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 23,
+    "target" : 24,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 24,
+    "target" : 25,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  } ]
+}

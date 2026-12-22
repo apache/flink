@@ -29,6 +29,8 @@ import org.apache.flink.table.planner.plan.nodes.exec.ExecNode;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecNodeMetadata;
 import org.apache.flink.table.planner.plan.nodes.exec.MultipleExecNodeMetadata;
 import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecAdaptiveJoin;
+import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecAsyncCalc;
+import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecAsyncCorrelate;
 import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecCalc;
 import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecCorrelate;
 import org.apache.flink.table.planner.plan.nodes.exec.batch.BatchExecExchange;
@@ -57,6 +59,7 @@ import org.apache.flink.table.planner.plan.nodes.exec.batch.runtimefilter.BatchE
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecAsyncCalc;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecAsyncCorrelate;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecCalc;
+import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecChangelogFilter;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecChangelogNormalize;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecCorrelate;
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecDataStreamScan;
@@ -141,6 +144,7 @@ public final class ExecNodeMetadataUtil {
             new HashSet<>() {
                 {
                     add(StreamExecCalc.class);
+                    add(StreamExecChangelogFilter.class);
                     add(StreamExecChangelogNormalize.class);
                     add(StreamExecCorrelate.class);
                     add(StreamExecDeduplicate.class);
@@ -194,10 +198,12 @@ public final class ExecNodeMetadataUtil {
                     add(BatchExecSink.class);
                     add(BatchExecTableSourceScan.class);
                     add(BatchExecCalc.class);
+                    add(BatchExecAsyncCalc.class);
                     add(BatchExecExchange.class);
                     add(BatchExecSort.class);
                     add(BatchExecValues.class);
                     add(BatchExecCorrelate.class);
+                    add(BatchExecAsyncCorrelate.class);
                     add(BatchExecHashJoin.class);
                     add(BatchExecNestedLoopJoin.class);
                     add(BatchExecLimit.class);

@@ -25,6 +25,7 @@ import org.apache.flink.types.parser.FieldParser;
 import org.apache.flink.types.parser.StringParser;
 import org.apache.flink.types.parser.StringValueParser;
 import org.apache.flink.util.InstantiationUtil;
+import org.apache.flink.util.SwarUtils;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -510,17 +511,28 @@ public abstract class GenericCsvInputFormat<OT> extends DelimitedInputFormat<OT>
             }
         } else {
             // field is not quoted
-            while (i < delimLimit && !FieldParser.delimiterNext(bytes, i, delim)) {
-                i++;
+            if (delim.length == 0) {
+                // an empty delimiter matches at once
+                return i;
             }
-
-            if (i >= delimLimit) {
-                // no delimiter found. We are at the end of the record
-                return limit;
-            } else {
-                // delimiter found.
-                return i + delim.length;
+            // jump to each candidate first byte of the delimiter, a word at a time
+            while (i < delimLimit) {
+                final int found = SwarUtils.indexOf(bytes, i, delimLimit, delim[0]);
+                if (found < 0) {
+                    break;
+                }
+                // indexOf has matched the first byte
+                int k = 1;
+                while (k < delim.length && bytes[found + k] == delim[k]) {
+                    k++;
+                }
+                if (k == delim.length) {
+                    return found + delim.length;
+                }
+                i = found + 1;
             }
+            // no delimiter found. We are at the end of the record
+            return limit;
         }
     }
 

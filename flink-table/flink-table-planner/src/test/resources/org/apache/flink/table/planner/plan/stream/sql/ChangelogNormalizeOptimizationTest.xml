@@ -213,9 +213,7 @@ LogicalSink(table=[default_catalog.default_database.upsert_sink_table], fields=[
     <Resource name="optimized rel plan">
       <![CDATA[
 Sink(table=[default_catalog.default_database.upsert_sink_table], fields=[id, col1, col2, offset], changelogMode=[NONE])
-+- ChangelogNormalize(key=[id], changelogMode=[I,UA,D])
-   +- Exchange(distribution=[hash[id]], changelogMode=[UA,PD])
-      +- TableSourceScan(table=[[default_catalog, default_database, upsert_table_partial_deletes_metadata, metadata=[offset]]], fields=[id, col1, col2, offset], changelogMode=[UA,PD])
++- TableSourceScan(table=[[default_catalog, default_database, upsert_table_partial_deletes_metadata, metadata=[offset]]], fields=[id, col1, col2, offset], changelogMode=[UA,PD])
 ]]>
     </Resource>
   </TestCase>
@@ -252,9 +250,7 @@ LogicalSink(table=[default_catalog.default_database.upsert_sink_table], fields=[
     <Resource name="optimized rel plan">
       <![CDATA[
 Sink(table=[default_catalog.default_database.upsert_sink_table], fields=[id, col1, col2, offset], changelogMode=[NONE])
-+- ChangelogNormalize(key=[id], changelogMode=[I,UA,D])
-   +- Exchange(distribution=[hash[id]], changelogMode=[UA,PD])
-      +- TableSourceScan(table=[[default_catalog, default_database, upsert_table_partial_deletes_metadata_no_pushdown, metadata=[offset]]], fields=[id, col1, col2, offset], changelogMode=[UA,PD])
++- TableSourceScan(table=[[default_catalog, default_database, upsert_table_partial_deletes_metadata_no_pushdown, metadata=[offset]]], fields=[id, col1, col2, offset], changelogMode=[UA,PD])
 ]]>
     </Resource>
   </TestCase>

@@ -71,6 +71,14 @@ under the License.
 			<groupId>org.apache.flink</groupId>
 			<artifactId>flink-hadoop-fs</artifactId>
 			<version>${project.version}</version>
+			<scope>test</scope>
+			<type>test-jar</type>
+		</dependency>
+
+		<dependency>
+			<groupId>org.apache.flink</groupId>
+			<artifactId>flink-hadoop-fs</artifactId>
+			<version>${project.version}</version>
 			<optional>${flink.markBundledAsOptional}</optional>
 		</dependency>
 
@@ -240,6 +248,13 @@ under the License.
 								</relocation>
 							</relocations>
 							<filters>
+								<filter>
+									<!-- The parts of netty-tcnative's licenses that apply are in this module's licenses directory. -->
+									<artifact>io.grpc:grpc-netty-shaded</artifact>
+									<excludes>
+										<exclude>META-INF/license/**</exclude>
+									</excludes>
+								</filter>
 								<filter>
 									<artifact>*</artifact>
 									<excludes>

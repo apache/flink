@@ -32,8 +32,8 @@ notes:
   - Listed after `RANK`, `DENSE_RANK` or `PERCENT_RANK` over the same window, `CUME_DIST` gives peers different values, such as `0.5` and `0.75` instead of `0.75` twice. Listed first, it gives peers the same value.
 
 see_also:
-  - {name: PERCENT_RANK, ref: window/percent-rank}
   - {name: NTILE, ref: window/ntile}
+  - {name: PERCENT_RANK, ref: window/percent-rank}
 
 examples:
   - title: The cumulative distribution

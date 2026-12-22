@@ -31,8 +31,8 @@ notes:
   - Not supported in streaming mode.
 
 see_also:
-  - {name: RANK, ref: window/rank}
   - {name: CUME_DIST, ref: window/cume-dist}
+  - {name: RANK, ref: window/rank}
 
 examples:
   - title: The relative rank

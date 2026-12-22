@@ -71,7 +71,7 @@ case class GeneratedExpression(
       val serTerm = ctx.addReusableTypeSerializer(resultType)
       s"""
          |if ($target != $resultTerm) {
-         |  $target = (($typeTerm) $serTerm.copy($resultTerm));
+         |  $target = $nullTerm ? null : (($typeTerm) $serTerm.copy($resultTerm));
          |}
        """.stripMargin
     } else {

@@ -39,7 +39,7 @@ arguments:
 
 returns:
   description: TRUE if `expr` is at least `lower_bound` and at most `upper_bound`, FALSE otherwise. `NOT BETWEEN` returns the opposite.
-  nulls: Returns NULL if `expr` is NULL. A NULL bound returns NULL, unless the other bound decides the result, such as in `12 BETWEEN 15 AND NULL`, which is FALSE. With `SYMMETRIC`, a NULL bound always returns NULL.
+  nulls: Returns NULL if `expr` is NULL. For a NULL bound, it returns NULL unless the other bound decides the result, such as in `12 BETWEEN 15 AND NULL`, which is FALSE. With `SYMMETRIC`, it always returns NULL for a NULL bound.
   type: "`BOOLEAN`, NOT NULL if all three values are NOT NULL."
 
 notes:
@@ -79,7 +79,7 @@ examples:
       | 12 | 15  | 12   | FALSE                  | TRUE                             |
 
   - title: NULL bounds
-    description: A NULL bound returns NULL, unless the other bound already rules out the value, which it never does with `SYMMETRIC`.
+    description: "`BETWEEN` returns NULL for a NULL bound, unless the other bound already rules out the value, which it never does with `SYMMETRIC`."
     sql: |
       SELECT x, low, high,
         x BETWEEN low AND high AS `x BETWEEN low AND high`,

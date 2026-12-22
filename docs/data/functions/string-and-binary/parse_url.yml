@@ -1,0 +1,127 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: PARSE_URL
+summary: Returns a part of a URL, or the value of a parameter in its query.
+
+syntax:
+  sql: |
+    PARSE_URL(url, part_name)
+    PARSE_URL(url, 'QUERY', query_key)
+  java: |
+    $("url").parseUrl(partName)
+    $("url").parseUrl("QUERY", queryKey)
+  python: |
+    col("url").parse_url(part_name)
+    col("url").parse_url('QUERY', query_key)
+
+arguments:
+  - name: url
+    type: A character string
+    required: true
+    description: The URL, with a scheme such as `https://`.
+  - name: part_name
+    type: A character string
+    required: true
+    description: The part to return, in upper case. One of `PROTOCOL`, `HOST`, `PATH`, `QUERY`, `REF`, `FILE`, `AUTHORITY` and `USERINFO`.
+  - name: query_key
+    type: A character string
+    required: false
+    description: The name of a parameter in the query. Only with the part name `QUERY`.
+
+returns:
+  description: The part `part_name` of `url`, or with `query_key`, the value of the first parameter of that name. `HOST`, `PATH` and `FILE` return an empty string when the URL has no such part, such as the host of `mailto:a@b.com` or the path of `https://flink.apache.org`.
+  nulls: Returns NULL if any argument is NULL, if `url` doesn't parse, if `part_name` isn't one of the eight names, if the URL has no `AUTHORITY`, `USERINFO`, `QUERY` or `REF` part, or if the query has no parameter `query_key`.
+  type: "`STRING`, nullable."
+
+notes:
+  - A URL without a scheme, such as `www.example.com/a`, doesn't parse, and neither does one with a scheme such as `s3`, `hdfs` or `jdbc`. URLs with the schemes `http`, `https`, `ftp`, `file` and `mailto` parse.
+  - Nothing is decoded, so `%20` and `+` come back as they are. Pass the result to `URL_DECODE` to decode it.
+  - No part name returns the port alone. It is in `AUTHORITY`, such as `example.com:8080`.
+
+see_also:
+  - {name: URL_DECODE, ref: string-and-binary/url-decode}
+  - {name: URL_ENCODE, ref: string-and-binary/url-encode}
+  - {name: STR_TO_MAP, ref: string-and-binary/str-to-map}
+
+examples:
+  - title: Extract the main parts
+    description: The second URL has an empty path, no query and no fragment, so its path is an empty string and the other two are NULL.
+    sql: |
+      SELECT url,
+        PARSE_URL(url, 'PROTOCOL') AS `PARSE_URL(url, 'PROTOCOL')`,
+        PARSE_URL(url, 'HOST') AS `PARSE_URL(url, 'HOST')`,
+        PARSE_URL(url, 'PATH') AS `PARSE_URL(url, 'PATH')`,
+        PARSE_URL(url, 'QUERY') AS `PARSE_URL(url, 'QUERY')`,
+        PARSE_URL(url, 'REF') AS `PARSE_URL(url, 'REF')`
+      FROM (VALUES ('http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1'), ('https://flink.apache.org')) AS t(url);
+    result: |
+      | url                                              | PARSE_URL(url, 'PROTOCOL') | PARSE_URL(url, 'HOST') | PARSE_URL(url, 'PATH') | PARSE_URL(url, 'QUERY') | PARSE_URL(url, 'REF') |
+      |--------------------------------------------------|----------------------------|------------------------|------------------------|-------------------------|-----------------------|
+      | http://facebook.com/path1/p.php?k1=v1&k2=v2#Ref1 | http                       | facebook.com           | /path1/p.php           | k1=v1&k2=v2             | Ref1                  |
+      | https://flink.apache.org                         | https                      | flink.apache.org       |                        | NULL                    | NULL                  |
+
+  - title: Authority, user info and file
+    description: "`AUTHORITY` holds the user info, the host and the port. `FILE` is the path with the query."
+    sql: |
+      SELECT url,
+        PARSE_URL(url, 'AUTHORITY') AS `PARSE_URL(url, 'AUTHORITY')`,
+        PARSE_URL(url, 'USERINFO') AS `PARSE_URL(url, 'USERINFO')`,
+        PARSE_URL(url, 'FILE') AS `PARSE_URL(url, 'FILE')`
+      FROM (VALUES ('http://ann:pw@example.com:8080/a/b?x=1'), ('ftp://example.com/file.txt')) AS t(url);
+    result: |
+      | url                                    | PARSE_URL(url, 'AUTHORITY') | PARSE_URL(url, 'USERINFO') | PARSE_URL(url, 'FILE') |
+      |----------------------------------------|-----------------------------|----------------------------|------------------------|
+      | http://ann:pw@example.com:8080/a/b?x=1 | ann:pw@example.com:8080     | ann:pw                     | /a/b?x=1               |
+      | ftp://example.com/file.txt             | example.com                 | NULL                       | /file.txt              |
+
+  - title: A query parameter by name
+    description: The first of two parameters with the same name wins, a missing parameter returns NULL, and the value isn't decoded.
+    sql: |
+      SELECT url, PARSE_URL(url, 'QUERY', 'k1') AS `PARSE_URL(url, 'QUERY', 'k1')`
+      FROM (VALUES
+        ('http://a.com/p?k1=v1&k2=v2'),
+        ('http://a.com/p?k1=first&k1=second'),
+        ('http://a.com/p?k2=v2'),
+        ('http://a.com/p?q=1&k1=a%2Bb+c')) AS t(url);
+    result: |
+      | url                               | PARSE_URL(url, 'QUERY', 'k1') |
+      |-----------------------------------|-------------------------------|
+      | http://a.com/p?k1=v1&k2=v2        | v1                            |
+      | http://a.com/p?k1=first&k1=second | first                         |
+      | http://a.com/p?k2=v2              | NULL                          |
+      | http://a.com/p?q=1&k1=a%2Bb+c     | a%2Bb+c                       |
+
+  - title: URLs and part names that return NULL
+    description: A URL without a scheme or with the scheme `s3` doesn't parse. A part name in lower case and an unknown part name return NULL too.
+    sql: |
+      SELECT url, part_name, PARSE_URL(url, part_name) AS `PARSE_URL(url, part_name)`
+      FROM (VALUES
+        ('www.example.com/a', 'HOST'),
+        ('s3://bucket/data.csv', 'HOST'),
+        ('http://example.com/a', 'host'),
+        ('http://example.com/a', 'PORT'),
+        (CAST(NULL AS STRING), 'HOST')) AS t(url, part_name);
+    result: |
+      | url                  | part_name | PARSE_URL(url, part_name) |
+      |----------------------|-----------|---------------------------|
+      | www.example.com/a    | HOST      | NULL                      |
+      | s3://bucket/data.csv | HOST      | NULL                      |
+      | http://example.com/a | host      | NULL                      |
+      | http://example.com/a | PORT      | NULL                      |
+      | NULL                 | HOST      | NULL                      |

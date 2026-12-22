@@ -57,12 +57,19 @@ public enum StaticArgumentTrait {
     // For SET_SEMANTIC_TABLE
     OPTIONAL_PARTITION_BY(SET_SEMANTIC_TABLE),
 
+    /**
+     * Specifies that the table argument rejects an ORDER BY clause, for a function that orders
+     * records by an argument of its own. Reserved for built-in functions.
+     */
+    NO_ORDER_BY(SET_SEMANTIC_TABLE),
+
     // For BROADCAST_SEMANTIC_TABLE
     NOTIFY_STATEFUL_SETS(BROADCAST_SEMANTIC_TABLE),
 
     // For SUPPORT_UPDATES
     REQUIRE_UPDATE_BEFORE(SUPPORT_UPDATES),
-    REQUIRE_FULL_DELETE(SUPPORT_UPDATES);
+    REQUIRE_FULL_DELETE(SUPPORT_UPDATES),
+    IGNORE_RETRACTIONS(SUPPORT_UPDATES);
 
     private static final Set<StaticArgumentTrait> ROOTS = EnumSet.of(SCALAR, TABLE, MODEL);
 
@@ -94,6 +101,11 @@ public enum StaticArgumentTrait {
                 return EnumSet.of(SET_SEMANTIC_TABLE, BROADCAST_SEMANTIC_TABLE);
             case BROADCAST_SEMANTIC_TABLE:
                 return EnumSet.of(ROW_SEMANTIC_TABLE, SET_SEMANTIC_TABLE, PASS_COLUMNS_THROUGH);
+            case REQUIRE_UPDATE_BEFORE:
+            case REQUIRE_FULL_DELETE:
+                return EnumSet.of(IGNORE_RETRACTIONS);
+            case IGNORE_RETRACTIONS:
+                return EnumSet.of(REQUIRE_UPDATE_BEFORE, REQUIRE_FULL_DELETE);
             default:
                 return Collections.emptySet();
         }

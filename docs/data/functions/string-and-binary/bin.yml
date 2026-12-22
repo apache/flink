@@ -1,0 +1,75 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: BIN
+summary: Returns the binary digits of an integer as a string.
+
+syntax:
+  sql: BIN(num)
+  java: $("num").bin()
+  python: col("num").bin
+
+arguments:
+  - name: num
+    type: An integer type
+    required: true
+    description: The number to convert.
+
+returns:
+  description: The digits of `num` in base 2, without leading zeros. A negative `num` returns 64 digits, its two's complement as a `BIGINT`, whatever its type.
+  nulls: Returns NULL if `num` is NULL.
+  type: "`STRING`, NOT NULL if `num` is NOT NULL."
+
+see_also:
+  - {name: HEX, ref: string-and-binary/hex}
+
+examples:
+  - title: Binary digits of integers
+    description: A NULL number returns NULL.
+    sql: |
+      SELECT num, BIN(num) AS `BIN(num)`
+      FROM (VALUES (0), (4), (12), (CAST(NULL AS INT))) AS t(num);
+    result: |
+      | num  | BIN(num) |
+      |------|----------|
+      | 0    | 0        |
+      | 4    | 100      |
+      | 12   | 1100     |
+      | NULL | NULL     |
+
+  - title: Negative integers
+    description: A negative `INT` returns 64 digits, its two's complement as a `BIGINT`.
+    sql: |
+      SELECT num, BIN(num) AS `BIN(num)`
+      FROM (VALUES (-1), (-4)) AS t(num);
+    result: |
+      | num | BIN(num)                                                         |
+      |-----|------------------------------------------------------------------|
+      | -1  | 1111111111111111111111111111111111111111111111111111111111111111 |
+      | -4  | 1111111111111111111111111111111111111111111111111111111111111100 |
+
+  - title: Pad to a fixed width
+    description: LPAD adds the leading zeros that BIN leaves out.
+    sql: |
+      SELECT num, LPAD(BIN(num), 8, '0') AS `LPAD(BIN(num), 8, '0')`
+      FROM (VALUES (5), (100)) AS t(num);
+    result: |
+      | num | LPAD(BIN(num), 8, '0') |
+      |-----|------------------------|
+      | 5   | 00000101               |
+      | 100 | 01100100               |

@@ -39,9 +39,9 @@ notes:
   - The Table API has no method for `IS UNKNOWN`. `isNull()` in Java and `is_null` in Python return the same.
 
 see_also:
+  - {name: IS FALSE, ref: boolean/is-false}
   - {name: IS NULL, ref: comparison/is-null}
   - {name: IS TRUE, ref: boolean/is-true}
-  - {name: IS FALSE, ref: boolean/is-false}
 
 examples:
   - title: Test BOOLEAN values

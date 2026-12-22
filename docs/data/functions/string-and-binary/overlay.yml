@@ -1,0 +1,112 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: OVERLAY
+summary: Returns a string with the characters from a position replaced by another string.
+
+syntax:
+  sql: OVERLAY(str PLACING replacement FROM pos [FOR len])
+  java: |
+    $("str").overlay(replacement, pos)
+    $("str").overlay(replacement, pos, len)
+  python: |
+    col("str").overlay(replacement, pos)
+    col("str").overlay(replacement, pos, len)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to change.
+  - name: replacement
+    type: A character string
+    required: true
+    description: The string to insert. An empty string deletes the characters.
+  - name: pos
+    type: TINYINT, SMALLINT, INT, BIGINT. In the Table API, not BIGINT
+    required: true
+    description: The position of the first character to replace, 1 for the first character of `str`.
+  - name: len
+    type: TINYINT, SMALLINT, INT, BIGINT. In the Table API, not BIGINT
+    required: false
+    default: The length of `replacement`
+    description: The number of characters to replace.
+
+returns:
+  description: "`str` with `len` characters from position `pos` replaced by `replacement`. `str` unchanged if `pos` is below 1 or past the last character of `str`."
+  nulls: Returns NULL if any argument is NULL.
+  type: "`VARCHAR(n + m)` for a `CHAR(n)` or `VARCHAR(n)` `str` and a `CHAR(m)` or `VARCHAR(m)` `replacement`, `STRING` if either is a `STRING`. NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - "`FOR 0` drops the rest of `str` instead of inserting `replacement`: `OVERLAY('abcde' PLACING 'X' FROM 2 FOR 0)` returns `aX` instead of `aXbcde`. A negative `len` does the same."
+  - OVERLAY can't append, since a `pos` one past the last character returns `str` unchanged instead of adding `replacement` at the end.
+  - A character above U+FFFF, such as the emoji `😀`, counts as two characters instead of one in `pos`, in `len` and in the default `len`, the length of `replacement`. A position inside such a character splits it, and each half comes back as `?`.
+
+see_also:
+  - {name: SUBSTRING, ref: string-and-binary/substring}
+  - {name: REPLACE, ref: string-and-binary/replace}
+  - {name: TRANSLATE, ref: string-and-binary/translate}
+
+examples:
+  - title: Replace characters
+    description: By default, as many characters as `replacement` has are replaced. `FOR` sets the number, and an empty `replacement` deletes. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        OVERLAY(s PLACING 'XY' FROM 2) AS `OVERLAY(s PLACING 'XY' FROM 2)`,
+        OVERLAY(s PLACING 'XY' FROM 2 FOR 3) AS `OVERLAY(s PLACING 'XY' FROM 2 FOR 3)`,
+        OVERLAY(s PLACING '' FROM 2 FOR 2) AS `OVERLAY(s PLACING '' FROM 2 FOR 2)`
+      FROM (VALUES ('abcdef'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s      | OVERLAY(s PLACING 'XY' FROM 2) | OVERLAY(s PLACING 'XY' FROM 2 FOR 3) | OVERLAY(s PLACING '' FROM 2 FOR 2) |
+      |--------|--------------------------------|--------------------------------------|------------------------------------|
+      | abcdef | aXYdef                         | aXYef                                | adef                               |
+      | NULL   | NULL                           | NULL                                 | NULL                               |
+
+  - title: Insert with FOR 0
+    description: "`FOR 0` drops the rest of the string instead of inserting."
+    sql: |
+      SELECT s, OVERLAY(s PLACING 'X' FROM 2 FOR 0) AS `OVERLAY(s PLACING 'X' FROM 2 FOR 0)`
+      FROM (VALUES ('abcde'), ('vwxyz')) AS t(s);
+    result: |
+      | s     | OVERLAY(s PLACING 'X' FROM 2 FOR 0) |
+      |-------|-------------------------------------|
+      | abcde | aX                                  |
+      | vwxyz | vX                                  |
+
+  - title: Positions outside the string
+    description: Position 5 replaces the last character. Position 6, one past the last character, returns the string unchanged instead of appending, and so does position 0.
+    sql: |
+      SELECT s, pos, OVERLAY(s PLACING 'X' FROM pos) AS `OVERLAY(s PLACING 'X' FROM pos)`
+      FROM (VALUES ('abcde', 5), ('abcde', 6), ('abcde', 0)) AS t(s, pos);
+    result: |
+      | s     | pos | OVERLAY(s PLACING 'X' FROM pos) |
+      |-------|-----|---------------------------------|
+      | abcde | 5   | abcdX                           |
+      | abcde | 6   | abcde                           |
+      | abcde | 0   | abcde                           |
+
+  - title: Characters above U+FFFF
+    description: The emoji `😀` counts as two characters. So position 3 is the `a` instead of the `b` in the first row, and the second half of the emoji in the second row, which leaves a `?`. The `é` in the last row counts as one.
+    sql: |
+      SELECT s, OVERLAY(s PLACING 'X' FROM 3) AS `OVERLAY(s PLACING 'X' FROM 3)`
+      FROM (VALUES ('😀abc'), ('a😀bc'), ('aébc')) AS t(s);
+    result: |
+      | s     | OVERLAY(s PLACING 'X' FROM 3) |
+      |-------|-------------------------------|
+      | 😀abc | 😀Xbc                         |
+      | a😀bc | a?Xbc                         |
+      | aébc  | aéXc                          |

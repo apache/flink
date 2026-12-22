@@ -1,0 +1,120 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TRIM
+summary: Removes the characters of a set, spaces by default, from the start, the end or both ends of a string.
+
+syntax:
+  sql: |
+    TRIM(str)
+    TRIM(trim_str FROM str)
+    TRIM({BOTH | LEADING | TRAILING} [trim_str] FROM str)
+  java: |
+    $("str").trim()
+    $("str").trim(trimStr)
+    $("str").trimLeading()
+    $("str").trimLeading(trimStr)
+    $("str").trimTrailing()
+    $("str").trimTrailing(trimStr)
+  python: |
+    col("str").trim()
+    col("str").trim(trim_str)
+    col("str").trim_leading()
+    col("str").trim_leading(trim_str)
+    col("str").trim_trailing()
+    col("str").trim_trailing(trim_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to trim.
+  - name: trim_str
+    type: A character string
+    required: false
+    default: "`' '`, a single space"
+    description: The characters to remove. Each character of `trim_str` is removed on its own, so `'ab'` removes every `a` and `b` at the trimmed ends, in any order.
+  - name: BOTH, LEADING, TRAILING
+    type: "`BOTH`, `LEADING` or `TRAILING`. In the Table API, `trim`, `trimLeading` or `trimTrailing`"
+    required: false
+    default: "`BOTH`"
+    description: The ends to trim. `BOTH` trims the start and the end, `LEADING` only the start, `TRAILING` only the end.
+
+returns:
+  description: "`str` without the characters of `trim_str` at the trimmed ends. Removing every character gives an empty string."
+  nulls: Returns NULL if `str` or `trim_str` is NULL.
+  type: "`VARCHAR(n)` for a `CHAR(n)` or `VARCHAR(n)` `str`, `STRING` for a `STRING`. NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - Without `trim_str`, only the space character is removed. Tabs, line breaks and the no-break space U+00A0 stay.
+
+see_also:
+  - {name: BTRIM, ref: string-and-binary/btrim}
+  - {name: LTRIM, ref: string-and-binary/ltrim}
+  - {name: RTRIM, ref: string-and-binary/rtrim}
+
+examples:
+  - title: Remove spaces from both ends
+    description: Without `trim_str`, the spaces at both ends are removed. The brackets show where each string starts and ends.
+    sql: |
+      SELECT CONCAT('[', str, ']') AS `CONCAT('[', str, ']')`,
+        CONCAT('[', TRIM(str), ']') AS `CONCAT('[', TRIM(str), ']')`
+      FROM (VALUES ('  Flink  '), ('SQL  '), ('   ')) AS t(str);
+    result: |
+      | CONCAT('[', str, ']') | CONCAT('[', TRIM(str), ']') |
+      |-----------------------|-----------------------------|
+      | [  Flink  ]           | [Flink]                     |
+      | [SQL  ]               | [SQL]                       |
+      | [   ]                 | []                          |
+
+  - title: Choose the ends
+    description: Without `LEADING` or `TRAILING`, both ends are trimmed.
+    sql: |
+      SELECT str,
+        TRIM(LEADING '-' FROM str) AS `TRIM(LEADING '-' FROM str)`,
+        TRIM(TRAILING '-' FROM str) AS `TRIM(TRAILING '-' FROM str)`,
+        TRIM('-' FROM str) AS `TRIM('-' FROM str)`
+      FROM (VALUES ('--Flink--'), ('-SQL')) AS t(str);
+    result: |
+      | str       | TRIM(LEADING '-' FROM str) | TRIM(TRAILING '-' FROM str) | TRIM('-' FROM str) |
+      |-----------|----------------------------|-----------------------------|--------------------|
+      | --Flink-- | Flink--                    | --Flink                     | Flink              |
+      | -SQL      | SQL                        | -SQL                        | SQL                |
+
+  - title: The characters are a set
+    description: Every `a` and `b` at the ends is removed, in any order. The last string has no other characters, so it becomes empty.
+    sql: |
+      SELECT str, TRIM(BOTH 'ab' FROM str) AS `TRIM(BOTH 'ab' FROM str)`
+      FROM (VALUES ('abxba'), ('bbaxyab'), ('abab')) AS t(str);
+    result: |
+      | str     | TRIM(BOTH 'ab' FROM str) |
+      |---------|--------------------------|
+      | abxba   | x                        |
+      | bbaxyab | xy                       |
+      | abab    |                          |
+
+  - title: NULL arguments
+    description: A NULL string or a NULL `trim_str` returns NULL.
+    sql: |
+      SELECT str, trim_str, TRIM(BOTH trim_str FROM str) AS `TRIM(BOTH trim_str FROM str)`
+      FROM (VALUES ('xxFlinkxx', 'x'), (CAST(NULL AS STRING), 'x'), ('xxFlinkxx', CAST(NULL AS STRING))) AS t(str, trim_str);
+    result: |
+      | str       | trim_str | TRIM(BOTH trim_str FROM str) |
+      |-----------|----------|------------------------------|
+      | xxFlinkxx | x        | Flink                        |
+      | NULL      | x        | NULL                         |
+      | xxFlinkxx | NULL     | NULL                         |

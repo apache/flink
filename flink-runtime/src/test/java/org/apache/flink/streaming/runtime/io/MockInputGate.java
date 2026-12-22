@@ -18,6 +18,7 @@
 
 package org.apache.flink.streaming.runtime.io;
 
+import org.apache.flink.runtime.checkpoint.channel.ChannelStateWriter;
 import org.apache.flink.runtime.checkpoint.channel.InputChannelInfo;
 import org.apache.flink.runtime.event.TaskEvent;
 import org.apache.flink.runtime.io.network.api.EndOfPartitionEvent;
@@ -85,6 +86,9 @@ public class MockInputGate extends IndexedInputGate {
 
     @Override
     public void requestPartitions() {}
+
+    @Override
+    public void setChannelStateWriter(ChannelStateWriter channelStateWriter) {}
 
     @Override
     public int getNumberOfInputChannels() {

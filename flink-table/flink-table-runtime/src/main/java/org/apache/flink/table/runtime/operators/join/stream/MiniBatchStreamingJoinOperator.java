@@ -155,8 +155,13 @@ public abstract class MiniBatchStreamingJoinOperator extends StreamingJoinOperat
     @Override
     public void close() throws Exception {
         super.close();
-        this.leftBuffer.clear();
-        this.rightBuffer.clear();
+        // close() also runs when the task fails or is canceled before open() created the buffers
+        if (leftBuffer != null) {
+            leftBuffer.clear();
+        }
+        if (rightBuffer != null) {
+            rightBuffer.clear();
+        }
     }
 
     @Override

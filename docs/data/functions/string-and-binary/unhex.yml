@@ -1,0 +1,94 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: UNHEX
+summary: Returns the bytes that a string of hexadecimal digits spells.
+
+syntax:
+  sql: UNHEX(str)
+  java: $("str").unhex()
+  python: col("str").unhex
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: Hexadecimal digits, in upper or lower case.
+
+returns:
+  description: The bytes that the digits of `str` spell, one byte for each two digits.
+  nulls: Returns NULL if `str` is NULL, or if it contains a character that isn't a hexadecimal digit, such as a space or the `x` of a `0x` prefix.
+  type: "`BYTES`, nullable."
+
+notes:
+  - For an odd number of digits, the first digit is dropped and the result starts with a zero byte, so `UNHEX('146')` returns `x'0046'`, not `x'0146'`. To keep every digit, add a leading `0` to such a string first.
+
+see_also:
+  - {name: HEX, ref: string-and-binary/hex}
+  - {name: DECODE, ref: string-and-binary/decode}
+  - {name: FROM_BASE64, ref: string-and-binary/from-base64}
+
+examples:
+  - title: Convert hexadecimal digits to bytes
+    description: Upper and lower case digits give the same bytes. A NULL string returns NULL.
+    sql: |
+      SELECT str, UNHEX(str) AS `UNHEX(str)`
+      FROM (VALUES ('466C696E6B'), ('466c696e6b'), (''), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str        | UNHEX(str)    |
+      |------------|---------------|
+      | 466C696E6B | x'466c696e6b' |
+      | 466c696e6b | x'466c696e6b' |
+      |            | x''           |
+      | NULL       | NULL          |
+
+  - title: Read the bytes as text
+    description: DECODE reads the bytes as UTF-8 text.
+    sql: |
+      SELECT str, DECODE(UNHEX(str), 'UTF-8') AS `DECODE(UNHEX(str), 'UTF-8')`
+      FROM (VALUES ('466C696E6B'), ('C3A9')) AS t(str);
+    result: |
+      | str        | DECODE(UNHEX(str), 'UTF-8') |
+      |------------|-----------------------------|
+      | 466C696E6B | Flink                       |
+      | C3A9       | é                           |
+
+  - title: Characters that aren't hexadecimal digits
+    description: A character that isn't a hexadecimal digit returns NULL.
+    sql: |
+      SELECT str, UNHEX(str) AS `UNHEX(str)`
+      FROM (VALUES ('4G'), ('0x41'), ('41 42')) AS t(str);
+    result: |
+      | str   | UNHEX(str) |
+      |-------|------------|
+      | 4G    | NULL       |
+      | 0x41  | NULL       |
+      | 41 42 | NULL       |
+
+  - title: An odd number of digits
+    description: The first digit of `'146'` and `'F'` is dropped. A leading `0` keeps it.
+    sql: |
+      SELECT str, UNHEX(str) AS `UNHEX(str)`,
+        UNHEX(IF(MOD(CHAR_LENGTH(str), 2) = 1, '0' || str, str)) AS `UNHEX(IF(MOD(CHAR_LENGTH(str), 2) = 1, '0' || str, str))`
+      FROM (VALUES ('146'), ('0146'), ('F')) AS t(str);
+    result: |
+      | str  | UNHEX(str) | UNHEX(IF(MOD(CHAR_LENGTH(str), 2) = 1, '0' \|\| str, str)) |
+      |------|------------|------------------------------------------------------------|
+      | 146  | x'0046'    | x'0146'                                                    |
+      | 0146 | x'0146'    | x'0146'                                                    |
+      | F    | x'00'      | x'0f'                                                      |

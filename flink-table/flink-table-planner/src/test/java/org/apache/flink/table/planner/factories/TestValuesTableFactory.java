@@ -1513,6 +1513,9 @@ public final class TestValuesTableFactory
             for (int i = 0; i < projectedPhysicalFields.length; i++) {
                 Object field = row;
                 for (int dim : projectedPhysicalFields[i]) {
+                    if (field == null) {
+                        break;
+                    }
                     field = ((Row) field).getField(dim);
                 }
                 newValues[i] = field;

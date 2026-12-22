@@ -49,8 +49,8 @@ notes:
   - Only the first JSON value is read, and content after it is ignored. So `JSON_LENGTH('[1,2] x')` returns 2.
 
 see_also:
-  - {name: JSON_TYPE, ref: json/json-type}
   - {name: CARDINALITY, ref: collection}
+  - {name: JSON_TYPE, ref: json/json-type}
 
 examples:
   - title: Length of a value
@@ -79,7 +79,7 @@ examples:
       | {"a": [1, 2, 3], "b": {"x": 1, "y": 2}} | 3                       | 2                       | NULL                    |
 
   - title: Each row
-    description: Invalid JSON and NULL return NULL.
+    description: "`JSON_LENGTH` returns NULL for invalid JSON and for NULL."
     sql: |
       SELECT doc,
         JSON_LENGTH(doc) AS `JSON_LENGTH(doc)`,

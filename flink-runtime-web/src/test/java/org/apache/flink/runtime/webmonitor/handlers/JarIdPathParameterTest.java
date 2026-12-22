@@ -21,6 +21,9 @@ package org.apache.flink.runtime.webmonitor.handlers;
 import org.apache.flink.runtime.rest.messages.ConversionException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -36,11 +39,25 @@ class JarIdPathParameterTest {
                 .isInstanceOf(ConversionException.class);
     }
 
-    @Test
-    void testConvertFromString() throws Exception {
-        final String expectedJarId = "test.jar";
-        final String jarId = jarIdPathParameter.convertFromString(expectedJarId);
-        assertThat(jarId).isEqualTo(expectedJarId);
+    @ParameterizedTest(name = "jarId={0}")
+    @MethodSource(
+            "org.apache.flink.runtime.webmonitor.handlers.JarIdHandlerContract#jarIdsThatAreNotFileNames")
+    void testJarIdThatIsNotAFileNameIsRejected(final String jarId) {
+        assertThatThrownBy(() -> jarIdPathParameter.convertFromString(jarId))
+                .isInstanceOf(ConversionException.class);
+    }
+
+    @ParameterizedTest(name = "jarId={0}")
+    @ValueSource(strings = {"dir/test.jar", "/test.jar", "test.jar/", "a/.."})
+    void testJarIdWithPathSeparator(final String jarId) {
+        assertThatThrownBy(() -> jarIdPathParameter.convertFromString(jarId))
+                .isInstanceOf(ConversionException.class);
+    }
+
+    @ParameterizedTest(name = "jarId={0}")
+    @ValueSource(strings = {"test.jar", ".hidden", "...", "..test.log", "test..log"})
+    void testConvertFromString(final String jarId) throws Exception {
+        assertThat(jarIdPathParameter.convertFromString(jarId)).isEqualTo(jarId);
     }
 
     @Test

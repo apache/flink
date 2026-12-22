@@ -146,6 +146,70 @@ public class JoinSemanticTestPrograms {
                                     + "ON a.order_id = b.r.order_id")
                     .build();
 
+    public static final TableTestProgram LEFT_JOIN_NOT_NULL_TWO_LEVEL_NESTED_ROW =
+            TableTestProgram.of(
+                            "left-join-not-null-two-level-nested-row",
+                            "NOT NULL field two ROW levels deep from non-preserved side of LEFT JOIN"
+                                    + " must be nullable")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn2_orders")
+                                    .addSchema(
+                                            "`order_id` BIGINT NOT NULL",
+                                            "PRIMARY KEY (`order_id`) NOT ENFORCED")
+                                    .producedValues(Row.of(1L), Row.of(2L))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn2_details")
+                                    .addSchema(
+                                            "`detail` ROW<`order_ref` ROW<`order_id` BIGINT NOT NULL> NOT NULL> NOT NULL",
+                                            "PRIMARY KEY (`detail`) NOT ENFORCED")
+                                    .producedValues(Row.of(Row.of(Row.of(1L))))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("lj_nn2_sink")
+                                    .addSchema("order_id BIGINT", "detail_order_id BIGINT")
+                                    .testMaterializedData()
+                                    .consumedValues("+I[1, 1]", "+I[2, null]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO lj_nn2_sink "
+                                    + "SELECT a.order_id, b.detail.order_ref.order_id "
+                                    + "FROM lj_nn2_orders a LEFT JOIN lj_nn2_details b "
+                                    + "ON a.order_id = b.detail.order_ref.order_id")
+                    .build();
+
+    public static final TableTestProgram LEFT_JOIN_NOT_NULL_THREE_LEVEL_NESTED_ROW =
+            TableTestProgram.of(
+                            "left-join-not-null-three-level-nested-row",
+                            "NOT NULL field three ROW levels deep from non-preserved side of LEFT JOIN"
+                                    + " must be nullable")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn3_orders")
+                                    .addSchema(
+                                            "`order_id` BIGINT NOT NULL",
+                                            "PRIMARY KEY (`order_id`) NOT ENFORCED")
+                                    .producedValues(Row.of(1L), Row.of(2L))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("lj_nn3_details")
+                                    .addSchema(
+                                            "`detail` ROW<`order_ref` ROW<`order_key` ROW<`order_id` BIGINT NOT NULL> NOT NULL> NOT NULL> NOT NULL",
+                                            "PRIMARY KEY (`detail`) NOT ENFORCED")
+                                    .producedValues(Row.of(Row.of(Row.of(Row.of(1L)))))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("lj_nn3_sink")
+                                    .addSchema("order_id BIGINT", "detail_order_id BIGINT")
+                                    .testMaterializedData()
+                                    .consumedValues("+I[1, 1]", "+I[2, null]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO lj_nn3_sink "
+                                    + "SELECT a.order_id, b.detail.order_ref.order_key.order_id "
+                                    + "FROM lj_nn3_orders a LEFT JOIN lj_nn3_details b "
+                                    + "ON a.order_id = b.detail.order_ref.order_key.order_id")
+                    .build();
+
     public static final TableTestProgram RIGHT_JOIN_NOT_NULL_NESTED_ROW =
             TableTestProgram.of(
                             "right-join-not-null-nested-row",
@@ -341,5 +405,119 @@ public class JoinSemanticTestPrograms {
                                     + "(SELECT * FROM t2 LEFT JOIN t3 ON a2 = a3 "
                                     + "WHERE COALESCE(b3, b2) > 3) tab "
                                     + "ON a1 = a2")
+                    .build();
+
+    public static final TableTestProgram JOIN_REORDER_INNER_JOIN_ON_NULL_GENERATING_SIDE =
+            TableTestProgram.of(
+                            "join-reorder-inner-join-on-null-generating-side",
+                            "validates that join reorder applies the condition of an inner join"
+                                    + " on the null generating side of a left join")
+                    .setupConfig(OptimizerConfigOptions.TABLE_OPTIMIZER_JOIN_REORDER_ENABLED, true)
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t1")
+                                    .addSchema("a1 INT")
+                                    .producedValues(Row.of(1), Row.of(2))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t2")
+                                    .addSchema("a2 INT", "b2 INT")
+                                    .producedValues(Row.of(1, 5))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t3")
+                                    .addSchema("a3 INT", "b3 INT")
+                                    .producedValues(Row.of(1, 3), Row.of(2, 7))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("a1 INT", "a2 INT", "b2 INT", "a3 INT", "b3 INT")
+                                    .testMaterializedData()
+                                    // b2 is null for the row of t1 with a1 = 2, so b2 > b3 removes
+                                    // it.
+                                    .consumedValues("+I[1, 1, 5, 1, 3]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t SELECT a1, a2, b2, a3, b3 FROM t1 "
+                                    + "LEFT JOIN t2 ON a1 = a2 JOIN t3 ON b2 > b3")
+                    .build();
+
+    public static final TableTestProgram JOIN_REORDER_RIGHT_JOIN_ON_LEFT_JOIN_OF_CROSS_JOIN =
+            TableTestProgram.of(
+                            "join-reorder-right-join-on-left-join-of-cross-join",
+                            "validates that join reorder applies the conditions of a right join"
+                                    + " and of a left join of a cross join on its right side")
+                    .setupConfig(OptimizerConfigOptions.TABLE_OPTIMIZER_JOIN_REORDER_ENABLED, true)
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t1")
+                                    .addSchema("a1 INT", "b1 INT")
+                                    .producedValues(Row.of(1, 16), Row.of(2, 1))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t2")
+                                    .addSchema("a2 INT")
+                                    .producedValues(Row.of(1), Row.of(2))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t3")
+                                    .addSchema("a3 INT", "b3 INT")
+                                    .producedValues(Row.of(1, 15), Row.of(2, 5))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t5")
+                                    .addSchema("b5 INT")
+                                    .producedValues(Row.of(10), Row.of(20))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema(
+                                            "a1 INT", "b1 INT", "a2 INT", "b5 INT", "a3 INT",
+                                            "b3 INT")
+                                    .testMaterializedData()
+                                    .consumedValues(
+                                            "+I[null, null, 1, 10, null, null]",
+                                            "+I[1, 16, 1, 20, 1, 15]",
+                                            "+I[null, null, 2, 10, 2, 5]",
+                                            "+I[null, null, 2, 20, 2, 5]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t SELECT a1, b1, a2, b5, a3, b3 FROM t1 "
+                                    + "RIGHT JOIN ("
+                                    + "SELECT * FROM t2 JOIN t5 ON TRUE "
+                                    + "LEFT JOIN t3 ON a2 = a3 AND b5 > b3"
+                                    + ") t ON a1 = a2 AND b1 > b3")
+                    .build();
+
+    public static final TableTestProgram JOIN_REORDER_LEFT_JOIN_ON_TRUE_WITH_CROSS_JOIN =
+            TableTestProgram.of(
+                            "join-reorder-left-join-on-true-with-cross-join",
+                            "validates that join reorder keeps a left join on true that is"
+                                    + " followed by a cross join")
+                    .setupConfig(OptimizerConfigOptions.TABLE_OPTIMIZER_JOIN_REORDER_ENABLED, true)
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t1")
+                                    .addSchema("a1 INT")
+                                    .producedValues(Row.of(1), Row.of(2))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t2")
+                                    .addSchema("a2 INT")
+                                    .producedValues(Row.of(1))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("t3")
+                                    .addSchema("a3 INT")
+                                    .producedValues(Row.of(3))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("a1 INT", "a2 INT", "a3 INT")
+                                    .testMaterializedData()
+                                    // The filter removes all rows of t2, so the LEFT JOIN returns
+                                    // the rows of t1 with nulls.
+                                    .consumedValues("+I[1, null, 3]", "+I[2, null, 3]")
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t SELECT a1, a2, a3 FROM t1 "
+                                    + "LEFT JOIN (SELECT * FROM t2 WHERE a2 > 1) t ON TRUE, t3")
                     .build();
 }

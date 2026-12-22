@@ -305,14 +305,14 @@ Every page has the same sections, in this order. A section is left out when the 
 | Section     | What it says                                                                                                                                                  |
 |-------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Summary     | One sentence on what the function returns. The category table shows it too.                                                                                   |
-| See also    | Related functions, listed under the summary.                                                                                                                  |
+| See also    | Related functions in alphabetical order, listed under the summary.                                                                                            |
 | Syntax      | The SQL call, and the Java and Python Table API calls where they exist and can be called. There is no Scala tab, since the Scala API is deprecated.           |
-| Arguments   | For each argument: the accepted types in plain words, whether it is required, its default and what it means.                                                  |
+| Arguments   | For each argument: the accepted types in plain words, whether it is required, its default and what it means, unless its name and type say so.                 |
 | Returns     | What the function returns, then the cases that return NULL, then the return type and whether it is nullable.                                                  |
 | Usage notes | What a user of the function needs and can't tell from the sections above, such as limits and determinism.                                                     |
 | Examples    | A list of the scenarios, then each scenario with a title, one sentence, the SQL and its result. A Table API-only function shows Java and Python code instead. |
 
-NULL handling has no section of its own. It goes into Returns, and the examples show it.
+NULL handling has no section of its own. It goes into Returns, and the examples show it. Make the function the subject of the sentence: "`ABS` returns NULL for a NULL `x`", not "a NULL value returns NULL".
 
 Name an argument that takes any expression `expr`, or `expr1`, `expr2` when there are several, as other engines do: `expr1 = expr2`, `LAG(expr [, n])`. Give an argument with a fixed type or role a name that says so, such as `str`, `pattern` or `lower_bound`. Write the names in snake_case, such as `json_string`. The Java tab writes the same names in camelCase. Don't name an argument or an alias in an example after an SQL keyword, such as `type`, `key` or `default`. The syntax highlighter colors those like SQL, so write `data_type`, `field_name` or `default_value` instead.
 

@@ -121,8 +121,9 @@ class LogicalCorrelateToJoinFromTemporalTableRuleTest extends TableTestBase {
         util.verifyRelPlan(
           "SELECT * FROM T1 JOIN T3 FOR SYSTEM_TIME AS OF T1.rowtime AS dimTable " +
             "ON TRUE"))
-      .hasMessageContaining("Currently the join key in " +
-        "Temporal Table Join can not be empty.")
+      .hasMessageContaining(
+        "A temporal join requires an equality condition between a column of the left side and " +
+          "a column of the right side in its ON clause")
       .isInstanceOf[ValidationException]
   }
 
@@ -134,8 +135,9 @@ class LogicalCorrelateToJoinFromTemporalTableRuleTest extends TableTestBase {
         util.verifyRelPlan(
           "SELECT * FROM T1 JOIN T3 FOR SYSTEM_TIME AS OF T1.proctime AS dimTable " +
             "ON TRUE"))
-      .hasMessageContaining("Currently the join key in " +
-        "Temporal Table Join can not be empty.")
+      .hasMessageContaining(
+        "A temporal join requires an equality condition between a column of the left side and " +
+          "a column of the right side in its ON clause")
       .isInstanceOf[ValidationException]
   }
 

@@ -1,0 +1,85 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: IS_DECIMAL
+summary: Returns whether a string holds a number.
+
+syntax:
+  sql: IS_DECIMAL(str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to test.
+
+returns:
+  description: TRUE if `str` is an integer or a decimal number, with an optional sign, decimal point and exponent, such as `-12.5`, `.5` or `1e5`. Spaces around the number are ignored. FALSE otherwise, such as for `1,000` or an empty string.
+  nulls: Never returns NULL. A NULL `str` returns FALSE.
+  type: "`BOOLEAN NOT NULL`."
+
+notes:
+  - "`NaN`, `Infinity` and `0x1p3` return TRUE, and so does an integer in the digits of another script without spaces around it, such as `٣٤٥`. A cast of these values to `DECIMAL` fails the job. To test whether a cast works, use `TRY_CAST`, which returns NULL for them."
+  - There is no Table API method. Use `callSql("IS_DECIMAL(str)")` in Java or `call_sql("IS_DECIMAL(str)")` in Python.
+
+see_also:
+  - {name: IS_DIGIT, ref: string-and-binary/is-digit}
+  - {name: IS_ALPHA, ref: string-and-binary/is-alpha}
+  - {name: TRY_CAST, ref: cast/try-cast}
+
+examples:
+  - title: Numbers in several forms
+    description: Signs, decimal points and exponents are accepted. A thousands separator isn't.
+    sql: |
+      SELECT str, IS_DECIMAL(str) AS `IS_DECIMAL(str)`
+      FROM (VALUES ('123'), ('-12.5'), ('1e5'), ('.5'), ('1,000'), ('abc'), ('')) AS t(str);
+    result: |
+      | str   | IS_DECIMAL(str) |
+      |-------|-----------------|
+      | 123   | TRUE            |
+      | -12.5 | TRUE            |
+      | 1e5   | TRUE            |
+      | .5    | TRUE            |
+      | 1,000 | FALSE           |
+      | abc   | FALSE           |
+      |       | FALSE           |
+
+  - title: Values that a cast doesn't read
+    description: "`NaN`, `0x1p3` and Arabic-Indic digits return TRUE, but `TRY_CAST` to `DECIMAL` returns NULL for them."
+    sql: |
+      SELECT str, IS_DECIMAL(str) AS `IS_DECIMAL(str)`, TRY_CAST(str AS DECIMAL(10, 2)) AS `TRY_CAST(str AS DECIMAL(10, 2))`
+      FROM (VALUES ('NaN'), ('0x1p3'), ('٣٤٥'), ('12.5')) AS t(str);
+    result: |
+      | str   | IS_DECIMAL(str) | TRY_CAST(str AS DECIMAL(10, 2)) |
+      |-------|-----------------|---------------------------------|
+      | NaN   | TRUE            | NULL                            |
+      | 0x1p3 | TRUE            | NULL                            |
+      | ٣٤٥   | TRUE            | NULL                            |
+      | 12.5  | TRUE            | 12.50                           |
+
+  - title: A NULL string returns FALSE
+    description: A NULL string returns FALSE, so `NOT IS_DECIMAL(str)` is TRUE for it.
+    sql: |
+      SELECT str, IS_DECIMAL(str) AS `IS_DECIMAL(str)`, NOT IS_DECIMAL(str) AS `NOT IS_DECIMAL(str)`
+      FROM (VALUES ('1.5'), ('abc'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str  | IS_DECIMAL(str) | NOT IS_DECIMAL(str) |
+      |------|-----------------|---------------------|
+      | 1.5  | TRUE            | FALSE               |
+      | abc  | FALSE           | TRUE                |
+      | NULL | FALSE           | TRUE                |

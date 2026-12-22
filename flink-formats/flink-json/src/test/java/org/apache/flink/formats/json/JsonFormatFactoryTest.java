@@ -22,14 +22,19 @@ import org.apache.flink.api.common.serialization.DeserializationSchema;
 import org.apache.flink.api.common.serialization.SerializationSchema;
 import org.apache.flink.formats.common.TimestampFormat;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.connector.format.ProjectableDecodingFormat;
 import org.apache.flink.table.connector.sink.DynamicTableSink;
 import org.apache.flink.table.connector.source.DynamicTableSource;
+import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.factories.TestDynamicTableFactory;
 import org.apache.flink.table.factories.utils.FactoryMocks;
 import org.apache.flink.table.runtime.connector.sink.SinkRuntimeProviderContext;
 import org.apache.flink.table.runtime.connector.source.ScanRuntimeProviderContext;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
+import org.apache.flink.table.types.DataType;
+import org.apache.flink.table.types.logical.RowType;
 
 import org.assertj.core.api.AbstractThrowableAssert;
 import org.junit.jupiter.api.Test;
@@ -38,7 +43,12 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import static org.apache.flink.connector.testutils.formats.SchemaTestUtils.open;
 import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
+import static org.apache.flink.table.api.DataTypes.FIELD;
+import static org.apache.flink.table.api.DataTypes.INT;
+import static org.apache.flink.table.api.DataTypes.ROW;
+import static org.apache.flink.table.api.DataTypes.STRING;
 import static org.apache.flink.table.factories.utils.FactoryMocks.PHYSICAL_DATA_TYPE;
 import static org.apache.flink.table.factories.utils.FactoryMocks.PHYSICAL_TYPE;
 import static org.apache.flink.table.factories.utils.FactoryMocks.SCHEMA;
@@ -130,6 +140,36 @@ class JsonFormatFactoryTest {
         testJsonParserConfiguration(true, JsonParserRowDataDeserializationSchema.class);
 
         testJsonParserConfiguration(false, JsonRowDataDeserializationSchema.class);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testNestedProjectionOfNotNullFieldOfNullableRow() throws Exception {
+        final DataType physicalDataType =
+                ROW(
+                        FIELD("id", INT()),
+                        FIELD("ns", ROW(FIELD("v", INT().notNull()), FIELD("w", STRING()))));
+        final ProjectableDecodingFormat<DeserializationSchema<RowData>> format =
+                (ProjectableDecodingFormat<DeserializationSchema<RowData>>)
+                        createTableSource(getAllOptions()).valueFormat;
+
+        final DeserializationSchema<RowData> deserializer =
+                format.createRuntimeDecoder(
+                        ScanRuntimeProviderContext.INSTANCE,
+                        physicalDataType,
+                        new int[][] {{1, 0}, {1, 1}});
+        open(deserializer);
+
+        // a field read through a nullable ROW is nullable
+        final RowType expectedType =
+                (RowType) ROW(FIELD("ns_v", INT()), FIELD("ns_w", STRING())).getLogicalType();
+        assertThat(((InternalTypeInfo<?>) deserializer.getProducedType()).toLogicalType())
+                .isEqualTo(expectedType);
+
+        assertThat(deserializer.deserialize("{\"id\":1,\"ns\":null}".getBytes()))
+                .isEqualTo(GenericRowData.of(null, null));
+        assertThat(deserializer.deserialize("{\"id\":2,\"ns\":{\"v\":5,\"w\":\"x\"}}".getBytes()))
+                .isEqualTo(GenericRowData.of(5, StringData.fromString("x")));
     }
 
     // ------------------------------------------------------------------------

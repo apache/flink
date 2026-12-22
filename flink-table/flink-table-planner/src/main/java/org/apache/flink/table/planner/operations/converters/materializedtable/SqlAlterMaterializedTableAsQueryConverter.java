@@ -26,7 +26,7 @@ import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.TableChange;
 import org.apache.flink.table.operations.Operation;
 import org.apache.flink.table.operations.materializedtable.AlterMaterializedTableAsQueryOperation;
-import org.apache.flink.table.operations.materializedtable.MaterializedTableSchemaUtils;
+import org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils;
 import org.apache.flink.table.planner.calcite.FlinkPlannerImpl;
 import org.apache.flink.table.planner.operations.PlannerQueryOperation;
 import org.apache.flink.table.planner.operations.converters.SqlNodeConvertUtils;
@@ -74,7 +74,7 @@ public class SqlAlterMaterializedTableAsQueryConverter
             ResolvedSchema newSchema = queryOperation.getResolvedSchema();
             List<TableChange> tableChanges =
                     new ArrayList<>(
-                            MaterializedTableSchemaUtils.validateAndExtractColumnChanges(
+                            MaterializedTableDefinitionUtils.validateAndExtractColumnChanges(
                                     oldSchema, newSchema, false));
 
             if (!tableChanges.isEmpty()) {

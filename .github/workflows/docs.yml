@@ -27,6 +27,7 @@ jobs:
   build-documentation:
     if: github.repository == 'apache/flink'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       max-parallel: 1
       matrix:
@@ -48,8 +49,8 @@ jobs:
           echo "flink_branch=${currentBranch}" >> ${GITHUB_ENV}
 
           if [ "${currentBranch}" = "master" ]; then
-            echo "flink_alias=release-2.4" >> ${GITHUB_ENV}
-          elif [ "${currentBranch}" = "release-2.3" ]; then
+            echo "flink_alias=release-2.5" >> ${GITHUB_ENV}
+          elif [ "${currentBranch}" = "release-2.4" ]; then
             echo "flink_alias=stable" >> ${GITHUB_ENV}
           elif [ "${currentBranch}" = "release-1.20" ]; then
             echo "flink_alias=lts" >> ${GITHUB_ENV}
@@ -69,7 +70,7 @@ jobs:
           docker run --rm \
             --volume "$PWD:/root/flink" \
             --volume "$HOME/.m2/repository:/root/.m2/repository" \
-            apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v2 \
+            apache/flink-ci-docker:java_8_11_17_21_25_maven_386_3916_resolute_v3 \
             bash -c "cd /root/flink && ./.github/workflows/docs.sh && chmod -R a+rX docs/target"
 
       - name: Upload documentation

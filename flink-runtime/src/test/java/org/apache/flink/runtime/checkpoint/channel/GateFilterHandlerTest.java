@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+import static org.apache.flink.runtime.io.network.buffer.BufferBuilderTestUtils.buildBuffer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Tests for {@link ChannelStateFilteringHandler.GateFilterHandler}. */
@@ -132,6 +133,26 @@ class GateFilterHandlerTest {
         handler.filterAndRewrite(0, 0, sourceBuffer, output);
 
         assertThat(sourceBuffer.isRecycled()).isTrue();
+    }
+
+    @Test
+    void testHasPartialDataWhileRecordSpansBuffers() throws Exception {
+        ChannelStateFilteringHandler.GateFilterHandler<Long> handler =
+                createHandler(RecordFilter.acceptAll());
+        Buffer buffer = createBufferWithRecords(1L, 2L);
+        byte[] bytes = new byte[buffer.readableBytes()];
+        buffer.getNioBufferReadable().get(bytes);
+        buffer.recycleBuffer();
+        // the second record is 13 bytes long: split it after its first 8 bytes
+        int split = bytes.length - 5;
+        DataOutputSerializer output = new DataOutputSerializer(BUFFER_SIZE);
+
+        handler.filterAndRewrite(0, 0, buildBuffer(bytes, 0, split), output);
+        assertThat(handler.hasPartialData()).isTrue();
+
+        handler.filterAndRewrite(0, 0, buildBuffer(bytes, split, bytes.length), output);
+        assertThat(handler.hasPartialData()).isFalse();
+        assertThat(readRecordsFromSerializer(output)).containsExactly(1L, 2L);
     }
 
     /**

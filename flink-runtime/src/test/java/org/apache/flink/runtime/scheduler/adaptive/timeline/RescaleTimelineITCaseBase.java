@@ -118,11 +118,11 @@ abstract class RescaleTimelineITCaseBase {
                                     .get();
                     final AccessExecutionJobVertex executionJobVertex =
                             archivedExecutionGraph.getAllVertices().get(jobVertexId);
-                    if (executionJobVertex == null) {
-                        // parallelism was not yet determined
-                        return false;
-                    }
-                    return executionJobVertex.getParallelism() == targetParallelism;
+                    // the graph reported before scheduling has the JobGraph's parallelism and is
+                    // not RUNNING
+                    return archivedExecutionGraph.getState() == JobStatus.RUNNING
+                            && executionJobVertex != null
+                            && executionJobVertex.getParallelism() == targetParallelism;
                 });
         CommonTestUtils.waitUntilCondition(
                 () ->

@@ -55,14 +55,24 @@ import org.apache.flink.util.CloseableIterator;
 import org.apache.flink.util.Collector;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -327,6 +337,220 @@ public abstract class KeyedStateReadingITCase extends SavepointTestBase {
     }
 
     // -------------------------------------------------------------------------
+    // Round trip: what was written is what SQL reads, with the backend of the subclass
+    // -------------------------------------------------------------------------
+    //
+    // The tests above read three keys of canonical savepoints with the default (HashMap) backend
+    // of the TableEnvironment. The tests below write real state with the backend of the subclass
+    // and read it back through SQL. Instead of one test per bug, they vary what reading is
+    // sensitive to: the byte order of the serialized keys, and which states hold a key (the
+    // same keys in all states, every key in one state, or in two of the three).
+
+    private static final String ROUND_TRIP_UID = "round-trip-operator";
+
+    private static final int VALUE_STATE = 0;
+    private static final int LIST_STATE = 1;
+    private static final int MAP_STATE = 2;
+
+    /** The keys that a scenario writes. */
+    enum KeyProfile {
+        /** 0..999: consecutive keys that cross the sign boundary of the lowest byte. */
+        DENSE(LongStream.range(0, 1000).boxed().collect(Collectors.toList())),
+        /** Around zero, and on both sides of the sign boundary of every byte of a long. */
+        BYTE_BOUNDARIES(byteBoundaryKeys());
+
+        private final List<Long> keys;
+
+        KeyProfile(List<Long> keys) {
+            this.keys = keys;
+        }
+    }
+
+    /** Which of the states, value ("count"), list ("items") and map ("counts"), hold a key. */
+    enum StateDistribution {
+        /** Every key is in all three states. */
+        ALL_STATES {
+            @Override
+            boolean holds(int state, long key) {
+                return true;
+            }
+        },
+        /** Every key is in exactly one state, and the states take turns. */
+        ONE_STATE_PER_KEY {
+            @Override
+            boolean holds(int state, long key) {
+                return Math.floorMod(key, 3L) == state;
+            }
+        },
+        /** Every key is in two states, so each pair of states shares a third of the keys. */
+        TWO_STATES_PER_KEY {
+            @Override
+            boolean holds(int state, long key) {
+                return Math.floorMod(key, 3L) != state;
+            }
+        };
+
+        abstract boolean holds(int state, long key);
+    }
+
+    static Stream<Arguments> roundTripScenarios() {
+        return Stream.of(KeyProfile.values())
+                .flatMap(
+                        profile ->
+                                Stream.of(StateDistribution.values())
+                                        .map(distribution -> Arguments.of(profile, distribution)));
+    }
+
+    /** What was written is what SQL reads: every key once, with the value that was written. */
+    @ParameterizedTest(name = "{0} keys, {1}")
+    @MethodSource("roundTripScenarios")
+    public void testSqlReadsExactlyWhatWasWritten(
+            KeyProfile profile, StateDistribution distribution) throws Exception {
+        withSavepointTable(
+                profile,
+                distribution,
+                (tableEnv, table) -> {
+                    assertThat(collectWithSql(tableEnv, "SELECT state_key, `count` FROM " + table))
+                            .as("full scan")
+                            .containsExactlyInAnyOrderElementsOf(
+                                    expectedRows(profile.keys, distribution));
+
+                    // a lookup by key is pushed down into the scan
+                    List<Long> lookedUp = evenlySpread(profile.keys, 5);
+                    String keyList =
+                            lookedUp.stream()
+                                    .map(String::valueOf)
+                                    .collect(Collectors.joining(", "));
+                    assertThat(
+                                    collectWithSql(
+                                            tableEnv,
+                                            "SELECT state_key, `count` FROM "
+                                                    + table
+                                                    + " WHERE state_key IN ("
+                                                    + keyList
+                                                    + ")"))
+                            .as("lookup of the keys %s", keyList)
+                            .containsExactlyInAnyOrderElementsOf(
+                                    expectedRows(lookedUp, distribution));
+                });
+    }
+
+    /** A join that shuffles both sides runs the join in a task of its own, apart from the scans. */
+    @Test
+    public void testShuffleJoinOfSavepointTables() throws Exception {
+        withSavepointTable(
+                KeyProfile.DENSE,
+                StateDistribution.ALL_STATES,
+                (tableEnv, table) -> {
+                    List<Row> rows =
+                            collectWithSql(
+                                    tableEnv,
+                                    "SELECT COUNT(*) AS match_count, SUM(a.`count`) AS total FROM "
+                                            + table
+                                            + " a JOIN "
+                                            + table
+                                            + " b ON a.state_key = b.state_key");
+
+                    assertEquals(1, rows.size());
+                    assertEquals(
+                            (long) KeyProfile.DENSE.keys.size(),
+                            rows.get(0).getField("match_count"));
+                    assertEquals(
+                            KeyProfile.DENSE.keys.stream().mapToLong(Long::longValue).sum(),
+                            rows.get(0).getField("total"));
+                });
+    }
+
+    private static List<Long> byteBoundaryKeys() {
+        Set<Long> keys = new TreeSet<>();
+        for (long key = -300; key <= 300; key++) {
+            keys.add(key);
+        }
+        for (int shift = Byte.SIZE; shift < Long.SIZE; shift += Byte.SIZE) {
+            for (long byteValue : new long[] {0x7F, 0x80, 0xFF}) {
+                for (long offset = -1; offset <= 1; offset++) {
+                    keys.add((byteValue << shift) + offset);
+                }
+            }
+        }
+        // Long.MIN_VALUE cannot be written as a SQL literal, which the lookups need
+        keys.remove(Long.MIN_VALUE);
+        return new ArrayList<>(keys);
+    }
+
+    /** The rows that a scan of the count column must return for the given keys. */
+    private static List<Row> expectedRows(Collection<Long> keys, StateDistribution distribution) {
+        return keys.stream()
+                .map(key -> Row.of(key, distribution.holds(VALUE_STATE, key) ? key : null))
+                .collect(Collectors.toList());
+    }
+
+    /** The first and the last key, and keys spread evenly between them. */
+    private static List<Long> evenlySpread(List<Long> keys, int count) {
+        List<Long> spread = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            spread.add(keys.get(i * (keys.size() - 1) / (count - 1)));
+        }
+        return spread;
+    }
+
+    @FunctionalInterface
+    private interface TableBody {
+        void run(TableEnvironment tableEnv, String mainTable) throws Exception;
+    }
+
+    /**
+     * Writes the keys into the states as the distribution says, takes a savepoint and queries it.
+     */
+    private void withSavepointTable(
+            KeyProfile profile, StateDistribution distribution, TableBody body) throws Exception {
+        StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(getConfiguration());
+        env.setParallelism(1);
+
+        env.addSource(createSource(profile.keys.toArray(new Long[0])))
+                .returns(Long.class)
+                .keyBy(k -> k)
+                .process(new RoundTripWriter(distribution))
+                .uid(ROUND_TRIP_UID)
+                .sinkTo(new DiscardingSink<>());
+
+        String savepointPath = takeSavepoint(env);
+        Path catalogRoot = Paths.get(java.net.URI.create(savepointPath)).getParent();
+
+        StateCatalog catalog =
+                new StateCatalog(
+                        "state",
+                        Collections.singletonMap("test", catalogRoot.toAbsolutePath().toString()));
+        catalog.open();
+        try {
+            String dbName = catalog.listDatabases().get(0);
+
+            // Read with the backend of the subclass instead of the TableEnvironment default.
+            TableEnvironment tableEnv =
+                    TableEnvironment.create(
+                            EnvironmentSettings.newInstance()
+                                    .inBatchMode()
+                                    .withConfiguration(getConfiguration())
+                                    .build());
+            tableEnv.loadModule("state", StateModule.INSTANCE);
+            tableEnv.registerCatalog("state", catalog);
+            tableEnv.useCatalog("state");
+            tableEnv.useDatabase(dbName);
+
+            body.run(
+                    tableEnv,
+                    "`"
+                            + StateCatalog.OPERATOR_UID_PREFIX
+                            + ROUND_TRIP_UID
+                            + StateCatalog.OPERATOR_TABLE_SUFFIX
+                            + "`");
+        } finally {
+            catalog.close();
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
@@ -376,6 +600,40 @@ public abstract class KeyedStateReadingITCase extends SavepointTestBase {
         public void processElement(PersonPojo value, Context ctx, Collector<Void> out)
                 throws Exception {
             state.update(value);
+        }
+    }
+
+    /**
+     * Writes each key into the states that its {@link StateDistribution} says, with count = key.
+     */
+    private static class RoundTripWriter extends KeyedProcessFunction<Long, Long, Void> {
+        private final StateDistribution distribution;
+        private transient ValueState<Long> countState;
+        private transient ListState<Long> itemsState;
+        private transient MapState<Long, Long> countsState;
+
+        RoundTripWriter(StateDistribution distribution) {
+            this.distribution = distribution;
+        }
+
+        @Override
+        public void open(OpenContext ctx) throws Exception {
+            countState = getRuntimeContext().getState(COUNT_STATE_DESC);
+            itemsState = getRuntimeContext().getListState(ITEMS_STATE_DESC);
+            countsState = getRuntimeContext().getMapState(COUNTS_STATE_DESC);
+        }
+
+        @Override
+        public void processElement(Long key, Context ctx, Collector<Void> out) throws Exception {
+            if (distribution.holds(VALUE_STATE, key)) {
+                countState.update(key);
+            }
+            if (distribution.holds(LIST_STATE, key)) {
+                itemsState.add(key * 10);
+            }
+            if (distribution.holds(MAP_STATE, key)) {
+                countsState.put(key, key);
+            }
         }
     }
 

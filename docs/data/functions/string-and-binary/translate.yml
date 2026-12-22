@@ -1,0 +1,99 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TRANSLATE
+summary: Returns a string with each character of a set replaced by the character at the same position in another set.
+
+syntax:
+  sql: TRANSLATE(str, from_str, to_str)
+  java: $("str").translate(fromStr, toStr)
+  python: col("str").translate(from_str, to_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to translate.
+  - name: from_str
+    type: A character string
+    required: true
+    description: The characters to replace.
+  - name: to_str
+    type: A character string
+    required: true
+    description: The replacements, one character for each character of `from_str`, in the same order. Characters past the length of `from_str` are ignored.
+
+returns:
+  description: "`str` with each character of `from_str` replaced by the character at the same position in `to_str`. A character of `from_str` without a partner in `to_str`, because `to_str` is shorter, is removed. Other characters stay as they are."
+  nulls: Returns NULL if `str` is NULL. A NULL `from_str` returns `str` unchanged, and a NULL `to_str` removes the characters of `from_str`.
+  type: "`STRING`, NOT NULL if `str` is NOT NULL."
+
+notes:
+  - If a character occurs more than once in `from_str`, its first position counts, so `TRANSLATE('abcab', 'aba', '123')` returns `12c12`.
+
+see_also:
+  - {name: REPLACE, ref: string-and-binary/replace}
+  - {name: REGEXP_REPLACE, ref: regular-expressions/regexp-replace}
+  - {name: OVERLAY, ref: string-and-binary/overlay}
+
+examples:
+  - title: Map characters
+    description: Each `w` becomes a `W`, each `a` an `A`, and so on. Characters that `from_str` doesn't list, such as `.`, stay. A NULL string returns NULL.
+    sql: |
+      SELECT s, TRANSLATE(s, 'wapcheorg', 'WAPCHEcom') AS `TRANSLATE(s, 'wapcheorg', 'WAPCHEcom')`
+      FROM (VALUES ('www.apache.org'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s              | TRANSLATE(s, 'wapcheorg', 'WAPCHEcom') |
+      |----------------|----------------------------------------|
+      | www.apache.org | WWW.APACHE.com                         |
+      | NULL           | NULL                                   |
+
+  - title: Remove characters
+    description: A character of `from_str` without a partner in `to_str` is removed. An empty `to_str` removes all of them.
+    sql: |
+      SELECT s,
+        TRANSLATE(s, 'abc', '1') AS `TRANSLATE(s, 'abc', '1')`,
+        TRANSLATE(s, 'abc', '') AS `TRANSLATE(s, 'abc', '')`
+      FROM (VALUES ('aabbcc'), ('abcxyz')) AS t(s);
+    result: |
+      | s      | TRANSLATE(s, 'abc', '1') | TRANSLATE(s, 'abc', '') |
+      |--------|--------------------------|-------------------------|
+      | aabbcc | 11                       |                         |
+      | abcxyz | 1xyz                     | xyz                     |
+
+  - title: A character listed twice
+    description: The first position of `a` in `from_str` counts. The second `a` keeps its place, so `b` still maps to `2`.
+    sql: |
+      SELECT s, TRANSLATE(s, 'aba', '123') AS `TRANSLATE(s, 'aba', '123')`
+      FROM (VALUES ('abcab'), ('aaa')) AS t(s);
+    result: |
+      | s     | TRANSLATE(s, 'aba', '123') |
+      |-------|----------------------------|
+      | abcab | 12c12                      |
+      | aaa   | 111                        |
+
+  - title: NULL character sets
+    description: A NULL `to_str` removes the characters of `from_str`, and a NULL `from_str` leaves the string unchanged.
+    sql: |
+      SELECT from_str, to_str, TRANSLATE('abc', from_str, to_str) AS `TRANSLATE('abc', from_str, to_str)`
+      FROM (VALUES ('ab', 'xy'), ('ab', CAST(NULL AS STRING)), (CAST(NULL AS STRING), 'xy')) AS t(from_str, to_str);
+    result: |
+      | from_str | to_str | TRANSLATE('abc', from_str, to_str) |
+      |----------|--------|------------------------------------|
+      | ab       | xy     | xyc                                |
+      | ab       | NULL   | c                                  |
+      | NULL     | xy     | abc                                |

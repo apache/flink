@@ -185,10 +185,10 @@ LogicalProject(a=[$0], i=[$1], j=[$3])
 Calc(select=[a, i, j])
 +- Join(joinType=[InnerJoin], where=[(a = a0)], select=[a, i, a0, j], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
    :- Exchange(distribution=[hash[a]])
-   :  +- Calc(select=[a, nested.i AS i])
-   :     +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, nested, c], watermark=[-(TO_TIMESTAMP(c, nested.s), 5000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic]]], fields=[a, nested, c])(reuse_id=[1])
+   :  +- Calc(select=[a, nested_i AS i])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, c, nested_i, nested_j, nested_s], watermark=[-(TO_TIMESTAMP(c, nested_s), 5000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic]]], fields=[a, c, nested_i, nested_j, nested_s])(reuse_id=[1])
    +- Exchange(distribution=[hash[a]])
-      +- Calc(select=[a, nested.j AS j])
+      +- Calc(select=[a, nested_j AS j])
          +- Reused(reference_id=[1])
 ]]>
     </Resource>
@@ -245,8 +245,8 @@ LogicalProject(a=[$0], i=[$1], i0=[$3])
 Calc(select=[a, i, i0])
 +- Join(joinType=[InnerJoin], where=[(a = a0)], select=[a, i, a0, i0], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
    :- Exchange(distribution=[hash[a]])(reuse_id=[1])
-   :  +- Calc(select=[a, nested.i AS i])
-   :     +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, nested, c], watermark=[-(TO_TIMESTAMP(c, nested.s), 5000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic]]], fields=[a, nested, c])
+   :  +- Calc(select=[a, nested_i AS i])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, nested_i, nested_s, c], watermark=[-(TO_TIMESTAMP(c, nested_s), 5000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic]]], fields=[a, nested_i, nested_s, c])
    +- Reused(reference_id=[1])
 ]]>
     </Resource>
@@ -303,11 +303,119 @@ LogicalProject(a=[$0], i=[$1], a0=[$2], nested=[$3])
       <![CDATA[
 Join(joinType=[InnerJoin], where=[(a = a0)], select=[a, i, a0, nested], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
 :- Exchange(distribution=[hash[a]])
-:  +- Calc(select=[a, nested.i AS i])
-:     +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, nested, c], watermark=[-(TO_TIMESTAMP(c, nested.s), 5000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic]]], fields=[a, nested, c])(reuse_id=[1])
+:  +- Calc(select=[a, nested_i AS i])
+:     +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, c, nested, nested_i, nested_s], watermark=[-(TO_TIMESTAMP(c, nested_s), 5000:INTERVAL SECOND)], watermarkEmitStrategy=[on-periodic]]], fields=[a, c, nested, nested_i, nested_s])(reuse_id=[1])
 +- Exchange(distribution=[hash[a]])
    +- Calc(select=[a, nested])
       +- Reused(reference_id=[1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testProjectNotNullFieldOfNullableRow[isStreaming: false]">
+    <Resource name="sql">
+      <![CDATA[SELECT T1.a, T1.v, T2.w FROM (SELECT a, ns.v as v FROM NullableNestedTable) T1, (SELECT a, ns.w as w FROM NullableNestedTable) T2 WHERE T1.a = T2.a]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], v=[$1], w=[$3])
++- LogicalFilter(condition=[=($0, $2)])
+   +- LogicalJoin(condition=[true], joinType=[inner])
+      :- LogicalProject(a=[$0], v=[$1.v])
+      :  +- LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable]])
+      +- LogicalProject(a=[$0], w=[$1.w])
+         +- LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[a, ns_v AS v, ns_w AS w])
++- HashJoin(joinType=[InnerJoin], where=[(a = a0)], select=[a, ns_v, a0, ns_w], build=[left])
+   :- Exchange(distribution=[hash[a]])
+   :  +- Calc(select=[a, ns_v])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, NullableNestedTable, project=[a, ns_v, ns_w]]], fields=[a, ns_v, ns_w])(reuse_id=[1])
+   +- Exchange(distribution=[hash[a]])
+      +- Calc(select=[a, ns_w])
+         +- Reused(reference_id=[1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testProjectNotNullFieldOfNullableRow[isStreaming: true]">
+    <Resource name="sql">
+      <![CDATA[SELECT T1.a, T1.v, T2.w FROM (SELECT a, ns.v as v FROM NullableNestedTable) T1, (SELECT a, ns.w as w FROM NullableNestedTable) T2 WHERE T1.a = T2.a]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], v=[$1], w=[$3])
++- LogicalFilter(condition=[=($0, $2)])
+   +- LogicalJoin(condition=[true], joinType=[inner])
+      :- LogicalProject(a=[$0], v=[$1.v])
+      :  +- LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable]])
+      +- LogicalProject(a=[$0], w=[$1.w])
+         +- LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[a, ns_v AS v, ns_w AS w])
++- Join(joinType=[InnerJoin], where=[(a = a0)], select=[a, ns_v, a0, ns_w], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :- Exchange(distribution=[hash[a]])
+   :  +- Calc(select=[a, ns_v])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, NullableNestedTable, project=[a, ns_v, ns_w]]], fields=[a, ns_v, ns_w])(reuse_id=[1])
+   +- Exchange(distribution=[hash[a]])
+      +- Calc(select=[a, ns_w])
+         +- Reused(reference_id=[1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testProjectOnMaterializedTable[isStreaming: false]">
+    <Resource name="sql">
+      <![CDATA[SELECT T1.a, T1.b, T2.c FROM MyMaterializedTable T1, MyMaterializedTable T2 WHERE T1.a = T2.a]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$5])
++- LogicalFilter(condition=[=($0, $3)])
+   +- LogicalJoin(condition=[true], joinType=[inner])
+      :- LogicalTableScan(table=[[default_catalog, default_database, MyMaterializedTable]])
+      +- LogicalTableScan(table=[[default_catalog, default_database, MyMaterializedTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[a, b, c])
++- HashJoin(joinType=[InnerJoin], where=[(a = a0)], select=[a, b, a0, c], build=[left])
+   :- Exchange(distribution=[hash[a]])
+   :  +- Calc(select=[a, b])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, MyMaterializedTable, project=[a, b, c]]], fields=[a, b, c])(reuse_id=[1])
+   +- Exchange(distribution=[hash[a]])
+      +- Calc(select=[a, c])
+         +- Reused(reference_id=[1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testProjectOnMaterializedTable[isStreaming: true]">
+    <Resource name="sql">
+      <![CDATA[SELECT T1.a, T1.b, T2.c FROM MyMaterializedTable T1, MyMaterializedTable T2 WHERE T1.a = T2.a]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$5])
++- LogicalFilter(condition=[=($0, $3)])
+   +- LogicalJoin(condition=[true], joinType=[inner])
+      :- LogicalTableScan(table=[[default_catalog, default_database, MyMaterializedTable]])
+      +- LogicalTableScan(table=[[default_catalog, default_database, MyMaterializedTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[a, b, c])
++- Join(joinType=[InnerJoin], where=[(a = a0)], select=[a, b, a0, c], leftInputSpec=[NoUniqueKey], rightInputSpec=[NoUniqueKey])
+   :- Exchange(distribution=[hash[a]])
+   :  +- Calc(select=[a, b])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, MyMaterializedTable, project=[a, b, c]]], fields=[a, b, c])(reuse_id=[1])
+   +- Exchange(distribution=[hash[a]])
+      +- Calc(select=[a, c])
+         +- Reused(reference_id=[1])
 ]]>
     </Resource>
   </TestCase>
