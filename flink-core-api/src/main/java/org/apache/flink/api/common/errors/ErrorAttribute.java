@@ -29,8 +29,8 @@ import org.apache.flink.annotation.PublicEvolving;
 public enum ErrorAttribute {
 
     /**
-     * The SQLSTATE of the error, a five-character code defined by the SQL standard, such as {@code
-     * 42P01}.
+     * The SQLSTATE of the error, a five-character code in the format of the SQL standard, such as
+     * {@code 42P01}. Several errors can have the same code.
      */
     SQLSTATE(String.class);
 

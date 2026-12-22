@@ -28,6 +28,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import static org.apache.flink.api.common.errors.FlinkThrowable.REDACTED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Checks the errors of a {@link FlinkError} enum, for a test per enum. */
@@ -37,13 +38,13 @@ public final class FlinkErrorTestUtils {
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z][a-zA-Z0-9]*)}");
 
-    private static final Pattern SQL_STATE = Pattern.compile("[0-9A-Z]{5}");
+    private static final Pattern SQLSTATE = Pattern.compile("[0-9A-Z]{5}");
 
     /**
      * Checks every error of the enum: the name is in upper snake case, there is a category, the
      * attribute values have the attribute's type, a SQLSTATE has five characters and doesn't signal
-     * success, the placeholders of the template match the parameters, and the template renders with
-     * sample arguments.
+     * success, the placeholders of the template match the parameters and are in quotes, and the
+     * template renders with sample arguments.
      *
      * @param errors The enum of errors
      * @param sampleArgument Returns an argument of the given parameter type
@@ -70,7 +71,7 @@ public final class FlinkErrorTestUtils {
         if (sqlState != null) {
             assertThat((String) sqlState)
                     .as("SQLSTATE of %s", name)
-                    .matches(SQL_STATE)
+                    .matches(SQLSTATE)
                     .doesNotStartWith("00");
         }
 
@@ -80,19 +81,38 @@ public final class FlinkErrorTestUtils {
         assertThat(placeholders(error.getMessageTemplate()))
                 .as("placeholders of %s", name)
                 .containsExactlyInAnyOrderElementsOf(new HashSet<>(parameterNames));
+        error.getParameters().stream()
+                .filter(parameter -> needsQuotes(parameter.getType()))
+                .forEach(parameter -> assertQuoted(error, parameter));
 
         final List<Object> arguments =
                 error.getParameters().stream()
                         .map(parameter -> sampleArgument.apply(parameter.getType()))
                         .collect(Collectors.toList());
+        error.validateArguments(arguments);
         assertThat(placeholders(error.format(arguments)))
                 .as("placeholders in the message of %s", name)
                 .isEmpty();
         final boolean hasSensitiveParameter =
                 error.getParameters().stream().anyMatch(Parameter::isSensitive);
-        assertThat(error.formatRedacted(arguments, "<redacted>").contains("<redacted>"))
+        assertThat(error.formatRedacted(arguments, REDACTED).contains(REDACTED))
                 .as("redacted message of %s", name)
                 .isEqualTo(hasSensitiveParameter);
+    }
+
+    private static boolean needsQuotes(Class<?> type) {
+        return !type.isEnum() && !Number.class.isAssignableFrom(type);
+    }
+
+    private static void assertQuoted(FlinkError error, Parameter parameter) {
+        final String placeholder = "{" + parameter.getName() + "}";
+        final String withoutQuoted =
+                error.getMessageTemplate()
+                        .replace("'" + placeholder + "'", "")
+                        .replace("\"" + placeholder + "\"", "");
+        assertThat(withoutQuoted)
+                .as("placeholder %s of %s must be in quotes", placeholder, error.name())
+                .doesNotContain(placeholder);
     }
 
     private static Set<String> placeholders(String text) {

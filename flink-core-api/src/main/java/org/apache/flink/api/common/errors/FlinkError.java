@@ -29,18 +29,70 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * A kind of error with a stable name, a category, attributes and a message template with typed
- * parameters.
+ * A kind of error, such as "table not found", with a stable name, a category, attributes and a
+ * message template with typed parameters.
  *
- * <p>Each component declares its errors in one enum that implements this interface, with one
- * constant per error. Implementations must be enums, because exceptions keep their error when they
- * are serialized and {@link FlinkThrowable#is(FlinkError)} compares errors by identity. Exceptions
- * reject errors that aren't enum constants.
+ * <p>With it, code can react to a certain error, find it among the causes of an exception, or show
+ * a different message, all without parsing text.
  *
- * <p>The name, category, attributes and parameters of an error are part of the API. The message
- * template can change between versions.
+ * <p>Each component declares its errors in an enum. A {@link FlinkThrowable} is an exception that
+ * can carry one of them together with its arguments, such as {@code FlinkException} and {@code
+ * FlinkRuntimeException}. A subclass needs their two constructors that take an error.
  *
- * @see FlinkThrowable
+ * <h2>Declaring an error</h2>
+ *
+ * <p>Add a constant to the enum of the component, such as {@code TableError} for the Table API and
+ * SQL:
+ *
+ * <pre>{@code
+ * // The name is unique across Flink.
+ * TABLE_NOT_FOUND(
+ *         // The category: who has to act on the error.
+ *         ErrorCategory.USER,
+ *         // An attribute: the SQLSTATE.
+ *         "42P01",
+ *         // The message template: a short error, the details and a hint.
+ *         "Invalid table. "
+ *                 + "Table '{objectName}' does not exist. "
+ *                 + "Check the name and the current catalog and database.",
+ *         // A typed parameter. Sensitive arguments are left out of redacted messages.
+ *         Parameter.sensitive("objectName", ObjectIdentifier.class))
+ * }</pre>
+ *
+ * <p>The name, category, attributes and parameters are part of the API. The message template can
+ * change between versions.
+ *
+ * <p>For a new enum, use {@code TableError} as the template. Without a SQLSTATE, return an empty
+ * map from {@link #getAttributes()} and don't override {@link #format(List)} and {@link
+ * #formatRedacted(List, String)}. Test the enum with {@code FlinkErrorTestUtils} from the test-jar
+ * of {@code flink-core}, as {@code TableErrorTest} does. Implementations must be enums, because
+ * errors are compared by identity.
+ *
+ * <h2>Throwing an error</h2>
+ *
+ * <p>Pass one argument per parameter, after the cause if there is one. The number and types of the
+ * arguments are only checked at runtime, so cover the call with a test.
+ *
+ * <pre>{@code
+ * throw new ValidationException(TableError.TABLE_NOT_FOUND, objectIdentifier);
+ * throw new ValidationException(TableError.TABLE_NOT_FOUND, cause, objectIdentifier);
+ *
+ * // Invalid table. Table '`c`.`db`.`t`' does not exist. Check the name and the current catalog and
+ * // database. SQLSTATE: 42P01
+ * }</pre>
+ *
+ * <h2>Handling an error</h2>
+ *
+ * <p>Compare the error instead of parsing the message. {@link FlinkThrowable} has methods to search
+ * the causes, to read the arguments and to get a redacted message for logs:
+ *
+ * <pre>{@code
+ * Optional<FlinkThrowable> notFound = FlinkThrowable.findCause(e, TableError.TABLE_NOT_FOUND);
+ * if (notFound.isPresent()) {
+ *     ObjectIdentifier table = notFound.get().getErrorArg("objectName");
+ *     LOG.info("Table is missing: {}", notFound.get().getRedactedMessage());
+ * }
+ * }</pre>
  */
 @PublicEvolving
 public interface FlinkError extends Serializable {
@@ -55,8 +107,20 @@ public interface FlinkError extends Serializable {
     Map<ErrorAttribute, Object> getAttributes();
 
     /**
-     * The message with a {@code {name}} placeholder per parameter, such as {@code "Table
-     * {objectName} does not exist."}.
+     * The message with a {@code {name}} placeholder per parameter.
+     *
+     * <p>A good message template usually has three parts:
+     *
+     * <ol>
+     *   <li>A short error: {@code "Invalid table."}
+     *   <li>More details, with the parameters: {@code "Table '{objectName}' does not exist."}
+     *   <li>A helpful hint, what the reader can do about it: {@code "Check the name and the current
+     *       catalog and database."}
+     * </ol>
+     *
+     * <p>Put placeholders in single or double quotes, so that the reader can tell the argument from
+     * the text, also if it is empty, contains spaces or is null, such as in {@code "Expected a
+     * numeric but was 'null'."}. Numbers and enum constants don't need quotes.
      */
     String getMessageTemplate();
 
@@ -64,8 +128,8 @@ public interface FlinkError extends Serializable {
     List<Parameter> getParameters();
 
     /**
-     * Checks that the arguments match the parameters in number and type. Arguments must not be
-     * null.
+     * Checks that the arguments match the parameters in number and type. Null is a valid argument
+     * for every parameter.
      *
      * @throws IllegalArgumentException if the arguments don't match the parameters
      */
@@ -80,14 +144,14 @@ public interface FlinkError extends Serializable {
         for (int i = 0; i < parameters.size(); i++) {
             final Parameter parameter = parameters.get(i);
             final Object argument = arguments.get(i);
-            if (!parameter.getType().isInstance(argument)) {
+            if (argument != null && !parameter.getType().isInstance(argument)) {
                 throw new IllegalArgumentException(
                         String.format(
                                 "Error '%s' expects an argument of type %s for parameter '%s', but got %s.",
                                 name(),
                                 parameter.getType().getTypeName(),
                                 parameter.getName(),
-                                argument == null ? "null" : argument.getClass().getTypeName()));
+                                argument.getClass().getTypeName()));
             }
         }
     }
@@ -97,10 +161,10 @@ public interface FlinkError extends Serializable {
      * String#valueOf(Object)} of its argument. This is the detail message of exceptions created
      * from this error.
      *
-     * @throws IllegalArgumentException if the arguments don't match the parameters
+     * <p>Errors can override this method to customize the message. Callers have to check the
+     * arguments with {@link #validateArguments(List)} first.
      */
     default String format(List<Object> arguments) {
-        validateArguments(arguments);
         return fillTemplate(arguments, null);
     }
 
@@ -108,11 +172,11 @@ public interface FlinkError extends Serializable {
      * Returns the message like {@link #format(List)}, but with the arguments of {@link
      * Parameter#isSensitive() sensitive} parameters replaced by the given text. Meant for logs.
      *
-     * @throws IllegalArgumentException if the arguments don't match the parameters
+     * <p>Errors that override {@link #format(List)} have to override this method too. Callers have
+     * to check the arguments with {@link #validateArguments(List)} first.
      */
     default String formatRedacted(List<Object> arguments, String replacement) {
         Objects.requireNonNull(replacement, "Replacement must not be null.");
-        validateArguments(arguments);
         return fillTemplate(arguments, replacement);
     }
 
@@ -177,6 +241,12 @@ public interface FlinkError extends Serializable {
                                         + "starting with a letter.",
                                 name));
             }
+            if (type.isPrimitive()) {
+                throw new IllegalArgumentException(
+                        String.format(
+                                "Parameter '%s' must have the wrapper type of %s, such as Integer for int.",
+                                name, type.getTypeName()));
+            }
             if (!Serializable.class.isAssignableFrom(type)) {
                 throw new IllegalArgumentException(
                         String.format(
@@ -201,7 +271,9 @@ public interface FlinkError extends Serializable {
          *
          * @param name The name in the {@code {name}} placeholder
          * @param type The type of the arguments, which must be {@link Serializable} and not an
-         *     array or an exception
+         *     array or an exception. Use the wrapper type for primitives, such as {@code
+         *     Integer.class}. Interfaces such as {@link List} aren't serializable. Pass a joined
+         *     {@code String} instead.
          */
         public static Parameter of(String name, Class<?> type) {
             return new Parameter(name, type, false);
@@ -209,11 +281,14 @@ public interface FlinkError extends Serializable {
 
         /**
          * A parameter whose arguments can contain user data, such as identifiers or literals from a
-         * statement. {@link FlinkError#formatRedacted(List, String)} replaces them.
+         * SQL statement, file paths, or payload from a serializer. {@link
+         * FlinkError#formatRedacted(List, String)} replaces them.
          *
          * @param name The name in the {@code {name}} placeholder
          * @param type The type of the arguments, which must be {@link Serializable} and not an
-         *     array or an exception
+         *     array or an exception. Use the wrapper type for primitives, such as {@code
+         *     Integer.class}. Interfaces such as {@link List} aren't serializable. Pass a joined
+         *     {@code String} instead.
          */
         public static Parameter sensitive(String name, Class<?> type) {
             return new Parameter(name, type, true);

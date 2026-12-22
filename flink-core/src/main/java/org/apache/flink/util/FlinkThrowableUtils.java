@@ -48,27 +48,34 @@ final class FlinkThrowableUtils {
                             error.name(), error.getClass().getName()),
                     cause);
         }
-        if (arguments == null) {
-            throw new IllegalArgumentException(
-                    String.format("Error '%s' expects arguments, but got null.", error.name()),
-                    cause);
-        }
+        final List<Object> argumentList = toArgumentList(arguments);
         try {
-            return error.format(Arrays.asList(arguments));
+            error.validateArguments(argumentList);
         } catch (IllegalArgumentException e) {
-            // A wrong throw site must not hide the cause, which is often the actual problem.
+            // Keep the cause. If the caller passes wrong arguments while reporting another
+            // exception, that exception would otherwise be lost.
             throw new IllegalArgumentException(e.getMessage(), cause);
         }
+        return error.format(argumentList);
     }
 
     /** Returns the arguments by parameter name, for arguments that match the parameters. */
-    static Map<String, Object> toArgumentMap(FlinkError error, Object[] arguments) {
+    static Map<String, Object> toArgumentMap(FlinkError error, @Nullable Object[] arguments) {
         final List<Parameter> parameters = error.getParameters();
+        final List<Object> argumentList = toArgumentList(arguments);
         final Map<String, Object> map = new LinkedHashMap<>();
         for (int i = 0; i < parameters.size(); i++) {
-            map.put(parameters.get(i).getName(), arguments[i]);
+            map.put(parameters.get(i).getName(), argumentList.get(i));
         }
         return Collections.unmodifiableMap(map);
+    }
+
+    /**
+     * Returns the varargs as a list that can contain null. Java passes a single literal {@code
+     * null} as a null array, which stands for one null argument.
+     */
+    private static List<Object> toArgumentList(@Nullable Object[] arguments) {
+        return arguments == null ? Collections.singletonList(null) : Arrays.asList(arguments);
     }
 
     private FlinkThrowableUtils() {}

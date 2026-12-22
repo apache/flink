@@ -33,6 +33,8 @@ import java.util.Optional;
  *
  * <p>An exception created from a {@link FlinkError} carries the error and its arguments, see {@link
  * FlinkThrowable}.
+ *
+ * @see FlinkError FlinkError, for how to declare, throw and handle errors
  */
 @Public
 public class FlinkException extends Exception implements FlinkThrowable {
@@ -47,6 +49,9 @@ public class FlinkException extends Exception implements FlinkThrowable {
     /**
      * Creates a new Exception with the given message and null as the cause.
      *
+     * <p>This constructor is soft-deprecated: it stays supported, but new code should use {@link
+     * #FlinkException(FlinkError, Object...)}, so that the exception carries a {@link FlinkError}.
+     *
      * @param message The exception message
      */
     public FlinkException(String message) {
@@ -57,6 +62,10 @@ public class FlinkException extends Exception implements FlinkThrowable {
 
     /**
      * Creates a new exception with a null message and the given cause.
+     *
+     * <p>This constructor is soft-deprecated: it stays supported, but new code should use {@link
+     * #FlinkException(FlinkError, Throwable, Object...)}, so that the exception carries a {@link
+     * FlinkError}.
      *
      * @param cause The exception that caused this exception
      */
@@ -69,6 +78,10 @@ public class FlinkException extends Exception implements FlinkThrowable {
     /**
      * Creates a new exception with the given message and cause.
      *
+     * <p>This constructor is soft-deprecated: it stays supported, but new code should use {@link
+     * #FlinkException(FlinkError, Throwable, Object...)}, so that the exception carries a {@link
+     * FlinkError}.
+     *
      * @param message The exception message
      * @param cause The exception that caused this exception
      */
@@ -79,33 +92,36 @@ public class FlinkException extends Exception implements FlinkThrowable {
     }
 
     /**
-     * Creates a new exception for the given error, with the formatted template of the error as the
-     * message and null as the cause.
+     * Creates a new exception for the given {@link FlinkError}, with the formatted template of the
+     * error as the message and null as the cause.
      *
      * @param error The error
-     * @param arguments The arguments for the parameters of the error, in declaration order
+     * @param arguments The arguments for the parameters of the error, in declaration order. They
+     *     can be null. If the first of several arguments is a literal null, cast it to its type,
+     *     because Java otherwise takes it as the cause.
      * @throws IllegalArgumentException if the error isn't an enum constant or the arguments don't
      *     match the parameters of the error
+     * @see FlinkError FlinkError, for how to declare, throw and handle errors
      */
-    @PublicEvolving
     public FlinkException(FlinkError error, Object... arguments) {
         this(error, null, arguments);
     }
 
     /**
-     * Creates a new exception for the given error, with the formatted template of the error as the
-     * message and the given cause.
+     * Creates a new exception for the given {@link FlinkError}, with the formatted template of the
+     * error as the message and the given cause.
      *
      * @param error The error
      * @param cause The exception that caused this exception
-     * @param arguments The arguments for the parameters of the error, in declaration order
+     * @param arguments The arguments for the parameters of the error, in declaration order. They
+     *     can be null.
      * @throws IllegalArgumentException if the error isn't an enum constant or the arguments don't
      *     match the parameters of the error
+     * @see FlinkError FlinkError, for how to declare, throw and handle errors
      */
-    @PublicEvolving
     public FlinkException(FlinkError error, @Nullable Throwable cause, Object... arguments) {
         super(FlinkThrowableUtils.formatMessage(error, cause, arguments), cause);
-        this.error = Preconditions.checkNotNull(error);
+        this.error = error;
         this.errorArgs = FlinkThrowableUtils.toArgumentMap(error, arguments);
     }
 

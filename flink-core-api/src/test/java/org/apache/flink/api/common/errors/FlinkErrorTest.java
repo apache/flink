@@ -22,8 +22,8 @@ import org.apache.flink.api.common.errors.FlinkError.Parameter;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -35,26 +35,42 @@ class FlinkErrorTest {
 
     @Test
     void testFormat() {
-        assertThat(TestError.OBJECT_NOT_FOUND.format(Arrays.asList("t", TestKind.TABLE)))
-                .isEqualTo("Object t of kind TABLE does not exist.");
-        assertThat(TestError.OBJECT_NOT_FOUND.format(Arrays.asList("{kind}", TestKind.TABLE)))
-                .isEqualTo("Object {kind} of kind TABLE does not exist.");
+        assertThat(TestError.OBJECT_NOT_FOUND.format(List.of("t", TestKind.TABLE)))
+                .isEqualTo("Object 't' of kind TABLE does not exist.");
+        assertThat(TestError.OBJECT_NOT_FOUND.format(List.of("{kind}", TestKind.TABLE)))
+                .isEqualTo("Object '{kind}' of kind TABLE does not exist.");
+    }
+
+    @Test
+    void testNullArgument() {
+        final List<Object> arguments = Arrays.asList(null, TestKind.TABLE);
+
+        TestError.OBJECT_NOT_FOUND.validateArguments(arguments);
+        assertThat(TestError.OBJECT_NOT_FOUND.format(arguments))
+                .isEqualTo("Object 'null' of kind TABLE does not exist.");
+    }
+
+    @Test
+    void testBracesThatAreNoPlaceholder() {
+        assertThat(TestError.BRACES.format(List.of("t")))
+                .isEqualTo("{a 't' {} {unknown} 't' {objectName");
     }
 
     @Test
     void testFormatRedacted() {
         assertThat(
                         TestError.OBJECT_NOT_FOUND.formatRedacted(
-                                Arrays.asList("t", TestKind.TABLE), "<redacted>"))
-                .isEqualTo("Object <redacted> of kind TABLE does not exist.");
+                                List.of("t", TestKind.TABLE), "<redacted>"))
+                .isEqualTo("Object '<redacted>' of kind TABLE does not exist.");
     }
 
     @Test
     void testInvalidArguments() {
-        assertThatThrownBy(() -> TestError.OBJECT_NOT_FOUND.format(Collections.singletonList("t")))
+        assertThatThrownBy(() -> TestError.OBJECT_NOT_FOUND.validateArguments(List.of("t")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Error 'OBJECT_NOT_FOUND' expects 2 arguments, but got 1.");
-        assertThatThrownBy(() -> TestError.OBJECT_NOT_FOUND.format(Arrays.asList("t", "TABLE")))
+        assertThatThrownBy(
+                        () -> TestError.OBJECT_NOT_FOUND.validateArguments(List.of("t", "TABLE")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
                         "Error 'OBJECT_NOT_FOUND' expects an argument of type "
@@ -71,11 +87,20 @@ class FlinkErrorTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
                         "Parameter 'value' must have a serializable type, but has java.lang.Object.");
+        assertThatThrownBy(() -> Parameter.of("count", int.class))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(
+                        "Parameter 'count' must have the wrapper type of int, such as Integer for int.");
         assertThatThrownBy(() -> Parameter.of("columns", String[].class))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(
                         "Parameter 'columns' must not have an array or exception type, "
                                 + "but has java.lang.String[].");
+        assertThatThrownBy(() -> Parameter.of("reason", IOException.class))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(
+                        "Parameter 'reason' must not have an array or exception type, "
+                                + "but has java.io.IOException.");
     }
 
     private enum TestKind {
@@ -84,9 +109,13 @@ class FlinkErrorTest {
 
     private enum TestError implements FlinkError {
         OBJECT_NOT_FOUND(
-                "Object {objectName} of kind {kind} does not exist.",
+                "Object '{objectName}' of kind {kind} does not exist.",
                 Parameter.sensitive("objectName", String.class),
-                Parameter.of("kind", TestKind.class));
+                Parameter.of("kind", TestKind.class)),
+
+        BRACES(
+                "{a '{objectName}' {} {unknown} '{objectName}' {objectName",
+                Parameter.of("objectName", String.class));
 
         private final String messageTemplate;
         private final List<Parameter> parameters;

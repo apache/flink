@@ -32,20 +32,20 @@ import org.apache.flink.annotation.PublicEvolving;
 public enum ErrorCategory {
 
     /**
-     * The user has to change the statement, the query or the configuration, for example because a
-     * table doesn't exist or an option has an invalid value.
+     * The user is responsible for correcting the error, by changing the query, the code of the job,
+     * the configuration or the input data, or by making sure that dependencies are available.
      */
     USER,
 
     /**
      * A bug in Flink. A condition that Flink relies on isn't met, similar to an {@link
-     * IllegalStateException}, for example an input that a rule of the planner can't handle.
+     * IllegalStateException}, for example a SQL input that a rule of the planner can't handle.
      */
     INTERNAL,
 
     /**
-     * A system outside Flink failed, for example the backend of a catalog that can't be reached or
-     * an external system that rejects a request of a connector.
+     * A system outside Flink failed, for example an external system that rejects a request of a
+     * connector, or the backend of a catalog that can't be reached.
      */
     EXTERNAL
 }

@@ -25,61 +25,101 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * An exception that can carry a {@link FlinkError}. Implemented by {@code FlinkRuntimeException},
+ * A throwable that can carry a {@link FlinkError}. Implemented by {@code FlinkRuntimeException},
  * {@code FlinkException} and their subclasses.
  *
- * <p>An exception created from an error and its arguments has the error's formatted template as its
- * detail message. An exception created with a free-text message has no error.
+ * <p>A throwable created from an error and its arguments has the error's formatted template as its
+ * detail message. A throwable created with a free-text message has no error.
+ *
+ * @see FlinkError FlinkError, for how to declare, throw and handle errors
  */
 @PublicEvolving
 public interface FlinkThrowable {
 
-    /** The error, or empty if the exception was created with a free-text message. */
+    /** The replacement of sensitive content in {@link #getRedactedMessage()}. */
+    String REDACTED = "<redacted>";
+
+    /** The error, or empty if the throwable was created with a free-text message. */
     Optional<FlinkError> getError();
 
-    /** The arguments by parameter name, in declaration order. Empty without an error. */
+    /**
+     * The type-validated arguments by parameter name, in declaration order. Arguments can be null.
+     * Empty without an error.
+     */
     Map<String, Object> getErrorArgs();
 
     /**
-     * Returns the argument of the given parameter.
+     * Returns the argument of the given parameter, which can be null.
      *
-     * @throws IllegalArgumentException if the exception has no argument for the parameter
+     * <p>Assign the result to a variable of the parameter's type, or give the type explicitly, such
+     * as in {@code e.<String>getErrorArg("option")}. Otherwise Java infers a type from the
+     * surrounding call, which can fail with a {@link ClassCastException}.
+     *
+     * @throws IllegalArgumentException if the error has no parameter with the given name, or if
+     *     there is no error
      */
+    @Nullable
     @SuppressWarnings("unchecked")
     default <T> T getErrorArg(String name) {
-        final Object argument = getErrorArgs().get(name);
-        if (argument == null) {
+        final Map<String, Object> arguments = getErrorArgs();
+        if (!arguments.containsKey(name)) {
             throw new IllegalArgumentException(
-                    String.format("The exception has no argument for parameter '%s'.", name));
+                    String.format("The throwable has no argument for parameter '%s'.", name));
         }
-        return (T) argument;
+        return (T) arguments.get(name);
     }
 
     /** The detail message, see {@link Throwable#getMessage()}. */
     String getMessage();
 
     /**
-     * The detail message with the arguments of sensitive parameters replaced by {@code <redacted>}.
-     * Meant for logs. Without an error, the message is free text that can contain user data
-     * anywhere, so the whole message is {@code <redacted>}. The same applies if the arguments don't
-     * match the parameters of the error.
+     * The detail message with the arguments of sensitive parameters replaced by {@link #REDACTED}.
+     * Meant for logs.
+     *
+     * <p>Without an error, the message is free text that can contain user data anywhere, so the
+     * whole message is {@link #REDACTED}. If the arguments don't match the parameters of the error,
+     * the message is the name of the error followed by {@link #REDACTED}.
+     *
+     * <p>The stack trace and {@link Throwable#toString()} still contain the full message, and
+     * causes have their own messages. So don't pass the throwable itself to the logger where user
+     * data must not appear.
      */
     default String getRedactedMessage() {
         final Optional<FlinkError> error = getError();
         if (error.isEmpty()) {
-            return "<redacted>";
+            return REDACTED;
+        }
+        if (!argumentsMatch(error.get())) {
+            return error.get().name() + ": " + REDACTED;
+        }
+        return error.get().formatRedacted(new ArrayList<>(getErrorArgs().values()), REDACTED);
+    }
+
+    /**
+     * Whether the arguments match the parameters in name, order and type. They can differ if the
+     * throwable was serialized by a version with other parameters. Matching the arguments by
+     * position could then print a sensitive one.
+     */
+    private boolean argumentsMatch(FlinkError error) {
+        final List<String> parameterNames =
+                error.getParameters().stream()
+                        .map(FlinkError.Parameter::getName)
+                        .collect(Collectors.toList());
+        if (!parameterNames.equals(new ArrayList<>(getErrorArgs().keySet()))) {
+            return false;
         }
         try {
-            return error.get()
-                    .formatRedacted(new ArrayList<>(getErrorArgs().values()), "<redacted>");
+            error.validateArguments(new ArrayList<>(getErrorArgs().values()));
+            return true;
         } catch (IllegalArgumentException e) {
-            // For example, the exception was serialized by a version with other parameters.
-            return "<redacted>";
+            return false;
         }
     }
 
@@ -87,25 +127,25 @@ public interface FlinkThrowable {
     @Nullable
     Throwable getCause();
 
-    /** Whether the exception carries the given error. */
+    /** Whether this throwable carries the given error. */
     default boolean is(FlinkError expected) {
         return getError().map(error -> error == expected).orElse(false);
     }
 
-    /** Whether this exception or one of its causes carries the given error. */
+    /** Whether this throwable or one of its causes carries the given error. */
     default boolean containsCause(FlinkError expected) {
         return findCause(expected).isPresent();
     }
 
     /**
-     * Returns the first exception that carries the given error, starting with this exception and
+     * Returns the first throwable that carries the given error, starting with this throwable and
      * following its causes.
      */
     default Optional<FlinkThrowable> findCause(FlinkError expected) {
         return is(expected) ? Optional.of(this) : FlinkThrowable.findCause(getCause(), expected);
     }
 
-    /** Returns the given exception as a {@link FlinkThrowable}, or empty if it isn't one. */
+    /** Returns the given throwable as a {@link FlinkThrowable}, or empty if it isn't one. */
     static Optional<FlinkThrowable> get(@Nullable Throwable throwable) {
         return throwable instanceof FlinkThrowable
                 ? Optional.of((FlinkThrowable) throwable)
@@ -113,7 +153,7 @@ public interface FlinkThrowable {
     }
 
     /**
-     * Returns the given exception as a {@link FlinkThrowable} if it carries the given error, or
+     * Returns the given throwable as a {@link FlinkThrowable} if it carries the given error, or
      * empty otherwise.
      */
     static Optional<FlinkThrowable> get(@Nullable Throwable throwable, FlinkError expected) {
@@ -121,8 +161,11 @@ public interface FlinkThrowable {
     }
 
     /**
-     * Returns the first exception that carries the given error, starting with the given exception
+     * Returns the first throwable that carries the given error, starting with the given throwable
      * and following its causes.
+     *
+     * <p>The error of an exception in a {@code SerializedThrowable} isn't found. Deserialize it
+     * with {@code SerializedThrowable#deserializeError(ClassLoader)} first.
      */
     static Optional<FlinkThrowable> findCause(@Nullable Throwable throwable, FlinkError expected) {
         final Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -137,13 +180,13 @@ public interface FlinkThrowable {
         return Optional.empty();
     }
 
-    /** Returns the given exception as a {@link FlinkThrowable}, or rethrows it if it isn't one. */
+    /** Returns the given throwable as a {@link FlinkThrowable}, or rethrows it if it isn't one. */
     static <E extends Throwable> FlinkThrowable getOrThrow(E throwable) throws E {
         return get(throwable).orElseThrow(() -> throwable);
     }
 
     /**
-     * Returns the given exception as a {@link FlinkThrowable} if it carries the given error, or
+     * Returns the given throwable as a {@link FlinkThrowable} if it carries the given error, or
      * rethrows it otherwise.
      */
     static <E extends Throwable> FlinkThrowable getOrThrow(E throwable, FlinkError expected)
@@ -152,8 +195,8 @@ public interface FlinkThrowable {
     }
 
     /**
-     * Returns the first exception that carries the given error, starting with the given exception
-     * and following its causes, or rethrows the given exception if there is none.
+     * Returns the first throwable that carries the given error, starting with the given throwable
+     * and following its causes, or rethrows the given throwable if there is none.
      */
     static <E extends Throwable> FlinkThrowable findCauseOrThrow(E throwable, FlinkError expected)
             throws E {
