@@ -30,8 +30,8 @@ arguments:
 
 returns:
   description: TRUE if `str` isn't empty and every character is a decimal digit, such as `7` or `٣`. FALSE otherwise, such as for a sign, a decimal point or a space.
-  nulls: Never returns NULL. A NULL `str` returns FALSE.
-  type: "`BOOLEAN NOT NULL`."
+  nulls: Returns NULL if `str` is NULL.
+  type: "`BOOLEAN`, NOT NULL if `str` is NOT NULL."
 
 notes:
   - TRUE doesn't mean that a cast to a number works. A cast fails the job for digits of another script, such as `٣٤٥`, and `TRY_CAST` returns NULL for them.
@@ -70,8 +70,8 @@ examples:
       | １２３ | TRUE          | NULL                 |
       | 345 | TRUE          | 345                  |
 
-  - title: A NULL string returns FALSE
-    description: A NULL string returns FALSE, so `NOT IS_DIGIT(str)` is TRUE for it.
+  - title: A NULL string returns NULL
+    description: A NULL string returns NULL, and so does `NOT IS_DIGIT(str)`.
     sql: |
       SELECT str, IS_DIGIT(str) AS `IS_DIGIT(str)`, NOT IS_DIGIT(str) AS `NOT IS_DIGIT(str)`
       FROM (VALUES ('123'), ('abc'), (CAST(NULL AS STRING))) AS t(str);
@@ -80,4 +80,4 @@ examples:
       |------|---------------|-------------------|
       | 123  | TRUE          | FALSE             |
       | abc  | FALSE         | TRUE              |
-      | NULL | FALSE         | TRUE              |
+      | NULL | NULL          | NULL              |

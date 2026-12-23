@@ -30,8 +30,8 @@ arguments:
 
 returns:
   description: TRUE if `str` isn't empty and every character is a letter, such as `é`, `Ω` or `字`. FALSE otherwise, such as for a digit, a space or punctuation.
-  nulls: Never returns NULL. A NULL `str` returns FALSE.
-  type: "`BOOLEAN NOT NULL`."
+  nulls: Returns NULL if `str` is NULL.
+  type: "`BOOLEAN`, NOT NULL if `str` is NOT NULL."
 
 notes:
   - A combining mark isn't a letter, so a word with vowel signs, as is common in Hindi or Thai, returns FALSE, and so does an accent stored as a separate character. A letter above U+FFFF, such as `𠀀`, returns FALSE too.
@@ -69,8 +69,8 @@ examples:
       | x-y  | FALSE         |
       |      | FALSE         |
 
-  - title: A NULL string returns FALSE
-    description: A NULL string returns FALSE, so `NOT IS_ALPHA(str)` is TRUE for it.
+  - title: A NULL string returns NULL
+    description: A NULL string returns NULL, and so does `NOT IS_ALPHA(str)`.
     sql: |
       SELECT str, IS_ALPHA(str) AS `IS_ALPHA(str)`, NOT IS_ALPHA(str) AS `NOT IS_ALPHA(str)`
       FROM (VALUES ('abc'), ('123'), (CAST(NULL AS STRING))) AS t(str);
@@ -79,4 +79,4 @@ examples:
       |------|---------------|-------------------|
       | abc  | TRUE          | FALSE             |
       | 123  | FALSE         | TRUE              |
-      | NULL | FALSE         | TRUE              |
+      | NULL | NULL          | NULL              |

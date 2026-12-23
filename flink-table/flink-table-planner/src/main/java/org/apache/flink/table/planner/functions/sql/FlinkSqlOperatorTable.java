@@ -364,7 +364,7 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
             new SqlFunction(
                     "IS_DECIMAL",
                     SqlKind.OTHER_FUNCTION,
-                    ReturnTypes.BOOLEAN,
+                    ReturnTypes.BOOLEAN_NULLABLE_IF_ARG0_NULLABLE,
                     null,
                     OperandTypes.or(OperandTypes.CHARACTER, OperandTypes.NUMERIC),
                     SqlFunctionCategory.NUMERIC);
@@ -373,7 +373,7 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
             new SqlFunction(
                     "IS_DIGIT",
                     SqlKind.OTHER_FUNCTION,
-                    ReturnTypes.BOOLEAN,
+                    ReturnTypes.BOOLEAN_NULLABLE_IF_ARG0_NULLABLE,
                     null,
                     OperandTypes.or(OperandTypes.CHARACTER, OperandTypes.NUMERIC),
                     SqlFunctionCategory.NUMERIC);
@@ -382,7 +382,7 @@ public class FlinkSqlOperatorTable extends ReflectiveSqlOperatorTable {
             new SqlFunction(
                     "IS_ALPHA",
                     SqlKind.OTHER_FUNCTION,
-                    ReturnTypes.BOOLEAN,
+                    ReturnTypes.BOOLEAN_NULLABLE_IF_ARG0_NULLABLE,
                     null,
                     OperandTypes.or(OperandTypes.CHARACTER, OperandTypes.NUMERIC),
                     SqlFunctionCategory.NUMERIC);

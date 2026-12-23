@@ -2758,7 +2758,9 @@ class ScalarFunctionsTest extends ScalarTypesTestBase {
     testSqlApi("IS_DECIMAL('abc')", "FALSE")
 
     // test null string field
-    testSqlApi("IS_DECIMAL(f33)", "FALSE")
+    testSqlApi("IS_DECIMAL(f33)", "NULL")
+    testSqlApi("IS_DECIMAL(CAST(NULL AS STRING))", "NULL")
+    testSqlApi("IS_DECIMAL(f33) IS NULL", "TRUE")
   }
 
   @Test
@@ -2776,7 +2778,9 @@ class ScalarFunctionsTest extends ScalarTypesTestBase {
     testSqlApi("IS_DIGIT('abc')", "FALSE")
 
     // test null string field
-    testSqlApi("IS_DIGIT(f33)", "FALSE")
+    testSqlApi("IS_DIGIT(f33)", "NULL")
+    testSqlApi("IS_DIGIT(CAST(NULL AS STRING))", "NULL")
+    testSqlApi("IS_DIGIT(f33) IS NULL", "TRUE")
   }
 
   @Test
@@ -2794,7 +2798,9 @@ class ScalarFunctionsTest extends ScalarTypesTestBase {
     testSqlApi("IS_ALPHA('abc')", "TRUE")
 
     // test null string field
-    testSqlApi("IS_ALPHA(f33)", "FALSE")
+    testSqlApi("IS_ALPHA(f33)", "NULL")
+    testSqlApi("IS_ALPHA(CAST(NULL AS STRING))", "NULL")
+    testSqlApi("IS_ALPHA(f33) IS NULL", "TRUE")
   }
 
   @Test
