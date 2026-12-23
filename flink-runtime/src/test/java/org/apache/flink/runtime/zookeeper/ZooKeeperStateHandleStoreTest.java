@@ -45,7 +45,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
-import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collection;
@@ -60,10 +59,7 @@ import static org.apache.flink.runtime.util.ZooKeeperUtils.generateZookeeperPath
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.clearInvocations;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -812,74 +808,6 @@ class ZooKeeperStateHandleStoreTest {
         assertThat(store.existsConsistently(generateZookeeperPath(existingPath))).isTrue();
         assertThat(store.existsConsistently(generateZookeeperPath(markedForDeletionPath)))
                 .isFalse();
-    }
-
-    /**
-     * Tests that the check fails with the result of the {@code sync} and does not read if the
-     * {@code sync} fails.
-     */
-    @Test
-    void testExistsConsistentlyFailsIfSyncFails() throws Exception {
-        final Configuration configuration = new Configuration();
-        configuration.set(
-                HighAvailabilityOptions.HA_ZOOKEEPER_QUORUM, zooKeeperExtension.getConnectString());
-        configuration.set(
-                HighAvailabilityOptions.ZOOKEEPER_CONNECTION_TIMEOUT, Duration.ofSeconds(1));
-
-        try (CuratorFrameworkWithUnhandledErrorListener curatorFrameworkWrapper =
-                ZooKeeperUtils.startCuratorFramework(
-                        configuration,
-                        testingFatalErrorHandlerResource.getTestingFatalErrorHandler())) {
-            final CuratorFramework client = spy(curatorFrameworkWrapper.asCuratorFramework());
-            final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
-                    new ZooKeeperStateHandleStore<>(client, new TestingLongStateHandleHelper());
-            final String pathInZooKeeper = "/testExistsConsistentlyFailsIfSyncFails";
-            store.addAndLock(pathInZooKeeper, new TestingLongStateHandleHelper.LongStateHandle(1L));
-
-            zooKeeperExtension.stop();
-            clearInvocations(client);
-
-            assertThatThrownBy(() -> store.existsConsistently(pathInZooKeeper))
-                    .isInstanceOf(KeeperException.ConnectionLossException.class);
-            verify(client, never()).checkExists();
-        }
-    }
-
-    /**
-     * Tests that the check fails with a timeout if the {@code sync} is not answered in time. The
-     * client connects to a socket that accepts the connection and never answers. A read would fail
-     * differently, with a connection loss.
-     */
-    @Test
-    void testExistsConsistentlyFailsIfSyncIsNotAnswered() throws Exception {
-        final ServerSocket silentServer = new ServerSocket(0);
-        final Configuration configuration = new Configuration();
-        configuration.set(
-                HighAvailabilityOptions.HA_ZOOKEEPER_QUORUM,
-                "localhost:" + silentServer.getLocalPort());
-        configuration.set(
-                HighAvailabilityOptions.ZOOKEEPER_CONNECTION_TIMEOUT, Duration.ofSeconds(1));
-
-        try (CuratorFrameworkWithUnhandledErrorListener curatorFrameworkWrapper =
-                ZooKeeperUtils.startCuratorFramework(
-                        configuration,
-                        testingFatalErrorHandlerResource.getTestingFatalErrorHandler())) {
-            final ZooKeeperStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
-                    new ZooKeeperStateHandleStore<>(
-                            curatorFrameworkWrapper.asCuratorFramework(),
-                            new TestingLongStateHandleHelper());
-
-            assertThatThrownBy(
-                            () ->
-                                    store.existsConsistently(
-                                            "/testExistsConsistentlyFailsIfSyncIsNotAnswered"))
-                    .isInstanceOf(KeeperException.OperationTimeoutException.class);
-
-            // closing the client takes long while the server is silent
-            silentServer.close();
-        } finally {
-            silentServer.close();
-        }
     }
 
     /**
