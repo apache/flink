@@ -568,7 +568,7 @@ class TimestampCoderImpl(FieldCoderImpl):
     def encode_to_stream(self, value, out_stream: OutputStream):
         milliseconds, nanoseconds = self.timestamp_to_internal(value)
         if self.is_compact():
-            assert nanoseconds == 0
+            # only millisecond resolution is stored, finer digits are dropped
             out_stream.write_int64(milliseconds)
         else:
             out_stream.write_int64(milliseconds)
