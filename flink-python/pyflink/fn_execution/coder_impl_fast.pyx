@@ -991,8 +991,9 @@ cdef class LocalDateCoderImpl(FieldCoderImpl):
     @staticmethod
     def _encode_to_stream(value, OutputStream out_stream):
         if value is None:
-            out_stream.write_int32(0xFFFFFFFF)
-            out_stream.write_int16(0xFFFF)
+            # Same null markers as the Java LocalDateSerializer.
+            out_stream.write_int32(-0x80000000)
+            out_stream.write_int16(-0x8000)
         else:
             out_stream.write_int32(value.year)
             out_stream.write_int8(value.month)
@@ -1001,7 +1002,7 @@ cdef class LocalDateCoderImpl(FieldCoderImpl):
     @staticmethod
     def _decode_from_stream(InputStream in_stream):
         year = in_stream.read_int32()
-        if year == 0xFFFFFFFF:
+        if year == -0x80000000:
             in_stream.read(2)
             return None
         month = in_stream.read_int8()
@@ -1019,9 +1020,10 @@ cdef class LocalTimeCoderImpl(FieldCoderImpl):
     @staticmethod
     def _encode_to_stream(value, OutputStream out_stream):
         if value is None:
-            out_stream.write_int8(0xFF)
-            out_stream.write_int16(0xFFFF)
-            out_stream.write_int32(0xFFFFFFFF)
+            # Same null markers as the Java LocalTimeSerializer.
+            out_stream.write_int8(-0x80)
+            out_stream.write_int16(-0x8000)
+            out_stream.write_int32(-0x80000000)
         else:
             out_stream.write_int8(value.hour)
             out_stream.write_int8(value.minute)
@@ -1031,7 +1033,7 @@ cdef class LocalTimeCoderImpl(FieldCoderImpl):
     @staticmethod
     def _decode_from_stream(InputStream in_stream):
         hour = in_stream.read_int8()
-        if hour == 0xFF:
+        if hour == -0x80:
             in_stream.read(6)
             return None
         minute = in_stream.read_int8()
