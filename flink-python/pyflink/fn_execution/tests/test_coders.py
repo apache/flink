@@ -543,6 +543,13 @@ class LocalZonedTimestampCodersTests(unittest.TestCase):
                 self.assertEqual(data, coder.encode(value))
                 self.assertEqual(value, coder.decode(data))
 
+    def test_compact_timestamp_drops_sub_millisecond_digits(self):
+        import datetime
+
+        coder = self.implementation.TimestampCoderImpl(3)
+        value = datetime.datetime(2019, 9, 10, 18, 30, 20, 123456)
+        self.assertEqual(value.replace(microsecond=123000), coder.decode(coder.encode(value)))
+
     def test_decode_preserves_instants(self):
         import datetime
         import struct
