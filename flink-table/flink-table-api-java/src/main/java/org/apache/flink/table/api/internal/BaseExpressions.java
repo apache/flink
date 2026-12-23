@@ -1545,10 +1545,22 @@ public abstract class BaseExpressions<InType, OutType> {
 
     /**
      * Converts a value of type {@link DataTypes#VARIANT()} into an XML string. This is the inverse
-     * of {@link #parseXml()}. If the variant has no XML representation, an error is thrown.
+     * of {@link #parseXml()}. Returns NULL if the variant is NULL. If the variant has no XML
+     * representation, an error is thrown.
      */
     public OutType xmlString() {
         return toApiSpecificExpression(unresolvedCall(XML_STRING, toExpr()));
+    }
+
+    /**
+     * Converts a value of type {@link DataTypes#VARIANT()} into an XML string, with the variant as
+     * the content of a root element named {@code rootName}. Returns NULL if the variant is NULL. An
+     * error is thrown if the variant is an array or has no XML representation, or if {@code
+     * rootName} isn't a valid XML element name.
+     */
+    public OutType xmlString(String rootName) {
+        return toApiSpecificExpression(
+                unresolvedCall(XML_STRING, toExpr(), valueLiteral(rootName)));
     }
 
     /**

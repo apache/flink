@@ -227,9 +227,48 @@ XML_STRING(PARSE_XML('
   attribute values, and carriage returns in text, are written as character references such as
   `&#10;`, since an XML parser would read them back as spaces and line feeds.
 
+### Writing Part of a Document
+
+With a second argument, `XML_STRING(variant_expr, root_name)` writes the `VARIANT` as the content
+of a root element named `root_name`, by the same rules as any other element. This writes part of a
+document, such as one element of a parsed document, or an element with all its children:
+
+```sql
+-- v = PARSE_XML('<orders><order id="1"><item>pen</item></order><order id="2"><item>ink</item></order></orders>')
+XML_STRING(v['orders']['order'][1], 'order')  -- '<order id="1"><item>pen</item></order>'
+XML_STRING(v['orders'], 'orders')             -- '<orders><order id="1"><item>pen</item></order><order id="2"><item>ink</item></order></orders>'
+```
+
+Without `root_name`, both calls fail. The order has two fields, `@id` and `item`, instead of a
+single field for the root element, and the single field of `v['orders']` holds an array.
+
+`root_name` must be a string literal and a valid XML element name, otherwise the statement fails.
+
+An object is written with its fields as attributes, text, and child elements, a scalar as the text
+of the root element, and a variant null as `<order xsi:nil="true"/>`. A SQL `NULL`, such as a field
+that doesn't exist, returns `NULL`.
+
+An array fails, since a document has only one root element. To write all items, pass the element
+that holds them, such as `v['orders']` above. An index, such as `[1]` above, writes one item, but
+`PARSE_XML` only stores an element as an array if it occurs more than once, so
+`v['orders']['order'][1]` fails for a document with a single order. Parse the document with
+`PARSE_XML(xml, TRUE)` to use an index in every document.
+
+The namespaces that a parent element declares in the original document aren't written:
+
+- An element with a prefix, such as `m:order`, is written without the declaration of `m`, so a
+  parser that checks namespaces rejects the result.
+- An element in a default namespace, such as `xmlns="urn:shop"`, is written without it, so it's no
+  longer in that namespace.
+- The `xsi` and `xs` prefixes are declared if the result uses them, but always for the XML Schema
+  namespaces, even if the parent element declares them for another one.
+
+### Variants Without an XML Representation
+
 `XML_STRING` fails if the `VARIANT` has no XML representation, which is the case if:
 
-- it isn't an object with a single field for the root element, or the root element is an array,
+- without `root_name`, it isn't an object with a single field for the root element, or the root
+  element is an array, and with `root_name`, it is an array,
 - a key isn't an XML name that `PARSE_XML` accepts, for example `1a` or `a b`, apart from the `@`
   prefix of an attribute,
 - a string has a character that [XML 1.0 doesn't allow](https://www.w3.org/TR/xml/#charsets), for

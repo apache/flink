@@ -3267,7 +3267,7 @@ public final class BuiltInFunctionDefinitions {
             BuiltInFunctionDefinition.newBuilder()
                     .name("XML_STRING")
                     .kind(SCALAR)
-                    .inputTypeStrategy(sequence(logical(LogicalTypeRoot.VARIANT)))
+                    .inputTypeStrategy(SpecificInputTypeStrategies.XML_STRING)
                     .outputTypeStrategy(nullableIfArgs(explicit(DataTypes.STRING())))
                     .runtimeClass(
                             "org.apache.flink.table.runtime.functions.scalar.XmlStringFunction")
