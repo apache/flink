@@ -678,7 +678,9 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
             throws Exception {
         Iterator<Map.Entry<Long, List<Tuple2<RowData, Boolean>>>> iterator = rowCache.iterator();
 
-        long earliestTimestamp = -1L;
+        // Null means no valid row is left. A negative sentinel such as -1L cannot be used here,
+        // because it is also a valid row time (before 1970-01-01).
+        Long earliestTimestamp = null;
 
         // We remove all expired keys and do not leave the loop early.
         // Hence, we do a full pass over the state.
@@ -711,13 +713,13 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
                 }
             } else {
                 // We find the earliest timestamp that is still valid.
-                if (rowTime < earliestTimestamp || earliestTimestamp < 0) {
+                if (earliestTimestamp == null || rowTime < earliestTimestamp) {
                     earliestTimestamp = rowTime;
                 }
             }
         }
 
-        if (earliestTimestamp > 0) {
+        if (earliestTimestamp != null) {
             // There are rows left in the cache. Register a timer to expire them later.
             registerCleanUpTimer(ctx, earliestTimestamp, removeLeft);
         } else {
