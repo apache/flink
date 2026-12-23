@@ -53,6 +53,7 @@ After the first full build, drop `-am` for faster rebuilds when you're only chan
 - **Physical rules**: Extend `RelRule`, use Immutables `@Value.Immutable` for config. Transform logical nodes to physical nodes. Registered in `FlinkStreamRuleSets` and/or `FlinkBatchRuleSets`.
 - **Logical optimization rules**: Also extend `RelRule`, often use `RexShuttle` for expression rewriting. Registered in rule sets.
 - **Specs**: Serializable specifications in `plan/nodes/exec/spec/` (JoinSpec, WindowSpec, etc.) that carry operator configuration.
+- **Node digest**: Two physical nodes with the same `explainTerms` digest count as the same node for Calcite and `SubplanReuser`. Add everything that changes the result to `explainTerms`, including abilities pushed into a table source. Otherwise the planner merges different nodes and the query returns wrong results.
 
 ## Common Change Patterns
 
@@ -78,7 +79,7 @@ Some existing rules still use Calcite's older `RelOptRule`; prefer `RelRule` for
 
 Then:
 1. Register in `FlinkStreamRuleSets.scala` and/or `FlinkBatchRuleSets.scala`
-2. Plan tests with XML golden files — when the test fails, copy the framework's generated log file over the reference `.xml` (cases are ordered alphabetically by method name)
+2. Plan tests with XML golden files. To update one, delete the `.xml` from both `src/test/resources` and `target/test-classes`, then run the whole test class twice: the first run fails and recreates the file, the second must pass. If you delete only the `src` copy, the test reads the old copy in `target`. Check the diff, because the new file records whatever the planner produces.
 3. A same-convention rewrite needs no runtime changes. A `ConverterRule` that produces a new physical node also needs the physical node, ExecNode, and runtime operator — see "Adding a new table operator" above.
 
 ### Extending SQL syntax
