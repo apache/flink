@@ -638,16 +638,20 @@ cdef class DecimalCoderImpl(FieldCoderImpl):
     cpdef encode_to_stream(self, value, OutputStream out_stream):
         user_context = decimal.getcontext()
         decimal.setcontext(self._context)
-        self._value_coder.encode_to_stream(str(value.quantize(self._scale_format)), out_stream)
-        decimal.setcontext(user_context)
+        try:
+            self._value_coder.encode_to_stream(
+                str(value.quantize(self._scale_format)), out_stream)
+        finally:
+            decimal.setcontext(user_context)
 
     cpdef decode_from_stream(self, InputStream in_stream, size_t size):
         user_context = decimal.getcontext()
         decimal.setcontext(self._context)
-        result = decimal.Decimal(self._value_coder.decode_from_stream(in_stream, 0)) \
-            .quantize(self._scale_format)
-        decimal.setcontext(user_context)
-        return result
+        try:
+            return decimal.Decimal(self._value_coder.decode_from_stream(in_stream, 0)) \
+                .quantize(self._scale_format)
+        finally:
+            decimal.setcontext(user_context)
 
 cdef class DateCoderImpl(FieldCoderImpl):
     """
