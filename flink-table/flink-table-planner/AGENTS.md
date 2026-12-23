@@ -65,7 +65,7 @@ Components involved (can be developed top-down or bottom-up):
 2. **ExecNode** in `plan/nodes/exec/stream/` and/or `plan/nodes/exec/batch/` (extend `ExecNodeBase<T>`; implement `StreamExecNode<T>` for streaming or `BatchExecNode<T>` for batch; annotate with `@ExecNodeMetadata`; `T` is typically `RowData`)
 3. **Physical Node + Physical Rules** in `plan/rules/physical/stream/` and/or `plan/rules/physical/batch/` (physical rules usually extend `ConverterRule` via `Config.INSTANCE.withConversion(...)`; same-convention rewrites extend `RelRule` with an `@Value.Immutable` config)
 4. **Logical Node + Planner rule**
-5. Tests: semantic tests, plan tests, restore tests (if stateful)
+5. Tests: semantic tests, plan tests, restore tests
 
 Both `stream/` and `batch/` directories exist for rules and ExecNodes. Consider whether your change applies to one or both.
 
@@ -139,8 +139,8 @@ The payoff: downstream rules, exec nodes, codegen, and changelog inference all u
 
 Choose test types based on what you're changing:
 
-- **Semantic tests** (for ExecNode/operator changes): Use `SemanticTestBase` (streaming) or `BatchSemanticTestBase` (batch) in `plan/nodes/exec/testutils/`. Extends `CommonSemanticTestBase` which implements `TableTestProgramRunner`. Prefer these over ITCase for operators and ExecNodes.
-- **Restore tests** (for stateful operators): Use `RestoreTestBase` or `BatchRestoreTestBase` in `plan/nodes/exec/testutils/`. Implements `TableTestProgramRunner`, uses `@ExtendWith(MiniClusterExtension.class)`. Required when your operator uses state. Tests savepoint creation and job restart in two phases: (1) generate compiled plans + savepoints, (2) verify recovery.
+- **Semantic tests** (for query results of operators, ExecNodes and planner rules): Use `SemanticTestBase` (streaming) or `BatchSemanticTestBase` (batch) in `plan/nodes/exec/testutils/`. Extends `CommonSemanticTestBase` which implements `TableTestProgramRunner`. Use them instead of a new ITCase, and add the program to the existing `*TestPrograms` class for that operator.
+- **Restore tests** (for every ExecNode): Use `RestoreTestBase` or `BatchRestoreTestBase` in `plan/nodes/exec/testutils/`. Implements `TableTestProgramRunner`, uses `@ExtendWith(MiniClusterExtension.class)`. Required for stateless nodes too, because they also cover restoring the compiled plan. `RestoreTestCompletenessTest` checks this. Tests savepoint creation and job restart in two phases: (1) generate compiled plans + savepoints, (2) verify recovery.
 - **Plan tests** (for optimization rules): Verify the generated execution plan using XML golden files. Used for logical and physical optimization rules.
 - **ITCase** (for built-in functions): Function tests typically use ITCase with `TestSetSpec` for end-to-end verification (e.g., `JsonFunctionsITCase`, `TimeFunctionsITCase`). Add a new function's cases to the ITCase of its category instead of a new file, and test its type strategies with a unit test in `flink-table-common`. The root [AGENTS.md](../../AGENTS.md) says what each test level covers.
 - **SQL style in tests and docs:** Call table-valued functions, such as `TUMBLE` and other window functions or PTFs, without the `TABLE(...)` wrapper: `FROM TUMBLE(TABLE t, DESCRIPTOR(ts), INTERVAL '1' MINUTE)`, not `FROM TABLE(TUMBLE(...))`. The wrapper is still accepted but no longer needed.
