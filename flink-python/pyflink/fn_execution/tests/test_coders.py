@@ -30,7 +30,8 @@ from pyflink.fn_execution.coders import BigIntCoder, TinyIntCoder, BooleanCoder,
     SmallIntCoder, IntCoder, FloatCoder, DoubleCoder, BinaryCoder, CharCoder, DateCoder, \
     TimeCoder, TimestampCoder, GenericArrayCoder, MapCoder, DecimalCoder, FlattenRowCoder, \
     RowCoder, LocalZonedTimestampCoder, BigDecimalCoder, TupleCoder, PrimitiveArrayCoder, \
-    TimeWindowCoder, CountWindowCoder, InstantCoder
+    TimeWindowCoder, CountWindowCoder, InstantCoder, LocalDateCoder, LocalTimeCoder, \
+    LocalDateTimeCoder
 from pyflink.datastream.window import TimeWindow, CountWindow
 from pyflink.testing.test_case_utils import PyFlinkTestCase
 
@@ -652,6 +653,18 @@ class CodersTest(PyFlinkTestCase):
         import datetime
         coder = TimeCoder()
         self.check_coder(coder, datetime.time(hour=11, minute=11, second=11, microsecond=123000))
+
+    def test_local_date_time_coders_with_null(self):
+        # expected bytes are what the Java serializers write for null
+        date_null = b'\x80\x00\x00\x00\x80\x00'
+        time_null = b'\x80\x80\x00\x80\x00\x00\x00'
+        for coder, data in [(LocalDateCoder(), date_null),
+                            (LocalTimeCoder(), time_null),
+                            (LocalDateTimeCoder(), date_null + time_null)]:
+            with self.subTest(coder=type(coder).__name__):
+                coder_impl = coder.get_impl()
+                self.assertEqual(data, coder_impl.encode(None))
+                self.assertIsNone(coder_impl.decode(data))
 
     def test_timestamp_coder(self):
         import datetime
