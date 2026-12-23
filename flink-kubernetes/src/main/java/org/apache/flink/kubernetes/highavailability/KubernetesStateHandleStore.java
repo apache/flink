@@ -377,7 +377,8 @@ public class KubernetesStateHandleStore<T extends Serializable>
      *
      * @param key Key in ConfigMap
      * @return {@code true} if the key exists and is not marked for deletion
-     * @throws Exception if the update fails or this instance is not the leader
+     * @throws Exception if the update fails, or if leadership validation is enabled and this
+     *     instance is not the leader
      */
     @Override
     public boolean existsConsistently(String key) throws Exception {
