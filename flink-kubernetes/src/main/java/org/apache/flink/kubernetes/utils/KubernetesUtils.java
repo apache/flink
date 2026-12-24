@@ -627,10 +627,14 @@ public class KubernetesUtils {
      * @param flinkKubeClient to use for creating the config map
      * @param configMapName name of the config map
      * @param clusterId clusterId to which the map belongs
+     * @param ownerReferences owner references of the created config map
      * @throws FlinkException if the config map could not be created
      */
     public static void createConfigMapIfItDoesNotExist(
-            FlinkKubeClient flinkKubeClient, String configMapName, String clusterId)
+            FlinkKubeClient flinkKubeClient,
+            String configMapName,
+            String clusterId,
+            List<OwnerReference> ownerReferences)
             throws FlinkException {
 
         int attempt = 0;
@@ -643,6 +647,7 @@ public class KubernetesUtils {
                                 .withNewMetadata()
                                 .withName(configMapName)
                                 .withLabels(getConfigMapLabels(clusterId))
+                                .withOwnerReferences(ownerReferences)
                                 .endMetadata()
                                 .build());
 

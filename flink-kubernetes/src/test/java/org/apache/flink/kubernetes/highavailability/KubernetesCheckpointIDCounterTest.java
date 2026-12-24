@@ -26,6 +26,7 @@ import org.apache.flink.runtime.leaderelection.LeaderElectionEvent;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collections;
 import java.util.concurrent.ExecutionException;
 
 import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
@@ -164,7 +165,10 @@ class KubernetesCheckpointIDCounterTest extends KubernetesHighAvailabilityTestBa
 
                             // fixing the internal issue should make the shutdown succeed again
                             KubernetesUtils.createConfigMapIfItDoesNotExist(
-                                    flinkKubeClient, LEADER_CONFIGMAP_NAME, getClusterId());
+                                    flinkKubeClient,
+                                    LEADER_CONFIGMAP_NAME,
+                                    getClusterId(),
+                                    Collections.emptyList());
                             checkpointIDCounter.shutdown(JobStatus.FINISHED).get();
                         });
             }

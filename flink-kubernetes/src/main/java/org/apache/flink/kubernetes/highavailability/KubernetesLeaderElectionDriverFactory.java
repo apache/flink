@@ -72,11 +72,11 @@ public class KubernetesLeaderElectionDriverFactory implements LeaderElectionDriv
 
     /**
      * Fails if the owner does not exist, has another uid, or cannot be read. Kubernetes deletes an
-     * object if none of its owners exists, so an invalid owner could delete the leader ConfigMap
-     * together with the high-availability data that it already contains.
+     * object if none of its owners exists, so an invalid owner could delete the high-availability
+     * ConfigMaps together with the data that they already contain.
      *
      * <p>The check is done here because, unlike the high-availability services, the driver is only
-     * created by processes that take part in the leader election and write the ConfigMap.
+     * created by processes that take part in the leader election and write the ConfigMaps.
      */
     private void checkOwner(OwnerReference owner) throws KubernetesException {
         final String description =
