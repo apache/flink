@@ -110,7 +110,11 @@ class FunctionGenerator private (tableConfig: ReadableConfig) {
 
   addSqlFunctionMethod(ATAN2, Seq(DOUBLE, DOUBLE), BuiltInMethods.ATAN2_DOUBLE_DOUBLE)
 
+  addSqlFunctionMethod(ATAN2, Seq(DOUBLE, DECIMAL), BuiltInMethods.ATAN2_DOUBLE_DEC)
+
   addSqlFunctionMethod(ATAN2, Seq(DECIMAL, DECIMAL), BuiltInMethods.ATAN2_DEC_DEC)
+
+  addSqlFunctionMethod(ATAN2, Seq(DECIMAL, DOUBLE), BuiltInMethods.ATAN2_DEC_DOUBLE)
 
   addSqlFunctionMethod(DEGREES, Seq(DOUBLE), BuiltInMethods.DEGREES)
 

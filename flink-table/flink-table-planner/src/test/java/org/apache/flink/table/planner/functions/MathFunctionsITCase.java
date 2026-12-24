@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.stream.Stream;
 
 import static org.apache.flink.table.api.Expressions.$;
+import static org.apache.flink.table.api.Expressions.atan2;
 import static org.apache.flink.table.api.Expressions.lit;
 
 /** Tests for math {@link BuiltInFunctionDefinitions} that fully use the new type system. */
@@ -41,8 +42,26 @@ class MathFunctionsITCase extends BuiltInFunctionTestBase {
                         modTestCases(),
                         roundTestCases(),
                         truncateTestCases(),
+                        atan2TestCases(),
                         unhexTestCases())
                 .flatMap(s -> s);
+    }
+
+    private Stream<TestSetSpec> atan2TestCases() {
+        return Stream.of(
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.ATAN2)
+                        .onFieldsWithData(1, new BigDecimal("-2.0"))
+                        .andDataTypes(DataTypes.INT().notNull(), DataTypes.DECIMAL(2, 1).notNull())
+                        .testResult(
+                                atan2($("f0"), $("f1")),
+                                "ATAN2(f0, f1)",
+                                Math.atan2(1, -2),
+                                DataTypes.DOUBLE().notNull())
+                        .testResult(
+                                atan2($("f1"), lit(1.0d)),
+                                "ATAN2(f1, 1.0E0)",
+                                Math.atan2(-2, 1),
+                                DataTypes.DOUBLE().notNull()));
     }
 
     private Stream<TestSetSpec> plusTestCases() {

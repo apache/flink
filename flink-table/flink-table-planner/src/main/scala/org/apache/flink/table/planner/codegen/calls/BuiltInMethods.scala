@@ -134,11 +134,15 @@ object BuiltInMethods {
 
   val ATAN2_DOUBLE_DOUBLE =
     Types.lookupMethod(classOf[Math], "atan2", classOf[Double], classOf[Double])
+  val ATAN2_DOUBLE_DEC =
+    Types.lookupMethod(classOf[SqlFunctionUtils], "atan2", classOf[Double], classOf[DecimalData])
   val ATAN2_DEC_DEC = Types.lookupMethod(
     classOf[SqlFunctionUtils],
     "atan2",
     classOf[DecimalData],
     classOf[DecimalData])
+  val ATAN2_DEC_DOUBLE =
+    Types.lookupMethod(classOf[SqlFunctionUtils], "atan2", classOf[DecimalData], classOf[Double])
 
   val DEGREES = Types.lookupMethod(classOf[Math], "toDegrees", classOf[Double])
   val DEGREES_DEC = Types.lookupMethod(classOf[SqlFunctionUtils], "degrees", classOf[DecimalData])
