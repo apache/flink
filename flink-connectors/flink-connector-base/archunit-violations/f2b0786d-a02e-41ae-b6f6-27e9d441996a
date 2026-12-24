@@ -1,0 +1,1 @@
+Class <org.apache.flink.connector.base.source.reader.SourceReaderBaseTest> extends <org.apache.flink.connector.testutils.source.reader.SourceReaderTestBase>, which brings in JUnit 4 in (SourceReaderBaseTest.java:0)
