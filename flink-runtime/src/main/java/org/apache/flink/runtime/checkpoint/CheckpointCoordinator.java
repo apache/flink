@@ -246,6 +246,11 @@ public class CheckpointCoordinator {
     /** Flag represents there is an in-flight trigger request. */
     private boolean isTriggering = false;
 
+    /** A rescale request must be visible even before the checkpoint timer picks it up. */
+    @GuardedBy("lock")
+    @Nullable
+    private CheckpointTriggerRequest rescaleCheckpointRequest;
+
     private final CheckpointRequestDecider requestDecider;
 
     private final CheckpointPlanCalculator checkpointPlanCalculator;
@@ -577,6 +582,66 @@ public class CheckpointCoordinator {
     }
 
     /**
+     * Requests a non-periodic checkpoint for rescaling. Unlike user requests, this request is tied
+     * to the running checkpoint scheduler and can be superseded by another checkpoint.
+     */
+    public CompletableFuture<CompletedCheckpoint> triggerCheckpointForRescale() {
+        final CheckpointTriggerRequest request;
+        synchronized (lock) {
+            if (!periodicScheduling) {
+                return FutureUtils.completedExceptionally(
+                        new CheckpointException(
+                                CheckpointFailureReason.PERIODIC_SCHEDULER_SHUTDOWN));
+            }
+            if (rescaleCheckpointRequest != null) {
+                return rescaleCheckpointRequest.getOnCompletionFuture().copy();
+            }
+            request = new CheckpointTriggerRequest(checkpointProperties, null, false);
+            rescaleCheckpointRequest = request;
+            request.getOnCompletionFuture()
+                    .whenComplete(
+                            (ignored, error) -> {
+                                synchronized (lock) {
+                                    if (rescaleCheckpointRequest == request) {
+                                        rescaleCheckpointRequest = null;
+                                    }
+                                }
+                            });
+        }
+
+        try {
+            timer.execute(() -> executeRescaleCheckpointRequest(request));
+        } catch (RejectedExecutionException e) {
+            request.getOnCompletionFuture().completeExceptionally(e);
+        }
+        return request.getOnCompletionFuture().copy();
+    }
+
+    private void executeRescaleCheckpointRequest(CheckpointTriggerRequest request) {
+        final Optional<CheckpointTriggerRequest> selected;
+        synchronized (lock) {
+            // The scheduler may have stopped and restarted while this callback was waiting.
+            if (rescaleCheckpointRequest != request) {
+                return;
+            }
+            // A different checkpoint may have started or completed since the rescale decision.
+            if (isTriggering || !pendingCheckpoints.isEmpty()) {
+                request.completeExceptionally(
+                        new CheckpointException(CheckpointFailureReason.CHECKPOINT_SUBSUMED));
+                return;
+            }
+            if (!getRemainingMinPause().isZero()) {
+                request.completeExceptionally(
+                        new CheckpointException(
+                                CheckpointFailureReason.MINIMUM_TIME_BETWEEN_CHECKPOINTS));
+                return;
+            }
+            selected = chooseRequestToExecute(request);
+        }
+        selected.ifPresent(this::startTriggeringCheckpoint);
+    }
+
+    /**
      * Triggers one new checkpoint with the given checkpointType. The returned future completes when
      * the triggered checkpoint finishes or an error occurred.
      *
@@ -632,6 +697,10 @@ public class CheckpointCoordinator {
     private void startTriggeringCheckpoint(CheckpointTriggerRequest request) {
         try {
             synchronized (lock) {
+                // A rescale request may have been cancelled after the decider selected it.
+                if (request.getOnCompletionFuture().isDone()) {
+                    return;
+                }
                 preCheckGlobalState(request.isPeriodic);
             }
 
@@ -666,11 +735,9 @@ public class CheckpointCoordinator {
                                     (checkpointInfo) ->
                                             createPendingCheckpoint(
                                                     timestamp,
-                                                    request.props,
+                                                    request,
                                                     checkpointInfo.f0,
-                                                    request.isPeriodic,
                                                     checkpointInfo.f1,
-                                                    request.getOnCompletionFuture(),
                                                     masterTriggerCompletionPromise),
                                     timer);
 
@@ -898,25 +965,44 @@ public class CheckpointCoordinator {
 
     private PendingCheckpoint createPendingCheckpoint(
             long timestamp,
-            CheckpointProperties props,
+            CheckpointTriggerRequest request,
             CheckpointPlan checkpointPlan,
-            boolean isPeriodic,
             long checkpointID,
-            CompletableFuture<CompletedCheckpoint> onCompletionPromise,
             CompletableFuture<Void> masterTriggerCompletionPromise) {
-
         synchronized (lock) {
             try {
-                // since we haven't created the PendingCheckpoint yet, we need to check the
-                // global state here.
-                preCheckGlobalState(isPeriodic);
-            } catch (Throwable t) {
-                throw new CompletionException(t);
+                preCheckGlobalState(request.isPeriodic);
+                // A stop may have cancelled the request while the plan was being calculated.
+                if (request.getOnCompletionFuture().isCompletedExceptionally()) {
+                    throw new CheckpointException(
+                            CheckpointFailureReason.CHECKPOINT_COORDINATOR_SUSPEND);
+                }
+            } catch (CheckpointException e) {
+                throw new CompletionException(e);
+            }
+
+            if (request == rescaleCheckpointRequest) {
+                // Keep the cancellation check and registration atomic for rescale requests.
+                return registerPendingCheckpoint(
+                        timestamp,
+                        request,
+                        checkpointPlan,
+                        checkpointID,
+                        masterTriggerCompletionPromise);
             }
         }
+        return registerPendingCheckpoint(
+                timestamp, request, checkpointPlan, checkpointID, masterTriggerCompletionPromise);
+    }
 
+    private PendingCheckpoint registerPendingCheckpoint(
+            long timestamp,
+            CheckpointTriggerRequest request,
+            CheckpointPlan checkpointPlan,
+            long checkpointID,
+            CompletableFuture<Void> masterTriggerCompletionPromise) {
         PendingCheckpointStats pendingCheckpointStats =
-                trackPendingCheckpointStats(checkpointID, checkpointPlan, props, timestamp);
+                trackPendingCheckpointStats(checkpointID, checkpointPlan, request.props, timestamp);
 
         final PendingCheckpoint checkpoint =
                 new PendingCheckpoint(
@@ -926,8 +1012,8 @@ public class CheckpointCoordinator {
                         checkpointPlan,
                         OperatorInfo.getIds(coordinatorsToCheckpoint),
                         masterHooks.keySet(),
-                        props,
-                        onCompletionPromise,
+                        request.props,
+                        request.getOnCompletionFuture(),
                         pendingCheckpointStats,
                         masterTriggerCompletionPromise);
 
@@ -2012,17 +2098,23 @@ public class CheckpointCoordinator {
      * fire immediately.
      *
      * <p>Returns {@link Optional#empty()} as a fallback if a checkpoint is already in flight
-     * (triggering or pending), in which case no active trigger should be scheduled.
+     * (requested for rescaling, triggering or pending), in which case no active trigger should be
+     * scheduled.
      */
     public Optional<Duration> getActiveCheckpointTriggerDelay() {
         synchronized (lock) {
-            if (isTriggering || !pendingCheckpoints.isEmpty()) {
+            if (rescaleCheckpointRequest != null || isTriggering || !pendingCheckpoints.isEmpty()) {
                 return Optional.empty();
             }
-            final long elapsed = clock.relativeTimeMillis() - lastCheckpointCompletionRelativeTime;
-            final long remaining = minPauseBetweenCheckpoints - elapsed;
-            return Optional.of(remaining > 0 ? Duration.ofMillis(remaining) : Duration.ZERO);
+            return Optional.of(getRemainingMinPause());
         }
+    }
+
+    @GuardedBy("lock")
+    private Duration getRemainingMinPause() {
+        final long elapsed = clock.relativeTimeMillis() - lastCheckpointCompletionRelativeTime;
+        final long remaining = minPauseBetweenCheckpoints - elapsed;
+        return remaining > 0 ? Duration.ofMillis(remaining) : Duration.ZERO;
     }
 
     /**
@@ -2341,6 +2433,9 @@ public class CheckpointCoordinator {
 
     private void abortPendingAndQueuedCheckpoints(CheckpointException exception) {
         assert (Thread.holdsLock(lock));
+        if (rescaleCheckpointRequest != null) {
+            rescaleCheckpointRequest.completeExceptionally(exception);
+        }
         requestDecider.abortAll(exception);
         abortPendingCheckpoints(exception);
     }
