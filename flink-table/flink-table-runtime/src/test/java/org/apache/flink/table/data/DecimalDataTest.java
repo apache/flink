@@ -344,6 +344,7 @@ class DecimalDataTest {
 
         assertThat(castToIntegral(castFrom(5, 5, 0))).isEqualTo(5);
         assertThat(castToIntegral(castFrom("5", 5, 0))).isEqualTo(5);
+
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(1299, 5, 2))).isEqualTo(12);
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(-1299, 5, 2))).isEqualTo(-12);
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(99, 5, 2))).isZero();
@@ -364,6 +365,10 @@ class DecimalDataTest {
         assertThat(castToBoolean(DecimalData.fromUnscaledLong(-1, 5, 2))).isTrue();
         assertThat(castToBoolean(castFrom("-0.01", 38, 2))).isTrue();
         assertThat(castToBoolean(DecimalDataInternalUtils.fromUnscaledLong(1, 38, 2))).isTrue();
+
+        // 10 * 10^18 does not fit a long
+        assertThat(castFrom(9L, 38, 18).longBacked).isTrue();
+        assertThat(castFrom(10L, 38, 18).longBacked).isFalse();
 
         DecimalData newDecimal = castFrom(castFrom(10, 5, 2), 10, 4);
         assertThat(newDecimal.precision()).isEqualTo(10);

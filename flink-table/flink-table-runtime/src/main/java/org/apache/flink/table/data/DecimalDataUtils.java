@@ -137,13 +137,22 @@ public final class DecimalDataUtils {
         return (DecimalData.isCompact(precision)
                         ? v1.isCompact() && v2.isCompact()
                         : v1.longBacked && v2.longBacked)
-                && ((v1.scale == scale && v2.scale == scale)
-                        || (v1.scale <= scale && v2.scale <= scale && scale < POW10.length));
+                && canRescaleAsLong(v1.longVal, scale - v1.scale)
+                && canRescaleAsLong(v2.longVal, scale - v2.scale);
     }
 
-    // the unscaled value of v at the given scale, throws ArithmeticException on overflow
+    // whether unscaled * 10^scaleDiff fits a long; an exception on overflow is too slow per record
+    private static boolean canRescaleAsLong(long unscaled, int scaleDiff) {
+        if (scaleDiff < 0 || scaleDiff >= POW10.length) {
+            return false;
+        }
+        final long factor = POW10[scaleDiff];
+        return Math.multiplyHigh(unscaled, factor) == (unscaled * factor) >> 63;
+    }
+
+    // the unscaled value of v at the given scale, requires canRescaleAsLong
     private static long rescale(DecimalData v, int scale) {
-        return v.scale == scale ? v.longVal : Math.multiplyExact(v.longVal, POW10[scale - v.scale]);
+        return v.longVal * POW10[scale - v.scale];
     }
 
     public static DecimalData multiply(DecimalData v1, DecimalData v2, int precision, int scale) {
@@ -213,15 +222,9 @@ public final class DecimalDataUtils {
     private static @Nullable DecimalData rescaleUpAsLong(
             long unscaled, int fromScale, int precision, int scale) {
         final int scaleDiff = scale - fromScale;
-        if (scaleDiff < 0 || scaleDiff >= POW10.length) {
-            return null;
-        }
-        try {
-            return new DecimalData(
-                    precision, scale, Math.multiplyExact(unscaled, POW10[scaleDiff]), null);
-        } catch (ArithmeticException e) {
-            return null;
-        }
+        return canRescaleAsLong(unscaled, scaleDiff)
+                ? new DecimalData(precision, scale, unscaled * POW10[scaleDiff], null)
+                : null;
     }
 
     public static DecimalData castFrom(DecimalData dec, int precision, int scale) {
