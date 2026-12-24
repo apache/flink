@@ -23,7 +23,7 @@ This file provides guidance for AI coding agents working with the Apache Flink c
 
 ## Prerequisites
 
-- Java 11, 17 (default), or 21. Java 11 syntax must be used in all modules. Java 17 syntax (records, sealed classes, pattern matching) is only permitted in the `flink-tests-java17` module.
+- Java 17 (default), 21, or 25. Java 17 is the minimum and the language level for all modules.
 - Maven 3.9.16 (Maven wrapper `./mvnw` included; prefer it)
 - Git
 - Unix-like environment (Linux, macOS, WSL, Cygwin)
@@ -34,7 +34,6 @@ This file provides guidance for AI coding agents working with the Apache Flink c
 
 - Fast dev build: `./mvnw clean install -DskipTests -Dfast -Pskip-webui-build -T1C`
 - Full build (Java 17 default): `./mvnw clean package -DskipTests -Djdk17 -Pjava17-target`
-- Java 11: `./mvnw clean package -DskipTests -Djdk11 -Pjava11-target`
 - Java 21: `./mvnw clean package -DskipTests -Djdk21 -Pjava21-target`
 - Full build with tests: `./mvnw clean verify`
 - Single module: `./mvnw clean package -DskipTests -pl flink-core-api`

@@ -99,7 +99,7 @@ install them, and restart the IDE if prompted:
 
 You will also need to install the [google-java-format](https://github.com/google/google-java-format)
 plugin. However, a specific version of this plugin is required. Download
-[google-java-format v1.24.0.0](https://plugins.jetbrains.com/plugin/8527-google-java-format/versions/stable/614263)
+[google-java-format v1.28.0.0](https://plugins.jetbrains.com/plugin/8527-google-java-format/versions/stable/791122)
 and install it as follows. Make sure to never update this plugin.
 
 1. Go to "Settings" → "Plugins".
@@ -186,12 +186,6 @@ You can verify your setup by running some of the Python tests located in flink-p
 ### Common Problems
 
 This section lists issues that developers have run into in the past when working with IntelliJ.
-
-#### Compilation fails with `invalid flag: --add-exports=java.management/sun.management=ALL-UNNAMED`
-
-This happens if the "java11" Maven profile is active, but an older JDK version is used. Go to
-"View" → "Tool Windows" → "Maven" and uncheck the "java11" profile. Afterwards, reimport the
-project.
 
 #### Compilation fails with `cannot find symbol: symbol: method defineClass(...) location: class sun.misc.Unsafe`
 

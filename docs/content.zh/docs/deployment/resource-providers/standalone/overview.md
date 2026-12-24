@@ -46,7 +46,7 @@ under the License.
 
 Flink 运行在所有*类 UNIX 环境*下，例如 **Linux**，**Mac OS X** 和 **Cygwin** （Windows），集群由**一个 master 节点**以及**一个或多个 worker 节点**构成。在配置系统之前，请确保**在每个节点上**安装有以下软件：
 
-- **Java 1.8.x** 或更高版本，
+- **Java 17** 或更高版本，
 - **ssh** （必须运行 sshd 以执行用于管理 Flink 各组件的脚本）
 
 如果集群不满足软件要求，那么你需要安装/更新这些软件。

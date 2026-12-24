@@ -123,12 +123,6 @@ under the License.
 			</build>
 		</profile>
 		<profile>
-			<id>java11</id>
-			<activation>
-				<jdk>[11,)</jdk>
-			</activation>
-		</profile>
-		<profile>
 			<id>java17</id>
 			<activation>
 				<jdk>[17,)</jdk>

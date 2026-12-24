@@ -26,20 +26,7 @@ under the License.
 
 This page lists which Java versions Flink supports and what limitations apply (if any).
 
-## Java 11
-
-Support for Java 11 was added in 1.10.0.
-
-### Untested Flink features
-
-The following Flink features have not been tested with Java 11:
-
-* Hive connector
-* Hbase 1.x connector
-
-### Untested language features
-
-* Modularized user jars have not been tested.
+Java 17 is the minimum. Support for Java 11 was added in Flink 1.10 and removed in Flink 2.5.
 
 ## Java 17
 
@@ -67,7 +54,22 @@ These Flink features have not been tested with Java 21:
 * Hive connector
 * Hbase 1.x connector
 
-### JDK modularization
+## Java 25
+
+Experimental support for Java 25 was added in Flink 2.5 ([FLINK-37719](https://issues.apache.org/jira/browse/FLINK-37719)).
+Bugs that only occur on Java 25 do not block a release.
+
+### Known limitations
+
+* Java 25 does not allow setting a Security Manager ([JEP 486](https://openjdk.org/jeps/486)).
+  JobManager and TaskManager processes fail to start if [cluster.intercept-user-system-exit]({{< ref "docs/deployment/config" >}}#cluster-intercept-user-system-exit)
+  is not `DISABLED` or [cluster.processes.halt-on-fatal-error]({{< ref "docs/deployment/config" >}}#cluster-processes-halt-on-fatal-error) is `true`.
+  See [FLINK-36902](https://issues.apache.org/jira/browse/FLINK-36902).
+* Hadoop versions before 3.4.3 do not work on Java 25 ([HADOOP-19212](https://issues.apache.org/jira/browse/HADOOP-19212)).
+  Setups that add such a version to the classpath themselves, for example to deploy on YARN or to access HDFS,
+  fail with errors such as `UnsupportedOperationException: getSubject is not supported`.
+
+## JDK modularization
 
 Starting with Java 16 Java applications have to fully cooperate with the JDK modularization, also known as [Project Jigsaw](https://openjdk.org/projects/jigsaw/).
 This means that access to JDK classes/internal must be explicitly allowed by the application when it is started, on a per-module basis, in the form of --add-opens/--add-exports JVM arguments.
@@ -79,7 +81,7 @@ These should be configured via the [env.java.opts.all]({{< ref "docs/deployment/
 In the default configuration in the Flink distribution this option is configured such that Flink itself works on Java 17.  
 The list of configured arguments must not be shortened, but only extended.
 
-### Known issues
+## Known issues
 
 * Mandatory Kryo dependency upgrade, [FLIP-371](https://cwiki.apache.org/confluence/display/FLINK/FLIP-317%3A+Upgrade+Kryo+from+2.24.0+to+5.5.0).
 * SIGSEGV in C2 Compiler thread: Early Java 17 builds are affected by a bug where the JVM can fail abruptly. Update your Java 17 installation to resolve the issue. See [JDK-8277529](https://bugs.openjdk.org/browse/JDK-8277529) for details.

@@ -105,7 +105,7 @@ Prerequisites for building Flink:
 * Git
 * unzip (used by the Maven wrapper)
 * Maven (we require version 3.9.16)
-* Java (version 11, 17, 21, or 25)
+* Java (version 17, 21, or 25)
 
 ### Basic Build Instructions
 
@@ -117,12 +117,6 @@ cd flink
 ```
 
 Then, choose one of the following commands based on your preferred Java version:
-
-**For Java 11**
-
-```
-./mvnw clean package -DskipTests -Djdk11 -Pjava11-target
-```
 
 **For Java 17 (Default)**
 
