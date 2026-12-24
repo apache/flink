@@ -447,6 +447,17 @@ class RegexpFunctionsITCase extends BuiltInFunctionTestBase {
                                 $("f2").regexpInstr("(\\d+)-(\\d+)"),
                                 "REGEXP_INSTR(f2, '(\\d+)-(\\d+)')",
                                 1,
+                                DataTypes.INT())
+                        // a character above U+FFFF counts as one position
+                        .testResult(
+                                lit("𝕏𝕐𝕒𝕓").regexpInstr("𝕒"),
+                                "REGEXP_INSTR('𝕏𝕐𝕒𝕓', '𝕒')",
+                                3,
+                                DataTypes.INT())
+                        .testResult(
+                                lit("😀ab").regexpInstr("a"),
+                                "REGEXP_INSTR('😀ab', 'a')",
+                                2,
                                 DataTypes.INT()),
                 TestSetSpec.forFunction(BuiltInFunctionDefinitions.REGEXP_INSTR, "Validation Error")
                         .onFieldsWithData(1024)
