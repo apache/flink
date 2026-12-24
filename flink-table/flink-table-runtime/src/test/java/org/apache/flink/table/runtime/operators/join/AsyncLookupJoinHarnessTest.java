@@ -23,38 +23,58 @@ import org.apache.flink.api.common.functions.DefaultOpenContext;
 import org.apache.flink.api.common.functions.FlatMapFunction;
 import org.apache.flink.api.common.functions.OpenContext;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
+import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.streaming.api.datastream.AsyncDataStream;
 import org.apache.flink.streaming.api.functions.async.AsyncFunction;
 import org.apache.flink.streaming.api.functions.async.ResultFuture;
 import org.apache.flink.streaming.api.functions.async.RichAsyncFunction;
 import org.apache.flink.streaming.api.operators.async.AsyncWaitOperatorFactory;
+import org.apache.flink.streaming.runtime.tasks.OneInputStreamTask;
+import org.apache.flink.streaming.runtime.tasks.StreamTaskMailboxTestHarness;
+import org.apache.flink.streaming.runtime.tasks.StreamTaskMailboxTestHarnessBuilder;
+import org.apache.flink.streaming.runtime.tasks.TestProcessingTimeService;
 import org.apache.flink.streaming.util.MockStreamingRuntimeContext;
 import org.apache.flink.streaming.util.OneInputStreamOperatorTestHarness;
+import org.apache.flink.streaming.util.retryable.RetryPredicates;
 import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.connector.source.lookup.cache.DefaultLookupCache;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.binary.BinaryStringData;
 import org.apache.flink.table.data.conversion.DataStructureConverter;
 import org.apache.flink.table.data.conversion.DataStructureConverters;
+import org.apache.flink.table.functions.AsyncLookupFunction;
+import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.runtime.collector.TableFunctionCollector;
 import org.apache.flink.table.runtime.collector.TableFunctionResultFuture;
+import org.apache.flink.table.runtime.functions.table.lookup.CachingAsyncLookupFunction;
+import org.apache.flink.table.runtime.generated.GeneratedFunction;
 import org.apache.flink.table.runtime.generated.GeneratedFunctionWrapper;
 import org.apache.flink.table.runtime.generated.GeneratedResultFutureWrapper;
 import org.apache.flink.table.runtime.operators.join.lookup.AsyncLookupJoinRunner;
 import org.apache.flink.table.runtime.operators.join.lookup.AsyncLookupJoinWithCalcRunner;
 import org.apache.flink.table.runtime.operators.join.lookup.LookupJoinRunner;
 import org.apache.flink.table.runtime.operators.join.lookup.LookupJoinWithCalcRunner;
+import org.apache.flink.table.runtime.operators.join.lookup.LookupRetryTestUtils;
+import org.apache.flink.table.runtime.operators.join.lookup.ResultRetryStrategy;
+import org.apache.flink.table.runtime.operators.join.lookup.RetryableAsyncLookupFunctionDelegator;
 import org.apache.flink.table.runtime.typeutils.InternalSerializers;
+import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
 import org.apache.flink.table.runtime.util.RowDataHarnessAssertor;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.logical.LogicalType;
+import org.apache.flink.testutils.junit.SharedObjectsExtension;
+import org.apache.flink.testutils.junit.SharedReference;
 import org.apache.flink.testutils.junit.extensions.parameterized.ParameterizedTestExtension;
 import org.apache.flink.testutils.junit.extensions.parameterized.Parameters;
 import org.apache.flink.util.Collector;
+import org.apache.flink.util.function.ThrowingRunnable;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -69,6 +89,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.apache.flink.table.data.StringData.fromString;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.insertRecord;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.row;
@@ -81,6 +102,8 @@ class AsyncLookupJoinHarnessTest {
 
     private static final int ASYNC_BUFFER_CAPACITY = 100;
     private static final int ASYNC_TIMEOUT_MS = 3000;
+
+    @RegisterExtension final SharedObjectsExtension sharedObjects = SharedObjectsExtension.create();
 
     private boolean orderedResult;
 
@@ -317,6 +340,141 @@ class AsyncLookupJoinHarnessTest {
         joinRunner.asyncInvoke(row(1, "a"), new TestingFetcherResultFuture());
         assertThat(joinRunner.getAllResultFutures()).isNotNull();
         closeAsyncLookupJoinRunner(joinRunner);
+    }
+
+    @Test
+    void testRetryRunsOnTaskThreadAfterNextSubmission() throws Exception {
+        verifyRetryOnTaskThread(false);
+    }
+
+    @Test
+    void testCachedRetryRunsOnTaskThreadAfterNextSubmission() throws Exception {
+        verifyRetryOnTaskThread(true);
+    }
+
+    private void verifyRetryOnTaskThread(boolean cached) throws Exception {
+        final Thread taskThread = Thread.currentThread();
+        final TestProcessingTimeService timers = new TestProcessingTimeService();
+        timers.setCurrentTime(0);
+        final List<Tuple2<Integer, Thread>> calls = new ArrayList<>();
+        final AsyncLookupFunction retry =
+                new RetryableAsyncLookupFunctionDelegator(
+                        new OverlappingLookup(sharedObjects.add(timers), sharedObjects.add(calls)),
+                        ResultRetryStrategy.fixedDelayRetry(
+                                1, 1, RetryPredicates.EMPTY_RESULT_PREDICATE));
+        final AsyncLookupFunction lookup =
+                cached
+                        ? new CachingAsyncLookupFunction(
+                                DefaultLookupCache.newBuilder().maximumSize(10).build(), retry)
+                        : retry;
+        final AsyncLookupJoinRunner runner =
+                new AsyncLookupJoinRunner(
+                        retryFetcher(lookup),
+                        fetcherConverter,
+                        new GeneratedResultFutureWrapper<>(new TestingFetcherResultFuture()),
+                        new GeneratedFunctionWrapper<>(
+                                new LookupJoinHarnessTest.TestingPreFilterCondition()),
+                        rightRowSerializer,
+                        false,
+                        ASYNC_BUFFER_CAPACITY);
+
+        final LogicalType id = DataTypes.INT().getLogicalType();
+        final LogicalType name = DataTypes.STRING().getLogicalType();
+        try (StreamTaskMailboxTestHarness<RowData> harness =
+                new StreamTaskMailboxTestHarnessBuilder<>(
+                                env -> new OneInputStreamTask<>(env, timers),
+                                InternalTypeInfo.ofFields(id, name, id, name))
+                        .addInput(InternalTypeInfo.ofFields(id, name))
+                        .setupOutputForSingletonOperatorChain(
+                                new AsyncWaitOperatorFactory<>(
+                                        runner,
+                                        ASYNC_TIMEOUT_MS,
+                                        ASYNC_BUFFER_CAPACITY,
+                                        AsyncDataStream.OutputMode.ORDERED))
+                        .build()) {
+            harness.processElement(insertRecord(1, "a"));
+            harness.processElement(insertRecord(2, "b"));
+
+            assertThat(calls)
+                    .containsExactly(
+                            Tuple2.of(1, taskThread),
+                            Tuple2.of(2, taskThread),
+                            Tuple2.of(1, taskThread));
+            assertor.assertOutputEquals(
+                    "lookup results",
+                    List.of(insertRecord(1, "a", 1, "Julian"), insertRecord(2, "b", 2, "Jark")),
+                    harness.getOutput());
+            assertThat(timers.getNumActiveTimers()).isZero();
+        }
+    }
+
+    private static GeneratedFunction<AsyncFunction<RowData, Object>> retryFetcher(
+            AsyncLookupFunction lookup) {
+        // The runner must bind the same reference that the generated fetcher opens and invokes.
+        return new GeneratedFunction<>("RetryFetcher", "", new Object[] {lookup}) {
+            @Override
+            public AsyncFunction<RowData, Object> newInstance(ClassLoader classLoader) {
+                final AsyncLookupFunction function = (AsyncLookupFunction) getReferences()[0];
+                return new RichAsyncFunction<>() {
+                    @Override
+                    public void open(OpenContext context) throws Exception {
+                        function.open(new FunctionContext(getRuntimeContext()));
+                    }
+
+                    @Override
+                    public void asyncInvoke(RowData input, ResultFuture<Object> result) {
+                        function.asyncLookup(GenericRowData.of(input.getInt(0)))
+                                .thenAccept(rows -> result.complete(new ArrayList<>(rows)));
+                    }
+
+                    @Override
+                    public void close() throws Exception {
+                        function.close();
+                    }
+                };
+            }
+        };
+    }
+
+    private static final class OverlappingLookup extends AsyncLookupFunction {
+        private final SharedReference<TestProcessingTimeService> timers;
+        private final SharedReference<List<Tuple2<Integer, Thread>>> calls;
+        private transient CompletableFuture<Collection<RowData>> firstAttempt;
+
+        private OverlappingLookup(
+                SharedReference<TestProcessingTimeService> timers,
+                SharedReference<List<Tuple2<Integer, Thread>>> calls) {
+            this.timers = timers;
+            this.calls = calls;
+        }
+
+        @Override
+        public CompletableFuture<Collection<RowData>> asyncLookup(RowData key) {
+            final int id = key.getInt(0);
+            calls.get().add(Tuple2.of(id, Thread.currentThread()));
+            // Complete the miss callback on the worker before it advances the clock.
+            final CompletableFuture<Collection<RowData>> attempt =
+                    LookupRetryTestUtils.newLookupFuture(Runnable::run);
+            if (id == 1 && firstAttempt == null) {
+                firstAttempt = attempt;
+                return attempt;
+            }
+            if (id == 2) {
+                // Keep the task thread inside this submission until the timer has fired.
+                CompletableFuture.runAsync(ThrowingRunnable.unchecked(this::fireRetryTimer))
+                        .orTimeout(10, SECONDS)
+                        .join();
+                assertThat(calls.get()).as("retry ran during the second submission").hasSize(2);
+            }
+            attempt.complete(List.of(row(id, id == 1 ? "Julian" : "Jark")));
+            return attempt;
+        }
+
+        private void fireRetryTimer() throws Exception {
+            firstAttempt.complete(Collections.emptyList());
+            assertThat(timers.get().getActiveTimerTimestamps()).contains(1L);
+            timers.get().advance(1);
+        }
     }
 
     private void closeAsyncLookupJoinRunner(AsyncLookupJoinRunner joinRunner) throws Exception {
