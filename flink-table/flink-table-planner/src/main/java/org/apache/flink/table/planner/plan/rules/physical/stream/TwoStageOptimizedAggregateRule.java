@@ -112,7 +112,7 @@ public class TwoStageOptimizedAggregateRule
                         true,
                         true);
 
-        return AggregateUtil.doAllSupportPartialMerge(aggInfoList.aggInfos())
+        return AggregateUtil.doAllSupportPartialMerge(aggInfoList)
                 && !isInputSatisfyRequiredDistribution(realInput, agg.grouping());
     }
 
