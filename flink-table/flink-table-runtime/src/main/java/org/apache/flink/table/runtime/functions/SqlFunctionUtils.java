@@ -1271,14 +1271,7 @@ public class SqlFunctionUtils {
      * @return an Integer indicating which one is bigger
      */
     public static int byteArrayCompare(byte[] array1, byte[] array2) {
-        for (int i = 0, j = 0; i < array1.length && j < array2.length; i++, j++) {
-            int a = (array1[i] & 0xff);
-            int b = (array2[j] & 0xff);
-            if (a != b) {
-                return a - b;
-            }
-        }
-        return array1.length - array2.length;
+        return Arrays.compareUnsigned(array1, array2);
     }
 
     /** SQL INITCAP(string) function. */
