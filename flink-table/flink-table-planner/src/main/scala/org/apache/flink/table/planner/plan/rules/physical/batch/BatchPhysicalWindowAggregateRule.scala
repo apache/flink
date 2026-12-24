@@ -27,7 +27,7 @@ import org.apache.flink.table.planner.plan.nodes.FlinkConventions
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalWindowAggregate
 import org.apache.flink.table.planner.plan.nodes.physical.batch.{BatchPhysicalHashWindowAggregate, BatchPhysicalLocalHashWindowAggregate, BatchPhysicalLocalSortWindowAggregate, BatchPhysicalSortWindowAggregate}
 import org.apache.flink.table.planner.plan.utils.AggregateUtil
-import org.apache.flink.table.planner.plan.utils.AggregateUtil.hasTimeIntervalType
+import org.apache.flink.table.planner.plan.utils.AggregateUtil.{hasTimeIntervalType, toDuration}
 import org.apache.flink.table.planner.plan.utils.PythonUtil.isPythonAggregate
 import org.apache.flink.table.planner.utils.ShortcutUtils.{unwrapTableConfig, unwrapTypeFactory}
 import org.apache.flink.table.runtime.types.LogicalTypeDataTypeConverter.fromDataTypeToLogicalType
@@ -107,7 +107,7 @@ class BatchPhysicalWindowAggregateRule
 
     window match {
       case TumblingGroupWindow(_, _, size) if hasTimeIntervalType(size) =>
-        val sizeInLong = size.getValueAs(classOf[java.lang.Long]).get()
+        val sizeInLong = toDuration(size).toMillis
         transformTimeSlidingWindow(
           call,
           input,
@@ -122,9 +122,7 @@ class BatchPhysicalWindowAggregateRule
         )
 
       case SlidingGroupWindow(_, _, size, slide) if hasTimeIntervalType(size) =>
-        val (sizeInLong, slideInLong) = (
-          size.getValueAs(classOf[java.lang.Long]).get(),
-          slide.getValueAs(classOf[java.lang.Long]).get())
+        val (sizeInLong, slideInLong) = (toDuration(size).toMillis, toDuration(slide).toMillis)
         transformTimeSlidingWindow(
           call,
           input,
