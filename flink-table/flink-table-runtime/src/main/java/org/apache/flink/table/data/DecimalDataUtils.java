@@ -107,12 +107,11 @@ public final class DecimalDataUtils {
 
     public static DecimalData add(DecimalData v1, DecimalData v2, int precision, int scale) {
         if (canAddOrSubtractAsLong(v1, v2, precision, scale)) {
-            try {
-                // checks overflow
-                long ls = Math.addExact(rescale(v1, scale), rescale(v2, scale));
-                return new DecimalData(precision, scale, ls, null);
-            } catch (ArithmeticException e) {
-                // overflow, fall through
+            final long a = rescale(v1, scale);
+            final long b = rescale(v2, scale);
+            final long sum = a + b;
+            if (!isOverflow(a, b, sum)) {
+                return new DecimalData(precision, scale, sum, null);
             }
         }
         BigDecimal bd = v1.toBigDecimal().add(v2.toBigDecimal());
@@ -121,12 +120,12 @@ public final class DecimalDataUtils {
 
     public static DecimalData subtract(DecimalData v1, DecimalData v2, int precision, int scale) {
         if (canAddOrSubtractAsLong(v1, v2, precision, scale)) {
-            try {
-                // checks overflow
-                long ls = Math.subtractExact(rescale(v1, scale), rescale(v2, scale));
-                return new DecimalData(precision, scale, ls, null);
-            } catch (ArithmeticException e) {
-                // overflow, fall through
+            final long a = rescale(v1, scale);
+            final long b = rescale(v2, scale);
+            final long diff = a - b;
+            // a - b = diff is the same as b + diff = a
+            if (!isOverflow(b, diff, a)) {
+                return new DecimalData(precision, scale, diff, null);
             }
         }
         BigDecimal bd = v1.toBigDecimal().subtract(v2.toBigDecimal());
@@ -140,6 +139,11 @@ public final class DecimalDataUtils {
                         : v1.longBacked && v2.longBacked)
                 && canRescaleAsLong(v1.longVal, scale - v1.scale)
                 && canRescaleAsLong(v2.longVal, scale - v2.scale);
+    }
+
+    // whether x + y = sum overflowed a long: both operands have the opposite sign of the sum
+    private static boolean isOverflow(long x, long y, long sum) {
+        return ((x ^ sum) & (y ^ sum)) < 0;
     }
 
     // whether unscaled * 10^scaleDiff fits a long; an exception on overflow is too slow per record
