@@ -78,6 +78,8 @@ MVN_GLOBAL_OPTIONS_WITHOUT_MIRROR+="-Daether.connector.basic.threads=16 "
 MVN_GLOBAL_OPTIONS_WITHOUT_MIRROR+="-Daether.dependencyCollector.impl=bf -Daether.dependencyCollector.bf.threads=16 "
 # only query the redhat repository for the groupIds listed in remote-repository-filters/
 MVN_GLOBAL_OPTIONS_WITHOUT_MIRROR+="-Daether.remoteRepositoryFilter.groupId=true -Daether.remoteRepositoryFilter.groupId.basedir=$CI_DIR/remote-repository-filters "
+# use the git executable instead of JGit to read the commit info
+MVN_GLOBAL_OPTIONS_WITHOUT_MIRROR+="-Dmaven.gitcommitid.nativegit=true "
 # logging
 MVN_GLOBAL_OPTIONS_WITHOUT_MIRROR+="-Dorg.slf4j.simpleLogger.showDateTime=true -Dorg.slf4j.simpleLogger.dateTimeFormat=HH:mm:ss.SSS -Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn "
 # suppress snapshot updates
