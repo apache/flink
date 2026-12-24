@@ -22,6 +22,7 @@ import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ThreadDumpMode;
 import org.apache.flink.runtime.blob.TransientBlobKey;
 import org.apache.flink.runtime.blocklist.BlockedNode;
@@ -116,8 +117,8 @@ import static org.apache.flink.util.Preconditions.checkState;
  * <p>It offers the following methods as part of its rpc interface to interact with him remotely:
  *
  * <ul>
- *   <li>{@link #registerJobMaster(JobMasterId, ResourceID, String, JobID, Duration)} registers a
- *       {@link JobMaster} at the resource manager
+ *   <li>{@link #registerJobMaster(JobMasterId, ResourceID, String, JobID, Configuration, Duration)}
+ *       registers a {@link JobMaster} at the resource manager
  * </ul>
  */
 public abstract class ResourceManager<WorkerType extends ResourceIDRetrievable>
@@ -367,12 +368,14 @@ public abstract class ResourceManager<WorkerType extends ResourceIDRetrievable>
             final ResourceID jobManagerResourceId,
             final String jobManagerAddress,
             final JobID jobId,
+            final Configuration jobConfiguration,
             final Duration timeout) {
 
         checkNotNull(jobMasterId);
         checkNotNull(jobManagerResourceId);
         checkNotNull(jobManagerAddress);
         checkNotNull(jobId);
+        checkNotNull(jobConfiguration);
 
         try (MdcCloseable ignored = MdcUtils.withContext(MdcUtils.asContextData(jobId))) {
             if (!jobLeaderIdService.containsJob(jobId)) {
@@ -427,7 +430,45 @@ public abstract class ResourceManager<WorkerType extends ResourceIDRetrievable>
                     jobMasterGatewayFuture.thenCombineAsync(
                             jobMasterIdFuture,
                             (JobMasterGateway jobMasterGateway, JobMasterId leadingJobMasterId) -> {
+                                if (!jobLeaderIdService.containsJob(jobId)) {
+                                    // The job is not monitored anymore: it was removed while
+                                    // the connection to its JobMaster was being established,
+                                    // e.g. it finished after another attempt had registered it.
+                                    // Nothing would remove what this attempt registers with the
+                                    // delegation token providers.
+                                    final String declineMessage =
+                                            String.format(
+                                                    "The job %s was removed while its JobMaster %s was registering.",
+                                                    jobId, jobMasterId);
+                                    log.debug(declineMessage);
+                                    return new RegistrationResponse.Failure(
+                                            new FlinkException(declineMessage));
+                                }
                                 if (Objects.equals(leadingJobMasterId, jobMasterId)) {
+                                    // Reject a failed provider registration before installing the
+                                    // JobMaster registration.
+                                    try {
+                                        delegationTokenManager.registerJob(jobId, jobConfiguration);
+                                    } catch (LinkageError e) {
+                                        // The deployment of a provider is broken, which no retry
+                                        // of the registration fixes.
+                                        onFatalError(
+                                                new FlinkException(
+                                                        "A delegation token provider failed with "
+                                                                + "a linkage error while "
+                                                                + "registering job "
+                                                                + jobId,
+                                                        e));
+                                        throw e;
+                                    } catch (Exception e) {
+                                        return new RegistrationResponse.Failure(
+                                                new FlinkException(
+                                                        "Failed to register job "
+                                                                + jobId
+                                                                + " with the delegation token "
+                                                                + "manager",
+                                                        e));
+                                    }
                                     return registerJobMasterInternal(
                                             jobMasterGateway,
                                             jobId,
@@ -1224,6 +1265,8 @@ public abstract class ResourceManager<WorkerType extends ResourceIDRetrievable>
         if (jobManagerRegistrations.containsKey(jobId)) {
             closeJobManagerConnection(jobId, ResourceRequirementHandling.CLEAR, cause);
         }
+
+        delegationTokenManager.unregisterJob(jobId);
     }
 
     protected void jobLeaderLostLeadership(JobID jobId, JobMasterId oldJobMasterId) {
