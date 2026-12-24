@@ -513,7 +513,8 @@ public class ArchivedExecutionGraph implements AccessExecutionGraph, Serializabl
                 throwable,
                 checkpointingSettings,
                 initializationTimestamp,
-                -1,
+                // the scheduler builds this graph at the state transition, so now is the end time
+                jobStatus.isGloballyTerminalState() ? System.currentTimeMillis() : -1,
                 null);
     }
 
