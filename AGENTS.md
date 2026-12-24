@@ -257,6 +257,16 @@ A built-in function touches six modules. Each step names an example of that step
 4. Document in `docs/` if user-facing
 5. Verify: unit test for default value, ITCase for behavior change
 
+### Throwing an exception with a structured error
+
+Exceptions carry a `FlinkError`: a stable name, a category, attributes and a message template with typed parameters. The Javadoc of `FlinkError` in `flink-core-api` explains the structure with examples.
+
+1. Look for a constant that fits in the enum of the component, such as `TableError` for the Table API and SQL, and add one if there is none. A new constant doesn't need a FLIP. A component without an enum adds its own: use `TableError` as the template, and test it with `FlinkErrorTestUtils.assertErrors`, as `TableErrorTest` does. Without a SQLSTATE, return an empty map from `getAttributes()` and don't override `format` and `formatRedacted`. For the SQLSTATE of a table error, use the code from the SQL standard if one fits, and otherwise the one PostgreSQL uses, such as `42P01` for a missing table. The enum is user-facing API, so annotate it with `@PublicEvolving` and follow the rules for user-facing APIs below.
+2. Write the message template in three parts: a short error, the details with the parameters, and a hint what the reader can do. Don't put quotes around placeholders, because `FlinkError#format` adds them to strings. Example: `Invalid table. Table {objectName} does not exist. Check the name and the current catalog and database.`
+3. Declare a parameter with `Parameter.sensitive` if its arguments can contain user data, such as identifiers, literals or file paths, and with `Parameter.of` otherwise.
+4. Throw it with `new ValidationException(TableError.TABLE_NOT_FOUND, identifier)`, or with the cause as the second argument. Don't use the constructors that take a free-text message in new code. They are soft-deprecated: they stay supported, and existing calls don't have to be migrated.
+5. To react to an error, compare the constant with `FlinkThrowable.findCause(e, TableError.TABLE_NOT_FOUND)` instead of parsing the message. Where user data must not appear in the log, log `getRedactedMessage()` and don't pass the exception to the logger, because its stack trace contains the full message.
+
 ### Adding a new table operator (e.g., join type, aggregate)
 
 1. Involves `flink-table-runtime` (operator), `flink-table-planner` (ExecNode, physical/logical rules), and tests across both
