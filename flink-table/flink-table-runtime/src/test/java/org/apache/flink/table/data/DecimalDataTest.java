@@ -326,6 +326,10 @@ class DecimalDataTest {
 
         assertThat(castToBoolean(DecimalData.fromUnscaledLong(0, 5, 2))).isFalse();
         assertThat(castToBoolean(castFrom("0", 38, 2))).isFalse();
+        assertThat(castToBoolean(DecimalData.fromUnscaledLong(1, 5, 2))).isTrue();
+        assertThat(castToBoolean(DecimalData.fromUnscaledLong(-1, 5, 2))).isTrue();
+        assertThat(castToBoolean(castFrom("-0.01", 38, 2))).isTrue();
+        assertThat(castToBoolean(DecimalDataInternalUtils.fromUnscaledLong(1, 38, 2))).isTrue();
 
         DecimalData newDecimal = castFrom(castFrom(10, 5, 2), 10, 4);
         assertThat(newDecimal.precision()).isEqualTo(10);
