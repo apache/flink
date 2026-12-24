@@ -34,6 +34,8 @@ import org.apache.flink.table.runtime.operators.rank.utils.FastTop1Helper;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.util.Collector;
 
+import javax.annotation.Nullable;
+
 /**
  * A more concise implementation for {@link AppendOnlyTopNFunction} and {@link
  * UpdatableTopNFunction} when only Top-1 is desired. This function can handle updating stream
@@ -48,6 +50,7 @@ public class FastTop1Function extends AbstractSyncStateTopNFunction
 
     private final TypeSerializer<RowData> inputRowSer;
     private final long cacheSize;
+    private final @Nullable RowDataKeySelector rowKeySelector;
 
     // a value state stores the latest record
     private transient ValueState<RowData> dataState;
@@ -59,6 +62,7 @@ public class FastTop1Function extends AbstractSyncStateTopNFunction
             InternalTypeInfo<RowData> inputRowType,
             GeneratedRecordComparator generatedSortKeyComparator,
             RowDataKeySelector sortKeySelector,
+            @Nullable RowDataKeySelector rowKeySelector,
             RankType rankType,
             RankRange rankRange,
             boolean generateUpdateBefore,
@@ -76,6 +80,7 @@ public class FastTop1Function extends AbstractSyncStateTopNFunction
 
         this.inputRowSer = inputRowType.createSerializer(new SerializerConfigImpl());
         this.cacheSize = cacheSize;
+        this.rowKeySelector = rowKeySelector;
     }
 
     @Override
@@ -132,6 +137,7 @@ public class FastTop1Function extends AbstractSyncStateTopNFunction
             super(
                     FastTop1Function.this,
                     inputRowSer,
+                    FastTop1Function.this.rowKeySelector,
                     cacheSize,
                     FastTop1Function.this.getDefaultTopNSize());
         }
