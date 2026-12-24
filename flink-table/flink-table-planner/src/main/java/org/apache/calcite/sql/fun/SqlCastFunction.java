@@ -237,7 +237,7 @@ public class SqlCastFunction extends SqlFunction {
             RelDataType valueType =
                     createTypeWithNullabilityFromExpr(
                             typeFactory, expressionValueType, targetValueType, safe);
-            SqlTypeUtil.createMapType(typeFactory, keyType, valueType, isNullable);
+            return SqlTypeUtil.createMapType(typeFactory, keyType, valueType, isNullable);
         }
 
         return typeFactory.createTypeWithNullability(targetType, isNullable);
@@ -314,6 +314,13 @@ public class SqlCastFunction extends SqlFunction {
         if (toTypeName == SqlTypeName.UUID
                 || fromTypeName == SqlTypeName.UUID
                 || toTypeName == SqlTypeName.VARIANT) {
+            return LogicalTypeCasts.supportsExplicitCast(
+                    FlinkTypeFactory.toLogicalType(fromType),
+                    FlinkTypeFactory.toLogicalType(toType));
+        }
+        if (toTypeName == SqlTypeName.OTHER
+                || (SqlTypeUtil.isNumeric(fromType) && SqlTypeUtil.isBinary(toType))
+                || (SqlTypeUtil.isBinary(fromType) && SqlTypeUtil.isNumeric(toType))) {
             return LogicalTypeCasts.supportsExplicitCast(
                     FlinkTypeFactory.toLogicalType(fromType),
                     FlinkTypeFactory.toLogicalType(toType));

@@ -62,13 +62,13 @@ AsyncCalc(select=[func1(f1) AS EXPR$0])
     </Resource>
     <Resource name="ast">
       <![CDATA[
-LogicalProject(EXPR$0=[func5($0).f0])
+LogicalProject(f0=[func5($0).f0])
 +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
 ]]>
     </Resource>
     <Resource name="optimized rel plan">
       <![CDATA[
-Calc(select=[f0.f0 AS EXPR$0])
+Calc(select=[f0.f0 AS f0])
 +- AsyncCalc(select=[func5(a) AS f0])
    +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c, d, e])
 ]]>

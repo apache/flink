@@ -245,7 +245,7 @@ LogicalProject(bd_name=[$3])
    :- LogicalTableScan(table=[[default_catalog, default_database, nested_not_null, source: [CollectionTableSource(business_data, nested, nested_array)]]])
    +- LogicalProject(bd_name=[$0])
       +- Uncollect
-         +- LogicalProject(EXPR$0=[ITEM($cor0.nested_array, 0).data])
+         +- LogicalProject(data=[ITEM($cor0.nested_array, 0).data])
             +- LogicalValues(tuples=[[{ 0 }]])
 ]]>
     </Resource>
@@ -255,7 +255,7 @@ LogicalProject(bd_name=[$3])
 +- LogicalCorrelate(correlation=[$cor0], joinType=[left], requiredColumns=[{2}])
    :- LogicalTableScan(table=[[default_catalog, default_database, nested_not_null, source: [CollectionTableSource(business_data, nested, nested_array)]]])
    +- LogicalProject(bd_name=[$0])
-      +- LogicalTableFunctionScan(invocation=[$UNNEST_ROWS$1(ITEM($cor0.nested_array, 0).data)], rowType=[RecordType(VARCHAR(2147483647) EXPR$0)])
+      +- LogicalTableFunctionScan(invocation=[$UNNEST_ROWS$1(ITEM($cor0.nested_array, 0).data)], rowType=[RecordType(VARCHAR(2147483647) data)])
 ]]>
     </Resource>
   </TestCase>
