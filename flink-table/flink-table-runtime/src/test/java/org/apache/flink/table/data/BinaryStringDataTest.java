@@ -867,6 +867,15 @@ class BinaryStringDataTest {
             assertThat(reverse(empty)).isEqualTo(empty);
         }
 
+        @Test
+        void reverseOffHeap() {
+            // no heap array, so the bytes are not reversed a word at a time
+            assertThat(reverse(offHeap("hello, world")))
+                    .isEqualTo(BinaryStringData.fromString("dlrow ,olleh"));
+            assertThat(reverse(offHeap("hello, world 中国 hello")))
+                    .isEqualTo(BinaryStringData.fromString("olleh 国中 dlrow ,olleh"));
+        }
+
         @ParameterizedTest(name = "{0}")
         @EnumSource(Mode.class)
         void testSplit(Mode mode) {
