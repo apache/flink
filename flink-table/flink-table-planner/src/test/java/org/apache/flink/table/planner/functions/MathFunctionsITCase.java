@@ -41,6 +41,7 @@ class MathFunctionsITCase extends BuiltInFunctionTestBase {
                         modTestCases(),
                         roundTestCases(),
                         truncateTestCases(),
+                        signTestCases(),
                         unhexTestCases())
                 .flatMap(s -> s);
     }
@@ -176,7 +177,71 @@ class MathFunctionsITCase extends BuiltInFunctionTestBase {
                                 $("f0").truncate(2),
                                 "TRUNCATE(f0, 2)",
                                 new BigDecimal("123.45"),
-                                DataTypes.DECIMAL(6, 2).notNull()));
+                                DataTypes.DECIMAL(6, 2).notNull()),
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.TRUNCATE)
+                        .onFieldsWithData((byte) 125, (short) 1259, (byte) -125, (short) -1259)
+                        .andDataTypes(
+                                DataTypes.TINYINT(),
+                                DataTypes.SMALLINT(),
+                                DataTypes.TINYINT(),
+                                DataTypes.SMALLINT())
+                        .testResult(
+                                $("f0").truncate(-1),
+                                "TRUNCATE(f0, -1)",
+                                (byte) 120,
+                                DataTypes.TINYINT())
+                        .testResult(
+                                $("f1").truncate(-1),
+                                "TRUNCATE(f1, -1)",
+                                (short) 1250,
+                                DataTypes.SMALLINT())
+                        .testResult(
+                                $("f2").truncate(-1),
+                                "TRUNCATE(f2, -1)",
+                                (byte) -120,
+                                DataTypes.TINYINT())
+                        .testResult(
+                                $("f3").truncate(-1),
+                                "TRUNCATE(f3, -1)",
+                                (short) -1250,
+                                DataTypes.SMALLINT())
+                        .testResult(
+                                $("f0").truncate(), "TRUNCATE(f0)", (byte) 125, DataTypes.TINYINT())
+                        .testResult(
+                                $("f1").truncate(),
+                                "TRUNCATE(f1)",
+                                (short) 1259,
+                                DataTypes.SMALLINT())
+                        .testResult(
+                                $("f2").truncate(),
+                                "TRUNCATE(f2)",
+                                (byte) -125,
+                                DataTypes.TINYINT())
+                        .testResult(
+                                $("f3").truncate(),
+                                "TRUNCATE(f3)",
+                                (short) -1259,
+                                DataTypes.SMALLINT()));
+    }
+
+    private Stream<TestSetSpec> signTestCases() {
+        return Stream.of(
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.SIGN)
+                        .onFieldsWithData(
+                                (byte) -5, (short) -5, (byte) 0, (short) 0, (byte) 5, (short) 5)
+                        .andDataTypes(
+                                DataTypes.TINYINT(),
+                                DataTypes.SMALLINT(),
+                                DataTypes.TINYINT(),
+                                DataTypes.SMALLINT(),
+                                DataTypes.TINYINT(),
+                                DataTypes.SMALLINT())
+                        .testResult($("f0").sign(), "SIGN(f0)", (byte) -1, DataTypes.TINYINT())
+                        .testResult($("f1").sign(), "SIGN(f1)", (short) -1, DataTypes.SMALLINT())
+                        .testResult($("f2").sign(), "SIGN(f2)", (byte) 0, DataTypes.TINYINT())
+                        .testResult($("f3").sign(), "SIGN(f3)", (short) 0, DataTypes.SMALLINT())
+                        .testResult($("f4").sign(), "SIGN(f4)", (byte) 1, DataTypes.TINYINT())
+                        .testResult($("f5").sign(), "SIGN(f5)", (short) 1, DataTypes.SMALLINT()));
     }
 
     private Stream<TestSetSpec> unhexTestCases() {

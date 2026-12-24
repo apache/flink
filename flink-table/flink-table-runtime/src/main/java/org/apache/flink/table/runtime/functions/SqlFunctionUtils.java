@@ -898,6 +898,14 @@ public class SqlFunctionUtils {
         return DecimalDataUtils.sround(b0, b1);
     }
 
+    public static byte sign(byte b0) {
+        return (byte) Integer.signum(b0);
+    }
+
+    public static short sign(short b0) {
+        return (short) Integer.signum(b0);
+    }
+
     public static DecimalData sign(DecimalData b0) {
         return DecimalDataUtils.sign(b0);
     }
@@ -1194,6 +1202,24 @@ public class SqlFunctionUtils {
 
     public static String uuid(byte[] b) {
         return UUID.nameUUIDFromBytes(b).toString();
+    }
+
+    /** SQL <code>TRUNCATE</code> operator applied to byte values. */
+    public static byte struncate(byte b0) {
+        return struncate(b0, 0);
+    }
+
+    public static byte struncate(byte b0, int b1) {
+        return (byte) struncate((int) b0, b1);
+    }
+
+    /** SQL <code>TRUNCATE</code> operator applied to short values. */
+    public static short struncate(short b0) {
+        return struncate(b0, 0);
+    }
+
+    public static short struncate(short b0, int b1) {
+        return (short) struncate((int) b0, b1);
     }
 
     /** SQL <code>TRUNCATE</code> operator applied to int values. */
