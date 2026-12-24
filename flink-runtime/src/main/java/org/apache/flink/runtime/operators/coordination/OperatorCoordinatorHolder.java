@@ -274,9 +274,10 @@ public class OperatorCoordinatorHolder
         // scheduler's main thread executor
         mainThreadExecutor.execute(
                 () -> {
+                    // the checkpoint may have been aborted before the gateways were marked for it
                     subtaskGatewayMap
                             .values()
-                            .forEach(x -> x.openGatewayAndUnmarkCheckpoint(checkpointId));
+                            .forEach(x -> x.openGatewayAndUnmarkCheckpointIfMarked(checkpointId));
                     coordinator.notifyCheckpointAborted(checkpointId);
                 });
     }
@@ -401,7 +402,7 @@ public class OperatorCoordinatorHolder
     // ------------------------------------------------------------------------
 
     @Override
-    public void abortCurrentTriggering() {
+    public void abortCurrentTriggering(long checkpointId) {
         // unfortunately, this method does not run in the scheduler executor, but in the
         // checkpoint coordinator time thread.
         // we can remove the delegation once the checkpoint coordinator runs fully in the
@@ -411,8 +412,9 @@ public class OperatorCoordinatorHolder
                         subtaskGatewayMap
                                 .values()
                                 .forEach(
-                                        SubtaskGatewayImpl
-                                                ::openGatewayAndUnmarkLastCheckpointIfAny));
+                                        gateway ->
+                                                gateway.openGatewayAndUnmarkCheckpointIfMarked(
+                                                        checkpointId)));
     }
 
     // ------------------------------------------------------------------------
