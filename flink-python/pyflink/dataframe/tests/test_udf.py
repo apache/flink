@@ -2339,9 +2339,7 @@ class DataFrameUDFPlannerTests(PyFlinkDataFrameUTTestCase):
 
         for field_type in (
             pf.DataType.struct({"inner": pf.DataType.struct({"v": pf.DataType.int64()})}),
-            pf.DataType.struct({"ts": pf.DataType.timestamp_ltz(3)}),
             pf.DataType.list(pf.DataType.struct({"v": pf.DataType.int64()})),
-            pf.DataType.list(pf.DataType.timestamp_ltz(3)),
         ):
             with self.subTest(field_type=field_type):
                 output_type = pf.DataType.struct({"value": field_type})
@@ -2354,6 +2352,14 @@ class DataFrameUDFPlannerTests(PyFlinkDataFrameUTTestCase):
                     nested.map_batches(transform, batch_format="pandas", return_dtype=dtype)
                 self.assertEqual(dataframe.map_batches(
                     transform, batch_format="arrow", return_dtype=output_type).columns, ["value"])
+
+        # Pandas batches convert nested TIMESTAMP_LTZ values to the session time zone.
+        for field_type in (pf.DataType.struct({"ts": pf.DataType.timestamp_ltz(3)}),
+                           pf.DataType.list(pf.DataType.timestamp_ltz(3))):
+            with self.subTest(field_type=field_type):
+                output_type = pf.DataType.struct({"value": field_type})
+                self.assertEqual(dataframe.map_batches(
+                    transform, batch_format="pandas", return_dtype=output_type).columns, ["value"])
 
     def test_map_infers_schema_and_rejects_conflicting_declarations(self):
         class Output(TypedDict):
