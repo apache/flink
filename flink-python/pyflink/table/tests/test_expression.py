@@ -205,6 +205,7 @@ class PyFlinkBatchExpressionTests(PyFlinkTestCase):
         self.assertEqual("REGEXP_REPLACE(a, b, 'abc')", str(expr1.regexp_replace(expr2, 'abc')))
         self.assertEqual("REGEXP_INSTR(a, b)", str(expr1.regexp_instr(expr2)))
         self.assertEqual("REGEXP_SUBSTR(a, b)", str(expr1.regexp_substr(expr2)))
+        self.assertEqual("REGEXP_SPLIT(a, b)", str(expr1.regexp_split(expr2)))
 
         # temporal functions
         self.assertEqual('cast(a, DATE)', str(expr1.to_date))
