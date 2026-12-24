@@ -310,6 +310,26 @@ class DecimalDataTest {
 
         assertThat(castToIntegral(castFrom(5, 5, 0))).isEqualTo(5);
         assertThat(castToIntegral(castFrom("5", 5, 0))).isEqualTo(5);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(1299, 5, 2))).isEqualTo(12);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(-1299, 5, 2))).isEqualTo(-12);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(99, 5, 2))).isZero();
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(-99, 5, 2))).isZero();
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(Long.MIN_VALUE, 18, 0)))
+                .isEqualTo(Long.MIN_VALUE);
+        assertThat(castToIntegral(DecimalData.fromUnscaledLong(Long.MIN_VALUE, 18, 2)))
+                .isEqualTo(Long.MIN_VALUE / 100);
+        assertThat(castToIntegral(DecimalDataInternalUtils.fromUnscaledLong(1299, 38, 2)))
+                .isEqualTo(12);
+        // the scale is out of the POW10 range
+        assertThat(castToIntegral(DecimalDataInternalUtils.fromUnscaledLong(1299, 38, 20)))
+                .isZero();
+
+        assertThat(castToBoolean(DecimalData.fromUnscaledLong(0, 5, 2))).isFalse();
+        assertThat(castToBoolean(castFrom("0", 38, 2))).isFalse();
+        assertThat(castToBoolean(DecimalData.fromUnscaledLong(1, 5, 2))).isTrue();
+        assertThat(castToBoolean(DecimalData.fromUnscaledLong(-1, 5, 2))).isTrue();
+        assertThat(castToBoolean(castFrom("-0.01", 38, 2))).isTrue();
+        assertThat(castToBoolean(DecimalDataInternalUtils.fromUnscaledLong(1, 38, 2))).isTrue();
 
         DecimalData newDecimal = castFrom(castFrom(10, 5, 2), 10, 4);
         assertThat(newDecimal.precision()).isEqualTo(10);
