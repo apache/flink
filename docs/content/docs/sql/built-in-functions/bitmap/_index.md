@@ -28,6 +28,8 @@ under the License.
 
 Bitmap functions work on [`BITMAP`]({{< ref "docs/sql/reference/data-types" >}}#bitmap) values, which store a set of 32-bit integers in a compressed form. The scalar functions build, combine, convert and inspect bitmaps, such as `BITMAP_BUILD` and `BITMAP_CARDINALITY`. The [aggregate functions](#bitmap-aggregate-functions) combine the values of many rows into one bitmap or its cardinality.
 
+A `COALESCE`, `CASE`, `UNION ALL` or multi-row `VALUES` fails at planning when it combines a nullable bitmap with a `BITMAP NOT NULL`. It works when all its bitmaps are nullable or all are NOT NULL. To replace a NULL bitmap, use `IFNULL`, such as `IFNULL(BITMAP_BUILD_AGG(x), BITMAP_BUILD(ARRAY[CAST(NULL AS INT)]))`, which returns an empty bitmap for a group without values.
+
 {{< sql_functions "bitmap" >}}
 
 ## Bitmap Aggregate Functions

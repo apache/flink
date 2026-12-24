@@ -1,0 +1,97 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: JSON_OBJECTAGG
+summary: Returns a JSON object built from the key-value pairs of a group.
+
+syntax:
+  sql: JSON_OBJECTAGG([KEY] key_expr VALUE value_expr [{NULL | ABSENT} ON NULL])
+  java: jsonObjectAgg(JsonOnNull.NULL, $("keyExpr"), $("valueExpr"))
+  python: json_object_agg(JsonOnNull.NULL, col("key_expr"), col("value_expr"))
+
+arguments:
+  - name: key_expr
+    type: CHAR, VARCHAR, STRING
+    required: true
+    description: The name of the field.
+  - name: value_expr
+    type: Any type that `JSON_STRING` accepts
+    required: true
+    description: The value of the field, written as `JSON_STRING` writes it.
+  - name: ON NULL
+    type: "`NULL ON NULL` or `ABSENT ON NULL`. In the Table API, `JsonOnNull.NULL` or `JsonOnNull.ABSENT`"
+    required: false
+    default: "`NULL ON NULL`"
+    description: "`NULL ON NULL` writes a NULL value as `null`. `ABSENT ON NULL` leaves out its field. The Table API requires it."
+
+returns:
+  description: A JSON object with a field for each row of the group, or for each non-NULL value with `ABSENT ON NULL`, as a string. Without rows, `{}`.
+  nulls: Never returns NULL.
+  type: In SQL, `VARCHAR(2000) NOT NULL`, although a longer result isn't cut. In the Table API, `STRING NOT NULL`.
+
+notes:
+  - The fields come out sorted by key, not in the order of the rows.
+  - A key that occurs twice in a group fails the job. In streaming mode over an updating input, it also fails when a key occurs twice only for a moment, between two updates.
+  - A NULL key fails the job, so filter out the rows with a NULL key first.
+  - A `JSON_OBJECT` or `JSON_ARRAY` call as the value is inserted as JSON. Any other string value is inserted as a JSON string. A `JSON_OBJECT` or `JSON_ARRAY` from a subquery, a view or a `CASE` can come out either way, depending on the query. `JSON` isn't accepted as the value.
+  - The result is a string, so `JSON_OBJECT` and `JSON_ARRAY` insert it as a JSON string. Wrap it in `JSON` to insert it as JSON.
+  - "`DISTINCT`, a `FILTER` clause and OVER windows aren't supported."
+  - A comma or a colon can take the place of `VALUE`, such as in `JSON_OBJECTAGG(product, cnt)`.
+
+see_also:
+  - {name: JSON, ref: json/json}
+  - {name: JSON_ARRAYAGG, ref: aggregate/json-arrayagg}
+  - {name: JSON_OBJECT, ref: json/json-object}
+
+examples:
+  - title: Build an object
+    description: The fields come out sorted by key. By default, a NULL value is written as `null`. With `ABSENT ON NULL`, its field is left out.
+    sql: |
+      SELECT
+        JSON_OBJECTAGG(KEY product VALUE cnt) AS `JSON_OBJECTAGG(KEY product VALUE cnt)`,
+        JSON_OBJECTAGG(KEY product VALUE cnt ABSENT ON NULL) AS `JSON_OBJECTAGG(KEY product VALUE cnt ABSENT ON NULL)`
+      FROM (VALUES ('Orange', 0), ('Apple', 2), ('Banana', CAST(NULL AS INT))) AS t(product, cnt);
+    result: |
+      | JSON_OBJECTAGG(KEY product VALUE cnt) | JSON_OBJECTAGG(KEY product VALUE cnt ABSENT ON NULL) |
+      |---------------------------------------|------------------------------------------------------|
+      | {"Apple":2,"Banana":null,"Orange":0}  | {"Apple":2,"Orange":0}                               |
+
+  - title: An object for each group
+    description: A `JSON_OBJECT` call as the value is inserted as JSON. The same key in two groups is fine.
+    sql: |
+      SELECT shop, JSON_OBJECTAGG(KEY product VALUE JSON_OBJECT('cnt' VALUE cnt)) AS `JSON_OBJECTAGG(KEY product VALUE JSON_OBJECT('cnt' VALUE cnt))`
+      FROM (VALUES ('s1', 'Apple', 2), ('s1', 'Pear', 5), ('s2', 'Apple', 1)) AS t(shop, product, cnt)
+      GROUP BY shop;
+    result: |
+      | shop | JSON_OBJECTAGG(KEY product VALUE JSON_OBJECT('cnt' VALUE cnt)) |
+      |------|----------------------------------------------------------------|
+      | s1   | {"Apple":{"cnt":2},"Pear":{"cnt":5}}                           |
+      | s2   | {"Apple":{"cnt":1}}                                            |
+
+  - title: Nest the object
+    description: Inside `JSON_OBJECT`, the result is inserted as a JSON string. Wrap it in `JSON` to insert it as JSON.
+    sql: |
+      SELECT shop,
+        JSON_OBJECT('stock' VALUE JSON_OBJECTAGG(KEY product VALUE cnt)) AS `JSON_OBJECT('stock' VALUE JSON_OBJECTAGG(KEY product VALUE cnt))`,
+        JSON_OBJECT('stock' VALUE JSON(JSON_OBJECTAGG(KEY product VALUE cnt))) AS `JSON_OBJECT('stock' VALUE JSON(JSON_OBJECTAGG(KEY product VALUE cnt)))`
+      FROM (VALUES ('s1', 'Apple', 2), ('s1', 'Pear', 5), ('s2', 'Kiwi', 1)) AS t(shop, product, cnt)
+      GROUP BY shop;
+    result: |
+      | shop | JSON_OBJECT('stock' VALUE JSON_OBJECTAGG(KEY product VALUE cnt)) | JSON_OBJECT('stock' VALUE JSON(JSON_OBJECTAGG(KEY product VALUE cnt))) |
+      |------|------------------------------------------------------------------|------------------------------------------------------------------------|
+      | s1   | {"stock":"{\"Apple\":2,\"Pear\":5}"}                             | {"stock":{"Apple":2,"Pear":5}}                                         |
+      | s2   | {"stock":"{\"Kiwi\":1}"}                                         | {"stock":{"Kiwi":1}}                                                   |

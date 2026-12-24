@@ -1,0 +1,114 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: AVG
+summary: Returns the average of the values that aren't NULL.
+
+syntax:
+  sql: AVG([ALL | DISTINCT] expr)
+  java: |
+    $("expr").avg()
+    $("expr").avg().distinct()
+  python: |
+    col("expr").avg
+    col("expr").avg.distinct
+
+arguments:
+  - name: expr
+    type: Any numeric type
+    required: true
+
+returns:
+  description: The sum of the values that aren't NULL, divided by their number. With `DISTINCT`, the average of the distinct values. For an integer type, the result is an integer of the same type and drops the fraction, toward zero, so the average of `1` and `2` is `1`.
+  nulls: Returns NULL for an empty input or a group of only NULL values.
+  type: For a `DECIMAL(p, s)`, a `DECIMAL(38, s)`, or `DECIMAL(38, 6)` if `s` is below 6. Otherwise the type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - To keep the fraction of an integer average, cast `expr` to `DOUBLE` or `DECIMAL`, such as `AVG(CAST(expr AS DOUBLE))`.
+  - For an integer type, the average can overflow, depending on the query, such as next to `STDDEV_POP` or in an OVER window. To avoid it, cast a `TINYINT`, `SMALLINT` or `INT` `expr` to `BIGINT`.
+  - A `BIGINT` average overflows when the sum of the values doesn't fit in a `BIGINT`, in any query. To avoid it, cast `expr` to `DECIMAL(38, 0)`, such as `AVG(CAST(expr AS DECIMAL(38, 0)))`.
+  - A `DECIMAL` average returns NULL when the sum or the average needs more integer digits than its type holds, such as a sum past `1e20` for a `DECIMAL(38, 18)` `expr`. In a GROUP BY or an OVER window over a NOT NULL `expr`, the job fails instead, also inside `COALESCE`, while `IS NULL` on it returns FALSE.
+  - In streaming mode, `DISTINCT` has no effect in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), so a repeated value counts again.
+
+see_also:
+  - {name: COUNT, ref: aggregate/count}
+  - {name: STDDEV_POP, ref: aggregate/stddev-pop}
+  - {name: SUM, ref: aggregate/sum}
+
+examples:
+  - title: Average each group
+    description: NULL values are skipped, and `DISTINCT` averages each value once. `AVG` returns NULL for a group of only NULL values.
+    sql: |
+      SELECT k,
+        AVG(x) AS `AVG(x)`,
+        AVG(DISTINCT x) AS `AVG(DISTINCT x)`
+      FROM (VALUES ('a', 1.0e0), ('a', 1.0e0), ('a', 4.0e0), ('a', CAST(NULL AS DOUBLE)), ('b', CAST(NULL AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | AVG(x) | AVG(DISTINCT x) |
+      |---|--------|-----------------|
+      | a | 2.0    | 2.5             |
+      | b | NULL   | NULL            |
+
+  - title: Integers drop the fraction
+    description: The average of integers is an integer, cut toward zero. Cast to `DOUBLE` to keep the fraction.
+    sql: |
+      SELECT k,
+        AVG(x) AS `AVG(x)`,
+        AVG(CAST(x AS DOUBLE)) AS `AVG(CAST(x AS DOUBLE))`
+      FROM (VALUES ('a', 1), ('a', 2), ('b', -1), ('b', -2)) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | AVG(x) | AVG(CAST(x AS DOUBLE)) |
+      |---|--------|------------------------|
+      | a | 1      | 1.5                    |
+      | b | -1     | -1.5                   |
+
+  - title: A DECIMAL average
+    description: The result has a scale of at least 6.
+    sql: |
+      SELECT AVG(price) AS `AVG(price)`, TYPEOF(AVG(price)) AS `TYPEOF(AVG(price))`
+      FROM (VALUES (1.00), (2.00), (2.00)) AS t(price);
+    result: |
+      | AVG(price) | TYPEOF(AVG(price)) |
+      |------------|--------------------|
+      | 1.666667   | DECIMAL(38, 6)     |
+
+  - title: Overflow next to STDDEV_POP
+    description: Next to `STDDEV_POP`, the average of two `INT` values of `2147483647` overflows to `-1`. Cast to `BIGINT` to get the right result.
+    sql: |
+      SELECT
+        AVG(x) AS `AVG(x)`,
+        STDDEV_POP(x) AS `STDDEV_POP(x)`,
+        AVG(CAST(x AS BIGINT)) AS `AVG(CAST(x AS BIGINT))`
+      FROM (VALUES (2147483647), (2147483647)) AS t(x);
+    result: |
+      | AVG(x) | STDDEV_POP(x) | AVG(CAST(x AS BIGINT)) |
+      |--------|---------------|------------------------|
+      | -1     | 0             | 2147483647             |
+
+  - title: A BIGINT sum that doesn't fit
+    description: Six timestamps in epoch nanoseconds add up to more than a `BIGINT` holds, so the average comes out negative. Cast to `DECIMAL(38, 0)` to get the right result.
+    sql: |
+      SELECT
+        AVG(ns) AS `AVG(ns)`,
+        AVG(CAST(ns AS DECIMAL(38, 0))) AS `AVG(CAST(ns AS DECIMAL(38, 0)))`
+      FROM (VALUES (1700000000000000000), (1700000000000000000), (1700000000000000000), (1700000000000000000), (1700000000000000000), (1700000000000000000)) AS t(ns);
+    result: |
+      | AVG(ns)              | AVG(CAST(ns AS DECIMAL(38, 0))) |
+      |----------------------|---------------------------------|
+      | -1374457345618258602 | 1700000000000000000.000000      |
