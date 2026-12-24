@@ -295,6 +295,23 @@ public abstract class SplitFetcherManager<E, SplitT extends SourceSplit> {
     }
 
     /**
+     * Check and shut down finished fetchers when the source has declared that no more splits will
+     * be assigned. Fetcher managers can use this signal to retain reusable resources while the
+     * source may still receive additional splits.
+     *
+     * <p>The default implementation preserves the historical behavior. Managers that can reuse an
+     * idle fetcher may override this method to defer shutting it down until no more splits are
+     * expected.
+     *
+     * @param noMoreSplitsAssignment whether the source has declared that no more splits will be
+     *     assigned
+     * @return true if all fetchers have completed the work, false otherwise
+     */
+    public boolean maybeShutdownFinishedFetchers(boolean noMoreSplitsAssignment) {
+        return maybeShutdownFinishedFetchers();
+    }
+
+    /**
      * Return the queue contains data produced by split fetchers.This method is Internal and only
      * used in {@link SourceReaderBase}.
      */
