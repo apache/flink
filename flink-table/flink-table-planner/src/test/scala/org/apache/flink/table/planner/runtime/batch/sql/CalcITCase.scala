@@ -2085,6 +2085,25 @@ class CalcITCase extends BatchTestBase {
   }
 
   @Test
+  def testIntervalFirstTimestampLtzArithmetic(): Unit = {
+    val timestamp = Instant.parse("2021-07-15T08:50:00.123Z")
+    registerCollection("T", Seq(timestamp), INSTANT, "ts", Array(false))
+
+    checkResult(
+      "SELECT INTERVAL '1' YEAR + ts, INTERVAL '1' DAY + ts FROM T",
+      Seq(row(Instant.parse("2022-07-15T08:50:00.123Z"), Instant.parse("2021-07-16T08:50:00.123Z")))
+    )
+  }
+
+  @Test
+  def testIntervalFirstTimestampLtzArithmeticInWhere(): Unit = {
+    val timestamp = Instant.parse("2021-07-15T08:50:00.123Z")
+    registerCollection("T", Seq(timestamp), INSTANT, "ts", Array(false))
+
+    checkResult("SELECT ts FROM T WHERE INTERVAL '1' HOUR + ts > ts", Seq(row(timestamp)))
+  }
+
+  @Test
   def testTimestampAdd(): Unit = {
     // we're not adding this test to ScalarFunctionsTest because that test
     // directly uses the generated code and does not check for expression types
