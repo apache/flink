@@ -108,7 +108,8 @@ public final class DecimalDataUtils {
     public static DecimalData add(DecimalData v1, DecimalData v2, int precision, int scale) {
         if (canAddOrSubtractAsLong(v1, v2, precision, scale)) {
             try {
-                long ls = Math.addExact(rescale(v1, scale), rescale(v2, scale)); // checks overflow
+                // checks overflow
+                long ls = Math.addExact(rescale(v1, scale), rescale(v2, scale));
                 return new DecimalData(precision, scale, ls, null);
             } catch (ArithmeticException e) {
                 // overflow, fall through
