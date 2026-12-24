@@ -28,6 +28,7 @@ import org.apache.calcite.plan.hep.HepRelVertex;
 import org.apache.calcite.rel.RelCollation;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.RelShuttleImpl;
+import org.apache.calcite.rel.core.Aggregate;
 import org.apache.calcite.rel.core.AggregateCall;
 import org.apache.calcite.rel.core.CorrelationId;
 import org.apache.calcite.rel.core.Project;
@@ -606,9 +607,11 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
             int newPos = 0;
             for (int i = 0; i < oldGroupKeyCount; i++) {
                 final RexLiteral constant = projectedLiteral(newInput, i);
-                if (constant != null) {
+                if (constant != null && rel.getGroupType() == Aggregate.Group.SIMPLE) {
                     // Exclude constants. Aggregate({true}) occurs because Aggregate({})
                     // would generate 1 row even when applied to an empty table.
+                    // With grouping sets the constant stays a group key, because the
+                    // post-project below cannot tell sets with and without it apart.
                     omittedConstants.put(i, constant);
                     continue;
                 }
@@ -619,6 +622,11 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
                 newPos++;
             }
 
+            // Copies of correlated columns that are already group keys but missing
+            // from some grouping set, keyed by newInput index. The copy goes into
+            // every grouping set and carries the correlation condition, so the
+            // original key can still be NULL in subtotal rows.
+            final Map<Integer, Integer> corCopyOutputs = new HashMap<>();
             if (frame.c != null) {
                 // If input produces correlated variables, move them to the front,
                 // right after any existing GROUP BY fields.
@@ -628,6 +636,11 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
                     if (!mapNewInputToProjOutputs.containsKey(index)) {
                         projects.add(newPos, RexInputRef.of2(index, newInputOutput));
                         mapNewInputToProjOutputs.put(index, newPos);
+                        newPos++;
+                    } else if (rel.getGroupType() != Aggregate.Group.SIMPLE
+                            && isGroupKeyMissingFromSomeGroupSet(rel, frame, index)) {
+                        projects.add(newPos, RexInputRef.of2(index, newInputOutput));
+                        corCopyOutputs.put(index, newPos);
                         newPos++;
                     }
                 }
@@ -643,7 +656,7 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
                 }
             }
 
-            assert newPos == newInputOutput.size();
+            assert newPos == newInputOutput.size() + corCopyOutputs.size();
 
             // This Project will be what the old input maps to,
             // replacing any previous mapping from old input).
@@ -651,8 +664,9 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
 
             final RexNode newCondition;
             if (frame.c != null) {
-                newCondition =
-                        adjustInputRefs(frame.c, mapNewInputToProjOutputs, newProject.getRowType());
+                final Map<Integer, Integer> conditionMap = new HashMap<>(mapNewInputToProjOutputs);
+                conditionMap.putAll(corCopyOutputs);
+                newCondition = adjustInputRefs(frame.c, conditionMap, newProject.getRowType());
             } else {
                 newCondition = null;
             }
@@ -713,9 +727,41 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
                                 newGroupKeyCount));
             }
 
+            // Preserve grouping sets (ROLLUP / CUBE / GROUPING SETS), mapped to the
+            // new project. Correlated keys added to the group set must be part of
+            // every grouping set, otherwise subtotal rows null them out and the
+            // correlation condition drops or mixes them. A correlated column that
+            // is already a group key uses its copy from corCopyOutputs for this,
+            // so the original key keeps its NULL in subtotal rows.
+            final List<ImmutableBitSet> newGroupSets;
+            if (rel.getGroupType() == Aggregate.Group.SIMPLE) {
+                newGroupSets = null;
+            } else {
+                ImmutableBitSet.Builder corGroupKeys = ImmutableBitSet.builder();
+                if (frame.c != null) {
+                    for (Integer index : frame.getCorInputRefIndices()) {
+                        final Integer pos =
+                                corCopyOutputs.getOrDefault(
+                                        index, mapNewInputToProjOutputs.get(index));
+                        assert pos != null && pos < newGroupKeyCount;
+                        corGroupKeys.set(pos);
+                    }
+                }
+                final ImmutableBitSet addedGroupSet = corGroupKeys.build();
+                final List<ImmutableBitSet> mappedGroupSets = new ArrayList<>();
+                for (ImmutableBitSet groupSet : rel.getGroupSets()) {
+                    ImmutableBitSet.Builder mapped = ImmutableBitSet.builder();
+                    for (int oldPos : groupSet) {
+                        mapped.set(Objects.requireNonNull(combinedMap.get(oldPos)));
+                    }
+                    mappedGroupSets.add(mapped.build().union(addedGroupSet));
+                }
+                newGroupSets = ImmutableBitSet.ORDERING.immutableSortedCopy(mappedGroupSets);
+            }
+
             relBuilder.push(
                     LogicalAggregate.create(
-                            newProject, rel.getHints(), newGroupSet, null, newAggCalls));
+                            newProject, rel.getHints(), newGroupSet, newGroupSets, newAggCalls));
 
             if (!omittedConstants.isEmpty()) {
                 final List<RexNode> postProjects = new ArrayList<>(relBuilder.fields());
@@ -945,6 +991,25 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
                 builder.put(i, i);
             }
             return builder.build();
+        }
+
+        /**
+         * Whether the correlated column at {@code newInputIndex} is a group key of {@code rel} that
+         * is missing from at least one grouping set.
+         */
+        private static boolean isGroupKeyMissingFromSomeGroupSet(
+                LogicalAggregate rel, Frame frame, int newInputIndex) {
+            for (Map.Entry<Integer, Integer> entry : frame.oldToNewOutputs.entrySet()) {
+                if (entry.getValue() == newInputIndex && rel.getGroupSet().get(entry.getKey())) {
+                    for (ImmutableBitSet groupSet : rel.getGroupSets()) {
+                        if (!groupSet.get(entry.getKey())) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            }
+            return false;
         }
 
         /** Returns a literal output field, or null if it is not literal. */
