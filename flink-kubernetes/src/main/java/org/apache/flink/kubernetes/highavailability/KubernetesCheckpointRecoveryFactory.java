@@ -95,7 +95,7 @@ public class KubernetesCheckpointRecoveryFactory implements CheckpointRecoveryFa
             Executor ioExecutor,
             RecoveryClaimMode recoveryClaimMode)
             throws Exception {
-        final String configMapName = initializeConfigMap(jobID);
+        final String configMapName = createCheckpointConfigMapIfNotExists(jobID);
 
         return KubernetesUtils.createCompletedCheckpointStore(
                 configuration,
@@ -111,18 +111,12 @@ public class KubernetesCheckpointRecoveryFactory implements CheckpointRecoveryFa
 
     @Override
     public CheckpointIDCounter createCheckpointIDCounter(JobID jobID) throws Exception {
-        final String configMapName = initializeConfigMap(jobID);
+        final String configMapName = createCheckpointConfigMapIfNotExists(jobID);
 
         return new KubernetesCheckpointIDCounter(kubeClient, configMapName, lockIdentity);
     }
 
-    /**
-     * Creates the ConfigMap of the job if it does not exist, and sets the configured owner
-     * references. An existing ConfigMap is updated as well, because it could have been created
-     * before the owner references were configured. Without configured owner references, the ones of
-     * an existing ConfigMap are left alone.
-     */
-    private String initializeConfigMap(JobID jobID) throws Exception {
+    private String createCheckpointConfigMapIfNotExists(JobID jobID) throws Exception {
         final String configMapName = getConfigMapNameFunction.apply(jobID);
         KubernetesUtils.createConfigMapIfItDoesNotExist(
                 kubeClient, configMapName, clusterId, ownerReferences);
