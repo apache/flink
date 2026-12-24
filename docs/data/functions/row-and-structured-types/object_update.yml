@@ -1,0 +1,113 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: OBJECT_UPDATE
+summary: Returns a structured object with some of its fields set to new values.
+
+syntax:
+  sql: OBJECT_UPDATE(obj, field_name, expr [, field_name, expr]*)
+  java: $("obj").objectUpdate(fieldName, $("expr"), ...)
+
+arguments:
+  - name: obj
+    type: A structured type
+    required: true
+    description: The object to update, such as the result of OBJECT_OF.
+  - name: field_name
+    type: A string literal
+    required: true
+    description: The name of a field of `obj`. Names are case-sensitive, and each name can occur once.
+  - name: expr
+    type: Any type
+    required: true
+    description: The new value of the field named before it.
+
+returns:
+  description: The object `obj` with each field `field_name` set to the value after it. The other fields keep their values.
+  nulls: Returns NULL if `obj` is NULL. A NULL value sets its field to NULL.
+  type: "`STRUCTURED` of the class of `obj`, nullable. An updated field takes the type of its new value, and the other fields keep theirs."
+
+notes:
+  - The new value isn't cast to the type of the field, so `OBJECT_UPDATE(u, 'age', 'old')` turns an `INT` field `age` into a `CHAR(3)` field.
+  - OBJECT_UPDATE changes `obj` itself, so another reference to `obj` in the same query can show the new values. `SELECT u, OBJECT_UPDATE(u, 'age', 31)` returns age 31 in both columns instead of the old age in `u`, and two OBJECT_UPDATE calls on the same `obj` both return the object with all their updates.
+  - Depending on the field names, the result can list the fields in another order than `obj`, while the values keep their places, so values end up under the wrong field names. For an object `o` that is `(b=1, a=10)`, `OBJECT_UPDATE(o, 'b', 100)` returns `(a=100, b=10)` instead of `(b=100, a=10)`. This happens silently for fields of the same type, also when their length, precision or nullability differs, such as two strings. It also happens silently for some pairs of different types, such as `INT` and `DATE`, and the values change, so a `DATE` of `1999-12-31` comes back as the `INT` 10956. For other fields of different types, such as `INT` and `STRING` or `INT` and `BIGINT`, the job fails instead. Names such as `b, a` or `id, name` change their order, while `a, b` or `name, age` keep it.
+  - Objects that don't come straight from OBJECT_OF can fail the job, such as the result of a `CAST` to a structured type, or an OBJECT_OF column after a `GROUP BY` on it.
+
+see_also:
+  - {name: Field access, ref: row-and-structured-types/field-access}
+  - {name: OBJECT_OF, ref: row-and-structured-types/object-of}
+
+examples:
+  - title: Update fields
+    description: Set the name to upper case and add one to the age.
+    sql: |
+      SELECT name, age, OBJECT_UPDATE(u, 'name', UPPER(name), 'age', age + 1) AS `OBJECT_UPDATE(u, 'name', UPPER(name), 'age', age + 1)`
+      FROM (SELECT name, age, OBJECT_OF('com.example.User', 'name', name, 'age', age) AS u
+        FROM (VALUES ('Alice', 30), ('Bob', 25)) AS v(name, age)) AS t;
+    result: |
+      | name  | age | OBJECT_UPDATE(u, 'name', UPPER(name), 'age', age + 1) |
+      |-------|-----|-------------------------------------------------------|
+      | Alice | 30  | (name=ALICE, age=31)                                  |
+      | Bob   | 25  | (name=BOB, age=26)                                    |
+
+  - title: NULL objects and values
+    description: A NULL value sets the field to NULL. For Bob, the object `u` is NULL, and so is the result.
+    sql: |
+      SELECT name, age, OBJECT_UPDATE(u, 'age', CAST(NULL AS INT)) AS `OBJECT_UPDATE(u, 'age', CAST(NULL AS INT))`
+      FROM (SELECT name, age, CASE WHEN age > 26 THEN OBJECT_OF('com.example.User', 'name', name, 'age', age) END AS u
+        FROM (VALUES ('Alice', 30), ('Bob', 25)) AS v(name, age)) AS t;
+    result: |
+      | name  | age | OBJECT_UPDATE(u, 'age', CAST(NULL AS INT)) |
+      |-------|-----|--------------------------------------------|
+      | Alice | 30  | (name=Alice, age=NULL)                     |
+      | Bob   | 25  | NULL                                       |
+
+  - title: The type of an updated field
+    description: The field `age` takes the type `BIGINT` of its new value.
+    sql: |
+      SELECT name, TYPEOF(OBJECT_UPDATE(u, 'age', CAST(age AS BIGINT))) AS `TYPEOF(OBJECT_UPDATE(u, 'age', CAST(age AS BIGINT)))`
+      FROM (SELECT name, age, OBJECT_OF('com.example.User', 'name', name, 'age', age) AS u
+        FROM (VALUES ('Alice', 30), ('Bob', 25)) AS v(name, age)) AS t;
+    result: |
+      | name  | TYPEOF(OBJECT_UPDATE(u, 'age', CAST(age AS BIGINT)))                              |
+      |-------|-----------------------------------------------------------------------------------|
+      | Alice | STRUCTURED<'com.example.User', `name` VARCHAR(5) NOT NULL, `age` BIGINT NOT NULL> |
+      | Bob   | STRUCTURED<'com.example.User', `name` VARCHAR(5) NOT NULL, `age` BIGINT NOT NULL> |
+
+  - title: The input object changes too
+    description: The column `u` shows the new age 31 instead of 30 and 25, since OBJECT_UPDATE changes `u` itself.
+    sql: |
+      SELECT u, OBJECT_UPDATE(u, 'age', 31) AS `OBJECT_UPDATE(u, 'age', 31)`
+      FROM (SELECT OBJECT_OF('com.example.User', 'name', name, 'age', age) AS u
+        FROM (VALUES ('Alice', 30), ('Bob', 25)) AS v(name, age)) AS t;
+    result: |
+      | u                    | OBJECT_UPDATE(u, 'age', 31) |
+      |----------------------|-----------------------------|
+      | (name=Alice, age=31) | (name=Alice, age=31)        |
+      | (name=Bob, age=31)   | (name=Bob, age=31)          |
+
+  - title: Values under the wrong field names
+    description: The object `o` has the fields `b` and `a`. The result lists them as `a` and `b`, while the values keep their places, so `a` shows the new value of `b`.
+    sql: |
+      SELECT b, a, OBJECT_UPDATE(o, 'b', 100) AS `OBJECT_UPDATE(o, 'b', 100)`
+      FROM (SELECT b, a, OBJECT_OF('com.example.P', 'b', b, 'a', a) AS o
+        FROM (VALUES (1, 10), (2, 20)) AS v(b, a)) AS t;
+    result: |
+      | b | a  | OBJECT_UPDATE(o, 'b', 100) |
+      |---|----|----------------------------|
+      | 1 | 10 | (a=100, b=10)              |
+      | 2 | 20 | (a=100, b=20)              |

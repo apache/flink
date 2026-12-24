@@ -1,0 +1,95 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_PREPEND
+summary: Returns an array with an element added at the start.
+
+syntax:
+  sql: ARRAY_PREPEND(arr, new_element)
+  java: $("arr").arrayPrepend(newElement)
+  python: col("arr").array_prepend(new_element)
+
+arguments:
+  - name: arr
+    type: An array
+    required: true
+    description: The array to add to.
+  - name: new_element
+    type: A value of the element type of `arr`
+    required: true
+
+returns:
+  description: A new array with `new_element`, followed by the elements of `arr`.
+  nulls: Returns NULL if `arr` is NULL. A NULL `new_element` is added as a NULL element.
+  type: The type of `arr`, with nullable elements if `new_element` is nullable. NOT NULL if both arguments are NOT NULL.
+
+notes:
+  - "`new_element` is cast to the element type of `arr` first, so a longer string is cut and a number is rounded to the element's scale: `ARRAY_PREPEND(ARRAY['USA', 'CAN'], 'CANADA')` returns `[CAN, USA, CAN]` instead of `[CANADA, USA, CAN]`. A number too large for the element type becomes NULL, so `ARRAY_PREPEND(ARRAY[1.5, 2.0], x)` with an `x` of 12.5 adds NULL instead of 12.5, although the element type stays NOT NULL. After `UNNEST`, `IS NULL` returns FALSE for that element, and selecting it fails the job. A `new_element` that doesn't cast implicitly fails the statement, such as a `STRING` column against `ARRAY['US', 'CA']`, whose elements are `CHAR(2)`, or a `BIGINT` against an `ARRAY<INT>`. In SQL, `ARRAY_CONCAT(ARRAY[new_element], arr)` keeps the whole value and accepts a wider type, since it widens the elements to a common type."
+  - "Inside the argument of `UNNEST`, `new_element` isn't cast to the element type of `arr` unless both arguments are constants, so a longer string isn't cut, a number of another type fails the job, such as an `INT` added to an `ARRAY<BIGINT>` or an `ARRAY<DOUBLE>`, and a `DECIMAL` of another scale comes back wrong: 1.99 added to `ARRAY[1.5, 2.0]` comes back as 19.9. Compute the array in a subquery and unnest its column instead."
+
+see_also:
+  - {name: ARRAY constructor, ref: collection/array-constructor}
+  - {name: ARRAY_APPEND, ref: collection/array-append}
+  - {name: ARRAY_CONCAT, ref: collection/array-concat}
+
+examples:
+  - title: Add an element
+    description: The element goes before the first element of each array.
+    sql: |
+      SELECT arr, x, ARRAY_PREPEND(arr, x) AS `ARRAY_PREPEND(arr, x)`
+      FROM (VALUES (ARRAY[1, 2], 3), (ARRAY[5], 5)) AS t(arr, x);
+    result: |
+      | arr    | x | ARRAY_PREPEND(arr, x) |
+      |--------|---|-----------------------|
+      | [1, 2] | 3 | [3, 1, 2]             |
+      | [5]    | 5 | [5, 5]                |
+
+  - title: NULL arguments
+    description: A NULL element is added like any other element. `ARRAY_PREPEND` returns NULL for a NULL array.
+    sql: |
+      SELECT arr, x, ARRAY_PREPEND(arr, x) AS `ARRAY_PREPEND(arr, x)`
+      FROM (VALUES (ARRAY[1, 2], CAST(NULL AS INT)), (CAST(NULL AS ARRAY<INT>), 3)) AS t(arr, x);
+    result: |
+      | arr    | x    | ARRAY_PREPEND(arr, x) |
+      |--------|------|-----------------------|
+      | [1, 2] | NULL | [NULL, 1, 2]          |
+      | NULL   | 3    | NULL                  |
+
+  - title: The element is cast to the element type
+    description: The elements are `VARCHAR(3)` and `DECIMAL(2, 1)`, so `CANADA` is cut to `CAN` and `1.99` is rounded to `2.0`.
+    sql: |
+      SELECT country, x,
+        ARRAY_PREPEND(ARRAY['USA', 'CAN', 'MX'], country) AS `ARRAY_PREPEND(ARRAY['USA', 'CAN', 'MX'], country)`,
+        ARRAY_PREPEND(ARRAY[1.5, 2.0], x) AS `ARRAY_PREPEND(ARRAY[1.5, 2.0], x)`
+      FROM (VALUES ('DE', 1.5), ('CANADA', 1.99)) AS t(country, x);
+    result: |
+      | country | x    | ARRAY_PREPEND(ARRAY['USA', 'CAN', 'MX'], country) | ARRAY_PREPEND(ARRAY[1.5, 2.0], x) |
+      |---------|------|---------------------------------------------------|-----------------------------------|
+      | DE      | 1.50 | [DE, USA, CAN, MX]                                | [1.5, 1.5, 2.0]                   |
+      | CANADA  | 1.99 | [CAN, USA, CAN, MX]                               | [2.0, 1.5, 2.0]                   |
+
+  - title: Keep the whole value
+    description: ARRAY_CONCAT with a one-element array widens the elements to a common type, so `CANADA` stays whole.
+    sql: |
+      SELECT country,
+        ARRAY_CONCAT(ARRAY[country], ARRAY['USA', 'CAN', 'MX']) AS `ARRAY_CONCAT(ARRAY[country], ARRAY['USA', 'CAN', 'MX'])`
+      FROM (VALUES ('DE'), ('CANADA')) AS t(country);
+    result: |
+      | country | ARRAY_CONCAT(ARRAY[country], ARRAY['USA', 'CAN', 'MX']) |
+      |---------|---------------------------------------------------------|
+      | DE      | [DE, USA, CAN, MX]                                      |
+      | CANADA  | [CANADA, USA, CAN, MX]                                  |
