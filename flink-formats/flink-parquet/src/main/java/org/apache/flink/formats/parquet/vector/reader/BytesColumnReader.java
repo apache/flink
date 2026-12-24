@@ -19,6 +19,7 @@ package org.apache.flink.formats.parquet.vector.reader;
 
 import org.apache.flink.table.data.columnar.vector.writable.WritableBytesVector;
 import org.apache.flink.table.data.columnar.vector.writable.WritableIntVector;
+import org.apache.flink.util.FlinkRuntimeException;
 
 import org.apache.parquet.column.ColumnDescriptor;
 import org.apache.parquet.column.page.PageReader;
@@ -81,17 +82,31 @@ public class BytesColumnReader extends AbstractColumnReader<WritableBytesVector>
     }
 
     private void readBinary(int total, WritableBytesVector v, int rowId) {
-        for (int i = 0; i < total; i++) {
-            int len = readDataBuffer(4).getInt();
-            ByteBuffer buffer = readDataBuffer(len);
-            if (buffer.hasArray()) {
-                v.appendBytes(
-                        rowId + i, buffer.array(), buffer.arrayOffset() + buffer.position(), len);
-            } else {
-                byte[] bytes = new byte[len];
-                buffer.get(bytes);
-                v.appendBytes(rowId + i, bytes, 0, bytes.length);
+        try {
+            for (int i = 0; i < total; i++) {
+                int len = readDataBuffer(4).getInt();
+                ByteBuffer buffer = readDataBuffer(len);
+                if (buffer.hasArray()) {
+                    v.appendBytes(
+                            rowId + i,
+                            buffer.array(),
+                            buffer.arrayOffset() + buffer.position(),
+                            len);
+                } else {
+                    byte[] bytes = new byte[len];
+                    buffer.get(bytes);
+                    v.appendBytes(rowId + i, bytes, 0, bytes.length);
+                }
             }
+        } catch (RuntimeException e) {
+            // Errors such as a value exceeding the maximum array size would otherwise surface
+            // without any context about which column failed to read.
+            throw new FlinkRuntimeException(
+                    "Failed to read binary column '"
+                            + String.join(".", descriptor.getPath())
+                            + "': "
+                            + e.getMessage(),
+                    e);
         }
     }
 }
