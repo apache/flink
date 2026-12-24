@@ -58,6 +58,8 @@ public class ExecutorThreadFactory implements ThreadFactory {
 
     @Nullable private final UncaughtExceptionHandler exceptionHandler;
 
+    @Nullable private final ClassLoader contextClassLoader;
+
     // ------------------------------------------------------------------------
 
     /**
@@ -93,9 +95,18 @@ public class ExecutorThreadFactory implements ThreadFactory {
             final String poolName,
             final int threadPriority,
             @Nullable final UncaughtExceptionHandler exceptionHandler) {
+        this(poolName, threadPriority, exceptionHandler, null);
+    }
+
+    private ExecutorThreadFactory(
+            final String poolName,
+            final int threadPriority,
+            @Nullable final UncaughtExceptionHandler exceptionHandler,
+            @Nullable final ClassLoader contextClassLoader) {
         this.namePrefix = checkNotNull(poolName, "poolName") + "-thread-";
         this.threadPriority = threadPriority;
         this.exceptionHandler = exceptionHandler;
+        this.contextClassLoader = contextClassLoader;
 
         SecurityManager securityManager = System.getSecurityManager();
         this.group =
@@ -110,6 +121,9 @@ public class ExecutorThreadFactory implements ThreadFactory {
     public Thread newThread(Runnable runnable) {
         Thread t = new Thread(group, runnable, namePrefix + threadNumber.getAndIncrement());
         t.setDaemon(true);
+        if (contextClassLoader != null) {
+            t.setContextClassLoader(contextClassLoader);
+        }
 
         t.setPriority(threadPriority);
 
@@ -128,6 +142,7 @@ public class ExecutorThreadFactory implements ThreadFactory {
         private String poolName;
         private int priority = Thread.NORM_PRIORITY;
         private UncaughtExceptionHandler exceptionHandler = FatalExitExceptionHandler.INSTANCE;
+        @Nullable private ClassLoader contextClassLoader;
 
         public Builder setPoolName(final String poolName) {
             this.poolName = poolName;
@@ -144,8 +159,19 @@ public class ExecutorThreadFactory implements ThreadFactory {
             return this;
         }
 
+        /**
+         * Sets the context class loader of the threads. If it is not set, a thread inherits the
+         * context class loader of the thread that triggers its creation, which for a pool that
+         * outlives a job can be that job's user code class loader.
+         */
+        public Builder setContextClassLoader(final ClassLoader contextClassLoader) {
+            this.contextClassLoader = contextClassLoader;
+            return this;
+        }
+
         public ExecutorThreadFactory build() {
-            return new ExecutorThreadFactory(poolName, priority, exceptionHandler);
+            return new ExecutorThreadFactory(
+                    poolName, priority, exceptionHandler, contextClassLoader);
         }
     }
 }
