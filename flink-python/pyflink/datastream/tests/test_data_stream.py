@@ -1323,6 +1323,45 @@ class EmbeddedDataStreamStreamTests(DataStreamStreamingTests, PyFlinkStreamingTe
         config = get_j_env_configuration(self.env._j_stream_execution_environment)
         config.setString("python.execution-mode", "thread")
 
+    def test_runtime_context_task_info(self):
+        class ReadTaskInfo(MapFunction):
+            def open(self, runtime_context: RuntimeContext):
+                self.task_info = (
+                    runtime_context.get_attempt_number(),
+                    runtime_context.get_index_of_this_subtask(),
+                    runtime_context.get_number_of_parallel_subtasks(),
+                    runtime_context.get_max_number_of_parallel_subtasks(),
+                    runtime_context.get_task_name(),
+                    runtime_context.get_task_name_with_subtasks(),
+                )
+
+            def map(self, value):
+                return self.task_info
+
+        task_name = "Read task info"
+        parallelism = 2
+        max_parallelism = 8
+        result = (
+            self.env.from_collection([1, 2], type_info=Types.INT())
+            .rebalance()
+            .map(ReadTaskInfo(), output_type=Types.TUPLE(
+                [Types.INT(), Types.INT(), Types.INT(), Types.INT(), Types.STRING(), Types.STRING()]
+            ))
+            .name(task_name)
+            .set_parallelism(parallelism)
+            .set_max_parallelism(max_parallelism)
+            .disable_chaining()
+        )
+        with result.execute_and_collect() as output:
+            self.assertCountEqual(
+                [
+                    (0, index, parallelism, max_parallelism,
+                     task_name, f"{task_name} ({index + 1}/{parallelism})#0")
+                    for index in range(parallelism)
+                ],
+                list(output),
+            )
+
     def test_gateway_access_is_rejected(self):
         self.addCleanup(self.env.set_parallelism, self.env.get_parallelism())
         self.env.set_parallelism(1)
