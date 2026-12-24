@@ -859,7 +859,21 @@ class BinaryStringDataTest {
             assertThat(reverse(fromString(mode, "中国"))).isEqualTo(fromString(mode, "国中"));
             assertThat(reverse(fromString(mode, "hello, 中国")))
                     .isEqualTo(fromString(mode, "国中 ,olleh"));
+            // ASCII runs longer than a word
+            assertThat(reverse(fromString(mode, "hello, world")))
+                    .isEqualTo(fromString(mode, "dlrow ,olleh"));
+            assertThat(reverse(fromString(mode, "hello, world 中国 hello, world")))
+                    .isEqualTo(fromString(mode, "dlrow ,olleh 国中 dlrow ,olleh"));
             assertThat(reverse(empty)).isEqualTo(empty);
+        }
+
+        @Test
+        void reverseOffHeap() {
+            // no heap array, so the bytes are not reversed a word at a time
+            assertThat(reverse(offHeap("hello, world")))
+                    .isEqualTo(BinaryStringData.fromString("dlrow ,olleh"));
+            assertThat(reverse(offHeap("hello, world 中国 hello")))
+                    .isEqualTo(BinaryStringData.fromString("olleh 国中 dlrow ,olleh"));
         }
 
         @ParameterizedTest(name = "{0}")

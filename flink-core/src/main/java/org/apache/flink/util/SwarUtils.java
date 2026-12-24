@@ -153,6 +153,25 @@ public final class SwarUtils {
         return flipCaseAscii(src, offset, dst, 'A', 'Z');
     }
 
+    /**
+     * Copies the leading ASCII words of {@code src[offset, offset + dst.length)} to the end of
+     * {@code dst} in reverse byte order.
+     *
+     * @return the number of bytes copied, a multiple of {@link Long#BYTES}
+     */
+    public static int reverseAsciiPrefix(byte[] src, int offset, byte[] dst) {
+        int i = 0;
+        for (; dst.length - i >= Long.BYTES; i += Long.BYTES) {
+            final long word = readWord(src, offset + i);
+            if ((word & HIGH_BITS) != 0) {
+                break;
+            }
+            // read and written in the same byte order, so reversing the word reverses the bytes
+            LONG_VIEW.set(dst, dst.length - i - Long.BYTES, Long.reverseBytes(word));
+        }
+        return i;
+    }
+
     // Flips the case bit (0x20) of the bytes in [first, last].
     private static boolean flipCaseAscii(
             byte[] src, int offset, byte[] dst, char first, char last) {

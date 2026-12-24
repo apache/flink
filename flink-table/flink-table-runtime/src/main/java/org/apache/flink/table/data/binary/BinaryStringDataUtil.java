@@ -26,6 +26,7 @@ import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.table.runtime.util.SegmentsUtil;
 import org.apache.flink.table.utils.DateTimeUtils;
 import org.apache.flink.table.utils.EncodingUtils;
+import org.apache.flink.util.SwarUtils;
 
 import java.math.BigDecimal;
 import java.security.MessageDigest;
@@ -795,10 +796,17 @@ public class BinaryStringDataUtil {
         str.ensureMaterialized();
         if (str.inFirstSegment()) {
             byte[] result = new byte[str.getSizeInBytes()];
+            byte[] heap = str.getSegments()[0].getHeapMemory();
             // position in byte
-            int byteIdx = 0;
+            int byteIdx =
+                    heap != null ? SwarUtils.reverseAsciiPrefix(heap, str.getOffset(), result) : 0;
             while (byteIdx < str.getSizeInBytes()) {
-                int charBytes = numBytesForFirstByte(str.getByteOneSegment(byteIdx));
+                byte b = str.getByteOneSegment(byteIdx);
+                if (b >= 0) {
+                    result[result.length - 1 - byteIdx++] = b;
+                    continue;
+                }
+                int charBytes = numBytesForFirstByte(b);
                 str.getSegments()[0].get(
                         str.getOffset() + byteIdx,
                         result,
