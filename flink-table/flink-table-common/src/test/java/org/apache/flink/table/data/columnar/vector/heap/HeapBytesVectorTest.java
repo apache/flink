@@ -18,19 +18,34 @@
 
 package org.apache.flink.table.data.columnar.vector.heap;
 
+import org.apache.flink.table.data.columnar.vector.BytesColumnVector;
 import org.apache.flink.util.FlinkRuntimeException;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for the capacity logic of {@link HeapBytesVector}. The boundary cases are covered by pure
- * logic tests instead of allocating the actual multi-GiB buffers, so that they can run within the
- * memory limits of CI.
+ * Tests for {@link HeapBytesVector}. The capacity boundary cases are covered by the pure {@code
+ * growCapacity} logic instead of allocating the actual multi-GiB buffers, and the chunked storage
+ * is covered with a small test chunk size, so that all tests can run within the memory limits of
+ * CI.
  */
 class HeapBytesVectorTest {
+
+    private static final int CHUNK_SIZE = 1024;
+
+    /** A chunk size small enough that a handful of values span several chunks. */
+    private static final int SMALL_CHUNK_SIZE = 64;
+
+    // ------------------------------------------------------------------
+    // growCapacity pure logic (no memory allocated)
+    // ------------------------------------------------------------------
 
     @Test
     void testGrowCapacityReturnsCurrentCapacityWhenSufficient() {
@@ -85,6 +100,10 @@ class HeapBytesVectorTest {
                 .hasMessageContaining("2147483648");
     }
 
+    // ------------------------------------------------------------------
+    // Vector level guards
+    // ------------------------------------------------------------------
+
     @Test
     void testAppendSingleValueLargerThanMaxArraySizeFails() {
         HeapBytesVector vector = new HeapBytesVector(1);
@@ -95,14 +114,260 @@ class HeapBytesVectorTest {
                 .hasMessageContaining(String.valueOf(Integer.MAX_VALUE));
     }
 
+    // ------------------------------------------------------------------
+    // Chunked storage
+    // ------------------------------------------------------------------
+
     @Test
-    void testFillOverflowFails() {
-        // 2048 rows x 1 MiB = 2 GiB, which cannot fit into a single Java array. Only the 1 MiB
-        // constant is allocated; the guard fires before the buffer is grown.
-        HeapBytesVector vector = new HeapBytesVector(2048);
-        byte[] constant = new byte[1 << 20];
-        assertThatThrownBy(() -> vector.fill(constant))
-                .isInstanceOf(FlinkRuntimeException.class)
-                .hasMessageContaining("2147483648");
+    void testAppendAcrossMultipleChunks() {
+        HeapBytesVector vector = new HeapBytesVector(100, CHUNK_SIZE);
+        Set<byte[]> usedChunks = new HashSet<>();
+        for (int i = 0; i < 100; i++) {
+            byte[] value = valueOf(i, 200);
+            vector.appendBytes(i, value, 0, value.length);
+        }
+        for (int i = 0; i < 100; i++) {
+            BytesColumnVector.Bytes bytes = vector.getBytes(i);
+            byte[] expected = valueOf(i, 200);
+            assertThat(bytes.len).isEqualTo(200);
+            // Zero-copy view: the returned array is the chunk itself, not a copy of the value,
+            // and the value lies entirely inside it.
+            assertThat(bytes.data.length).isEqualTo(CHUNK_SIZE);
+            assertThat(bytes.offset).isGreaterThanOrEqualTo(0);
+            assertThat(bytes.offset + bytes.len).isLessThanOrEqualTo(bytes.data.length);
+            assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                    .isEqualTo(expected);
+            usedChunks.add(bytes.data);
+        }
+        // 100 values of 200 bytes cannot fit into a single 1 KiB chunk.
+        assertThat(usedChunks.size()).isGreaterThan(1);
+    }
+
+    @Test
+    void testValueLargerThanChunkGetsOwnChunk() {
+        HeapBytesVector vector = new HeapBytesVector(2, SMALL_CHUNK_SIZE);
+        byte[] big = valueOf(1, 5 * SMALL_CHUNK_SIZE);
+        vector.appendBytes(0, big, 0, big.length);
+        byte[] small = valueOf(2, 10);
+        vector.appendBytes(1, small, 0, small.length);
+
+        BytesColumnVector.Bytes bigBytes = vector.getBytes(0);
+        // A value never spans chunks: it gets an exactly sized chunk of its own.
+        assertThat(bigBytes.len).isEqualTo(5 * SMALL_CHUNK_SIZE);
+        assertThat(bigBytes.offset).isZero();
+        assertThat(bigBytes.data.length).isEqualTo(5 * SMALL_CHUNK_SIZE);
+        assertThat(Arrays.copyOfRange(bigBytes.data, 0, bigBytes.len)).isEqualTo(big);
+
+        BytesColumnVector.Bytes smallBytes = vector.getBytes(1);
+        assertThat(smallBytes.len).isEqualTo(10);
+        assertThat(smallBytes.data).isNotSameAs(bigBytes.data);
+        assertThat(Arrays.copyOfRange(smallBytes.data, smallBytes.offset, smallBytes.offset + 10))
+                .isEqualTo(small);
+
+        // The oversized chunk must also be reused, not replaced by the next batch.
+        vector.reset();
+        vector.appendBytes(0, big, 0, big.length);
+        vector.appendBytes(1, small, 0, small.length);
+        assertThat(vector.getBytes(0).data).isSameAs(bigBytes.data);
+        assertThat(Arrays.copyOfRange(vector.getBytes(0).data, 0, bigBytes.len)).isEqualTo(big);
+        assertThat(
+                        Arrays.copyOfRange(
+                                vector.getBytes(1).data,
+                                vector.getBytes(1).offset,
+                                vector.getBytes(1).offset + 10))
+                .isEqualTo(small);
+    }
+
+    @Test
+    void testFillSpansMultipleChunks() {
+        HeapBytesVector vector = new HeapBytesVector(30, CHUNK_SIZE);
+        byte[] constant = valueOf(7, 300);
+        vector.fill(constant);
+        Set<byte[]> usedChunks = new HashSet<>();
+        for (int i = 0; i < 30; i++) {
+            BytesColumnVector.Bytes bytes = vector.getBytes(i);
+            assertThat(bytes.len).isEqualTo(300);
+            assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                    .isEqualTo(constant);
+            usedChunks.add(bytes.data);
+        }
+        assertThat(usedChunks.size()).isGreaterThan(1);
+    }
+
+    @Test
+    void testFillEmptyValue() {
+        HeapBytesVector vector = new HeapBytesVector(3, CHUNK_SIZE);
+        vector.fill(new byte[0]);
+        for (int i = 0; i < 3; i++) {
+            BytesColumnVector.Bytes bytes = vector.getBytes(i);
+            assertThat(bytes.len).isZero();
+            assertThat(bytes.getBytes()).isEmpty();
+        }
+    }
+
+    @Test
+    void testResetReusesChunks() {
+        HeapBytesVector vector = new HeapBytesVector(10, CHUNK_SIZE);
+        Set<byte[]> firstBatchChunks = new HashSet<>();
+        for (int i = 0; i < 10; i++) {
+            byte[] value = valueOf(i, 200);
+            vector.appendBytes(i, value, 0, value.length);
+        }
+        for (int i = 0; i < 10; i++) {
+            BytesColumnVector.Bytes bytes = vector.getBytes(i);
+            assertThat(bytes.len).isEqualTo(200);
+            assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                    .isEqualTo(valueOf(i, 200));
+            firstBatchChunks.add(bytes.data);
+        }
+
+        vector.reset();
+
+        // The second batch spans more chunks than the first one, so a reset that only rewinds the
+        // write offset of the last chunk keeps every value in that chunk and appends new chunks
+        // instead of reusing the first batch's ones.
+        Set<byte[]> secondBatchChunks = new HashSet<>();
+        for (int i = 0; i < 10; i++) {
+            byte[] value = valueOf(i + 100, 300);
+            vector.appendBytes(i, value, 0, value.length);
+        }
+        for (int i = 0; i < 10; i++) {
+            BytesColumnVector.Bytes bytes = vector.getBytes(i);
+            assertThat(bytes.len).isEqualTo(300);
+            assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                    .isEqualTo(valueOf(i + 100, 300));
+            secondBatchChunks.add(bytes.data);
+        }
+        // The second batch needs 4 chunks of 1 KiB for 10 values of 300 bytes and must refill the
+        // first batch's chunks before appending new ones.
+        assertThat(secondBatchChunks).containsAll(firstBatchChunks);
+        assertThat(vector.numChunks()).isEqualTo(4);
+    }
+
+    @Test
+    void testResetDoesNotGrowChunkList() {
+        HeapBytesVector vector = new HeapBytesVector(10, SMALL_CHUNK_SIZE);
+        int chunksAfterFirstBatch = -1;
+        for (int batch = 0; batch < 50; batch++) {
+            for (int i = 0; i < 10; i++) {
+                byte[] value = valueOf(i + batch, 20);
+                vector.appendBytes(i, value, 0, value.length);
+            }
+            for (int i = 0; i < 10; i++) {
+                BytesColumnVector.Bytes bytes = vector.getBytes(i);
+                byte[] expected = valueOf(i + batch, 20);
+                assertThat(bytes.len).isEqualTo(20);
+                assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                        .isEqualTo(expected);
+            }
+            if (batch == 0) {
+                chunksAfterFirstBatch = vector.numChunks();
+                // 10 values of 20 bytes fill 4 chunks of 64 bytes (3, 3, 3 and 1 value).
+                assertThat(chunksAfterFirstBatch).isEqualTo(4);
+            } else {
+                // A reader resets and refills the same vector for every batch. If a reset does not
+                // rewind to the first chunk, the list grows by 3 chunks per batch and leaks heap
+                // for as long as the reader runs.
+                assertThat(vector.numChunks()).isEqualTo(chunksAfterFirstBatch);
+            }
+            vector.reset();
+        }
+    }
+
+    @Test
+    void testResetReusesFirstChunk() {
+        HeapBytesVector vector = new HeapBytesVector(10, SMALL_CHUNK_SIZE);
+        byte[] firstBatchFirstChunk = appendToFirstChunkAndVerify(vector, 0);
+        for (int batch = 1; batch < 5; batch++) {
+            vector.reset();
+            byte[] firstChunk = appendToFirstChunkAndVerify(vector, batch);
+            // Every batch starts writing into the very first chunk again instead of continuing in
+            // the last chunk of the previous batch.
+            assertThat(firstChunk).isSameAs(firstBatchFirstChunk);
+            assertThat(vector.numChunks()).isEqualTo(4);
+        }
+    }
+
+    /**
+     * Appends 10 values of 20 bytes for the given batch and verifies every value read back.
+     *
+     * @return the backing array of the first value, i.e. the first chunk
+     */
+    private static byte[] appendToFirstChunkAndVerify(HeapBytesVector vector, int batch) {
+        for (int i = 0; i < 10; i++) {
+            byte[] value = valueOf(i + batch, 20);
+            vector.appendBytes(i, value, 0, value.length);
+        }
+        for (int i = 0; i < 10; i++) {
+            BytesColumnVector.Bytes bytes = vector.getBytes(i);
+            byte[] expected = valueOf(i + batch, 20);
+            assertThat(bytes.len).isEqualTo(20);
+            assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                    .isEqualTo(expected);
+        }
+        return vector.getBytes(0).data;
+    }
+
+    @Test
+    void testSecondBatchLargerThanFirst() {
+        HeapBytesVector vector = new HeapBytesVector(30, SMALL_CHUNK_SIZE);
+        for (int i = 0; i < 2; i++) {
+            byte[] value = valueOf(i, 10);
+            vector.appendBytes(i, value, 0, value.length);
+        }
+        assertThat(vector.numChunks()).isEqualTo(1);
+
+        int chunksAfterLargeBatch = -1;
+        for (int batch = 0; batch < 3; batch++) {
+            vector.reset();
+            for (int i = 0; i < 30; i++) {
+                byte[] value = valueOf(i + batch, 20);
+                vector.appendBytes(i, value, 0, value.length);
+            }
+            for (int i = 0; i < 30; i++) {
+                BytesColumnVector.Bytes bytes = vector.getBytes(i);
+                byte[] expected = valueOf(i + batch, 20);
+                assertThat(bytes.len).isEqualTo(20);
+                assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                        .isEqualTo(expected);
+            }
+            // 30 values of 20 bytes need 10 chunks of 64 bytes; the list grows to that maximum for
+            // the first large batch and stays there for the following ones.
+            if (batch == 0) {
+                chunksAfterLargeBatch = vector.numChunks();
+                assertThat(chunksAfterLargeBatch).isEqualTo(10);
+            } else {
+                assertThat(vector.numChunks()).isEqualTo(chunksAfterLargeBatch);
+            }
+        }
+    }
+
+    @Test
+    void testGetBytesOnRowWithoutValue() {
+        HeapBytesVector vector = new HeapBytesVector(2, CHUNK_SIZE);
+        BytesColumnVector.Bytes bytes = vector.getBytes(0);
+        assertThat(bytes.len).isZero();
+        assertThat(bytes.getBytes()).isEmpty();
+    }
+
+    @Test
+    void testResetThenFillEmptyValue() {
+        HeapBytesVector vector = new HeapBytesVector(3, SMALL_CHUNK_SIZE);
+        vector.appendBytes(0, valueOf(1, 20), 0, 20);
+        vector.appendBytes(1, valueOf(2, 20), 0, 20);
+        vector.appendBytes(2, valueOf(3, 20), 0, 20);
+
+        vector.reset();
+        vector.fill(new byte[0]);
+        for (int i = 0; i < 3; i++) {
+            assertThat(vector.getBytes(i).len).isZero();
+            assertThat(vector.getBytes(i).getBytes()).isEmpty();
+        }
+    }
+
+    private static byte[] valueOf(int seed, int length) {
+        byte[] value = new byte[length];
+        Arrays.fill(value, (byte) seed);
+        return value;
     }
 }
