@@ -60,6 +60,7 @@ public class SqlCreateTableConverter extends AbstractCreateTableConverter<SqlCre
                 return mergeTableLikeUtil.mergeTables(
                         Map.of(),
                         Schema.newBuilder().build(),
+                        ResolvedSchema.of(),
                         sqlCreateTable.getColumnList().getList(),
                         sqlCreateTable
                                 .getWatermark()

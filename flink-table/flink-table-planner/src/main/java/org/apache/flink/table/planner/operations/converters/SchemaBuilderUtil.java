@@ -31,6 +31,7 @@ import org.apache.flink.table.api.Schema.UnresolvedPrimaryKey;
 import org.apache.flink.table.api.Schema.UnresolvedWatermarkSpec;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.DataTypeFactory;
+import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.expressions.SqlCallExpression;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.types.logical.LogicalType;
@@ -266,6 +267,20 @@ public class SchemaBuilderUtil {
     static LogicalType getLogicalType(
             DataTypeFactory dataTypeFactory, UnresolvedMetadataColumn column) {
         return dataTypeFactory.createDataType(column.getDataType()).getLogicalType();
+    }
+
+    /** Gets the {@link LogicalType} of the column with the given name from a resolved schema. */
+    static LogicalType getLogicalType(ResolvedSchema resolvedSchema, String columnName) {
+        return resolvedSchema
+                .getColumn(columnName)
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        String.format(
+                                                "Column '%s' is missing in the resolved schema.",
+                                                columnName)))
+                .getDataType()
+                .getLogicalType();
     }
 
     RelDataType toRelDataType(SqlDataTypeSpec type) {
