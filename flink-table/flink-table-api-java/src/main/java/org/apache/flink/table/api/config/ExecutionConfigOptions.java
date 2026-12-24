@@ -106,6 +106,14 @@ public class ExecutionConfigOptions {
                                                     + "an additional stateful operator.")
                                     .build());
 
+    @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
+    public static final ConfigOption<RowtimeNullHandling> TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING =
+            key("table.exec.source.rowtime-null-handling")
+                    .enumType(RowtimeNullHandling.class)
+                    .defaultValue(RowtimeNullHandling.FAIL)
+                    .withDescription(
+                            "Specifies the behavior when the rowtime field is null during watermark generation.");
+
     // ------------------------------------------------------------------------
     //  Sink Options
     // ------------------------------------------------------------------------
@@ -1036,6 +1044,50 @@ public class ExecutionConfigOptions {
         private final InlineElement description;
 
         RowtimeInserter(InlineElement description) {
+            this.description = description;
+        }
+
+        @Internal
+        @Override
+        public InlineElement getDescription() {
+            return description;
+        }
+    }
+
+    /**
+     * Specifies the behavior when the rowtime field is null during watermark generation in
+     * streaming mode.
+     */
+    @PublicEvolving
+    public enum RowtimeNullHandling implements DescribedEnum {
+        FAIL(
+                text(
+                        "Throw a runtime exception when encountering null rowtime. "
+                                + "A null rowtime typically indicates that the source is receiving "
+                                + "unexpected null values in a column that should not be null, "
+                                + "which suggests the data flow needs to be cleaned up. "
+                                + "This is the default and recommended option.")),
+        DROP(
+                text(
+                        "Drop the record silently and increment the 'numNullRowtimeRecordsDropped' metric. "
+                                + "When set to DROP, watermark push-down into table sources is disabled "
+                                + "(except for SOURCE_WATERMARK()) so that WatermarkAssignerOperator can "
+                                + "drop records with null rowtime; source-level watermark push-down options "
+                                + "(such as watermark alignment) do not take effect in this mode. "
+                                + "Note that this may result in data loss.")),
+        SKIP_WATERMARK(
+                text(
+                        "Forward the record without advancing the watermark "
+                                + "and increment the 'numNullRowtimeRecordsSkipped' metric. "
+                                + "Intended for queries without event-time operations on tables with a "
+                                + "watermark definition. Downstream event-time operations (such as group "
+                                + "windows, standalone window TVFs, OVER aggregations, interval joins, "
+                                + "deduplication, MATCH_RECOGNIZE, and event-time ORDER BY) silently drop "
+                                + "rows with null rowtime, while window TVF aggregations fail."));
+
+        private final InlineElement description;
+
+        RowtimeNullHandling(InlineElement description) {
             this.description = description;
         }
 
