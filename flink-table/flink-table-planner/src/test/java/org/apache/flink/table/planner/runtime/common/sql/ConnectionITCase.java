@@ -26,6 +26,7 @@ import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.internal.TableEnvironmentInternal;
 import org.apache.flink.table.catalog.CatalogConnection;
 import org.apache.flink.table.catalog.CatalogManager;
+import org.apache.flink.table.catalog.GenericInMemoryCatalog;
 import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.factories.DefaultConnectionFactory;
 import org.apache.flink.table.planner.utils.TestingTableEnvironment;
@@ -41,6 +42,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -254,6 +256,33 @@ class ConnectionITCase extends AbstractTestBase {
                 .hasMessage(
                         "Database 'missing_db' does not exist in catalog '%s'.",
                         catalogManager().getCurrentCatalog());
+    }
+
+    @TestTemplate
+    void testShowConnectionsRejectsMissingDatabaseInCatalogWithoutDatabaseCheck() {
+        // A catalog whose listConnections does not report a missing database, like the
+        // default Catalog#listConnections.
+        tEnv.registerCatalog(
+                "lenient_cat",
+                new GenericInMemoryCatalog("lenient_cat") {
+                    @Override
+                    public List<String> listConnections(String databaseName) {
+                        return Collections.emptyList();
+                    }
+                });
+
+        assertThatThrownBy(() -> tEnv.executeSql("SHOW CONNECTIONS FROM lenient_cat.missing_db"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessage("Database 'missing_db' does not exist in catalog 'lenient_cat'.");
+    }
+
+    @TestTemplate
+    void testShowConnectionsRejectsMissingCurrentCatalog() {
+        catalogManager().setCurrentCatalog(null);
+
+        assertThatThrownBy(() -> tEnv.executeSql("SHOW CONNECTIONS"))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("A current catalog has not been set");
     }
 
     @TestTemplate
