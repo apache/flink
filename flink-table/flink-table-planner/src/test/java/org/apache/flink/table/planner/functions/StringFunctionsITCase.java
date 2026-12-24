@@ -44,6 +44,7 @@ class StringFunctionsITCase extends BuiltInFunctionTestBase {
                         concatenateTestCases(),
                         eltTestCases(),
                         endsWithTestCases(),
+                        padTestCases(),
                         parseUrlTestCases(),
                         printfTestCases(),
                         startsWithTestCases(),
@@ -72,6 +73,56 @@ class StringFunctionsITCase extends BuiltInFunctionTestBase {
                                 $("f0").plus($("f1")).plus($("f2")),
                                 "concat(concat(f0, f1), f2)",
                                 "Beginning Middle Ending",
+                                DataTypes.STRING()));
+    }
+
+    private Stream<TestSetSpec> padTestCases() {
+        return Stream.of(
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.LPAD)
+                        .onFieldsWithData("ab", -1, 3, "")
+                        .andDataTypes(
+                                DataTypes.STRING().notNull(),
+                                DataTypes.INT().notNull(),
+                                DataTypes.INT().notNull(),
+                                DataTypes.STRING().notNull())
+                        .testResult(
+                                $("f0").lpad($("f2"), "*"),
+                                "LPAD(f0, f2, '*')",
+                                "*ab",
+                                DataTypes.STRING())
+                        // a negative length or an empty pad string gives NULL,
+                        // so the result is nullable for NOT NULL arguments too
+                        .testResult(
+                                $("f0").lpad($("f1"), "*"),
+                                "LPAD(f0, f1, '*')",
+                                null,
+                                DataTypes.STRING())
+                        .testResult(
+                                $("f0").lpad($("f2"), $("f3")),
+                                "LPAD(f0, f2, f3)",
+                                null,
+                                DataTypes.STRING()),
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.RPAD)
+                        .onFieldsWithData("ab", -1, 3, "")
+                        .andDataTypes(
+                                DataTypes.STRING().notNull(),
+                                DataTypes.INT().notNull(),
+                                DataTypes.INT().notNull(),
+                                DataTypes.STRING().notNull())
+                        .testResult(
+                                $("f0").rpad($("f2"), "*"),
+                                "RPAD(f0, f2, '*')",
+                                "ab*",
+                                DataTypes.STRING())
+                        .testResult(
+                                $("f0").rpad($("f1"), "*"),
+                                "RPAD(f0, f1, '*')",
+                                null,
+                                DataTypes.STRING())
+                        .testResult(
+                                $("f0").rpad($("f2"), $("f3")),
+                                "RPAD(f0, f2, f3)",
+                                null,
                                 DataTypes.STRING()));
     }
 
