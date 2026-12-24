@@ -242,7 +242,7 @@ public final class DecimalDataUtils {
     }
 
     public static boolean castToBoolean(DecimalData dec) {
-        return dec.toBigDecimal().compareTo(BigDecimal.ZERO) != 0;
+        return signum(dec) != 0;
     }
 
     /**

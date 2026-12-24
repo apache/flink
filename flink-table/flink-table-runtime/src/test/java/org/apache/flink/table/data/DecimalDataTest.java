@@ -318,6 +318,14 @@ class DecimalDataTest {
                 .isEqualTo(Long.MIN_VALUE);
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(Long.MIN_VALUE, 18, 2)))
                 .isEqualTo(Long.MIN_VALUE / 100);
+        assertThat(castToIntegral(DecimalDataInternalUtils.fromUnscaledLong(1299, 38, 2)))
+                .isEqualTo(12);
+        // the scale is out of the POW10 range
+        assertThat(castToIntegral(DecimalDataInternalUtils.fromUnscaledLong(1299, 38, 20)))
+                .isZero();
+
+        assertThat(castToBoolean(DecimalData.fromUnscaledLong(0, 5, 2))).isFalse();
+        assertThat(castToBoolean(castFrom("0", 38, 2))).isFalse();
 
         DecimalData newDecimal = castFrom(castFrom(10, 5, 2), 10, 4);
         assertThat(newDecimal.precision()).isEqualTo(10);
