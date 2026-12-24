@@ -24,6 +24,7 @@ import org.apache.flink.api.common.eventtime.WatermarkAlignmentParams;
 import org.apache.flink.api.connector.source.Source;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplit;
 import org.apache.flink.core.fs.AutoCloseableRegistry;
+import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.runtime.operators.coordination.CoordinatorStoreImpl;
 import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 import org.apache.flink.runtime.source.event.ReaderRegistrationEvent;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -277,6 +279,52 @@ class SourceCoordinatorAlignmentTest extends SourceCoordinatorTestBase {
             current.announceCombinedWatermark();
 
             assertLatestWatermarkAlignmentEvent(0, 1200);
+        }
+    }
+
+    @Test
+    void testConcurrentStoreApplyAndCompute() throws Exception {
+        try (AutoCloseableRegistry closeableRegistry = new AutoCloseableRegistry()) {
+            CoordinatorStoreImpl store = new CoordinatorStoreImpl();
+            SourceCoordinator<?, ?> sourceA =
+                    getAndStartNewSourceCoordinator("sourceA", store, closeableRegistry);
+            SourceCoordinator<?, ?> sourceB =
+                    getAndStartNewSourceCoordinator("sourceB", store, closeableRegistry);
+            reportWatermarkEvent(sourceA, 0, 5000);
+            reportWatermarkEvent(sourceB, 1, 1000);
+
+            AtomicBoolean stop = new AtomicBoolean(false);
+            OneShotLatch announcing = new OneShotLatch();
+            // sourceA announces on its coordinator thread, like the periodic task does
+            CompletableFuture<Void> announcer =
+                    CompletableFuture.runAsync(
+                            () -> {
+                                announcing.trigger();
+                                while (!stop.get()) {
+                                    sourceA.announceCombinedWatermark();
+                                    List<OperatorEvent> events =
+                                            receivingTasks.getSentEventsForSubtask(0);
+                                    assertThat(events.get(events.size() - 1))
+                                            .isInstanceOfSatisfying(
+                                                    WatermarkAlignmentEvent.class,
+                                                    event ->
+                                                            assertThat(event.getMaxWatermark())
+                                                                    .isBetween(2000L, 2499L));
+                                }
+                            },
+                            sourceA.getContext()::runInCoordinatorThread);
+
+            try {
+                announcing.await();
+                for (int i = 0; i < 30_000 && !announcer.isDone(); i++) {
+                    sourceB.handleEventFromOperator(
+                            1, 0, new ReportedWatermarkEvent(1000L + i % 500));
+                }
+                CoordinatorTestUtils.waitForCoordinatorToProcessActions(sourceB.getContext());
+            } finally {
+                stop.set(true);
+            }
+            announcer.get();
         }
     }
 
