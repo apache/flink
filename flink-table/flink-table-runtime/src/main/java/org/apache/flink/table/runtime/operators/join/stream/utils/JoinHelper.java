@@ -75,7 +75,7 @@ public abstract class JoinHelper<STATE_VIEW, OUTER_STATE_VIEW extends STATE_VIEW
      * |  |  | if other side is outer
      * |  |  | |  if the matched num in the matched rows == 0, send -D[null+other]
      * |  |  | |  if the matched num in the matched rows > 0, skip
-     * |  |  | |  otherState.update(other, old + 1)
+     * |  |  | |  if matched num == 0 or record is a new association, otherState.update(other, old + 1)
      * |  |  | endif
      * |  |  | send +I[record+other]s, state.add(record, other.size)
      * |  |  endif
@@ -87,7 +87,7 @@ public abstract class JoinHelper<STATE_VIEW, OUTER_STATE_VIEW extends STATE_VIEW
      * |  |  |  if other side is outer
      * |  |  |  |  if the matched num in the matched rows == 0, send -D[null+other]
      * |  |  |  |  if the matched num in the matched rows > 0, skip
-     * |  |  |  |  otherState.update(other, old + 1)
+     * |  |  |  |  if matched num == 0 or record is a new association, otherState.update(other, old + 1)
      * |  |  |  |  send +I[record+other]s
      * |  |  |  else
      * |  |  |  |  send +I/+U[record+other]s (using input RowKind)
@@ -117,6 +117,9 @@ public abstract class JoinHelper<STATE_VIEW, OUTER_STATE_VIEW extends STATE_VIEW
      * @param otherSideAsyncStateView state of other side
      * @param inputIsLeft whether input side is left side
      * @param otherSideAssociatedRecords associated records in the state of the other side
+     * @param isNewAssociation whether the input adds a new association for the other side's
+     *     records, rather than replacing a stored record with the same unique key. Only relevant if
+     *     the other side is outer.
      */
     public void processJoin(
             RowData input,
@@ -124,6 +127,7 @@ public abstract class JoinHelper<STATE_VIEW, OUTER_STATE_VIEW extends STATE_VIEW
             STATE_VIEW otherSideAsyncStateView,
             boolean inputIsLeft,
             AssociatedRecords otherSideAssociatedRecords,
+            boolean isNewAssociation,
             boolean isSuppress)
             throws Exception {
         boolean inputIsOuter = inputIsLeft ? leftIsOuter : rightIsOuter;
@@ -157,10 +161,12 @@ public abstract class JoinHelper<STATE_VIEW, OUTER_STATE_VIEW extends STATE_VIEW
                                 outputNullPadding(other, !inputIsLeft);
                             } // ignore matched number > 0
                             // otherState.update(other, old + 1)
-                            updateNumOfAssociationsInOuterSide(
-                                    otherSideOuterStateView,
-                                    other,
-                                    outerRecord.numOfAssociations + 1);
+                            if (outerRecord.numOfAssociations == 0 || isNewAssociation) {
+                                updateNumOfAssociationsInOuterSide(
+                                        otherSideOuterStateView,
+                                        other,
+                                        outerRecord.numOfAssociations + 1);
+                            }
                         }
                     }
                     // send +I[record+other]s
@@ -189,10 +195,12 @@ public abstract class JoinHelper<STATE_VIEW, OUTER_STATE_VIEW extends STATE_VIEW
                                 outputNullPadding(outerRecord.record, !inputIsLeft);
                             }
                             // otherState.update(other, old + 1)
-                            updateNumOfAssociationsInOuterSide(
-                                    otherSideOuterStateView,
-                                    outerRecord.record,
-                                    outerRecord.numOfAssociations + 1);
+                            if (outerRecord.numOfAssociations == 0 || isNewAssociation) {
+                                updateNumOfAssociationsInOuterSide(
+                                        otherSideOuterStateView,
+                                        outerRecord.record,
+                                        outerRecord.numOfAssociations + 1);
+                            }
                         }
                         // send +I[record+other]s
                         outRow.setRowKind(RowKind.INSERT);

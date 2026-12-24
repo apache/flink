@@ -19,9 +19,11 @@
 package org.apache.flink.table.runtime.operators.join.stream.asyncprocessing;
 
 import org.apache.flink.api.common.state.v2.StateFuture;
+import org.apache.flink.core.state.StateFutureUtils;
 import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.data.util.RowDataUtil;
 import org.apache.flink.table.data.utils.JoinedRowData;
 import org.apache.flink.table.runtime.generated.GeneratedJoinCondition;
 import org.apache.flink.table.runtime.operators.join.stream.asyncprocessing.state.JoinRecordAsyncStateView;
@@ -165,15 +167,42 @@ public class AsyncStateStreamingJoinOperator extends AbstractAsyncStateStreaming
                         input, inputIsLeft, otherSideAsyncStateView, joinCondition);
         // set back RowKind
         input.setRowKind(originalRowKind);
-        associatedRecordsFuture.thenAccept(
-                associatedRecords ->
-                        joinHelper.processJoin(
-                                input,
-                                inputSideAsyncStateView,
-                                otherSideAsyncStateView,
-                                inputIsLeft,
-                                associatedRecords,
-                                false));
+        // looked up before processJoin stores the input, otherwise the input would find itself
+        StateFuture<Boolean> isNewAssociationFuture =
+                isNewAssociation(input, inputSideAsyncStateView, inputIsLeft);
+        associatedRecordsFuture.thenCombine(
+                isNewAssociationFuture,
+                (associatedRecords, isNewAssociation) -> {
+                    joinHelper.processJoin(
+                            input,
+                            inputSideAsyncStateView,
+                            otherSideAsyncStateView,
+                            inputIsLeft,
+                            associatedRecords,
+                            isNewAssociation,
+                            false);
+                    return null;
+                });
+    }
+
+    /**
+     * Returns whether the record adds a new association for other-side records, rather than
+     * replacing a stored record with the same unique key.
+     *
+     * <p>Associations are only counted when the other side is outer, so the result is false
+     * otherwise and no lookup happens. If the join key contains the unique key, there is at most
+     * one record per join key, so an association is never new and no lookup is needed either.
+     */
+    private StateFuture<Boolean> isNewAssociation(
+            RowData record, JoinRecordAsyncStateView stateView, boolean isLeft) {
+        final boolean otherIsOuter = isLeft ? rightIsOuter : leftIsOuter;
+        final JoinInputSideSpec inputSideSpec = isLeft ? leftInputSideSpec : rightInputSideSpec;
+        if (!RowDataUtil.isAccumulateMsg(record)
+                || !otherIsOuter
+                || inputSideSpec.joinKeyContainsUniqueKey()) {
+            return StateFutureUtils.completedFuture(false);
+        }
+        return stateView.hasRecord(record).thenApply(hasRecord -> !hasRecord);
     }
 
     private class AsyncStateJoinHelper
