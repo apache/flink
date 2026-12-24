@@ -31,6 +31,7 @@ import org.apache.flink.runtime.scheduler.OperatorCoordinatorHandler;
 import org.apache.flink.runtime.scheduler.adaptive.timeline.RescaleTimeline;
 import org.apache.flink.runtime.scheduler.exceptionhistory.ExceptionHistoryEntry;
 import org.apache.flink.util.FlinkException;
+import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.concurrent.Executors;
 
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,47 @@ class CreatingExecutionGraphTest {
                 CreatingExecutionGraphTest::createTestingOperatorCoordinatorHandler,
                 null);
 
+        context.setExpectFinished(
+                archivedExecutionGraph ->
+                        assertThat(archivedExecutionGraph.getState()).isEqualTo(JobStatus.FAILED));
+
+        executionGraphWithVertexParallelismFuture.completeExceptionally(
+                new FlinkException("Test exception"));
+    }
+
+    @Test
+    void testRecoverableExecutionGraphCreationFailureTransitionsToWaitingForResources() {
+        final CompletableFuture<CreatingExecutionGraph.ExecutionGraphWithVertexParallelism>
+                executionGraphWithVertexParallelismFuture = new CompletableFuture<>();
+        new CreatingExecutionGraph(
+                context,
+                executionGraphWithVertexParallelismFuture,
+                LOG,
+                CreatingExecutionGraphTest::createTestingOperatorCoordinatorHandler,
+                null);
+
+        context.setEgCreationFailureResult(
+                FailureResult.canRestart(
+                        new FlinkRuntimeException("transient"), Duration.ofMillis(123)));
+        context.setExpectWaitingForResources();
+
+        executionGraphWithVertexParallelismFuture.completeExceptionally(
+                new FlinkRuntimeException("Failed to create checkpoint storage"));
+    }
+
+    @Test
+    void testUnrecoverableExecutionGraphCreationFailureTransitionsToFinished() {
+        final CompletableFuture<CreatingExecutionGraph.ExecutionGraphWithVertexParallelism>
+                executionGraphWithVertexParallelismFuture = new CompletableFuture<>();
+        new CreatingExecutionGraph(
+                context,
+                executionGraphWithVertexParallelismFuture,
+                LOG,
+                CreatingExecutionGraphTest::createTestingOperatorCoordinatorHandler,
+                null);
+
+        context.setEgCreationFailureResult(
+                FailureResult.canNotRestart(new FlinkException("not recoverable")));
         context.setExpectFinished(
                 archivedExecutionGraph ->
                         assertThat(archivedExecutionGraph.getState()).isEqualTo(JobStatus.FAILED));
@@ -170,6 +212,9 @@ class CreatingExecutionGraphTest {
         private final StateValidator<ExecutionGraph> executingStateValidator =
                 new StateValidator<>("Executing");
 
+        private FailureResult egCreationFailureResult =
+                FailureResult.canNotRestart(new RuntimeException("not recoverable (test default)"));
+
         private Function<
                         CreatingExecutionGraph.ExecutionGraphWithVertexParallelism,
                         CreatingExecutionGraph.AssignmentResult>
@@ -199,6 +244,10 @@ class CreatingExecutionGraphTest {
 
         public void setGlobalFailureHandler(GlobalFailureHandler globalFailureHandler) {
             this.globalFailureHandler = globalFailureHandler;
+        }
+
+        public void setEgCreationFailureResult(FailureResult failureResult) {
+            this.egCreationFailureResult = failureResult;
         }
 
         @Override
@@ -236,6 +285,18 @@ class CreatingExecutionGraphTest {
         public void goToWaitingForResources(@Nullable ExecutionGraph previousExecutionGraph) {
             waitingForResourcesStateValidator.validateInput(null);
             registerStateTransition();
+        }
+
+        @Override
+        public FailureResult howToHandleEGCreationFailure(Throwable failure) {
+            return egCreationFailureResult;
+        }
+
+        @Override
+        public void goToWaitingForResources(
+                @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
+            assertThat(backoff).isEqualTo(Duration.ofMillis(123));
+            goToWaitingForResources(previousExecutionGraph);
         }
 
         @Override

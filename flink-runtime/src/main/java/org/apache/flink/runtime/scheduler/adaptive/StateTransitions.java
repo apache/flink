@@ -174,5 +174,17 @@ public interface StateTransitions {
 
         /** Transitions into the {@link WaitingForResources} state. */
         void goToWaitingForResources(@Nullable ExecutionGraph previousExecutionGraph);
+
+        /**
+         * Transitions into the {@link WaitingForResources} state after a failed ExecutionGraph
+         * creation attempt.
+         *
+         * @param previousExecutionGraph the previous ExecutionGraph, or {@code null} if there is
+         *     none
+         * @param backoff time to wait before resources are evaluated again; it is also added to the
+         *     resource wait timeout
+         */
+        void goToWaitingForResources(
+                @Nullable ExecutionGraph previousExecutionGraph, Duration backoff);
     }
 }
