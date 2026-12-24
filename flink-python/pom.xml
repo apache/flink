@@ -308,6 +308,36 @@ under the License.
 		</dependency>
 
 		<dependency>
+			<!-- Indirectly accessed in pyflink_gateway_server, the Parquet and ORC formats need Hadoop -->
+			<groupId>org.apache.hadoop</groupId>
+			<artifactId>hadoop-client-api</artifactId>
+			<version>${flink.hadoop.version}</version>
+			<scope>test</scope>
+			<exclusions>
+				<!-- Only the jar is needed on the test class path. Keep its dependencies out of this module's dependency tree. -->
+				<exclusion>
+					<groupId>*</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+
+		<dependency>
+			<!-- Indirectly accessed in pyflink_gateway_server, the Parquet and ORC formats need Hadoop -->
+			<groupId>org.apache.hadoop</groupId>
+			<artifactId>hadoop-client-runtime</artifactId>
+			<version>${flink.hadoop.version}</version>
+			<scope>test</scope>
+			<exclusions>
+				<!-- Only the jar is needed on the test class path. Keep its dependencies out of this module's dependency tree. -->
+				<exclusion>
+					<groupId>*</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+
+		<dependency>
 			<!-- Indirectly accessed in pyflink_gateway_server -->
 			<groupId>org.apache.flink</groupId>
 			<artifactId>flink-sql-connector-kafka</artifactId>
@@ -663,7 +693,7 @@ under the License.
 							<goal>copy-dependencies</goal>
 						</goals>
 						<configuration>
-							<includeGroupIds>junit</includeGroupIds>
+							<includeGroupIds>junit,org.apache.hadoop</includeGroupIds>
 							<outputDirectory>${project.build.directory}/test-dependencies
 							</outputDirectory>
 						</configuration>
