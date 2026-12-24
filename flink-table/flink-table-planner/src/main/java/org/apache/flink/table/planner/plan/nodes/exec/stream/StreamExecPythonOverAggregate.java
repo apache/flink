@@ -46,6 +46,7 @@ import org.apache.flink.table.planner.plan.nodes.exec.utils.CommonPythonUtil;
 import org.apache.flink.table.planner.plan.nodes.exec.utils.ExecNodeUtil;
 import org.apache.flink.table.planner.plan.utils.KeySelectorUtil;
 import org.apache.flink.table.planner.plan.utils.OverAggregateUtil;
+import org.apache.flink.table.planner.plan.utils.StreamOverAggregateUtil;
 import org.apache.flink.table.planner.utils.TableConfigUtils;
 import org.apache.flink.table.runtime.generated.GeneratedProjection;
 import org.apache.flink.table.runtime.keyselector.RowDataKeySelector;
@@ -66,7 +67,6 @@ import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 
-import static org.apache.flink.table.types.logical.utils.LogicalTypeChecks.isProctimeAttribute;
 import static org.apache.flink.table.types.logical.utils.LogicalTypeChecks.isRowtimeAttribute;
 import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.apache.flink.util.Preconditions.checkNotNull;
@@ -143,21 +143,13 @@ public class StreamExecPythonOverAggregate extends ExecNodeBase<RowData>
     @Override
     protected Transformation<RowData> translateToPlanInternal(
             PlannerBase planner, ExecNodeConfig config) {
-        if (overSpec.getGroups().size() > 1) {
-            throw new TableException("All aggregates must be computed on the same window.");
-        }
+        final ExecEdge inputEdge = getInputEdges().get(0);
+        final RowType inputRowType = (RowType) inputEdge.getOutputType();
+        // Backstop for compiled plans loaded without passing through
+        // StreamPhysicalPythonOverAggregateRule.
+        StreamOverAggregateUtil.validate(overSpec, inputRowType, true);
 
         final OverSpec.GroupSpec group = overSpec.getGroups().get(0);
-        final int[] orderKeys = group.getSort().getFieldIndices();
-        final boolean[] isAscendingOrders = group.getSort().getAscendingOrders();
-        if (orderKeys.length != 1 || isAscendingOrders.length != 1) {
-            throw new TableException("The window can only be ordered by a single time column.");
-        }
-
-        if (!isAscendingOrders[0]) {
-            throw new TableException("The window can only be ordered in ASCENDING mode.");
-        }
-
         final int[] partitionKeys = overSpec.getPartition().getFieldIndices();
         if (partitionKeys.length > 0 && config.getStateRetentionTime() < 0) {
             LOG.warn(
@@ -166,30 +158,13 @@ public class StreamExecPythonOverAggregate extends ExecNodeBase<RowData>
                             + "excessive state size. You may specify a retention time of 0 to not clean up the state.");
         }
 
-        final ExecEdge inputEdge = getInputEdges().get(0);
         final Transformation<RowData> inputTransform =
                 (Transformation<RowData>) inputEdge.translateToPlan(planner);
-        final RowType inputRowType = (RowType) inputEdge.getOutputType();
 
-        final int orderKey = orderKeys[0];
-        final LogicalType orderKeyType = inputRowType.getFields().get(orderKey).getType();
-        // check time field && identify window rowtime attribute
-        final int rowTimeIdx;
-        if (isRowtimeAttribute(orderKeyType)) {
-            rowTimeIdx = orderKey;
-        } else if (isProctimeAttribute(orderKeyType)) {
-            rowTimeIdx = -1;
-        } else {
-            throw new TableException(
-                    "OVER windows' ordering in stream mode must be defined on a time attribute.");
-        }
-        if (group.getLowerBound().isPreceding() && group.getLowerBound().isUnbounded()) {
-            throw new TableException(
-                    "Python UDAF is not supported to be used in UNBOUNDED PRECEDING OVER windows.");
-        } else if (!group.getUpperBound().isCurrentRow()) {
-            throw new TableException(
-                    "Python UDAF is not supported to be used in UNBOUNDED FOLLOWING OVER windows.");
-        }
+        final int orderKey = group.getSort().getFieldIndices()[0];
+        final LogicalType orderKeyType = inputRowType.getTypeAt(orderKey);
+        // the validation guarantees a time attribute; -1 marks processing time
+        final int rowTimeIdx = isRowtimeAttribute(orderKeyType) ? orderKey : -1;
         Object boundValue = OverAggregateUtil.getBoundary(overSpec, group.getLowerBound());
         if (boundValue instanceof BigDecimal) {
             throw new TableException(
