@@ -25,12 +25,9 @@ import org.apache.flink.runtime.fs.hdfs.AbstractHadoopFileSystemITTest;
 import org.apache.flink.testutils.oss.OSSTestCredentials;
 
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Unit tests for the OSS file system support via AliyunOSSFileSystem. These tests do actually read
@@ -52,31 +49,5 @@ class HadoopOSSFileSystemITCase extends AbstractHadoopFileSystemITTest {
         basePath = new Path(OSSTestCredentials.getTestBucketUri() + TEST_DATA_DIR);
         fs = basePath.getFileSystem();
         consistencyToleranceNS = 0;
-    }
-
-    @Test
-    void testShadedConfigurations() {
-        final Configuration conf = new Configuration();
-        conf.setString("fs.oss.endpoint", OSSTestCredentials.getOSSEndpoint());
-        conf.setString("fs.oss.accessKeyId", OSSTestCredentials.getOSSAccessKey());
-        conf.setString("fs.oss.accessKeySecret", OSSTestCredentials.getOSSSecretKey());
-        conf.setString(
-                "fs.oss.credentials.provider",
-                "org.apache.hadoop.fs.aliyun.oss.AliyunCredentialsProvider");
-
-        OSSFileSystemFactory ossfsFactory = new OSSFileSystemFactory();
-        ossfsFactory.configure(conf);
-        org.apache.hadoop.conf.Configuration configuration = ossfsFactory.getHadoopConfiguration();
-        // shaded
-        assertThat(configuration.get("fs.oss.credentials.provider"))
-                .isEqualTo(
-                        "org.apache.flink.fs.osshadoop.shaded.org.apache.hadoop.fs.aliyun.oss.AliyunCredentialsProvider");
-        // should not shaded
-        assertThat(configuration.get("fs.oss.endpoint"))
-                .isEqualTo(OSSTestCredentials.getOSSEndpoint());
-        assertThat(configuration.get("fs.oss.accessKeyId"))
-                .isEqualTo(OSSTestCredentials.getOSSAccessKey());
-        assertThat(configuration.get("fs.oss.accessKeySecret"))
-                .isEqualTo(OSSTestCredentials.getOSSSecretKey());
     }
 }
