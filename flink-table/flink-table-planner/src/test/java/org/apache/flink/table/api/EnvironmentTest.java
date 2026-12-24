@@ -29,7 +29,9 @@ import org.apache.flink.table.api.config.TableConfigOptions;
 import org.apache.flink.table.api.internal.TableEnvironmentImpl;
 import org.apache.flink.table.catalog.CatalogDescriptor;
 import org.apache.flink.table.catalog.CatalogStore;
+import org.apache.flink.table.catalog.CommonCatalogOptions;
 import org.apache.flink.table.catalog.GenericInMemoryCatalogStore;
+import org.apache.flink.table.catalog.TrackingCatalogStoreFactory;
 import org.apache.flink.table.catalog.listener.CatalogListener1;
 import org.apache.flink.table.catalog.listener.CatalogListener2;
 
@@ -41,6 +43,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for {@link TableEnvironment} that require a planner. */
 class EnvironmentTest {
@@ -168,5 +171,41 @@ class EnvironmentTest {
         tbEnv.createCatalog("test_catalog", CatalogDescriptor.of("test_catalog", configuration));
 
         assertThat(catalogStore.contains("test_catalog")).isTrue();
+    }
+
+    @Test
+    void testCloseCatalogStoreWhenTableEnvironmentCreationFails() {
+        Configuration configuration = failingTrackingCatalogStoreConfig();
+
+        assertThatThrownBy(() -> TableEnvironment.create(configuration))
+                .hasMessageContaining("defaultDatabase cannot be null or empty");
+        assertThat(TrackingCatalogStoreFactory.openStores()).isZero();
+        assertThat(TrackingCatalogStoreFactory.openFactories()).isZero();
+    }
+
+    @Test
+    void testCloseCatalogStoreWhenStreamTableEnvironmentCreationFails() {
+        Configuration configuration = failingTrackingCatalogStoreConfig();
+
+        assertThatThrownBy(
+                        () ->
+                                StreamTableEnvironment.create(
+                                        StreamExecutionEnvironment.getExecutionEnvironment(),
+                                        EnvironmentSettings.newInstance()
+                                                .withConfiguration(configuration)
+                                                .build()))
+                .hasMessageContaining("defaultDatabase cannot be null or empty");
+        assertThat(TrackingCatalogStoreFactory.openStores()).isZero();
+        assertThat(TrackingCatalogStoreFactory.openFactories()).isZero();
+    }
+
+    private static Configuration failingTrackingCatalogStoreConfig() {
+        TrackingCatalogStoreFactory.reset();
+        Configuration configuration = new Configuration();
+        configuration.set(
+                CommonCatalogOptions.TABLE_CATALOG_STORE_KIND,
+                TrackingCatalogStoreFactory.IDENTIFIER);
+        configuration.set(TableConfigOptions.TABLE_DATABASE_NAME, "");
+        return configuration;
     }
 }
