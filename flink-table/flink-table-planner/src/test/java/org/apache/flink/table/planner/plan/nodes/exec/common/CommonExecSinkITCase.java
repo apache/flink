@@ -400,7 +400,9 @@ class CommonExecSinkITCase {
                         anyCauseMatches(
                                 "Column 'b' is NOT NULL, however, a null value is being written into it. "
                                         + "You can set job configuration 'table.exec.sink.not-null-enforcer'='DROP' "
-                                        + "to suppress this exception and drop such records silently."));
+                                        + "to suppress this exception and drop such records silently. "
+                                        + "A compiled plan ignores the job configuration and uses the value stored in the plan, "
+                                        + "so set the option before compiling the plan."));
 
         // Test not including a NOT NULL column
         results.get().clear();
