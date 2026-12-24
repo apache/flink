@@ -231,7 +231,7 @@ subsequent restarts and scaling events. Exactly-once semantics are unchanged.
 The feature is disabled by default and can be enabled via two new options:
 
 - `execution.checkpointing.unaligned.recover-output-on-downstream.enabled` (default: `false`)
-- `execution.checkpointing.unaligned.during-recovery.enabled` (default: `false`, requires the
+- `execution.checkpointing.during-recovery.enabled` (default: `false`, requires the
   option above to be enabled)
 
 Enabling both is recommended for jobs with large unaligned checkpoint state or frequent
