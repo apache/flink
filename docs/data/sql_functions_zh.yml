@@ -428,235 +428,121 @@ regex:
     page: regexp-substr
 
 temporal:
-  - sql: DATE string
-    table: STRING.toDate()
-    description: 以“yyyy-MM-dd”的形式返回从字符串解析的 SQL 日期。
-  - sql: TIME string
-    table: STRING.toTime()
-    description: 以“HH:mm:ss”的形式返回从字符串解析的 SQL 时间。
-  - sql: TIMESTAMP string
-    table: STRING.toTimestamp()
-    description: 以“yyyy-MM-dd HH:mm:ss[.SSS]”的形式返回从字符串解析的 SQL 时间戳。
-  - sql: INTERVAL string range
-    description: |
-      从“dd hh:mm:ss.fff”形式的字符串解析 SQL 毫秒间隔或者从“yyyy-mm”形式的字符串解析 SQL 月数间隔。间隔范围可以
-      是 DAY，MINUTE，DAY TO HOUR 或 DAY TO SECOND，以毫秒为间隔；YEAR 或 YEAR TO MONTH 表示几个月的间隔。例
-      如 `INTERVAL '10 00:00:00.004' DAY TO SECOND，INTERVAL '10' DAY` 或 `INTERVAL '2-10' YEAR TO
-      MONTH` 返回间隔。
-  - table: NUMERIC.year | NUMERIC.years
-    description: 创建 NUMERIC 年的月间隔。
-  - table: NUMERIC.quarter | NUMERIC.quarters
-    description: 为 NUMERIC 季度创建月间隔。例如 `2.quarters` 返回 `6`。
-  - table: NUMERIC.month | NUMERIC.months
-    description: 创建 NUMERIC 个月的间隔。
-  - table: NUMERIC.week | NUMERIC.weeks
-    description: 为 NUMERIC 周创建毫秒间隔。例如 2.weeks 返回 1209600000。
-  - table: NUMERIC.day | NUMERIC.days
-    description: 创建 NUMERIC 天的毫秒间隔。
-  - table: NUMERIC.hour | NUMERIC.hours
-    description: 创建 NUMERIC 小时的毫秒间隔。
-  - table: NUMERIC.minute | NUMERIC.minutes
-    description: 创建 NUMERIC 分钟的毫秒间隔。
-  - table: NUMERIC.second | NUMERIC.seconds
-    description: 创建 NUMERIC 秒的毫秒间隔。
-  - table: NUMERIC.milli | NUMERIC.millis
-    description: 创建 NUMERIC 毫秒的毫秒间隔。
-  - sql: LOCALTIME
-    table: localTime()
-    description: |
-      返回本地时区的当前 SQL 时间，返回类型为 TIME(0)。在流模式下为每条记录进行取值。
-      但在批处理模式下，它在查询开始时计算一次，并对每一行使用相同的结果。
-  - sql: LOCALTIMESTAMP
-    table: localTimestamp()
-    description: |
-      返回本地时区的当前 SQL 时间戳，返回类型为 TIMESTAMP(3)。在流模式下为每条记录进行取值。
-      但在批处理模式下，它在查询开始时计算一次，并对每一行使用相同的结果。
-  - sql: CURRENT_TIME
-    table: currentTime()
-    description: 返回本地时区的当前 SQL 时间，这是 LOCAL_TIME 的同义词。
-  - sql: CURRENT_DATE
-    table: currentDate()
-    description: |
-      返回本地时区中的当前 SQL 日期。在流模式下为每条记录进行取值。
-      但在批处理模式下，它在查询开始时计算一次，并对每一行使用相同的结果。
-  - sql: CURRENT_TIMESTAMP
-    table: currentTimestamp()
-    description: |
-      返回本地时区的当前 SQL 时间戳，返回类型为 TIMESTAMP_LTZ(3)。在流模式下为每条记录进行取值。
-      但在批处理模式下，它在查询开始时计算一次，并对每一行使用相同的结果。
-  - sql: NOW()
-    description: 返回本地时区的当前 SQL 时间戳，这是 CURRENT_TIMESTAMP 的同义词。
-  - sql: CURRENT_ROW_TIMESTAMP()
-    description: |
-      返回本地时区的当前 SQL 时间戳，返回类型为 TIMESTAMP_LTZ(3)。无论是在批处理模式还是流模式下，都会为每条记录进行取值。
-  - sql: EXTRACT(timeintervalunit FROM temporal)
-    table: TEMPORAL.extract(TIMEINTERVALUNIT)
-    description: 返回从时间 temporal 的时间间隔单位部分 timeintervalunit 提取的 long 值。例如 `EXTRACT(DAY FROM DATE '2006-06-05')` 返回 5。
-  - sql: YEAR(date)
-    description: |
-      从 SQL 日期 date 返回年份。相当于 EXTRACT(YEAR FROM date)。例如 `YEAR(DATE '1994-09-27')` 返回 1994。
-  - sql: QUARTER(date)
-    description: |
-      从 SQL 日期 date 返回一年中的季度（1 到 4 之间的整数）。相当于 EXTRACT(QUARTER FROM date)。
-      例如 `QUARTER(DATE '1994-09-27')` 返回 3。
-  - sql: MONTH(date)
-    description: |
-      从 SQL 日期 date 返回一年中的月份（1 到 12 之间的整数）。相当于 EXTRACT(MONTH FROM date)。
-      例如 `MONTH(DATE '1994-09-27')` 返回 9。
-  - sql: WEEK(date)
-    description: |
-      从 SQL 日期 date 返回一年中的第几周（1 到 53 之间的整数）。相当于 EXTRACT(WEEK FROM date)。
-      例如 `WEEK(DATE '1994-09-27')` 返回 39。
-  - sql: DAYOFYEAR(date)
-    description: |
-      从 SQL 日期 date 返回一年中的第几天（1 到 366 之间的整数）。相当于 EXTRACT(DOY FROM date)。
-      例如 `DAYOFYEAR(DATE '1994-09-27')` 返回 270。
-  - sql: DAYOFMONTH(date)
-    description: |
-      从 SQL 日期 date 返回一个月中的第几天（1 到 31 之间的整数）。相当于 EXTRACT(DAY FROM date)。
-      例如 `DAYOFMONTH(DATE '1994-09-27')` 返回 27。
-  - sql: DAYOFWEEK(date)
-    description: |
-      从 SQL 日期 date 返回一个星期中的第几天（1 到 7 之间的整数）。相当于 EXTRACT(DOW FROM date)。
-      例如 `DAYOFWEEK(DATE '1994-09-27')` 返回 3。
-  - sql: HOUR(timestamp)
-    description: |
-      从 SQL 时间戳 timestamp 返回小时单位部分的小时（0 到 23 之间的整数）数。相当于 EXTRACT(HOUR FROM timestamp)。
-      例如 `HOUR(TIMESTAMP '1994-09-27 13:14:15')` 返回 13。
-  - sql: MINUTE(timestamp)
-    description: |
-      从 SQL 时间戳 timestamp 返回分钟单位的分钟数（0 到 59 之间的整数）。相当于 EXTRACT(MINUTE FROM timestamp)。
-      例如 `MINUTE(TIMESTAMP '1994-09-27 13:14:15')` 返回 14。
-  - sql: SECOND(timestamp)
-    description: |
-      从 SQL 时间戳 timestamp 返回秒单位部分的秒数（0 到 59 之间的整数）。相当于 EXTRACT(SECOND FROM timestamp)。
-      例如 `SECOND(TIMESTAMP '1994-09-27 13:14:15')` 返回 15。
-  - sql: FLOOR(timepoint TO timeintervalunit)
-    table: TIMEPOINT.floor(TIMEINTERVALUNIT)
-    description: |
-      返回将时间点 timepoint 向下取值到时间单位 timeintervalunit 的值。例如 `FLOOR(TIME '12:44:31' TO MINUTE)`
-      返回 12:44:00。
   - sql: CEIL(timepoint TO timeintervalunit)
     table: TIMEPOINT.ceil(TIMEINTERVALUNIT)
-    description: |
-      返回将时间点 timepoint 向上取值到时间单位 timeintervalunit 的值。例如 `CEIL(TIME '12:44:31' TO MINUTE)`
-      返回 12:45:00。
-  - sql: (timepoint1, temporal1) OVERLAPS (timepoint2, temporal2)
-    table: temporalOverlaps(TIMEPOINT1, TEMPORAL1, TIMEPOINT2, TEMPORAL2)
-    description: |
-      如果由 (timepoint1, temporal1) 和 (timepoint2, temporal2) 定义的两个时间间隔重叠，则返回 TRUE。
-      时间值 temporal1 可以是时间点或时间间隔。例如
-      `(TIME '2:55:00', INTERVAL '1' HOUR) OVERLAPS (TIME '3:30:00', INTERVAL '2' HOUR)` 返回 TRUE；
-      `(TIME '9:00:00', TIME '10:00:00') OVERLAPS (TIME '10:15:00', INTERVAL '3' HOUR)` 返回 FALSE。
-  - sql: DATE_FORMAT(timestamp, string)
-    table: dateFormat(TIMESTAMP, STRING)
-    description: |
-      将时间戳 timestamp 转换为日期格式字符串 string 指定格式的字符串值。格式字符串与 Java 的 SimpleDateFormat 兼容。
-  - sql: TIMESTAMPADD(timeintervalunit, interval, timepoint)
-    description: Returns the timestamp with the interval added. The unit for the interval is given by the first argument, which should be one of the following values. SECOND, MINUTE, HOUR, DAY, WEEK, MONTH, QUARTER, or YEAR. E.g., TIMESTAMPADD(WEEK, 1, TIMESTAMP '2020-01-01 00:00:00') returns TIMESTAMP '2020-01-08 00:00:00'; TIMESTAMPADD(QUARTER, 1, TIMESTAMP '2020-01-01 00:00:00') returns TIMESTAMP '2020-04-01 00:00:00'.
-  - sql: TIMESTAMPDIFF(timepointunit, timepoint1, timepoint2)
-    table: timestampDiff(TIMEPOINTUNIT, TIMEPOINT1, TIMEPOINT2)
-    description: |
-      返回 timepoint1 和 timepoint2 之间时间间隔。间隔的单位由第一个参数给出，它应该是以下值之一：
-      SECOND，MINUTE，HOUR，DAY，WEEK，MONTH，QUARTER 或 YEAR。
+    page: ceil
   - sql: CONVERT_TZ(string1, string2, string3)
     table: convertTz(STRING1, STRING2, STRING3)
-    description: |
-      将日期时间 string1（具有默认 ISO 时间戳格式 'yyyy-MM-dd HH:mm:ss'）从时区 string2 转换为时区 string3 的值。
-      时区的格式应该是缩写如“PST”，全名如“America/Los_Angeles”，或自定义 ID 如“GMT-08:00”。例如
-      `CONVERT_TZ('1970-01-01 00:00:00', 'UTC', 'America/Los_Angeles')` 返回 `'1969-12-31 16:00:00`'。
+    page: convert-tz
+  - sql: CURRENT_DATE
+    table: currentDate()
+    page: current-date
+  - sql: CURRENT_ROW_TIMESTAMP()
+    page: current-row-timestamp
+  - sql: CURRENT_TIME
+    table: currentTime()
+    page: current-time
+  - sql: CURRENT_TIMESTAMP
+    table: currentTimestamp()
+    page: current-timestamp
+  - sql: CURRENT_WATERMARK(rowtime)
+    table: currentWatermark(TIMEATTR)
+    page: current-watermark
+  - sql: DATE string
+    table: STRING.toDate()
+    page: date-literal
+  - sql: DATE_FORMAT(timestamp, string)
+    table: dateFormat(TIMESTAMP, STRING)
+    page: date-format
+  - sql: DAYOFMONTH(date)
+    page: dayofmonth
+  - sql: DAYOFWEEK(date)
+    page: dayofweek
+  - sql: DAYOFYEAR(date)
+    page: dayofyear
+  - sql: EXTRACT(timeintervalunit FROM temporal)
+    table: TEMPORAL.extract(TIMEINTERVALUNIT)
+    page: extract
+  - sql: FLOOR(timepoint TO timeintervalunit)
+    table: TIMEPOINT.floor(TIMEINTERVALUNIT)
+    page: floor
   - sql: FROM_UNIXTIME(numeric[, string])
     table: fromUnixtime(NUMERIC[, STRING])
-    description: |
-      以格式 string（默认为 'yyyy-MM-dd HH:mm:ss'）表示数字参数 numberic 的值。numeric 是一个内部
-      时间戳值，表示自'1970-01-01 00:00:00' UTC 以来的秒数，由 UNIX_TIMESTAMP() 函数生成。返回值以会话时区表示
-      （在 TableConfig 中指定）。例如，如果在 UTC 时区，FROM_UNIXTIME(44) 返回 '1970-01-01 00:00:44'，如果在
-      'Asia/Tokyo' 时区，则返回 '1970-01-01 09:00:44'。
-  - sql: UNIX_TIMESTAMP()
-    table: unixTimestamp()
-    description: 以秒为单位获取当前的 Unix 时间戳。此函数不是确定性的，这意味着将为每个记录重新计算该值。
-  - sql: UNIX_TIMESTAMP(string1[, string2])
-    table: unixTimestamp(STRING1[, STRING2])
-    description: |
-      使用表配置中指定的时区将格式为 string2 的日期时间字符串 string1（如果未指定默认情况下：yyyy-MM-dd HH:mm:ss）
-      转换为 Unix 时间戳（以秒为单位）。
-      
-      如果时间戳字符串指定了时区并使用 UTC+X 的格式解析（例如："yyyy-MM-dd HH:mm:ss.SSS X"），此函数将会使用时间戳字符串中的时区来转换，而不是 Flink 会话中所配置的时区。
-      如果时间戳字符串无法正常解析，此函数将会默认返回 Long.MIN_VALUE（即: -9223372036854775808）作为结果。
-
-      ```sql
-      Flink SQL> SET 'table.local-time-zone' = 'Europe/Berlin';
-
-      -- 返回 25201
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001', 'yyyy-MM-dd HH:mm:ss.SSS');
-      -- 返回 1
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001 +0800', 'yyyy-MM-dd HH:mm:ss.SSS X');
-      -- 返回 25201
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001 +0800', 'yyyy-MM-dd HH:mm:ss.SSS');
-      -- 返回 -9223372036854775808
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001', 'yyyy-MM-dd HH:mm:ss.SSS X');
-      ```
+    page: from-unixtime
+  - sql: HOUR(timestamp)
+    page: hour
+  - sql: INTERVAL string range
+    page: interval-literal
+  - table: NUMERIC.year | NUMERIC.years
+    page: interval-literal
+  - table: NUMERIC.quarter | NUMERIC.quarters
+    page: interval-literal
+  - table: NUMERIC.month | NUMERIC.months
+    page: interval-literal
+  - table: NUMERIC.week | NUMERIC.weeks
+    page: interval-literal
+  - table: NUMERIC.day | NUMERIC.days
+    page: interval-literal
+  - table: NUMERIC.hour | NUMERIC.hours
+    page: interval-literal
+  - table: NUMERIC.minute | NUMERIC.minutes
+    page: interval-literal
+  - table: NUMERIC.second | NUMERIC.seconds
+    page: interval-literal
+  - table: NUMERIC.milli | NUMERIC.millis
+    page: interval-literal
+  - sql: LOCALTIME
+    table: localTime()
+    page: localtime
+  - sql: LOCALTIMESTAMP
+    table: localTimestamp()
+    page: localtimestamp
+  - sql: MINUTE(timestamp)
+    page: minute
+  - sql: MONTH(date)
+    page: month
+  - sql: NOW()
+    page: now
+  - sql: (timepoint1, temporal1) OVERLAPS (timepoint2, temporal2)
+    table: temporalOverlaps(TIMEPOINT1, TEMPORAL1, TIMEPOINT2, TEMPORAL2)
+    page: overlaps
+  - sql: QUARTER(date)
+    page: quarter
+  - sql: SECOND(timestamp)
+    page: second
+  - sql: TIME string
+    table: STRING.toTime()
+    page: time-literal
+  - sql: TIMESTAMP string
+    table: STRING.toTimestamp()
+    page: timestamp-literal
+  - sql: TIMESTAMPADD(timeintervalunit, interval, timepoint)
+    page: timestampadd
+  - sql: TIMESTAMPDIFF(timepointunit, timepoint1, timepoint2)
+    table: timestampDiff(TIMEPOINTUNIT, TIMEPOINT1, TIMEPOINT2)
+    page: timestampdiff
   - sql: TO_DATE(string1[, string2])
     table: toDate(STRING1[, STRING2])
-    description: 将格式为 string2（默认为 'yyyy-MM-dd'）的字符串 string1 转换为日期。
-  - sql: TO_TIMESTAMP_LTZ(numeric[, precision])
-    table: toTimestampLtz(NUMERIC[, PRECISION])
-    description: |
-      Converts a numeric epoch value to a TIMESTAMP_LTZ.
-
-      - numeric: the epoch value to convert. The meaning of this value depends on the precision parameter.
-      - precision: an integer (0-9) that determines the unit of the numeric value (default 3). The precision changes how the numeric input is interpreted:
-
-        - TO_TIMESTAMP_LTZ(epochSeconds, 0) interprets the value as seconds since epoch
-        - TO_TIMESTAMP_LTZ(epochMillis, 3) interprets the value as milliseconds since epoch
-        - TO_TIMESTAMP_LTZ(epochMicros, 6) interprets the value as microseconds since epoch
-        - TO_TIMESTAMP_LTZ(epochNanos, 9) interprets the value as nanoseconds since epoch
-
-      Other precision values between 0 and 9 are also supported, where the numeric value represents units of 10^(-precision) seconds.
-      The output type is TIMESTAMP_LTZ(3) for precision 0-3, and TIMESTAMP_LTZ(precision) for precision 4-9.
-      Returns NULL if any input is NULL. Throws a runtime error if precision is outside [0, 9].
-
-      Note: the output type is determined at plan time. If precision is supplied as a non-literal
-      expression (e.g., a column reference), the precision cannot be inspected at plan time and the
-      output defaults to TIMESTAMP_LTZ(3). The runtime still interprets the numeric input using the
-      row value of precision, but any sub-millisecond digits are truncated to fit the declared type.
-
-      E.g., TO_TIMESTAMP_LTZ(1234567890, 0) returns TIMESTAMP_LTZ(3) '2009-02-13 23:31:30.000',
-      TO_TIMESTAMP_LTZ(1234567890123, 3) returns TIMESTAMP_LTZ(3) '2009-02-13 23:31:30.123',
-      TO_TIMESTAMP_LTZ(1234567890123456789, 9) returns TIMESTAMP_LTZ(9) '2009-02-13 23:31:30.123456789'.
-  - sql: TO_TIMESTAMP_LTZ(string1[, string2[, string3]])
-    table: toTimestampLtz(STRING1[, STRING2[, STRING3]])
-    description: |
-      Converts a timestamp string to a TIMESTAMP_LTZ.
-
-      - string1: the timestamp string to parse
-      - string2: the format pattern (default 'yyyy-MM-dd HH:mm:ss'). The pattern follows Java's DateTimeFormatter syntax, where 'S' represents fractional seconds (e.g., 'SSS' for milliseconds, 'SSSSSSSSS' for nanoseconds).
-      - string3: the time zone of the input string (default 'UTC'). Supports zone IDs such as 'UTC', 'Asia/Shanghai', or 'America/Los_Angeles'.
-
-      The output precision is inferred from the longest run of 'S' characters in the format pattern (outside quoted literal sections), clamped to [3, 9]. E.g., format 'yyyy-MM-dd HH:mm:ss.SS' returns TIMESTAMP_LTZ(3), format 'yyyy-MM-dd HH:mm:ss.SSSSSS' returns TIMESTAMP_LTZ(6), format 'yyyy-MM-dd HH:mm:ss.SSSSSS X' also returns TIMESTAMP_LTZ(6).
-
-      Note: this inference only applies when the format pattern is a literal at plan time. If the format is supplied as a non-literal expression (e.g., a column reference), the pattern cannot be inspected at plan time and the output defaults to TIMESTAMP_LTZ(3). The runtime still parses with the actual row pattern, but any sub-millisecond digits are truncated to fit the declared type. To get TIMESTAMP_LTZ(6) or TIMESTAMP_LTZ(9), the format argument must appear as a literal in the SQL text.
-
-      Returns NULL if any input is NULL.
-
-      E.g., TO_TIMESTAMP_LTZ('2023-01-01 00:00:00') parses using default format and UTC,
-      TO_TIMESTAMP_LTZ('2023-01-01 12:30:00.123456789', 'yyyy-MM-dd HH:mm:ss.SSSSSSSSS') parses with nanosecond precision,
-      TO_TIMESTAMP_LTZ('2023-01-01 00:00:00', 'yyyy-MM-dd HH:mm:ss', 'Asia/Shanghai') parses in Shanghai time zone.
+    page: to-date
   - sql: TO_TIMESTAMP(string1[, string2])
     table: toTimestamp(STRING1[, STRING2])
-    description: 将格式为 string2（默认为：'yyyy-MM-dd HH:mm:ss'）的字符串 string1 转换为 timestamp，不带时区。
-  - sql: CURRENT_WATERMARK(rowtime)
-    description: |
-      返回给定时间列属性 rowtime 的当前水印，如果管道中的当前操作没有可用的上游操作的公共水印时则为 `NULL`。
-      函数的返回类型被推断为与提供的时间列属性匹配，但调整后的精度为 3。例如时间列属性为 TIMESTAMP_LTZ(9)，则函数将返回
-      TIMESTAMP_LTZ(3)。
-
-      请注意，此函数可以返回 `NULL`，您可能必须考虑这种情况。例如，如果您想过滤掉迟到数据，您可以使用：
-      ```sql
-      WHERE
-        CURRENT_WATERMARK(ts) IS NULL
-        OR ts > CURRENT_WATERMARK(ts)
-      ```
+    page: to-timestamp
+  - sql: TO_TIMESTAMP_LTZ(numeric[, precision])
+    table: toTimestampLtz(NUMERIC[, PRECISION])
+    page: to-timestamp-ltz
+  - sql: TO_TIMESTAMP_LTZ(string1[, string2[, string3]])
+    table: toTimestampLtz(STRING1[, STRING2[, STRING3]])
+    page: to-timestamp-ltz
+  - sql: UNIX_TIMESTAMP()
+    table: unixTimestamp()
+    page: unix-timestamp
+  - sql: UNIX_TIMESTAMP(string1[, string2])
+    table: unixTimestamp(STRING1[, STRING2])
+    page: unix-timestamp
+  - sql: WEEK(date)
+    page: week
+  - sql: YEAR(date)
+    page: year
 
 conditional:
   - sql: |

@@ -1,0 +1,147 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CEIL
+summary: Returns a date, time or timestamp rounded up to the start of a unit, such as an hour or a month.
+
+syntax:
+  sql: |
+    CEIL(temporal TO unit)
+    CEILING(temporal TO unit)
+  java: $("temporal").ceil(unit)
+  python: col("temporal").ceil(unit)
+
+arguments:
+  - name: temporal
+    type: A date, a time, a timestamp or a timestamp with local time zone
+    required: true
+  - name: unit
+    type: A unit keyword. In the Table API, a `TimeIntervalUnit`
+    required: true
+    description: The unit to round up to, `MILLENNIUM`, `CENTURY`, `DECADE`, `YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `HOUR`, `MINUTE`, `SECOND` or `MILLISECOND`. In Python, `TimeIntervalUnit` has no `MILLENNIUM`, `CENTURY`, `DECADE` or `MILLISECOND`.
+
+returns:
+  description: The start of the next `unit` after `temporal`, such as the next midnight for `DAY` or the first of the next month for `MONTH`. A value already at the start of `unit` stays as it is, except in the cases that the notes list. `CEILING` is the same function.
+  nulls: Returns NULL if `temporal` is NULL.
+  type: The type of `temporal`, with its precision. NOT NULL if `temporal` is NOT NULL.
+
+notes:
+  - "`WEEK` starts on Sunday, unlike the ISO weeks of `EXTRACT(WEEK FROM temporal)`, which start on Monday. `CENTURY` and `MILLENNIUM` start in a year ending in 01 and 001, so `CEIL(DATE '2000-06-01' TO CENTURY)` returns `2001-01-01`."
+  - For a `TIMESTAMP_LTZ`, the units start in the session [time zone]({{< ref "docs/sql/timezone" >}}), so `DAY` rounds up to midnight there.
+  - "From 1970 on, a `TIMESTAMP` or `TIMESTAMP_LTZ` after midnight on the first day of a year, month or week rounds TO that unit, and on January 1 also TO `QUARTER`, to midnight of the same day, earlier than the input: `CEIL(TIMESTAMP '2024-01-01 10:00:00' TO MONTH)` returns `2024-01-01 00:00:00` instead of `2024-02-01 00:00:00`."
+  - "A value at the start of a quarter other than January 1, or of a decade, century or millennium, moves on to the next one instead of staying as it is, and a `DATE` TO `DAY` always moves on to the next day: `CEIL(DATE '2024-04-01' TO QUARTER)` returns `2024-07-01` instead of `2024-04-01`."
+  - A `TIME` after 23:00 rounded up TO `HOUR`, after 23:59 TO `MINUTE`, or after 23:59:59 TO `SECOND`, returns `24:00:00`, which isn't a valid time. With constants only, such as `CEIL(TIME '23:30:00' TO HOUR)`, the statement fails instead.
+  - "For a `TIMESTAMP_LTZ` in a session time zone with daylight saving time, the result can be an hour off when the input and the result have different UTC offsets: in `America/Los_Angeles`, `CEIL` TO YEAR of a summer value returns `2024-12-31 23:00:00` instead of `2025-01-01 00:00:00`."
+  - "Before 1970, a `TIMESTAMP` or `TIMESTAMP_LTZ` with a time of day other than midnight is rounded TO WEEK or a longer unit from the next day. When that day starts a quarter other than January 1, a decade, a century or a millennium, the result moves on one unit too far: `CEIL(TIMESTAMP '1969-12-31 12:00:00' TO DECADE)` returns `1980-01-01 00:00:00` instead of `1970-01-01 00:00:00`. A `DATE` and a timestamp at midnight aren't affected."
+  - Rounding a time or a timestamp to `MICROSECOND` or `NANOSECOND` fails the query.
+  - For a number, CEIL rounds up to an integer, see [mathematical functions]({{< ref "docs/sql/built-in-functions/mathematical" >}}).
+
+see_also:
+  - {name: EXTRACT, ref: date-and-time/extract}
+  - {name: FLOOR, ref: date-and-time/floor}
+
+examples:
+  - title: Round a timestamp up
+    description: A value already at the start of a day or an hour stays as it is. `CEIL` returns NULL for a NULL `temporal`, and `CEILING` gives the same result.
+    sql: |
+      SELECT ts,
+        CEIL(ts TO YEAR) AS `CEIL(ts TO YEAR)`,
+        CEIL(ts TO MONTH) AS `CEIL(ts TO MONTH)`,
+        CEIL(ts TO DAY) AS `CEIL(ts TO DAY)`,
+        CEIL(ts TO HOUR) AS `CEIL(ts TO HOUR)`,
+        CEILING(ts TO DAY) AS `CEILING(ts TO DAY)`
+      FROM (VALUES (TIMESTAMP '2024-05-15 13:14:15'), (TIMESTAMP '2024-05-15 00:00:00'), (CAST(NULL AS TIMESTAMP(0)))) AS t(ts);
+    result: |
+      | ts                  | CEIL(ts TO YEAR)    | CEIL(ts TO MONTH)   | CEIL(ts TO DAY)     | CEIL(ts TO HOUR)    | CEILING(ts TO DAY)  |
+      |---------------------|---------------------|---------------------|---------------------|---------------------|---------------------|
+      | 2024-05-15 13:14:15 | 2025-01-01 00:00:00 | 2024-06-01 00:00:00 | 2024-05-16 00:00:00 | 2024-05-15 14:00:00 | 2024-05-16 00:00:00 |
+      | 2024-05-15 00:00:00 | 2025-01-01 00:00:00 | 2024-06-01 00:00:00 | 2024-05-15 00:00:00 | 2024-05-15 00:00:00 | 2024-05-15 00:00:00 |
+      | NULL                | NULL                | NULL                | NULL                | NULL                | NULL                |
+
+  - title: A timestamp on the first day of a unit
+    description: On the first day of a year, month or week, a timestamp after midnight rounds to midnight of that day instead of to the start of the next unit, as 2024-01-01 does TO YEAR, TO QUARTER and TO MONTH and the Sunday 2024-03-03 does TO WEEK. Weeks start on Sunday.
+    sql: |
+      SELECT ts,
+        CEIL(ts TO YEAR) AS `CEIL(ts TO YEAR)`,
+        CEIL(ts TO QUARTER) AS `CEIL(ts TO QUARTER)`,
+        CEIL(ts TO MONTH) AS `CEIL(ts TO MONTH)`,
+        CEIL(ts TO WEEK) AS `CEIL(ts TO WEEK)`
+      FROM (VALUES (TIMESTAMP '2024-01-01 10:00:00'), (TIMESTAMP '2024-03-03 10:00:00'), (TIMESTAMP '2024-05-15 10:00:00')) AS t(ts);
+    result: |
+      | ts                  | CEIL(ts TO YEAR)    | CEIL(ts TO QUARTER) | CEIL(ts TO MONTH)   | CEIL(ts TO WEEK)    |
+      |---------------------|---------------------|---------------------|---------------------|---------------------|
+      | 2024-01-01 10:00:00 | 2024-01-01 00:00:00 | 2024-01-01 00:00:00 | 2024-01-01 00:00:00 | 2024-01-07 00:00:00 |
+      | 2024-03-03 10:00:00 | 2025-01-01 00:00:00 | 2024-04-01 00:00:00 | 2024-04-01 00:00:00 | 2024-03-03 00:00:00 |
+      | 2024-05-15 10:00:00 | 2025-01-01 00:00:00 | 2024-07-01 00:00:00 | 2024-06-01 00:00:00 | 2024-05-19 00:00:00 |
+
+  - title: A date at the start of a unit
+    description: Every `DATE` moves on to the next day TO `DAY`, and 2024-04-01 TO QUARTER and 2020-01-01 TO DECADE move on to the next unit, instead of staying as they are. 2020-01-01 TO QUARTER stays as it is.
+    sql: |
+      SELECT d,
+        CEIL(d TO DAY) AS `CEIL(d TO DAY)`,
+        CEIL(d TO QUARTER) AS `CEIL(d TO QUARTER)`,
+        CEIL(d TO DECADE) AS `CEIL(d TO DECADE)`
+      FROM (VALUES (DATE '2020-01-01'), (DATE '2024-04-01'), (DATE '2024-05-15')) AS t(d);
+    result: |
+      | d          | CEIL(d TO DAY) | CEIL(d TO QUARTER) | CEIL(d TO DECADE) |
+      |------------|----------------|--------------------|-------------------|
+      | 2020-01-01 | 2020-01-02     | 2020-01-01         | 2030-01-01        |
+      | 2024-04-01 | 2024-04-02     | 2024-07-01         | 2030-01-01        |
+      | 2024-05-15 | 2024-05-16     | 2024-07-01         | 2030-01-01        |
+
+  - title: Round a time up
+    description: A `TIME` rounds up within the day, but after 23:00 TO HOUR and after 23:59 TO MINUTE it returns 24:00:00.
+    sql: |
+      SELECT tm,
+        CEIL(tm TO HOUR) AS `CEIL(tm TO HOUR)`,
+        CEIL(tm TO MINUTE) AS `CEIL(tm TO MINUTE)`
+      FROM (VALUES (TIME '12:44:31'), (TIME '23:30:00'), (TIME '23:59:30')) AS t(tm);
+    result: |
+      | tm       | CEIL(tm TO HOUR) | CEIL(tm TO MINUTE) |
+      |----------|------------------|--------------------|
+      | 12:44:31 | 13:00:00         | 12:45:00           |
+      | 23:30:00 | 24:00:00         | 23:30:00           |
+      | 23:59:30 | 24:00:00         | 24:00:00           |
+
+  - title: A TIMESTAMP_LTZ in a time zone with daylight saving time
+    description: Days start at midnight in the session time zone. The July value rounds TO YEAR to 2024-12-31 23:00:00 instead of 2025-01-01 00:00:00, because Los Angeles is 7 hours behind UTC in July and 8 hours in January.
+    sql: |
+      SET 'table.local-time-zone' = 'America/Los_Angeles';
+      SELECT ltz,
+        CEIL(ltz TO DAY) AS `CEIL(ltz TO DAY)`,
+        CEIL(ltz TO YEAR) AS `CEIL(ltz TO YEAR)`
+      FROM (VALUES
+        (CAST(TIMESTAMP '2024-01-15 12:00:00' AS TIMESTAMP_LTZ(0))),
+        (CAST(TIMESTAMP '2024-07-15 12:00:00' AS TIMESTAMP_LTZ(0)))) AS t(ltz);
+    result: |
+      | ltz                 | CEIL(ltz TO DAY)    | CEIL(ltz TO YEAR)   |
+      |---------------------|---------------------|---------------------|
+      | 2024-01-15 12:00:00 | 2024-01-16 00:00:00 | 2025-01-01 00:00:00 |
+      | 2024-07-15 12:00:00 | 2024-07-16 00:00:00 | 2024-12-31 23:00:00 |
+
+  - title: A timestamp before 1970
+    description: The timestamp at noon is rounded from the next day, 1970-01-01. That is the start of a decade, so TO DECADE it moves on to 1980-01-01 instead of 1970-01-01. Midnight and the unit `YEAR` give the right result.
+    sql: |
+      SELECT ts,
+        CEIL(ts TO DECADE) AS `CEIL(ts TO DECADE)`,
+        CEIL(ts TO YEAR) AS `CEIL(ts TO YEAR)`
+      FROM (VALUES (TIMESTAMP '1969-12-31 00:00:00'), (TIMESTAMP '1969-12-31 12:00:00')) AS t(ts);
+    result: |
+      | ts                  | CEIL(ts TO DECADE)  | CEIL(ts TO YEAR)    |
+      |---------------------|---------------------|---------------------|
+      | 1969-12-31 00:00:00 | 1970-01-01 00:00:00 | 1970-01-01 00:00:00 |
+      | 1969-12-31 12:00:00 | 1980-01-01 00:00:00 | 1970-01-01 00:00:00 |

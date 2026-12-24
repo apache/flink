@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: DATE literal
+summary: Returns the date that a string in the form `yyyy-MM-dd` writes.
+
+syntax:
+  sql: DATE 'yyyy-MM-dd'
+  java: $("str").toDate()
+  python: col("str").to_date
+
+arguments:
+  - name: str
+    type: A string literal in SQL, a character string in the Table API
+    required: true
+    description: The date as year, month and day, such as `2024-01-05`. The month and the day can have one digit. The year is read as written, so `24-01-05` is the year 24.
+
+returns:
+  description: The date, from `0001-01-01` to `9999-12-31`.
+  nulls: In the Table API, returns NULL if `str` is NULL.
+  type: "`DATE NOT NULL`. In the Table API, `DATE`, NOT NULL if `str` is NOT NULL."
+
+notes:
+  - In SQL, a string that isn't a date in this form fails the statement, such as `'2024-02-30'`, `'2024/01/05'` or `'2024-01-05 10:00:00'`.
+  - In the Table API, `toDate()` casts `str` to a `DATE`, so it takes any string expression and follows the rules of [CAST]({{< ref "docs/sql/built-in-functions/cast/cast" >}}), such as failing the job on a string it can't parse.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: CURRENT_DATE, ref: date-and-time/current-date}
+  - {name: INTERVAL literal, ref: date-and-time/interval-literal}
+  - {name: TIME literal, ref: date-and-time/time-literal}
+  - {name: TIMESTAMP literal, ref: date-and-time/timestamp-literal}
+  - {name: TO_DATE, ref: date-and-time/to-date}
+
+examples:
+  - title: Filter by date
+    description: Keep the orders of February 2024.
+    sql: |
+      SELECT order_date,
+        order_date BETWEEN DATE '2024-02-01' AND DATE '2024-02-29' AS `order_date BETWEEN DATE '2024-02-01' AND DATE '2024-02-29'`
+      FROM (VALUES (DATE '2024-01-15'), (DATE '2024-02-29'), (DATE '2024-03-01')) AS t(order_date);
+    result: |
+      | order_date | order_date BETWEEN DATE '2024-02-01' AND DATE '2024-02-29' |
+      |------------|------------------------------------------------------------|
+      | 2024-01-15 | FALSE                                                      |
+      | 2024-02-29 | TRUE                                                       |
+      | 2024-03-01 | FALSE                                                      |
+
+  - title: Forms of the string
+    description: The month and the day can have one digit. The year is read as written, so `24` is the year 24.
+    sql: |
+      SELECT
+        DATE '2024-1-5' AS `DATE '2024-1-5'`,
+        DATE '24-01-05' AS `DATE '24-01-05'`,
+        TYPEOF(DATE '2024-1-5') AS `TYPEOF(DATE '2024-1-5')`;
+    result: |
+      | DATE '2024-1-5' | DATE '24-01-05' | TYPEOF(DATE '2024-1-5') |
+      |-----------------|-----------------|-------------------------|
+      | 2024-01-05      | 0024-01-05      | DATE NOT NULL           |
+
+  - title: The first and the last date
+    description: Dates run from the year 1 to the year 9999.
+    sql: |
+      SELECT
+        DATE '0001-01-01' AS `DATE '0001-01-01'`,
+        DATE '9999-12-31' AS `DATE '9999-12-31'`;
+    result: |
+      | DATE '0001-01-01' | DATE '9999-12-31' |
+      |-------------------|-------------------|
+      | 0001-01-01        | 9999-12-31        |
