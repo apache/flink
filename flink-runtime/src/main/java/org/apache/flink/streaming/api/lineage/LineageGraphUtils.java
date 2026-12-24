@@ -23,12 +23,16 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.streaming.api.transformations.LegacySinkTransformation;
 import org.apache.flink.streaming.api.transformations.LegacySourceTransformation;
+import org.apache.flink.streaming.api.transformations.OneInputTransformation;
 import org.apache.flink.streaming.api.transformations.SinkTransformation;
 import org.apache.flink.streaming.api.transformations.SourceTransformation;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
 
 /** Utils for building lineage graph from transformations. */
 @Internal
@@ -38,9 +42,12 @@ public class LineageGraphUtils {
     public static LineageGraph convertToLineageGraph(List<Transformation<?>> transformations) {
         DefaultLineageGraph.LineageGraphBuilder builder = DefaultLineageGraph.builder();
 
+        // Keep identity pairs across repeated roots, while visiting shared sources for each sink.
+        Map<LineageVertex, Set<SourceLineageVertex>> connectedSources = new IdentityHashMap<>();
+
         // find complete edges
         for (Transformation<?> transformation : transformations) {
-            List<LineageEdge> edges = processSink(transformation, builder);
+            List<LineageEdge> edges = processSink(transformation, builder, connectedSources);
             for (LineageEdge lineageEdge : edges) {
                 builder.addLineageEdge(lineageEdge);
             }
@@ -48,15 +55,16 @@ public class LineageGraphUtils {
 
         // find standalone sources
         for (Transformation<?> transformation : transformations) {
-            Optional<SourceLineageVertex> sourceOpt = processSource(transformation);
-            sourceOpt.ifPresent(builder::addSourceVertex);
+            processSources(transformation).forEach(builder::addSourceVertex);
         }
 
         return builder.build();
     }
 
     private static List<LineageEdge> processSink(
-            Transformation<?> transformation, DefaultLineageGraph.LineageGraphBuilder builder) {
+            Transformation<?> transformation,
+            DefaultLineageGraph.LineageGraphBuilder builder,
+            Map<LineageVertex, Set<SourceLineageVertex>> connectedSources) {
         List<LineageEdge> lineageEdges = new ArrayList<>();
         LineageVertex sinkLineageVertex = null;
         if (transformation instanceof SinkTransformation) {
@@ -67,43 +75,48 @@ public class LineageGraphUtils {
 
         if (sinkLineageVertex != null) {
             List<Transformation<?>> predecessors = transformation.getTransitivePredecessors();
-            boolean hasEdge = false;
+            Set<SourceLineageVertex> sources =
+                    connectedSources.computeIfAbsent(
+                            sinkLineageVertex,
+                            ignored -> Collections.newSetFromMap(new IdentityHashMap<>()));
             for (Transformation<?> predecessor : predecessors) {
-                Optional<SourceLineageVertex> sourceOpt = processSource(predecessor);
-                if (sourceOpt.isPresent()) {
-                    lineageEdges.add(new DefaultLineageEdge(sourceOpt.get(), sinkLineageVertex));
-                    hasEdge = true;
+                for (SourceLineageVertex source : processSources(predecessor)) {
+                    if (sources.add(source)) {
+                        lineageEdges.add(new DefaultLineageEdge(source, sinkLineageVertex));
+                    }
                 }
             }
 
-            if (!hasEdge) {
+            if (sources.isEmpty()) {
                 // In case all of the source connectors haven't integrated with lineage provider
                 builder.addSinkVertex(sinkLineageVertex);
             }
         } else {
             List<Transformation<?>> predecessors = transformation.getTransitivePredecessors();
             for (Transformation<?> predecessor : predecessors) {
-                Optional<SourceLineageVertex> sourceOpt = processSource(predecessor);
-                sourceOpt.ifPresent(builder::addSourceVertex);
+                processSources(predecessor).forEach(builder::addSourceVertex);
             }
         }
         return lineageEdges;
     }
 
-    private static Optional<SourceLineageVertex> processSource(Transformation<?> transformation) {
+    private static List<SourceLineageVertex> processSources(Transformation<?> transformation) {
         if (transformation instanceof SourceTransformation) {
             if (((SourceTransformation) transformation).getLineageVertex() != null) {
-                return Optional.of(
+                return Collections.singletonList(
                         (SourceLineageVertex)
                                 ((SourceTransformation) transformation).getLineageVertex());
             }
         } else if (transformation instanceof LegacySourceTransformation) {
             if (((LegacySourceTransformation) transformation).getLineageVertex() != null) {
-                return Optional.of(
+                return Collections.singletonList(
                         (SourceLineageVertex)
                                 ((LegacySourceTransformation) transformation).getLineageVertex());
             }
         }
-        return Optional.empty();
+        if (transformation instanceof OneInputTransformation) {
+            return ((OneInputTransformation<?, ?>) transformation).getAdditionalLineageSources();
+        }
+        return Collections.emptyList();
     }
 }
