@@ -33,11 +33,15 @@ import org.apache.flink.table.data.conversion.DataStructureConverter;
 import org.apache.flink.table.data.conversion.DataStructureConverters;
 import org.apache.flink.table.data.utils.JoinedRowData;
 import org.apache.flink.table.runtime.generated.GeneratedFunctionWrapper;
+import org.apache.flink.table.runtime.operators.correlate.async.AsyncCorrelateRunner.NullPaddedRowData;
+import org.apache.flink.table.runtime.operators.join.FlinkJoinType;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.RowType;
+import org.apache.flink.table.types.logical.VarCharType;
 import org.apache.flink.table.types.utils.TypeConversions;
 import org.apache.flink.types.Row;
+import org.apache.flink.types.RowKind;
 
 import org.junit.jupiter.api.Test;
 
@@ -50,6 +54,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 
+import static org.apache.flink.table.runtime.operators.correlate.async.AsyncCorrelateRunner.EMPTY_OR_NULL_PADDED_RESPONSE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -59,10 +64,13 @@ class AsyncCorrelateRunnerTest {
     @Test
     void testRows() throws Exception {
         TestResultFuture resultFuture = new TestResultFuture();
+        RowType resultType = RowType.of(new IntType());
         AsyncCorrelateRunner runner =
                 new AsyncCorrelateRunner(
                         new GeneratedFunctionWrapper<>(new ImmediateCallbackFunction()),
-                        createConverter(RowType.of(new IntType())));
+                        createConverter(resultType),
+                        FlinkJoinType.INNER,
+                        resultType);
         runner.setRuntimeContext(createRuntimeContext());
         runner.open((OpenContext) null);
         runner.asyncInvoke(GenericRowData.of(0), resultFuture);
@@ -87,10 +95,13 @@ class AsyncCorrelateRunnerTest {
     @Test
     void testException() throws Exception {
         TestResultFuture resultFuture = new TestResultFuture();
+        RowType resultType = RowType.of(new IntType());
         AsyncCorrelateRunner runner =
                 new AsyncCorrelateRunner(
                         new GeneratedFunctionWrapper<>(new ExceptionFunction()),
-                        createConverter(RowType.of(new IntType())));
+                        createConverter(resultType),
+                        FlinkJoinType.INNER,
+                        resultType);
         runner.setRuntimeContext(createRuntimeContext());
         runner.open((OpenContext) null);
         runner.asyncInvoke(GenericRowData.of(0), resultFuture);
@@ -111,12 +122,37 @@ class AsyncCorrelateRunnerTest {
     }
 
     @Test
+    void testConvertsOnThreadRunningSupplier() throws Exception {
+        ThreadRecordingConverter converter =
+                new ThreadRecordingConverter(createConverter(RowType.of(new IntType())));
+        AsyncCorrelateRunner runner =
+                new AsyncCorrelateRunner(
+                        new GeneratedFunctionWrapper<>(new OtherThreadCallbackFunction()),
+                        converter,
+                        FlinkJoinType.INNER,
+                        RowType.of(new IntType()));
+        runner.setRuntimeContext(createRuntimeContext());
+        runner.open((OpenContext) null);
+
+        DeferringResultFuture resultFuture = new DeferringResultFuture();
+        runner.asyncInvoke(GenericRowData.of(1), resultFuture);
+
+        CollectionSupplier<RowData> supplier = resultFuture.getSupplier().get();
+        assertThat(converter.getThreads()).isEmpty();
+        assertThat(supplier.get())
+                .containsExactly(new JoinedRowData(GenericRowData.of(1), GenericRowData.of(1)));
+        assertThat(converter.getThreads()).containsExactly(Thread.currentThread());
+    }
+
+    @Test
     void testTimeoutForwardsToFetcher() throws Exception {
         TestResultFuture resultFuture = new TestResultFuture();
         AsyncCorrelateRunner runner =
                 new AsyncCorrelateRunner(
                         new GeneratedFunctionWrapper<>(new TimeoutFallbackFunction()),
-                        createConverter(RowType.of(new IntType())));
+                        createConverter(RowType.of(new IntType())),
+                        FlinkJoinType.INNER,
+                        RowType.of(new IntType()));
         runner.setRuntimeContext(createRuntimeContext());
         runner.open((OpenContext) null);
 
@@ -133,7 +169,9 @@ class AsyncCorrelateRunnerTest {
         AsyncCorrelateRunner runner =
                 new AsyncCorrelateRunner(
                         new GeneratedFunctionWrapper<>(new ImmediateCallbackFunction()),
-                        createConverter(RowType.of(new IntType())));
+                        createConverter(RowType.of(new IntType())),
+                        FlinkJoinType.INNER,
+                        RowType.of(new IntType()));
         runner.setRuntimeContext(createRuntimeContext());
         runner.open((OpenContext) null);
 
@@ -153,7 +191,9 @@ class AsyncCorrelateRunnerTest {
         AsyncCorrelateRunner runner =
                 new AsyncCorrelateRunner(
                         new GeneratedFunctionWrapper<>(new TimeoutThrowingFunction()),
-                        createConverter(RowType.of(new IntType())));
+                        createConverter(RowType.of(new IntType())),
+                        FlinkJoinType.INNER,
+                        RowType.of(new IntType()));
         runner.setRuntimeContext(createRuntimeContext());
         runner.open((OpenContext) null);
 
@@ -164,6 +204,67 @@ class AsyncCorrelateRunnerTest {
                 .cause()
                 .isInstanceOf(RuntimeException.class)
                 .hasMessageContaining("timeout boom");
+    }
+
+    @Test
+    void testLeftJoin() throws Exception {
+        TestResultFuture resultFuture = new TestResultFuture();
+        RowType resultType = RowType.of(new IntType(), new VarCharType(1000));
+        AsyncCorrelateRunner runner =
+                new AsyncCorrelateRunner(
+                        new GeneratedFunctionWrapper<>(new ImmediateCallbackFunction()),
+                        createConverter(resultType),
+                        FlinkJoinType.LEFT,
+                        resultType);
+        runner.setRuntimeContext(createRuntimeContext());
+        runner.open((OpenContext) null);
+        runner.asyncInvoke(GenericRowData.ofKind(RowKind.UPDATE_BEFORE, 0), resultFuture);
+        Collection<RowData> rows = resultFuture.getResult().get();
+        assertThat(rows)
+                .singleElement()
+                .satisfies(
+                        row -> {
+                            assertThat(row).isInstanceOf(NullPaddedRowData.class);
+                            assertThat(row.getRowKind()).isEqualTo(RowKind.UPDATE_BEFORE);
+                            assertThat(row.getInt(0)).isZero();
+                            assertThat(row.isNullAt(1)).isTrue();
+                            assertThat(row.isNullAt(2)).isTrue();
+                        });
+        assertThat(EMPTY_OR_NULL_PADDED_RESPONSE).accepts(rows);
+    }
+
+    @Test
+    void testRetryPredicateOnlyTreatsPaddedRowAsEmpty() {
+        assertThat(EMPTY_OR_NULL_PADDED_RESPONSE.test(null)).isTrue();
+        assertThat(EMPTY_OR_NULL_PADDED_RESPONSE)
+                .accepts(
+                        Collections.emptyList(),
+                        Collections.singletonList(
+                                new NullPaddedRowData(
+                                        RowKind.INSERT,
+                                        GenericRowData.of(0),
+                                        new GenericRowData(1))))
+                .rejects(
+                        Collections.singletonList(
+                                new JoinedRowData(GenericRowData.of(0), GenericRowData.of(1))),
+                        // a function may return a row of nulls itself, which is a match
+                        Collections.singletonList(
+                                new JoinedRowData(
+                                        GenericRowData.of(0), GenericRowData.of((Object) null))));
+    }
+
+    @Test
+    void testOtherJoin() throws Exception {
+        RowType resultType = RowType.of(new IntType(), new VarCharType(1000));
+        assertThatThrownBy(
+                        () ->
+                                new AsyncCorrelateRunner(
+                                        new GeneratedFunctionWrapper<>(
+                                                new ImmediateCallbackFunction()),
+                                        createConverter(resultType),
+                                        FlinkJoinType.RIGHT,
+                                        resultType))
+                .hasMessageContaining("Only LEFT and INNER join types are supported");
     }
 
     private RuntimeContext createRuntimeContext() {
@@ -218,6 +319,79 @@ class AsyncCorrelateRunnerTest {
             } else {
                 resultFuture.completeExceptionally(new RuntimeException("Other Error!"));
             }
+        }
+    }
+
+    /** Function that completes its future on a thread of its own, as async clients usually do. */
+    public static class OtherThreadCallbackFunction implements AsyncFunction<RowData, Object> {
+
+        @Override
+        public void asyncInvoke(RowData input, ResultFuture<Object> resultFuture) throws Exception {
+            int val = input.getInt(0);
+            Thread thread =
+                    new Thread(() -> resultFuture.complete(Collections.singletonList(Row.of(val))));
+            thread.start();
+            thread.join();
+        }
+    }
+
+    /** Delegating converter that records which threads it converted on. */
+    private static final class ThreadRecordingConverter
+            implements DataStructureConverter<RowData, Object> {
+        private static final long serialVersionUID = 1L;
+
+        private final DataStructureConverter<RowData, Object> delegate;
+        private final transient List<Thread> threads =
+                Collections.synchronizedList(new ArrayList<>());
+
+        private ThreadRecordingConverter(DataStructureConverter<RowData, Object> delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void open(ClassLoader classLoader) {
+            delegate.open(classLoader);
+        }
+
+        @Override
+        public RowData toInternal(Object external) {
+            threads.add(Thread.currentThread());
+            return delegate.toInternal(external);
+        }
+
+        @Override
+        public Object toExternal(RowData internal) {
+            return delegate.toExternal(internal);
+        }
+
+        List<Thread> getThreads() {
+            return threads;
+        }
+    }
+
+    /** Result future that keeps the supplier instead of running it, like the mailbox would. */
+    private static final class DeferringResultFuture implements ResultFuture<RowData> {
+
+        private final CompletableFuture<CollectionSupplier<RowData>> supplier =
+                new CompletableFuture<>();
+
+        @Override
+        public void complete(Collection<RowData> result) {
+            supplier.complete(() -> result);
+        }
+
+        @Override
+        public void completeExceptionally(Throwable error) {
+            supplier.completeExceptionally(error);
+        }
+
+        @Override
+        public void complete(CollectionSupplier<RowData> supplier) {
+            this.supplier.complete(supplier);
+        }
+
+        CompletableFuture<CollectionSupplier<RowData>> getSupplier() {
+            return supplier;
         }
     }
 

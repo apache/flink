@@ -154,6 +154,45 @@ class AsyncCorrelateTimeoutITCase extends StreamAbstractTestBase {
     }
 
     @Test
+    void testLeftJoinTimeoutDuringRetryPadsWhenUdfTimeoutIsEmpty() {
+        // Every attempt is empty and the retry delay outlasts the timeout, so the timeout fires
+        // while a retry is pending and the UDF's timeout(...) decides the result.
+        tEnv.getConfig()
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_ASYNC_TABLE_RETRY_DELAY,
+                        Duration.ofMinutes(1));
+        tEnv.createTemporarySystemFunction("empty_func", new EmptyEvalEmptyTimeoutTableFunction());
+        createSourceOnly();
+
+        List<Row> rows =
+                CollectionUtil.iteratorToList(
+                        tEnv.executeSql(
+                                        "SELECT s.id, t.s FROM source_t AS s\n"
+                                                + "  LEFT JOIN LATERAL empty_func(s.id) AS t(s) ON TRUE")
+                                .collect());
+
+        assertThat(rows).containsExactly(Row.of(1L, null), Row.of(2L, null), Row.of(3L, null));
+    }
+
+    @Test
+    void testLeftJoinTimeoutDuringRetryFailsWithoutUdfTimeout() {
+        tEnv.getConfig()
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_ASYNC_TABLE_RETRY_DELAY,
+                        Duration.ofMinutes(1));
+        tEnv.createTemporarySystemFunction("empty_func", new EmptyEvalNoTimeoutTableFunction());
+        createSourceAndSink();
+
+        TableResult result =
+                tEnv.executeSql(
+                        "INSERT INTO sink_t\n"
+                                + "SELECT s.id, t.s FROM source_t AS s\n"
+                                + "  LEFT JOIN LATERAL empty_func(s.id) AS t(s) ON TRUE");
+
+        assertThatThrownBy(result::await).satisfies(anyCauseMatches(TimeoutException.class));
+    }
+
+    @Test
     void testCustomTimeoutReturnsMultipleRowsForCorrelateQuery() {
         tEnv.createTemporarySystemFunction("slow_func", new TimeoutMultiRowTableFunction());
         createSourceOnly();
@@ -297,6 +336,30 @@ class AsyncCorrelateTimeoutITCase extends StreamAbstractTestBase {
         }
 
         public void timeout(CompletableFuture<Collection<String>> future, Long key) {
+            future.complete(Collections.emptyList());
+        }
+    }
+
+    /** Eval always completes empty; timeout completes with an empty collection. */
+    public static class EmptyEvalEmptyTimeoutTableFunction extends AsyncTableFunction<String> {
+
+        private static final long serialVersionUID = 1L;
+
+        public void eval(CompletableFuture<Collection<String>> future, Long key) {
+            future.complete(Collections.emptyList());
+        }
+
+        public void timeout(CompletableFuture<Collection<String>> future, Long key) {
+            future.complete(Collections.emptyList());
+        }
+    }
+
+    /** Eval always completes empty and there is no timeout(...), so the default one applies. */
+    public static class EmptyEvalNoTimeoutTableFunction extends AsyncTableFunction<String> {
+
+        private static final long serialVersionUID = 1L;
+
+        public void eval(CompletableFuture<Collection<String>> future, Long key) {
             future.complete(Collections.emptyList());
         }
     }
