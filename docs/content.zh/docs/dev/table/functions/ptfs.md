@@ -701,6 +701,7 @@ configuration `table.exec.state.ttl` for the entire pipeline.
 
 By default, the TTL is set to `Long.MAX_VALUE` to allow for future adjustment of a reasonable value in the state layout.
 If state size is a concern and TTL is unnecessary, it can be set to 0, effectively excluding the TTL from the state layout.
+A `MapView` with a TTL can't store null values.
 
 {{< tabs "1037eeed-3d13-455c-8e2f-5e164da9f844" >}}
 {{< tab "Java" >}}
