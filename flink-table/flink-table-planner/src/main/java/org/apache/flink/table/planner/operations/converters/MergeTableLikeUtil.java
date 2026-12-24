@@ -37,6 +37,7 @@ import org.apache.flink.table.api.Schema.UnresolvedPhysicalColumn;
 import org.apache.flink.table.api.Schema.UnresolvedWatermarkSpec;
 import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.catalog.DataTypeFactory;
+import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.TableDistribution;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.types.logical.LogicalType;
@@ -139,10 +140,14 @@ public class MergeTableLikeUtil {
      * in the {@link SqlCreateTable#validate()} anymore because the validation should be done on top
      * of the merged properties. E.g. Some of the columns used in computed columns of the derived
      * table can be defined in the source table.
+     *
+     * @param resolvedSourceSchema resolved version of {@code sourceSchema}, provides the types of
+     *     computed columns because those are not part of the unresolved schema
      */
     public Schema mergeTables(
             Map<FeatureOption, MergingStrategy> mergingStrategies,
             Schema sourceSchema,
+            ResolvedSchema resolvedSourceSchema,
             List<SqlNode> derivedColumns,
             List<SqlWatermark> derivedWatermarkSpecs,
             SqlTableConstraint derivedPrimaryKey) {
@@ -151,6 +156,7 @@ public class MergeTableLikeUtil {
                 new SchemaBuilder(
                         mergingStrategies,
                         sourceSchema,
+                        resolvedSourceSchema,
                         (FlinkTypeFactory) validator.getTypeFactory(),
                         dataTypeFactory,
                         validator,
@@ -251,6 +257,7 @@ public class MergeTableLikeUtil {
         SchemaBuilder(
                 Map<FeatureOption, MergingStrategy> mergingStrategies,
                 Schema sourceSchema,
+                ResolvedSchema resolvedSourceSchema,
                 FlinkTypeFactory typeFactory,
                 DataTypeFactory dataTypeFactory,
                 SqlValidator sqlValidator,
@@ -258,13 +265,15 @@ public class MergeTableLikeUtil {
             super(sqlValidator, escapeExpressions, dataTypeFactory);
             this.typeFactory = typeFactory;
 
-            populateColumnsFromSourceTable(mergingStrategies, sourceSchema);
+            populateColumnsFromSourceTable(mergingStrategies, sourceSchema, resolvedSourceSchema);
             populateWatermarksFromSourceTable(mergingStrategies, sourceSchema);
             populatePrimaryKeyFromSourceTable(mergingStrategies, sourceSchema);
         }
 
         private void populateColumnsFromSourceTable(
-                Map<FeatureOption, MergingStrategy> mergingStrategies, Schema sourceSchema) {
+                Map<FeatureOption, MergingStrategy> mergingStrategies,
+                Schema sourceSchema,
+                ResolvedSchema resolvedSourceSchema) {
             for (UnresolvedColumn sourceColumn : sourceSchema.getColumns()) {
                 if (sourceColumn instanceof UnresolvedPhysicalColumn) {
                     LogicalType columnType =
@@ -277,6 +286,11 @@ public class MergeTableLikeUtil {
                 } else if (sourceColumn instanceof UnresolvedComputedColumn) {
                     if (mergingStrategies.get(FeatureOption.GENERATED)
                             != MergingStrategy.EXCLUDING) {
+                        LogicalType columnType =
+                                getLogicalType(resolvedSourceSchema, sourceColumn.getName());
+                        computedFieldNamesToTypes.put(
+                                sourceColumn.getName(),
+                                typeFactory.createFieldTypeFromLogicalType(columnType));
                         columns.put(sourceColumn.getName(), sourceColumn);
                     }
                 } else if (sourceColumn instanceof UnresolvedMetadataColumn) {
