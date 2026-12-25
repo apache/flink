@@ -1697,54 +1697,58 @@ def _from_java_data_type(j_data_type):
     Converts Java DataType to Python DataType.
     """
     gateway = get_gateway()
+    # All the classes checked below are final, so comparing the class name is equivalent to an
+    # instance check, but it does not need several gateway calls for each candidate.
+    data_type_class = j_data_type.getClass().getSimpleName()
 
     # Atomic Type with parameters.
-    if is_instance_of(j_data_type, gateway.jvm.AtomicDataType):
+    if data_type_class == 'AtomicDataType':
         logical_type = j_data_type.getLogicalType()
-        if is_instance_of(logical_type, gateway.jvm.CharType):
+        logical_type_class = logical_type.getClass().getSimpleName()
+        if logical_type_class == 'CharType':
             data_type = DataTypes.CHAR(logical_type.getLength(), logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.VarCharType):
+        elif logical_type_class == 'VarCharType':
             data_type = DataTypes.VARCHAR(logical_type.getLength(), logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.BinaryType):
+        elif logical_type_class == 'BinaryType':
             data_type = DataTypes.BINARY(logical_type.getLength(), logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.VarBinaryType):
+        elif logical_type_class == 'VarBinaryType':
             data_type = DataTypes.VARBINARY(logical_type.getLength(), logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.DecimalType):
+        elif logical_type_class == 'DecimalType':
             data_type = DataTypes.DECIMAL(logical_type.getPrecision(),
                                           logical_type.getScale(),
                                           logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.DateType):
+        elif logical_type_class == 'DateType':
             data_type = DataTypes.DATE(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.TimeType):
+        elif logical_type_class == 'TimeType':
             data_type = DataTypes.TIME(logical_type.getPrecision(), logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.TimestampType):
+        elif logical_type_class == 'TimestampType':
             data_type = DataTypes.TIMESTAMP(
                 precision=logical_type.getPrecision(), nullable=logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.BooleanType):
+        elif logical_type_class == 'BooleanType':
             data_type = DataTypes.BOOLEAN(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.TinyIntType):
+        elif logical_type_class == 'TinyIntType':
             data_type = DataTypes.TINYINT(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.SmallIntType):
+        elif logical_type_class == 'SmallIntType':
             data_type = DataTypes.SMALLINT(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.IntType):
+        elif logical_type_class == 'IntType':
             data_type = DataTypes.INT(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.BigIntType):
+        elif logical_type_class == 'BigIntType':
             data_type = DataTypes.BIGINT(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.FloatType):
+        elif logical_type_class == 'FloatType':
             data_type = DataTypes.FLOAT(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.DoubleType):
+        elif logical_type_class == 'DoubleType':
             data_type = DataTypes.DOUBLE(logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.ZonedTimestampType):
+        elif logical_type_class == 'ZonedTimestampType':
             raise \
                 TypeError("Unsupported type: %s, ZonedTimestampType is not supported yet."
                           % j_data_type)
-        elif is_instance_of(logical_type, gateway.jvm.LocalZonedTimestampType):
+        elif logical_type_class == 'LocalZonedTimestampType':
             data_type = DataTypes.TIMESTAMP_WITH_LOCAL_TIME_ZONE(
                 precision=logical_type.getPrecision(), nullable=logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.DayTimeIntervalType) or \
-                is_instance_of(logical_type, gateway.jvm.YearMonthIntervalType):
+        elif logical_type_class == 'DayTimeIntervalType' or \
+                logical_type_class == 'YearMonthIntervalType':
             data_type = _from_java_interval_type(logical_type)
-        elif is_instance_of(logical_type, gateway.jvm.LegacyTypeInformationType):
+        elif logical_type_class == 'LegacyTypeInformationType':
             type_info = logical_type.getTypeInformation()
             BasicArrayTypeInfo = gateway.jvm.org.apache.flink.api.common.typeinfo.\
                 BasicArrayTypeInfo
@@ -1768,9 +1772,9 @@ def _from_java_data_type(j_data_type):
             else:
                 raise TypeError("Unsupported type: %s, it is recognized as a legacy type."
                                 % type_info)
-        elif is_instance_of(logical_type, gateway.jvm.RawType):
+        elif logical_type_class == 'RawType':
             data_type = RawType()
-        elif is_instance_of(logical_type, gateway.jvm.NullType):
+        elif logical_type_class == 'NullType':
             data_type = DataTypes.NULL()
         else:
             raise TypeError("Unsupported type: %s, it is not supported yet in current python type"
@@ -1779,13 +1783,14 @@ def _from_java_data_type(j_data_type):
         return data_type
 
     # Array Type, MultiSet Type.
-    elif is_instance_of(j_data_type, gateway.jvm.CollectionDataType):
+    elif data_type_class == 'CollectionDataType':
         logical_type = j_data_type.getLogicalType()
+        logical_type_class = logical_type.getClass().getSimpleName()
         element_type = j_data_type.getElementDataType()
-        if is_instance_of(logical_type, gateway.jvm.ArrayType):
+        if logical_type_class == 'ArrayType':
             data_type = DataTypes.ARRAY(_from_java_data_type(element_type),
                                         logical_type.isNullable())
-        elif is_instance_of(logical_type, gateway.jvm.MultisetType):
+        elif logical_type_class == 'MultisetType':
             data_type = DataTypes.MULTISET(_from_java_data_type(element_type),
                                            logical_type.isNullable())
         else:
@@ -1794,11 +1799,12 @@ def _from_java_data_type(j_data_type):
         return data_type
 
     # Map Type.
-    elif is_instance_of(j_data_type, gateway.jvm.KeyValueDataType):
+    elif data_type_class == 'KeyValueDataType':
         logical_type = j_data_type.getLogicalType()
+        logical_type_class = logical_type.getClass().getSimpleName()
         key_type = j_data_type.getKeyDataType()
         value_type = j_data_type.getValueDataType()
-        if is_instance_of(logical_type, gateway.jvm.MapType):
+        if logical_type_class == 'MapType':
             data_type = DataTypes.MAP(
                 _from_java_data_type(key_type),
                 _from_java_data_type(value_type),
@@ -1809,10 +1815,11 @@ def _from_java_data_type(j_data_type):
         return data_type
 
     # Row Type.
-    elif is_instance_of(j_data_type, gateway.jvm.FieldsDataType):
+    elif data_type_class == 'FieldsDataType':
         logical_type = j_data_type.getLogicalType()
+        logical_type_class = logical_type.getClass().getSimpleName()
         field_data_types = j_data_type.getChildren()
-        if is_instance_of(logical_type, gateway.jvm.RowType):
+        if logical_type_class == 'RowType':
             fields = [DataTypes.FIELD(name, _from_java_data_type(field_data_types[idx]))
                       for idx, name in enumerate(logical_type.getFieldNames())]
             data_type = DataTypes.ROW(fields, logical_type.isNullable())

@@ -17,11 +17,12 @@
 ################################################################################
 import datetime
 import decimal
+from unittest import mock
 
 from pandas.testing import assert_frame_equal
 
 from pyflink.common import Row
-from pyflink.table.types import DataTypes
+from pyflink.table.types import DataTypes, _from_java_data_type
 from pyflink.testing import source_sink_utils
 from pyflink.testing.test_case_utils import PyFlinkBatchTableTestCase, \
     PyFlinkStreamTableTestCase
@@ -186,6 +187,13 @@ class PandasConversionITTests(PandasConversionTestBase):
         table = self.t_env.from_pandas(self.pdf, self.data_type)
         pdf = table.filter(table.f1 < 0).to_pandas()
         assert_frame_equal(pdf, table.to_pandas().iloc[:0])
+
+    def test_to_pandas_converts_each_column_type_once(self):
+        table = self.t_env.sql_query("SELECT 1 AS a, 'x' AS b, CAST(2 AS DOUBLE) AS c")
+        with mock.patch('pyflink.table.table_schema._from_java_data_type',
+                        wraps=_from_java_data_type) as convert:
+            self.assertEqual([1, 'x', 2.0], table.to_pandas().iloc[0].tolist())
+        self.assertEqual(3, convert.call_count)
 
     def test_to_pandas_with_nested_types(self):
         import pandas as pd
