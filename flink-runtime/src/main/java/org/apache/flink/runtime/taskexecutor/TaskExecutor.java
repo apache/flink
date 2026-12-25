@@ -149,6 +149,7 @@ import org.apache.flink.util.MdcUtils;
 import org.apache.flink.util.MdcUtils.MdcCloseable;
 import org.apache.flink.util.OptionalConsumer;
 import org.apache.flink.util.Preconditions;
+import org.apache.flink.util.SerializedThrowable;
 import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.StringUtils;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
@@ -1452,10 +1453,38 @@ public class TaskExecutor extends RpcEndpoint implements TaskExecutorGateway {
         try {
             task.deliverOperatorEvent(operatorId, evt);
             return CompletableFuture.completedFuture(Acknowledge.get());
+        } catch (TaskNotRunningException rejection) {
+            if (task.getExecutionState() == ExecutionState.FAILED) {
+                final Throwable cause = task.getFailureCause();
+                if (cause != null) {
+                    return reportFailedTask(rejection, cause, ioExecutor);
+                }
+            }
+            return FutureUtils.completedExceptionally(rejection);
         } catch (Throwable t) {
             ExceptionUtils.rethrowIfFatalError(t);
             return FutureUtils.completedExceptionally(t);
         }
+    }
+
+    @VisibleForTesting
+    static CompletableFuture<Acknowledge> reportFailedTask(
+            TaskNotRunningException rejection, Throwable cause, Executor executor) {
+        // The reply can precede the final state update. Keep user serialization off the RPC thread.
+        return CompletableFuture.completedFuture(cause)
+                .thenApplyAsync(SerializedThrowable::new, executor)
+                .handle(
+                        (serialized, error) -> {
+                            if (error == null) {
+                                rejection.initCause(serialized);
+                            } else {
+                                // Loss tolerance depends on the rejection even if serialization
+                                // fails or the executor rejects the submission.
+                                ExceptionUtils.rethrowIfFatalErrorOrOOM(
+                                        ExceptionUtils.stripCompletionException(error));
+                            }
+                            throw new CompletionException(rejection);
+                        });
     }
 
     @Override

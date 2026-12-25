@@ -26,6 +26,7 @@ import org.apache.flink.runtime.util.Runnables;
 import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.FlinkRuntimeException;
+import org.apache.flink.util.SerializedThrowable;
 import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.concurrent.FutureUtils;
 
@@ -118,6 +119,17 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
                         (success, failure) -> {
                             if (failure != null && subtaskAccess.isStillRunning()) {
                                 if (isToleratedLoss(evt, failure)) {
+                                    return;
+                                }
+                                // Fail the same attempt even if task cleanup delays its final RPC.
+                                final Throwable taskFailure =
+                                        ExceptionUtils.findThrowable(
+                                                        failure, TaskNotRunningException.class)
+                                                .map(Throwable::getCause)
+                                                .orElse(null);
+                                if (taskFailure instanceof SerializedThrowable) {
+                                    Runnables.assertNoException(
+                                            () -> subtaskAccess.triggerTaskFailover(taskFailure));
                                     return;
                                 }
                                 String msg =
