@@ -35,6 +35,7 @@ import org.apache.flink.connector.base.source.reader.synchronization.FutureCompl
 import org.apache.flink.core.io.InputStatus;
 import org.apache.flink.metrics.Counter;
 import org.apache.flink.metrics.groups.OperatorIOMetricGroup;
+import org.apache.flink.util.IOUtils;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -402,7 +403,8 @@ public abstract class SourceReaderBase<E, T, SplitT extends SourceSplit, SplitSt
     @Override
     public void close() throws Exception {
         LOG.info("Closing Source Reader.");
-        splitFetcherManager.close(options.sourceReaderCloseTimeout);
+        IOUtils.closeAll(
+                () -> splitFetcherManager.close(options.sourceReaderCloseTimeout), rateLimiter);
     }
 
     /**
