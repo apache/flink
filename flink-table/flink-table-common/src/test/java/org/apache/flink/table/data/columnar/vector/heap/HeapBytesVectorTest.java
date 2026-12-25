@@ -179,19 +179,29 @@ class HeapBytesVectorTest {
     }
 
     @Test
-    void testFillSpansMultipleChunks() {
-        HeapBytesVector vector = new HeapBytesVector(30, CHUNK_SIZE);
-        byte[] constant = valueOf(7, 300);
+    void testFillStoresConstantOnce() {
+        HeapBytesVector vector = new HeapBytesVector(2048, SMALL_CHUNK_SIZE);
+        byte[] constant = valueOf(7, 1024);
         vector.fill(constant);
-        Set<byte[]> usedChunks = new HashSet<>();
-        for (int i = 0; i < 30; i++) {
+
+        // 2048 rows of 1 KiB are 2 MiB of values, but the constant is stored once and every row
+        // points at that copy.
+        assertThat(vector.numChunks()).isEqualTo(1);
+        byte[] chunk = vector.getBytes(0).data;
+        int offset = vector.getBytes(0).offset;
+        for (int i = 0; i < 2048; i++) {
             BytesColumnVector.Bytes bytes = vector.getBytes(i);
-            assertThat(bytes.len).isEqualTo(300);
+            assertThat(bytes.len).isEqualTo(1024);
+            assertThat(bytes.data).isSameAs(chunk);
+            assertThat(bytes.offset).isEqualTo(offset);
             assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
                     .isEqualTo(constant);
-            usedChunks.add(bytes.data);
         }
-        assertThat(usedChunks.size()).isGreaterThan(1);
+
+        // Filling again without a reset stores another single copy, not one per row.
+        vector.fill(constant);
+        assertThat(vector.numChunks()).isEqualTo(2);
+        assertThat(vector.getBytes(2047).len).isEqualTo(1024);
     }
 
     @Test
@@ -340,6 +350,33 @@ class HeapBytesVectorTest {
                 assertThat(vector.numChunks()).isEqualTo(chunksAfterLargeBatch);
             }
         }
+    }
+
+    @Test
+    void testReusedChunkReplacedWhenNextBatchNeedsMore() {
+        HeapBytesVector vector = new HeapBytesVector(2, SMALL_CHUNK_SIZE);
+        // The first batch leaves a regular chunk followed by an exactly sized chunk for its
+        // oversized second value.
+        vector.appendBytes(0, valueOf(1, SMALL_CHUNK_SIZE), 0, SMALL_CHUNK_SIZE);
+        byte[] oversized = valueOf(2, 100);
+        vector.appendBytes(1, oversized, 0, oversized.length);
+        byte[] firstBatchSecondChunk = vector.getBytes(1).data;
+        assertThat(firstBatchSecondChunk.length).isEqualTo(100);
+        assertThat(vector.numChunks()).isEqualTo(2);
+
+        vector.reset();
+        // The next batch needs more than the chunk it left behind, so that chunk has to be
+        // replaced instead of being reused or appended.
+        vector.appendBytes(0, valueOf(3, SMALL_CHUNK_SIZE), 0, SMALL_CHUNK_SIZE);
+        byte[] bigger = valueOf(4, 200);
+        vector.appendBytes(1, bigger, 0, bigger.length);
+
+        BytesColumnVector.Bytes bytes = vector.getBytes(1);
+        assertThat(bytes.data).isNotSameAs(firstBatchSecondChunk);
+        assertThat(bytes.data.length).isEqualTo(200);
+        assertThat(Arrays.copyOfRange(bytes.data, bytes.offset, bytes.offset + bytes.len))
+                .isEqualTo(bigger);
+        assertThat(vector.numChunks()).isEqualTo(2);
     }
 
     @Test

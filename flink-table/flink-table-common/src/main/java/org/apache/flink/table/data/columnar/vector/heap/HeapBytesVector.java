@@ -151,8 +151,19 @@ public class HeapBytesVector extends AbstractHeapVector implements WritableBytes
 
     @Override
     public void fill(byte[] value) {
-        for (int i = 0; i < start.length; i++) {
-            appendBytes(i, value, 0, value.length);
+        if (start.length == 0) {
+            return;
+        }
+        // The value is stored once and every row points at that copy, so a constant column costs
+        // one value instead of one value per row.
+        appendBytes(0, value, 0, value.length);
+        int chunk = chunkIndex[0];
+        int offset = start[0];
+        int len = length[0];
+        for (int i = 1; i < start.length; i++) {
+            chunkIndex[i] = chunk;
+            start[i] = offset;
+            length[i] = len;
         }
     }
 
