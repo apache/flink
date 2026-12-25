@@ -92,6 +92,12 @@ public final class MemorySegment {
     private static final boolean LITTLE_ENDIAN =
             (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN);
 
+    /**
+     * Below this length, comparing heap segments a word at a time is faster than {@link
+     * Arrays#compareUnsigned}, because of the fixed cost of the call.
+     */
+    private static final int MIN_LENGTH_FOR_ARRAY_COMPARE = 128;
+
     // ------------------------------------------------------------------------
 
     /**
@@ -1513,33 +1519,80 @@ public final class MemorySegment {
      * @param offset1 Offset of this segment to start comparing
      * @param offset2 Offset of seg2 to start comparing
      * @param len Length of the compared memory region
-     * @return 0 if equal, -1 if seg1 &lt; seg2, 1 otherwise
+     * @return 0 if equal, a negative value if seg1 &lt; seg2, a positive value otherwise
      */
     public int compare(MemorySegment seg2, int offset1, int offset2, int len) {
-        while (len >= 8) {
-            long l1 = this.getLongBigEndian(offset1);
-            long l2 = seg2.getLongBigEndian(offset2);
+        final long pos1 = address + offset1;
+        final long pos2 = seg2.address + offset2;
 
-            if (l1 != l2) {
-                return (l1 < l2) ^ (l1 < 0) ^ (l2 < 0) ? -1 : 1;
+        // check the whole range once instead of every word
+        if ((offset1 | offset2 | len) >= 0
+                && pos1 <= addressLimit - len
+                && pos2 <= seg2.addressLimit - len) {
+            if (len >= MIN_LENGTH_FOR_ARRAY_COMPARE && !isOffHeap() && !seg2.isOffHeap()) {
+                // an early difference is cheaper to find without the call
+                final long l1 = UNSAFE.getLong(heapMemory, pos1);
+                final long l2 = UNSAFE.getLong(seg2.heapMemory, pos2);
+                if (l1 != l2) {
+                    return compareWords(l1, l2);
+                }
+                // heap segments start at index 0 of their array
+                return Arrays.compareUnsigned(
+                        heapMemory,
+                        offset1,
+                        offset1 + len,
+                        seg2.heapMemory,
+                        offset2,
+                        offset2 + len);
             }
-
-            offset1 += 8;
-            offset2 += 8;
-            len -= 8;
+            return compareUnchecked(heapMemory, pos1, seg2.heapMemory, pos2, len);
+        } else if (address > addressLimit) {
+            throw new IllegalStateException("this memory segment has been freed.");
+        } else if (seg2.address > seg2.addressLimit) {
+            throw new IllegalStateException("other memory segment has been freed.");
+        } else {
+            throw new IndexOutOfBoundsException(
+                    String.format(
+                            "offset1=%d, offset2=%d, len=%d, address1=%d, address2=%d",
+                            offset1, offset2, len, address, seg2.address));
         }
-        while (len > 0) {
-            int b1 = this.get(offset1) & 0xff;
-            int b2 = seg2.get(offset2) & 0xff;
-            int cmp = b1 - b2;
+    }
+
+    private static int compareUnchecked(Object base1, long pos1, Object base2, long pos2, int len) {
+        int remaining = len;
+        while (remaining >= 8) {
+            final long l1 = UNSAFE.getLong(base1, pos1);
+            final long l2 = UNSAFE.getLong(base2, pos2);
+            if (l1 != l2) {
+                return compareWords(l1, l2);
+            }
+            pos1 += 8;
+            pos2 += 8;
+            remaining -= 8;
+        }
+        if (remaining > 0 && len >= 8) {
+            // compare the last 8 bytes; the ones before the tail are already known to be equal
+            return compareWords(
+                    UNSAFE.getLong(base1, pos1 + remaining - 8),
+                    UNSAFE.getLong(base2, pos2 + remaining - 8));
+        }
+        while (remaining > 0) {
+            final int cmp =
+                    (UNSAFE.getByte(base1, pos1) & 0xff) - (UNSAFE.getByte(base2, pos2) & 0xff);
             if (cmp != 0) {
                 return cmp;
             }
-            offset1++;
-            offset2++;
-            len--;
+            pos1++;
+            pos2++;
+            remaining--;
         }
         return 0;
+    }
+
+    private static int compareWords(long l1, long l2) {
+        return LITTLE_ENDIAN
+                ? Long.compareUnsigned(Long.reverseBytes(l1), Long.reverseBytes(l2))
+                : Long.compareUnsigned(l1, l2);
     }
 
     /**
@@ -1550,7 +1603,7 @@ public final class MemorySegment {
      * @param offset2 Offset of seg2 to start comparing
      * @param len1 Length of this memory region to compare
      * @param len2 Length of seg2 to compare
-     * @return 0 if equal, -1 if seg1 &lt; seg2, 1 otherwise
+     * @return 0 if equal, a negative value if seg1 &lt; seg2, a positive value otherwise
      */
     public int compare(MemorySegment seg2, int offset1, int offset2, int len1, int len2) {
         final int minLength = Math.min(len1, len2);
