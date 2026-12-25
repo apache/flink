@@ -18,6 +18,7 @@
 
 package org.apache.flink.kubernetes;
 
+import org.apache.flink.api.java.tuple.Tuple3;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.core.testutils.FlinkAssertions;
 import org.apache.flink.kubernetes.configuration.KubernetesConfigOptions;
@@ -25,6 +26,7 @@ import org.apache.flink.kubernetes.configuration.KubernetesResourceManagerDriver
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClient;
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClient.WatchCallbackHandler;
 import org.apache.flink.kubernetes.kubeclient.TestingFlinkKubeClient;
+import org.apache.flink.kubernetes.kubeclient.decorators.ExternalServiceDecorator;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesPod;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesTooOldResourceVersionException;
 import org.apache.flink.kubernetes.kubeclient.resources.TestingKubernetesPod;
@@ -59,9 +61,40 @@ class KubernetesResourceManagerDriverTest
         extends ResourceManagerDriverTestBase<KubernetesWorkerNode> {
 
     private static final String CLUSTER_ID = "testing-flink-cluster";
+    private static final int REST_BIND_PORT = 9000;
     private static final KubernetesResourceManagerDriverConfiguration
             KUBERNETES_RESOURCE_MANAGER_CONFIGURATION =
-                    new KubernetesResourceManagerDriverConfiguration(CLUSTER_ID, "localhost:9000");
+                    new KubernetesResourceManagerDriverConfiguration(
+                            CLUSTER_ID, "localhost:" + REST_BIND_PORT);
+
+    @Test
+    void testInitializeUpdatesConfiguredRestServicePortWithHostNetwork() throws Exception {
+        new Context() {
+            {
+                final String restServiceName =
+                        ExternalServiceDecorator.getExternalServiceName(CLUSTER_ID);
+                final String restPortName = "http-rest";
+                flinkConfig.set(KubernetesConfigOptions.KUBERNETES_HOSTNETWORK_ENABLED, true);
+                flinkConfig.set(KubernetesConfigOptions.REST_SERVICE_PORT_NAME, restPortName);
+
+                final List<Tuple3<String, String, Integer>> targetPortUpdates = new ArrayList<>();
+                flinkKubeClientBuilder.setUpdateServiceTargetPortFunction(
+                        (serviceName, portName, targetPort) -> {
+                            targetPortUpdates.add(Tuple3.of(serviceName, portName, targetPort));
+                            return FutureUtils.completedVoidFuture();
+                        });
+
+                runTest(
+                        () ->
+                                assertThat(targetPortUpdates)
+                                        .contains(
+                                                Tuple3.of(
+                                                        restServiceName,
+                                                        restPortName,
+                                                        REST_BIND_PORT)));
+            }
+        };
+    }
 
     @Test
     void testCancelRequestedResource() throws Exception {
