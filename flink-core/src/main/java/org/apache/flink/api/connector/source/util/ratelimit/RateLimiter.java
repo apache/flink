@@ -32,7 +32,7 @@ import java.util.concurrent.CompletionStage;
  */
 @NotThreadSafe
 @PublicEvolving
-public interface RateLimiter<SplitT extends SourceSplit> {
+public interface RateLimiter<SplitT extends SourceSplit> extends AutoCloseable {
 
     /**
      * Returns a future that is completed once another event would not exceed the rate limit. For
@@ -69,4 +69,14 @@ public interface RateLimiter<SplitT extends SourceSplit> {
      * @param split The split that has been added.
      */
     default void notifyAddingSplit(SplitT split) {}
+
+    /**
+     * Releases the resources held by this {@code RateLimiter}, for example threads. The source
+     * reader that uses the rate limiter calls this method when it is closed.
+     *
+     * <p>This method should not block. A future returned by {@link #acquire(int)} that is still
+     * pending must not complete exceptionally, as this would terminate the process.
+     */
+    @Override
+    default void close() throws Exception {}
 }
