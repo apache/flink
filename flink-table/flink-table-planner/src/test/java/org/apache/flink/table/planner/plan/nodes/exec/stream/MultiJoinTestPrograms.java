@@ -163,6 +163,76 @@ public class MultiJoinTestPrograms {
                                     + "WHERE u.name = 'Gus' AND p.price > 10")
                     .build();
 
+    static final TableTestProgram MULTI_JOIN_LEFT_JOIN_WITH_CONDITION_ON_EARLIER_INPUTS =
+            ordersAndPayments(
+                            "left-join-with-condition-on-earlier-inputs",
+                            "+I[1, order1, null]",
+                            "+I[2, order2, payment2]",
+                            "+I[2, order3, null]",
+                            "+I[3, null, null]")
+                    .runSql(
+                            "INSERT INTO sink "
+                                    + "SELECT u.user_id, o.order_id, p.payment_id "
+                                    + "FROM UserPreferences u "
+                                    + "LEFT JOIN Orders o ON u.user_id = o.user_id "
+                                    + "LEFT JOIN Payments p ON u.user_id = p.user_id AND u.product = o.product")
+                    .build();
+
+    static final TableTestProgram MULTI_JOIN_INNER_JOIN_WITH_CONDITION_ON_EARLIER_INPUTS =
+            ordersAndPayments(
+                            "inner-join-with-condition-on-earlier-inputs",
+                            "+I[1, order1, null]",
+                            "+I[2, order2, payment2]",
+                            "+I[2, order3, null]")
+                    .runSql(
+                            "INSERT INTO sink "
+                                    + "SELECT u.user_id, o.order_id, p.payment_id "
+                                    + "FROM UserPreferences u "
+                                    + "INNER JOIN Orders o ON u.user_id = o.user_id "
+                                    + "LEFT JOIN Payments p ON u.user_id = p.user_id AND u.product = o.product")
+                    .build();
+
+    static final TableTestProgram MULTI_JOIN_NON_EQUI_FIRST_JOIN =
+            TableTestProgram.of(
+                            "multi-join-non-equi-first-join",
+                            "a later join cannot partition a non-equi join on its own keys")
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("ak INT", "bk INT", "ck INT")
+                                    .consumedValues(
+                                            "+I[1, 2, null]",
+                                            "+I[1, 1, 1]",
+                                            "+I[1, 1, null]",
+                                            "+I[2, null, null]")
+                                    .testMaterializedData()
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT a.k, b.k, c.k "
+                                    + "FROM (VALUES (1, 5, 7), (2, 1, 8)) AS a(k, x, v) "
+                                    + "LEFT JOIN (VALUES (2, 3, 7), (1, 4, 7), (1, 2, 8)) AS b(k, x, v) "
+                                    + "ON a.x > b.x "
+                                    + "LEFT JOIN (VALUES (1), (2)) AS c(k) "
+                                    + "ON a.k = c.k AND b.k = c.k AND a.v = b.v")
+                    .build();
+
+    static final TableTestProgram MULTI_JOIN_SHARED_RIGHT_KEY =
+            TableTestProgram.of(
+                            "multi-join-shared-right-key",
+                            "two equalities on the same right field preserve earlier matches")
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("a_id INT", "b_k INT", "b_id INT", "c_id INT")
+                                    .consumedValues(
+                                            "+I[1, 2, 1, null]", "+I[1, 1, 1, 1]", "+I[2, 2, 2, 2]")
+                                    .testMaterializedData()
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT a.id, b.k, b.id, c.id "
+                                    + "FROM (VALUES (1), (2)) AS a(id) "
+                                    + "LEFT JOIN (VALUES (2, 1), (1, 1), (2, 2)) AS b(k, id) ON a.id = b.id "
+                                    + "LEFT JOIN (VALUES (1), (2)) AS c(id) ON a.id = c.id AND b.k = c.id")
+                    .build();
+
     public static final TableTestProgram MULTI_JOIN_FOUR_WAY_COMPLEX =
             TableTestProgram.of("four-way-complex-updating-join", "four way complex updating join")
                     .setupTableSource(
@@ -2104,4 +2174,22 @@ public class MultiJoinTestPrograms {
                                     + "INNER JOIN Orders o ON u.user_id = o.user_id "
                                     + "INNER JOIN Payments p ON u.user_id = p.user_id")
                     .build();
+
+    private static TableTestProgram.Builder ordersAndPayments(String id, String... expectedRows) {
+        return TableTestProgram.of(
+                        id, "a condition on the payment join preserves all matching orders")
+                .setupSql(
+                        "CREATE VIEW UserPreferences AS "
+                                + "SELECT CAST(user_id AS STRING) AS user_id, product FROM (VALUES "
+                                + "('1', CAST(NULL AS STRING)), ('2', 'Product B'), ('3', 'Product C')"
+                                + ") AS T(user_id, product)")
+                .setupTableSource(ORDERS_SOURCE)
+                .setupTableSource(PAYMENTS_SOURCE)
+                .setupTableSink(
+                        SinkTestStep.newBuilder("sink")
+                                .addSchema("user_id STRING", "order_id STRING", "payment_id STRING")
+                                .consumedValues(expectedRows)
+                                .testMaterializedData()
+                                .build());
+    }
 }
