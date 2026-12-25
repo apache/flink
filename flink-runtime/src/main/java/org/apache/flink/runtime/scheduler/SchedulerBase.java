@@ -802,6 +802,7 @@ public abstract class SchedulerBase implements SchedulerNG, CheckpointScheduling
         final Execution execution = executionGraph.getRegisteredExecutions().get(attemptId);
         if (execution != null && executionGraph.updateState(taskExecutionState)) {
             onTaskExecutionStateUpdate(execution, taskExecutionState);
+            vertexEndOfDataListener.onTaskExecutionStateUpdate();
             return true;
         }
 
@@ -1137,9 +1138,31 @@ public abstract class SchedulerBase implements SchedulerNG, CheckpointScheduling
                 }
             }
             if (vertexEndOfDataListener.areAllTasksEndOfData()) {
-                triggerCheckpoint(CheckpointType.CONFIGURED);
+                triggerCheckpointAfterEndOfData();
+            } else if (vertexEndOfDataListener.areRemainingTasksWaitingForDeferredEndOfData()) {
+                vertexEndOfDataListener.releaseDeferredEndOfData();
+                triggerCheckpointAfterEndOfData();
             }
         }
+    }
+
+    private void triggerCheckpointAfterEndOfData() {
+        final CompletableFuture<Void> taskExecutionStateUpdated =
+                vertexEndOfDataListener.getNextTaskExecutionStateUpdate();
+        triggerCheckpoint(CheckpointType.CONFIGURED)
+                .whenComplete(
+                        (checkpoint, failure) -> {
+                            if (vertexEndOfDataListener.shouldRetryCheckpointAfterEndOfData(
+                                    failure)) {
+                                taskExecutionStateUpdated.thenRunAsync(
+                                        () -> {
+                                            if (executionGraph.getState() == JobStatus.RUNNING) {
+                                                triggerCheckpointAfterEndOfData();
+                                            }
+                                        },
+                                        mainThreadExecutor);
+                            }
+                        });
     }
 
     // ------------------------------------------------------------------------

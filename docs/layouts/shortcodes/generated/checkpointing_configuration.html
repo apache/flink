@@ -153,6 +153,12 @@
             <td>The default directory for savepoints. Used by the state backends that write savepoints to file systems (HashMapStateBackend, EmbeddedRocksDBStateBackend).</td>
         </tr>
         <tr>
+            <td><h5>execution.checkpointing.sink.defer-end-of-data</h5></td>
+            <td style="word-wrap: break-word;">true</td>
+            <td>Boolean</td>
+            <td>Whether the committer of a sink with a post-commit topology defers end of data until its final checkpoint completes, so that the post-commit topology receives the committables of that checkpoint. If false, the post-commit topology can miss these committables.</td>
+        </tr>
+        <tr>
             <td><h5>execution.checkpointing.storage</h5></td>
             <td style="word-wrap: break-word;">(none)</td>
             <td>String</td>

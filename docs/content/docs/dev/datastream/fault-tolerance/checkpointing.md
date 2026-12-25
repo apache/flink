@@ -250,6 +250,11 @@ the tasks would wait for the final checkpoint completed successfully after all t
 The final checkpoint would be triggered immediately after all operators have reached end of data, 
 without waiting for periodic triggering, but the job will need to wait for this final checkpoint 
 to be completed.
+For a sink with a post-commit topology, the committer's final checkpoint is triggered once only the
+post-commit topology has not reached end of data. The committer forwards its last committables when
+that checkpoint completes, and the post-commit topology then takes its own final checkpoint, so the
+job waits for one more checkpoint. Setting `execution.checkpointing.sink.defer-end-of-data` to
+`false` turns this off, but the post-commit topology can then miss the last committables.
 
 ## Unify file merging mechanism for checkpoints (Experimental)
 

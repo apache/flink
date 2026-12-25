@@ -66,6 +66,7 @@ import org.apache.flink.streaming.api.graph.util.JobVertexBuildContext;
 import org.apache.flink.streaming.api.graph.util.OperatorChainInfo;
 import org.apache.flink.streaming.api.graph.util.OperatorInfo;
 import org.apache.flink.streaming.api.operators.ChainingStrategy;
+import org.apache.flink.streaming.api.operators.EmitsRecordsOnFinalCheckpoint;
 import org.apache.flink.streaming.api.operators.InputSelectable;
 import org.apache.flink.streaming.api.operators.SourceOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
@@ -239,6 +240,8 @@ public class StreamingJobGraphGenerator {
         setPhysicalEdges(jobVertexBuildContext);
 
         markSupportingConcurrentExecutionAttempts(jobVertexBuildContext);
+
+        markEmittingRecordsOnFinalCheckpoint(jobVertexBuildContext);
 
         validateHybridShuffleExecuteInBatchMode(jobVertexBuildContext);
 
@@ -1921,6 +1924,49 @@ public class StreamingJobGraphGenerator {
                 }
             }
             jobVertex.setSupportsConcurrentExecutionAttempts(supportConcurrentExecutionAttempts);
+        }
+    }
+
+    /**
+     * Marks the job vertices with an operator that emits records on the final checkpoint's {@code
+     * notifyCheckpointComplete}, see {@link EmitsRecordsOnFinalCheckpoint}.
+     */
+    public static void markEmittingRecordsOnFinalCheckpoint(
+            JobVertexBuildContext jobVertexBuildContext) {
+        final StreamGraph streamGraph = jobVertexBuildContext.getStreamGraph();
+        final boolean deferEndOfData =
+                streamGraph.getJobConfiguration().get(CheckpointingOptions.SINK_DEFER_END_OF_DATA);
+        for (Map.Entry<Integer, JobVertex> entry :
+                jobVertexBuildContext.getJobVerticesInOrder().entrySet()) {
+            final Set<Integer> vertexOperators = new HashSet<>();
+            vertexOperators.add(entry.getKey());
+            final Map<Integer, StreamConfig> vertexChainedConfigs =
+                    jobVertexBuildContext.getChainedConfigs().get(entry.getKey());
+            if (vertexChainedConfigs != null) {
+                vertexOperators.addAll(vertexChainedConfigs.keySet());
+            }
+
+            for (int nodeId : vertexOperators) {
+                final StreamOperatorFactory<?> factory =
+                        streamGraph.getStreamNode(nodeId).getOperatorFactory();
+                if (factory instanceof EmitsRecordsOnFinalCheckpoint
+                        && ((EmitsRecordsOnFinalCheckpoint) factory)
+                                .emitsRecordsOnFinalCheckpoint()) {
+                    final JobVertex jobVertex = entry.getValue();
+                    LOG.info(
+                            "Job vertex {} {} end of data until its final checkpoint completes ({}={}).",
+                            jobVertex.getName(),
+                            deferEndOfData ? "defers" : "does not defer",
+                            CheckpointingOptions.SINK_DEFER_END_OF_DATA.key(),
+                            deferEndOfData);
+                    if (deferEndOfData) {
+                        jobVertex.setEmittingRecordsOnFinalCheckpoint(true);
+                        new StreamConfig(jobVertex.getConfiguration())
+                                .setEmittingRecordsOnFinalCheckpoint(true);
+                    }
+                    break;
+                }
+            }
         }
     }
 

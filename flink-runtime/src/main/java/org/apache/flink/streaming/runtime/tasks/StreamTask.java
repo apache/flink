@@ -335,6 +335,9 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
     private Long finalCheckpointMinId = null;
     private final CompletableFuture<Void> finalCheckpointCompleted = new CompletableFuture<>();
 
+    /** Whether {@code EndOfData} waits until the final checkpoint completes. */
+    private boolean endOfDataDeferred;
+
     private long latestReportCheckpointId = -1;
 
     private long latestAsyncCheckpointStartDelayNanos;
@@ -767,11 +770,28 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         operatorChain.finishOperators(actionExecutor, mode);
         this.finishedOperators = true;
 
-        for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {
-            partitionWriter.notifyEndOfData(mode);
+        if (mode == StopMode.DRAIN && shouldDeferEndOfData()) {
+            this.endOfDataDeferred = true;
+        } else {
+            broadcastEndOfData(mode);
         }
 
         this.endOfDataReceived = true;
+    }
+
+    private void broadcastEndOfData(StopMode mode) throws IOException {
+        for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {
+            partitionWriter.notifyEndOfData(mode);
+        }
+    }
+
+    /**
+     * Whether an operator of this task emits records on the final checkpoint's {@code
+     * notifyCheckpointComplete}, so that {@code EndOfData} has to wait until then.
+     */
+    private boolean shouldDeferEndOfData() {
+        return areCheckpointsWithFinishedTasksEnabled()
+                && configuration.isEmittingRecordsOnFinalCheckpoint();
     }
 
     protected void notifyEndOfData() {
@@ -1860,6 +1880,11 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
                     && finalCheckpointMinId != null
                     && checkpointId >= finalCheckpointMinId) {
                 finalCheckpointCompleted.complete(null);
+            }
+            // The operators emitted their final-checkpoint records above.
+            if (endOfDataDeferred && finalCheckpointCompleted.isDone()) {
+                broadcastEndOfData(StopMode.DRAIN);
+                endOfDataDeferred = false;
             }
         }
     }
