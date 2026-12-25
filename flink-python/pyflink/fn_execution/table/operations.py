@@ -248,6 +248,26 @@ class PandasAggregateFunctionOperation(BaseOperation):
         return generate_func, user_defined_funcs
 
 
+class SeriesSlices(object):
+    """
+    The slices of the input series which belong to one over window. A series is only sliced when an
+    aggregate function reads it, as most functions do not take all the inputs of the operator. A
+    function which takes the same input more than once gets the same slice for all of them.
+    """
+
+    __slots__ = ('_series', '_slice', '_slices')
+
+    def __init__(self, series, start=None, end=None):
+        self._series = series
+        self._slice = slice(start, end)
+        self._slices = {}
+
+    def __getitem__(self, index):
+        if index not in self._slices:
+            self._slices[index] = self._series[index].iloc[self._slice]
+        return self._slices[index]
+
+
 class PandasBatchOverWindowAggregateFunctionOperation(BaseOperation):
     def __init__(self, serialized_fn):
         super(PandasBatchOverWindowAggregateFunctionOperation, self).__init__(serialized_fn)
@@ -309,26 +329,26 @@ class PandasBatchOverWindowAggregateFunctionOperation(BaseOperation):
                     # range unbounded preceding window
                     for j in range(input_cnt):
                         end = window_boundaries[j]
-                        series_slices = [s.iloc[:end] for s in input_series]
+                        series_slices = SeriesSlices(input_series, end=end)
                         result.append(func(series_slices))
                 elif window_type == OverWindow.RANGE_UNBOUNDED_FOLLOWING:
                     # range unbounded following window
                     for j in range(input_cnt):
                         start = window_boundaries[j]
-                        series_slices = [s.iloc[start:] for s in input_series]
+                        series_slices = SeriesSlices(input_series, start)
                         result.append(func(series_slices))
                 else:
                     # range sliding window
                     for j in range(input_cnt):
                         start = window_boundaries[j * 2]
                         end = window_boundaries[j * 2 + 1]
-                        series_slices = [s.iloc[start:end] for s in input_series]
+                        series_slices = SeriesSlices(input_series, start, end)
                         result.append(func(series_slices))
             else:
                 # unbounded range window or unbounded row window
                 if (window_type == OverWindow.RANGE_UNBOUNDED) or (
                         window_type == OverWindow.ROW_UNBOUNDED):
-                    series_slices = [s.iloc[:] for s in input_series]
+                    series_slices = SeriesSlices(input_series)
                     func_result = func(series_slices)
                     result = [func_result for _ in range(input_cnt)]
                 elif window_type == OverWindow.ROW_UNBOUNDED_PRECEDING:
@@ -336,14 +356,14 @@ class PandasBatchOverWindowAggregateFunctionOperation(BaseOperation):
                     window_end = window.upper_boundary
                     for j in range(input_cnt):
                         end = min(j + window_end + 1, input_cnt)
-                        series_slices = [s.iloc[: end] for s in input_series]
+                        series_slices = SeriesSlices(input_series, end=end)
                         result.append(func(series_slices))
                 elif window_type == OverWindow.ROW_UNBOUNDED_FOLLOWING:
                     # row unbounded following window
                     window_start = window.lower_boundary
                     for j in range(input_cnt):
                         start = max(j + window_start, 0)
-                        series_slices = [s.iloc[start: input_cnt] for s in input_series]
+                        series_slices = SeriesSlices(input_series, start, input_cnt)
                         result.append(func(series_slices))
                 else:
                     # row sliding window
@@ -352,7 +372,7 @@ class PandasBatchOverWindowAggregateFunctionOperation(BaseOperation):
                     for j in range(input_cnt):
                         start = max(j + window_start, 0)
                         end = min(j + window_end + 1, input_cnt)
-                        series_slices = [s.iloc[start: end] for s in input_series]
+                        series_slices = SeriesSlices(input_series, start, end)
                         result.append(func(series_slices))
             results.append(pd.Series(result))
         return results
