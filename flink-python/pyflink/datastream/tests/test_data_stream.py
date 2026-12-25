@@ -1101,6 +1101,24 @@ class ProcessDataStreamTests(DataStreamTests):
         expected = ['+I[d, 1]', '+I[c, 1]', '+I[a, 0]', '+I[b, 0]', '+I[e, 2]']
         self.assert_equals_sorted(expected, results)
 
+    def test_map_big_integer_and_char(self):
+        schema = Types.ROW_NAMED(
+            ['number', 'letter', 'seq'], [Types.BIG_INT(), Types.CHAR(), Types.INT()])
+        rows = [Row(number=7, letter=None, seq=99),
+                Row(number=None, letter='A', seq=99),
+                Row(number=None, letter=None, seq=99)]
+        mapped = self.env.from_collection(rows).map(lambda row: row, output_type=schema)
+        with mapped.execute_and_collect() as results:
+            self.assertCountEqual([tuple(row) for row in rows], [tuple(row) for row in results])
+
+    def test_big_integer_and_char_between_maps(self):
+        schema = Types.ROW([Types.BIG_INT(), Types.CHAR(), Types.LONG(), Types.STRING()])
+        rows = [Row(2 ** 80, '中', 99, 'flink'), Row(-(2 ** 80), '\uffff', -1, '🐿')]
+        mapped = self.env.from_collection(rows).map(lambda row: row, output_type=schema)
+        # Prevent fusion so the JVM reads the first map's output and writes the second map's input.
+        with mapped.rebalance().map(lambda row: tuple(row)).execute_and_collect() as results:
+            self.assertCountEqual([tuple(row) for row in rows], list(results))
+
     def test_collection_type_info(self):
         ds = self.env.from_collection([(1, [1.1, 1.2, 1.30], [None, 'hi', 'flink'],
                                        datetime.date(2021, 1, 9), datetime.time(12, 0, 0),

@@ -26,11 +26,13 @@ from unittest import mock
 import pyarrow as pa
 import pytz
 
+from pyflink.common import Row, Types
 from pyflink.fn_execution.coders import BigIntCoder, TinyIntCoder, BooleanCoder, \
     SmallIntCoder, IntCoder, FloatCoder, DoubleCoder, BinaryCoder, CharCoder, DateCoder, \
     TimeCoder, TimestampCoder, GenericArrayCoder, MapCoder, DecimalCoder, FlattenRowCoder, \
     RowCoder, LocalZonedTimestampCoder, BigDecimalCoder, TupleCoder, PrimitiveArrayCoder, \
-    TimeWindowCoder, CountWindowCoder, InstantCoder
+    TimeWindowCoder, CountWindowCoder, InstantCoder, from_type_info, from_type_info_proto
+from pyflink.fn_execution.flink_fn_execution_pb2 import TypeInfo
 from pyflink.datastream.window import TimeWindow, CountWindow
 from pyflink.testing.test_case_utils import PyFlinkTestCase
 
@@ -610,6 +612,34 @@ class CodersTest(PyFlinkTestCase):
     def test_bigint_coder(self):
         coder = BigIntCoder()
         self.check_coder(coder, 1, 100, -100, -1000)
+
+    def test_big_integer_serializer(self):
+        coder = from_type_info_proto(TypeInfo(type_name=TypeInfo.BIG_INT)).get_impl()
+        # BigIntSerializer reserves the first four lengths for null, zero, one and ten.
+        for value, data in [(None, '00000000'), (0, '00000001'), (1, '00000002'),
+                            (10, '00000003'), (127, '000000057f'), (128, '000000060080'),
+                            (-128, '0000000580'), (-129, '00000006ff7f')]:
+            with self.subTest(value=value):
+                self.assertEqual(bytes.fromhex(data), coder.encode(value))
+                self.assertEqual(value, coder.decode(bytes.fromhex(data)))
+
+    def test_char_serializer(self):
+        coder = from_type_info_proto(TypeInfo(type_name=TypeInfo.CHAR)).get_impl()
+        for value in ['\x00', 'A', '中', '\ud800', '\uffff']:
+            with self.subTest(value=value):
+                data = ord(value).to_bytes(2, 'big')
+                self.assertEqual(data, coder.encode(value))
+                self.assertEqual(value, coder.decode(data))
+        for value in ['', 'ab', '🐿']:
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'CHAR'):
+                coder.encode(value)
+
+    def test_big_integer_and_char_state_compatibility(self):
+        coder = from_type_info(Types.ROW([Types.BIG_INT(), Types.CHAR()])).get_impl()
+        # Existing Python state uses a signed long and a length-prefixed UTF-8 string.
+        data = bytes.fromhex('00 0000000000000007 00000003 e4b8ad')
+        self.assertEqual(data, coder.encode(Row(7, '中')))
+        self.assertEqual((7, '中'), tuple(coder.decode(data)))
 
     def test_tinyint_coder(self):
         coder = TinyIntCoder()

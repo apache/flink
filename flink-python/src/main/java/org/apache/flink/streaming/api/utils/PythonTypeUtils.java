@@ -508,8 +508,6 @@ public class PythonTypeUtils {
                     typeName = FlinkFnApi.TypeInfo.TypeName.INT;
                     break;
                 case BIGINT:
-                    typeName = FlinkFnApi.TypeInfo.TypeName.BIG_INT;
-                    break;
                 case INTERVAL_DAY_TIME:
                     typeName = FlinkFnApi.TypeInfo.TypeName.LONG;
                     break;
