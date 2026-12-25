@@ -65,7 +65,6 @@ import org.slf4j.LoggerFactory;
 import javax.annotation.Nullable;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
@@ -82,13 +81,16 @@ import java.util.concurrent.ScheduledFuture;
  *   <li>Build-side (input2 / right) changes are handled the same way in both phases: they are
  *       buffered in {@code buildChangeBuffer} and applied lazily to a per-key multi-set in {@code
  *       buildTableState} on the next per-key access (build- or probe-side) once the build-side
- *       watermark has advanced past the buffer's tag, or at the flip. The buffer is keyed by the
- *       build-side row-time attribute ({@code buildRowtimeIndex}) and applied in row-time order
- *       once the build watermark reaches it; changes sharing a row-time are applied in arrival
- *       order, which mirrors the upstream emit order (a retraction directly precedes its
- *       accumulation). Gating application on the row-time preserves atomic update visibility across
- *       {@code -U}/{@code +U} pairs in JOIN phase. Accumulations whose join key can never match are
- *       not stored.
+ *       watermark has advanced since they arrived, regardless of their row-time. The two halves of
+ *       an update ({@code -U}/{@code +U}) are emitted together and usually reach the operator
+ *       without a watermark advance in between, so they become visible together, even if their
+ *       row-times differ. This is best effort: a watermark advance can still fall between them,
+ *       e.g. if the pair is split across network buffers, or if the {@code -U} itself advances a
+ *       watermark generator between its producer and this operator. The buffer is keyed by the
+ *       build-side row-time attribute ({@code buildRowtimeIndex}) and applied in row-time order;
+ *       changes sharing a row-time are applied in arrival order, which mirrors the upstream emit
+ *       order (a retraction follows its accumulation). Accumulations whose join key can never match
+ *       are not stored.
  *   <li>Probe-side (input1 / left) records are handled differently per phase. During LOAD each is
  *       buffered in {@code probeBuffer} under a synthetic, increasing timestamp with one event-time
  *       timer registered per record. At the flip these timers fire (one record each, interruptibly)
@@ -277,14 +279,15 @@ public class LateralSnapshotJoinOperator extends AbstractStreamOperator<RowData>
 
     /**
      * Build-side table as multi-set (row → reference count). Holds the committed snapshot, i.e. all
-     * build changes up to the last applied build watermark; probes join against this.
+     * build changes that arrived before the last build watermark advance seen for this key; probes
+     * join against this.
      */
     private transient MapState<RowData, Long> buildTableState;
 
     /**
      * Build-side changes not yet visible in {@link #buildTableState}, keyed by their build row-time
-     * (multiple changes with the same row-time share a list value). Changes are applied to {@code
-     * buildTableState} once the build watermark reaches their row-time.
+     * (multiple changes with the same row-time share a list value). All changes are applied to
+     * {@code buildTableState} once the build watermark has advanced since they arrived.
      */
     private transient MapState<Long, List<RowData>> buildChangeBuffer;
 
@@ -549,7 +552,7 @@ public class LateralSnapshotJoinOperator extends AbstractStreamOperator<RowData>
     public void processElement1(StreamRecord<RowData> element) throws Exception {
         RowData probe = element.getValue();
         // Apply any buffered build-side changes if the build-side watermark has advanced.
-        applyBufferedChangesUpToCurrentWm();
+        applyDueBufferedChanges();
         // Buffer during LOAD; in JOIN, buffer too if this key's flip drain has not finished yet
         // (probeBufferSeq != null), so the new probe is joined in order after the buffered ones by
         // its own timer instead of draining the whole buffer inline. Otherwise join immediately.
@@ -586,7 +589,7 @@ public class LateralSnapshotJoinOperator extends AbstractStreamOperator<RowData>
             return;
         }
         // Apply any buffered build-side changes if the build-side watermark has advanced.
-        Long bufferedAt = applyBufferedChangesUpToCurrentWm();
+        boolean hasBufferedChanges = applyDueBufferedChanges();
         // Buffer the change under its build row-time (grouping changes that share a row-time).
         long rowtime = build.getLong(buildRowtimeIndex);
         List<RowData> atRowtime = buildChangeBuffer.get(rowtime);
@@ -595,10 +598,8 @@ public class LateralSnapshotJoinOperator extends AbstractStreamOperator<RowData>
         }
         atRowtime.add(build);
         buildChangeBuffer.put(rowtime, atRowtime);
-        // Tag the buffer with the current build watermark so it drains once the watermark passes.
-        // The tag may move backwards on restore (currentBuildSideWm resets to MIN_VALUE), which
-        // re-anchors a recovered buffer to this subtask's watermark.
-        if (bufferedAt == null || bufferedAt != currentBuildSideWm) {
+        // Tag the buffer with the current build watermark so it drains once the watermark advances.
+        if (!hasBufferedChanges) {
             bufferedAtWmState.update(currentBuildSideWm);
         }
         refreshStateTtl();
@@ -668,7 +669,7 @@ public class LateralSnapshotJoinOperator extends AbstractStreamOperator<RowData>
         // Apply this key's due build-side changes before joining, so probes see the materialized
         // build snapshot. Cheaply short-circuits on repeat firings within one watermark sweep and
         // when nothing is buffered for the key.
-        applyBufferedChangesUpToCurrentWm();
+        applyDueBufferedChanges();
         RowData probe = probeBuffer.get(ts);
         if (probe == null) {
             // Already drained or evicted (e.g. by TTL) before this timer fired.
@@ -848,100 +849,62 @@ public class LateralSnapshotJoinOperator extends AbstractStreamOperator<RowData>
     }
 
     /**
-     * Applies the buffered build-side changes up to the current build-side watermark. If there are
-     * no buffered changes or if the watermark didn't advance since the last application, nothing is
-     * done. This ensures that we apply buffered changes atomically once their corresponding
-     * build-side WM is passed.
+     * Applies all buffered build-side changes of the current key once the build-side watermark has
+     * advanced since they arrived, i.e. if the buffer's watermark tag differs from the current
+     * build-side watermark. Within a run the watermark only increases, so a differing tag is
+     * smaller. A larger tag stems from before a restore, where the watermark restarts at {@code
+     * Long.MIN_VALUE}; such changes are due as well.
      *
-     * @return the watermark up to which changes have been applied, or {@code null} if no changes
-     *     remain buffered.
+     * <p>Changes are applied regardless of their row-time, so the two halves of an update are
+     * applied together unless a watermark advance falls between them, even if their row-times
+     * differ (e.g. the {@code -U} of a ChangelogNormalize carries the previous row with its old
+     * row-time).
+     *
+     * <p>In JOIN phase, while no build-side watermark has been seen (after a restore or an
+     * idle-timeout flip), all buffered changes are applied on every access, since the next
+     * watermark may not arrive for a long time. A probe between the halves of an update can then
+     * see the {@code -U} applied without its {@code +U}.
+     *
+     * @return whether changes remain buffered; they arrived at the current build-side watermark.
      */
-    @Nullable
-    private Long applyBufferedChangesUpToCurrentWm() throws Exception {
+    private boolean applyDueBufferedChanges() throws Exception {
         Long bufferedAt = bufferedAtWmState.value();
         if (bufferedAt == null) {
             // Nothing buffered for this key.
-            return null;
+            return false;
         }
-        if (currentBuildSideWm > bufferedAt) {
-            // The build-side wm advanced: apply the changes that are now due (their row-time has
-            // been reached by the build-side watermark) and keep any not-yet-due changes buffered.
-            return applyBufferedChangesUpTo(currentBuildSideWm);
-        } else if (phase == Phase.JOIN && currentBuildSideWm == Long.MIN_VALUE) {
-            // JOIN-phase fallback: no build-side watermark seen by this subtask (recovery/rescale,
-            // or idle-timeout flip). Force-apply everything now, since there is no watermark to
-            // gate on and the next build watermark may not arrive for a long time.
-            return applyBufferedChangesUpTo(Long.MAX_VALUE);
+        // JOIN-phase fallback: if this subtask has not seen a build-side watermark yet,
+        // force-apply, since the next build watermark may not arrive for a long time.
+        if (bufferedAt != currentBuildSideWm
+                || (phase == Phase.JOIN && currentBuildSideWm == Long.MIN_VALUE)) {
+            applyAllBufferedChanges();
+            return false;
         }
-        return bufferedAt;
+        return true;
     }
 
     /**
-     * Applies the buffered build-side changes with row-time {@code <= upToWm} to {@code
-     * buildTableState} in event-time order. Not-yet-due changes stay buffered and the buffer's
-     * watermark tag is advanced to {@code upToWm}; a fully drained buffer is cleared instead.
-     *
-     * @return the watermark up to which changes have been applied, or {@code null} if no changes
-     *     remain buffered.
+     * Applies all buffered changes in row-time order and clears the buffer. A retraction carries
+     * the full row, including its row-time, so it shares a row-time bucket with the accumulation it
+     * retracts and follows it in arrival order.
      */
-    @Nullable
-    private Long applyBufferedChangesUpTo(long upToWm) throws Exception {
-        boolean hasKept =
-                sortedStateBackend
-                        ? applyDueChangesSorted(upToWm)
-                        : applyDueChangesUnsorted(upToWm);
-        if (hasKept) {
-            bufferedAtWmState.update(upToWm);
-            return upToWm;
+    private void applyAllBufferedChanges() throws Exception {
+        if (sortedStateBackend) {
+            // RocksDB/ForSt yield the row-times ascending.
+            for (List<RowData> changes : buildChangeBuffer.values()) {
+                applyBuildChanges(changes);
+            }
+        } else {
+            List<Long> rowtimes = new ArrayList<>();
+            for (Long rowtime : buildChangeBuffer.keys()) {
+                rowtimes.add(rowtime);
+            }
+            rowtimes.sort(Long::compareTo);
+            for (long rowtime : rowtimes) {
+                applyBuildChanges(buildChangeBuffer.get(rowtime));
+            }
         }
         clearBuildChangeBuffer();
-        return null;
-    }
-
-    /**
-     * Applies due changes on an ordered backend (RocksDB/ForSt). Row-times are yielded ascending,
-     * so due buckets are applied and dropped in place and the scan stops at the first not-yet-due
-     * one; values of kept buckets are never accessed.
-     *
-     * @return whether any not-yet-due changes remain buffered.
-     */
-    private boolean applyDueChangesSorted(long upToWm) throws Exception {
-        Iterator<Map.Entry<Long, List<RowData>>> it = buildChangeBuffer.iterator();
-        while (it.hasNext()) {
-            Map.Entry<Long, List<RowData>> entry = it.next();
-            if (entry.getKey() > upToWm) {
-                // All remaining row-times are also not yet due.
-                return true;
-            }
-            applyBuildChanges(entry.getValue());
-            it.remove();
-        }
-        return false;
-    }
-
-    /**
-     * Applies due changes on an unordered backend (heap). Row-times are not yielded in order, so
-     * due buckets are collected and applied sorted.
-     *
-     * @return whether any not-yet-due changes remain buffered.
-     */
-    private boolean applyDueChangesUnsorted(long upToWm) throws Exception {
-        // Collect the due row-times, then apply them sorted.
-        List<Long> due = new ArrayList<>();
-        boolean hasKept = false;
-        for (Long rowtime : buildChangeBuffer.keys()) {
-            if (rowtime <= upToWm) {
-                due.add(rowtime);
-            } else {
-                hasKept = true;
-            }
-        }
-        due.sort(Long::compareTo);
-        for (long rowtime : due) {
-            applyBuildChanges(buildChangeBuffer.get(rowtime));
-            buildChangeBuffer.remove(rowtime);
-        }
-        return hasKept;
     }
 
     /** Applies a list of build-side changes to the {@code buildTableState} multi-set. */
