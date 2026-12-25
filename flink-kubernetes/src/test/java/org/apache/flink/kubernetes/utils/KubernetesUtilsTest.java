@@ -27,9 +27,11 @@ import org.apache.flink.core.testutils.FlinkAssertions;
 import org.apache.flink.kubernetes.KubernetesPodTemplateTestUtils;
 import org.apache.flink.kubernetes.KubernetesTestBase;
 import org.apache.flink.kubernetes.configuration.KubernetesConfigOptions;
+import org.apache.flink.kubernetes.configuration.KubernetesHighAvailabilityOptions;
 import org.apache.flink.kubernetes.kubeclient.FlinkPod;
 import org.apache.flink.util.FlinkRuntimeException;
 
+import io.fabric8.kubernetes.api.model.OwnerReferenceBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
@@ -227,5 +229,37 @@ class KubernetesUtilsTest extends KubernetesTestBase {
                 Integer.valueOf(fallbackPort));
         assertThat(cfg.get(HighAvailabilityOptions.HA_JOB_MANAGER_PORT_RANGE))
                 .isEqualTo(expectedPort);
+    }
+
+    @Test
+    void testHighAvailabilityConfigMapOwnerReferencesAreEmptyIfNotConfigured() {
+        assertThat(KubernetesUtils.getHighAvailabilityConfigMapOwnerReferences(new Configuration()))
+                .isEmpty();
+    }
+
+    @Test
+    void testHighAvailabilityConfigMapOwnerReferencesAreParsed() {
+        final Configuration configuration = new Configuration();
+        configuration.setString(
+                KubernetesHighAvailabilityOptions.HA_CONFIG_MAP_OWNER_REFERENCE.key(),
+                "apiVersion:v1,kind:ConfigMap,name:anchor,uid:anchor-uid;"
+                        + "apiVersion:example.com/v1,kind:Example,name:owner,uid:owner-uid,"
+                        + "blockOwnerDeletion:false");
+
+        assertThat(KubernetesUtils.getHighAvailabilityConfigMapOwnerReferences(configuration))
+                .containsExactly(
+                        new OwnerReferenceBuilder()
+                                .withApiVersion("v1")
+                                .withKind("ConfigMap")
+                                .withName("anchor")
+                                .withUid("anchor-uid")
+                                .build(),
+                        new OwnerReferenceBuilder()
+                                .withApiVersion("example.com/v1")
+                                .withKind("Example")
+                                .withName("owner")
+                                .withUid("owner-uid")
+                                .withBlockOwnerDeletion(false)
+                                .build());
     }
 }
