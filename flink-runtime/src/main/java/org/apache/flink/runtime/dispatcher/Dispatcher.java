@@ -79,6 +79,7 @@ import org.apache.flink.runtime.jobgraph.JobGraph;
 import org.apache.flink.runtime.jobgraph.JobResourceRequirements;
 import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
+import org.apache.flink.runtime.jobgraph.JobVertexParallelismOverrideUtils;
 import org.apache.flink.runtime.jobmanager.ApplicationStoreEntry;
 import org.apache.flink.runtime.jobmanager.ApplicationWriter;
 import org.apache.flink.runtime.jobmanager.ExecutionPlanWriter;
@@ -117,6 +118,7 @@ import org.apache.flink.runtime.scheduler.ExecutionGraphInfo;
 import org.apache.flink.runtime.shuffle.ShuffleMasterSnapshotUtil;
 import org.apache.flink.runtime.webmonitor.retriever.GatewayRetriever;
 import org.apache.flink.streaming.api.graph.ExecutionPlan;
+import org.apache.flink.streaming.api.graph.StreamGraph;
 import org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator;
 import org.apache.flink.util.CollectionUtil;
 import org.apache.flink.util.ExceptionUtils;
@@ -1341,11 +1343,42 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
     }
 
     private CompletableFuture<Acknowledge> internalSubmitJob(ExecutionPlan executionPlan) {
-        if (executionPlan instanceof JobGraph) {
-            applyParallelismOverrides((JobGraph) executionPlan);
+        final JobID jobId = executionPlan.getJobID();
+
+        final Map<JobVertexID, String> parallelismOverrides =
+                JobVertexParallelismOverrideUtils.getMergedParallelismOverrides(
+                        configuration, executionPlan.getJobConfiguration());
+        if (!parallelismOverrides.isEmpty()) {
+            log.info(
+                    "Resolved {} for job {} to {}.",
+                    PipelineOptions.PARALLELISM_OVERRIDES.key(),
+                    jobId,
+                    parallelismOverrides);
+            if (executionPlan instanceof JobGraph) {
+                try {
+                    applyParallelismOverrides((JobGraph) executionPlan, parallelismOverrides);
+                } catch (IllegalArgumentException e) {
+                    return FutureUtils.completedExceptionally(
+                            new JobSubmissionException(jobId, e.getMessage(), e));
+                }
+            } else if (executionPlan instanceof StreamGraph) {
+                // The generator applies the map in the job master; keeping it in the plan makes a
+                // recovery replay the same overrides as for a JobGraph changed here.
+                executionPlan
+                        .getJobConfiguration()
+                        .set(
+                                PipelineOptions.PARALLELISM_OVERRIDES,
+                                JobVertexParallelismOverrideUtils.toConfigurationValue(
+                                        parallelismOverrides));
+            } else {
+                return FutureUtils.completedExceptionally(
+                        new JobSubmissionException(
+                                jobId,
+                                "Unsupported execution plan "
+                                        + executionPlan.getClass().getCanonicalName()));
+            }
         }
 
-        final JobID jobId = executionPlan.getJobID();
         final String jobName = executionPlan.getName();
         final ApplicationID applicationId = executionPlan.getApplicationId().orElse(null);
 
@@ -2616,23 +2649,14 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
         return CompletableFuture.runAsync(() -> terminateJob(jobId), getMainThreadExecutor(jobId));
     }
 
-    private void applyParallelismOverrides(JobGraph jobGraph) {
-        Map<String, String> overrides = new HashMap<>();
-        overrides.putAll(configuration.get(PipelineOptions.PARALLELISM_OVERRIDES));
-        overrides.putAll(jobGraph.getJobConfiguration().get(PipelineOptions.PARALLELISM_OVERRIDES));
+    private void applyParallelismOverrides(
+            JobGraph jobGraph, Map<JobVertexID, String> parallelismOverrides) {
         for (JobVertex vertex : jobGraph.getVertices()) {
-            String override = overrides.get(vertex.getID().toHexString());
-            if (override != null) {
-                int currentParallelism = vertex.getParallelism();
-                int overrideParallelism = Integer.parseInt(override);
-                log.info(
-                        "Changing job vertex {} parallelism from {} to {}",
-                        vertex.getID(),
-                        currentParallelism,
-                        overrideParallelism);
-                vertex.setParallelism(overrideParallelism);
-            }
+            JobVertexParallelismOverrideUtils.applyJobVertexParallelismOverrides(
+                    vertex, parallelismOverrides);
         }
+        JobVertexParallelismOverrideUtils.warnAboutUnknownJobVertices(
+                jobGraph, parallelismOverrides);
     }
 
     private Executor getIoExecutor(JobID jobID) {
