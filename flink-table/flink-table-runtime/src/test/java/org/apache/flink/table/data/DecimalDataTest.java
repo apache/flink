@@ -181,6 +181,40 @@ class DecimalDataTest {
                         bigBacked.toBigDecimal().subtract(bigBacked.toBigDecimal().negate()),
                         38,
                         2));
+
+        // an operand with a smaller scale is rescaled, an overflow falls back to BigDecimal
+        final DecimalData oneAtScale0 = DecimalDataInternalUtils.fromUnscaledLong(1, 38, 0);
+        assertDecimalMatches(
+                add(longBacked, oneAtScale0, 38, 2),
+                DecimalData.fromBigDecimal(bigBacked.toBigDecimal().add(BigDecimal.ONE), 38, 2));
+        assertThat(add(longBacked, oneAtScale0, 38, 2).longBacked)
+                .isEqualTo(unscaled != Long.MAX_VALUE);
+        assertDecimalMatches(
+                subtract(oneAtScale0, longBacked, 38, 2),
+                DecimalData.fromBigDecimal(
+                        BigDecimal.ONE.subtract(bigBacked.toBigDecimal()), 38, 2));
+        final DecimalData oneAtScale4 = DecimalDataInternalUtils.fromUnscaledLong(1, 38, 4);
+        assertDecimalMatches(
+                add(longBacked, oneAtScale4, 38, 4),
+                DecimalData.fromBigDecimal(
+                        bigBacked.toBigDecimal().add(oneAtScale4.toBigDecimal()), 38, 4));
+        assertThat(add(longBacked, oneAtScale4, 38, 4).longBacked)
+                .isEqualTo(unscaled != Long.MAX_VALUE && unscaled != Long.MIN_VALUE);
+    }
+
+    @ParameterizedTest(name = "unscaled={0}")
+    @MethodSource("unscaledLongCases")
+    void testAddSubtractCompactMixedScaleMatchesBigDecimal(long unscaled) {
+        final DecimalData price = DecimalData.fromUnscaledLong(unscaled % 10_000_000_000L, 10, 2);
+        final DecimalData qty = DecimalData.fromUnscaledLong(unscaled % 10_000_000_000L, 10, 0);
+        final BigDecimal p = price.toBigDecimal();
+        final BigDecimal q = qty.toBigDecimal();
+
+        assertDecimalMatches(add(price, qty, 13, 2), DecimalData.fromBigDecimal(p.add(q), 13, 2));
+        assertDecimalMatches(
+                subtract(price, qty, 13, 2), DecimalData.fromBigDecimal(p.subtract(q), 13, 2));
+        // a result scale below an operand scale needs rounding, so it is not done as long
+        assertDecimalMatches(add(price, qty, 38, 1), DecimalData.fromBigDecimal(p.add(q), 38, 1));
     }
 
     @ParameterizedTest(name = "unscaled={0}")
@@ -310,6 +344,7 @@ class DecimalDataTest {
 
         assertThat(castToIntegral(castFrom(5, 5, 0))).isEqualTo(5);
         assertThat(castToIntegral(castFrom("5", 5, 0))).isEqualTo(5);
+
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(1299, 5, 2))).isEqualTo(12);
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(-1299, 5, 2))).isEqualTo(-12);
         assertThat(castToIntegral(DecimalData.fromUnscaledLong(99, 5, 2))).isZero();
@@ -330,6 +365,10 @@ class DecimalDataTest {
         assertThat(castToBoolean(DecimalData.fromUnscaledLong(-1, 5, 2))).isTrue();
         assertThat(castToBoolean(castFrom("-0.01", 38, 2))).isTrue();
         assertThat(castToBoolean(DecimalDataInternalUtils.fromUnscaledLong(1, 38, 2))).isTrue();
+
+        // 10 * 10^18 does not fit a long
+        assertThat(castFrom(9L, 38, 18).longBacked).isTrue();
+        assertThat(castFrom(10L, 38, 18).longBacked).isFalse();
 
         DecimalData newDecimal = castFrom(castFrom(10, 5, 2), 10, 4);
         assertThat(newDecimal.precision()).isEqualTo(10);

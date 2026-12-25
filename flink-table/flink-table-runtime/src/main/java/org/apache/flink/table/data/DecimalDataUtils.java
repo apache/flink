@@ -107,11 +107,11 @@ public final class DecimalDataUtils {
 
     public static DecimalData add(DecimalData v1, DecimalData v2, int precision, int scale) {
         if (canAddOrSubtractAsLong(v1, v2, precision, scale)) {
-            try {
-                long ls = Math.addExact(v1.longVal, v2.longVal); // checks overflow
-                return new DecimalData(precision, scale, ls, null);
-            } catch (ArithmeticException e) {
-                // overflow, fall through
+            final long a = rescale(v1, scale);
+            final long b = rescale(v2, scale);
+            final long sum = a + b;
+            if (!isOverflow(a, b, sum)) {
+                return new DecimalData(precision, scale, sum, null);
             }
         }
         BigDecimal bd = v1.toBigDecimal().add(v2.toBigDecimal());
@@ -120,11 +120,12 @@ public final class DecimalDataUtils {
 
     public static DecimalData subtract(DecimalData v1, DecimalData v2, int precision, int scale) {
         if (canAddOrSubtractAsLong(v1, v2, precision, scale)) {
-            try {
-                long ls = Math.subtractExact(v1.longVal, v2.longVal); // checks overflow
-                return new DecimalData(precision, scale, ls, null);
-            } catch (ArithmeticException e) {
-                // overflow, fall through
+            final long a = rescale(v1, scale);
+            final long b = rescale(v2, scale);
+            final long diff = a - b;
+            // a - b = diff is the same as b + diff = a
+            if (!isOverflow(b, diff, a)) {
+                return new DecimalData(precision, scale, diff, null);
             }
         }
         BigDecimal bd = v1.toBigDecimal().subtract(v2.toBigDecimal());
@@ -136,8 +137,27 @@ public final class DecimalDataUtils {
         return (DecimalData.isCompact(precision)
                         ? v1.isCompact() && v2.isCompact()
                         : v1.longBacked && v2.longBacked)
-                && v1.scale == scale
-                && v2.scale == scale;
+                && canRescaleAsLong(v1.longVal, scale - v1.scale)
+                && canRescaleAsLong(v2.longVal, scale - v2.scale);
+    }
+
+    // whether x + y = sum overflowed a long: both operands have the opposite sign of the sum
+    private static boolean isOverflow(long x, long y, long sum) {
+        return ((x ^ sum) & (y ^ sum)) < 0;
+    }
+
+    // whether unscaled * 10^scaleDiff fits a long; an exception on overflow is too slow per record
+    private static boolean canRescaleAsLong(long unscaled, int scaleDiff) {
+        if (scaleDiff < 0 || scaleDiff >= POW10.length) {
+            return false;
+        }
+        final long factor = POW10[scaleDiff];
+        return Math.multiplyHigh(unscaled, factor) == (unscaled * factor) >> 63;
+    }
+
+    // the unscaled value of v at the given scale, requires canRescaleAsLong
+    private static long rescale(DecimalData v, int scale) {
+        return v.longVal * POW10[scale - v.scale];
     }
 
     public static DecimalData multiply(DecimalData v1, DecimalData v2, int precision, int scale) {
@@ -207,15 +227,9 @@ public final class DecimalDataUtils {
     private static @Nullable DecimalData rescaleUpAsLong(
             long unscaled, int fromScale, int precision, int scale) {
         final int scaleDiff = scale - fromScale;
-        if (scaleDiff < 0 || scaleDiff >= POW10.length) {
-            return null;
-        }
-        try {
-            return new DecimalData(
-                    precision, scale, Math.multiplyExact(unscaled, POW10[scaleDiff]), null);
-        } catch (ArithmeticException e) {
-            return null;
-        }
+        return canRescaleAsLong(unscaled, scaleDiff)
+                ? new DecimalData(precision, scale, unscaled * POW10[scaleDiff], null)
+                : null;
     }
 
     public static DecimalData castFrom(DecimalData dec, int precision, int scale) {
