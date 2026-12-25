@@ -117,6 +117,12 @@ public class MetricNames {
     public static final String PENDING_BYTES = "pendingBytes";
     public static final String SOURCE_IDLE_TIME = "sourceIdleTime";
 
+    /**
+     * Gauge reporting the rate limit (records per second) currently applied to a source subtask.
+     * Only registered when a rate limiter is configured; NaN if the rate is unknown.
+     */
+    public static final String CURRENT_RATE_LIMIT_METRIC = "currentRateLimit";
+
     // FLIP-182 (watermark alignment)
     public static final String WATERMARK_ALIGNMENT_DRIFT = "watermarkAlignmentDrift";
 

@@ -164,6 +164,9 @@ public class UnregisteredMetricsGroup implements MetricGroup {
 
         @Override
         public void setPendingRecordsGauge(Gauge<Long> pendingRecordsGauge) {}
+
+        @Override
+        public void setCurrentRateLimitGauge(Gauge<Double> currentRateLimitGauge) {}
     }
 
     private static class DummyGauge<T> implements Gauge<T> {
