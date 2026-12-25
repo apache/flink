@@ -48,6 +48,7 @@ import org.apache.calcite.linq4j.function.Function0;
 import org.apache.calcite.linq4j.function.Function1;
 import org.apache.calcite.linq4j.function.Function2;
 import org.apache.calcite.linq4j.function.Functions;
+import org.apache.calcite.linq4j.function.NullablePredicate2;
 import org.apache.calcite.linq4j.function.Predicate1;
 import org.apache.calcite.linq4j.function.Predicate2;
 import org.apache.calcite.linq4j.tree.FunctionExpression;
@@ -65,6 +66,7 @@ import org.apache.calcite.rel.metadata.BuiltInMetadata.Distribution;
 import org.apache.calcite.rel.metadata.BuiltInMetadata.ExplainVisibility;
 import org.apache.calcite.rel.metadata.BuiltInMetadata.ExpressionLineage;
 import org.apache.calcite.rel.metadata.BuiltInMetadata.FunctionalDependency;
+import org.apache.calcite.rel.metadata.BuiltInMetadata.InputFieldsUsed;
 import org.apache.calcite.rel.metadata.BuiltInMetadata.LowerBoundCost;
 import org.apache.calcite.rel.metadata.BuiltInMetadata.MaxRowCount;
 import org.apache.calcite.rel.metadata.BuiltInMetadata.Measure;
@@ -258,6 +260,20 @@ public enum BuiltInMethod {
             boolean.class,
             boolean.class,
             Predicate2.class),
+    LEFT_MARK_HASH_JOIN(
+            ExtendedEnumerable.class,
+            "leftMarkHashJoin",
+            Enumerable.class,
+            Function1.class, // outer key null aware selector
+            Function1.class, // inner key null aware selector
+            Function1.class, // outer null-safe key selector
+            Function1.class, // inner null-safe key selector
+            boolean.class, // whether there is at most one not null-safe key
+            Function2.class, // result selector
+            EqualityComparer.class, // join keys comparator
+            EqualityComparer.class, // null-safe join keys comparator
+            NullablePredicate2.class, // non-equi predicate that can return NULL
+            NullablePredicate2.class), // equi predicate that can return NULL
     ASOF_JOIN(
             ExtendedEnumerable.class,
             "asofJoin",
@@ -287,6 +303,8 @@ public enum BuiltInMethod {
     MATCHER_BUILDER_BUILD(Matcher.Builder.class, "build"),
     MATCH_UTILS_LAST_WITH_SYMBOL(
             MatchUtils.class, "lastWithSymbol", String.class, List.class, List.class, int.class),
+    MATCH_UTILS_LAST_WITH_SYMBOL_OR_LAST(
+            MatchUtils.class, "lastWithSymbolOrLast", String.class, List.class, int.class),
     EMITTER_EMIT(
             Enumerables.Emitter.class,
             "emit",
@@ -334,6 +352,18 @@ public enum BuiltInMethod {
             Predicate2.class,
             Function2.class,
             JoinType.class),
+    LEFT_MARK_NESTED_LOOP_JOIN(
+            ExtendedEnumerable.class,
+            "leftMarkNestedLoopJoin",
+            Enumerable.class, // inner enumerable
+            NullablePredicate2.class, // non-equi predicate that can return NULL
+            Function2.class), // result selector
+    CORRELATE_LEFT_MARK_JOIN(
+            ExtendedEnumerable.class,
+            "correlateLeftMarkJoin",
+            Function1.class, // function to generate inner enumerable from correlate variable
+            NullablePredicate2.class, // non-equi predicate that can return NULL
+            Function2.class), // result selector
     CORRELATE_JOIN(
             ExtendedEnumerable.class,
             "correlateJoin",
@@ -440,6 +470,7 @@ public enum BuiltInMethod {
             FlatProductInputType[].class),
     FLAT_LIST(SqlFunctions.class, "flatList"),
     LIST_N(FlatLists.class, "copyOf", Comparable[].class),
+    LIST1(FlatLists.class, "ofSingle", Object.class),
     LIST2(FlatLists.class, "of", Object.class, Object.class),
     LIST3(FlatLists.class, "of", Object.class, Object.class, Object.class),
     LIST4(FlatLists.class, "of", Object.class, Object.class, Object.class, Object.class),
@@ -713,6 +744,7 @@ public enum BuiltInMethod {
     UUID_FROM_STRING(UuidValue.class, "fromString", String.class),
     UUID_TO_STRING(SqlFunctions.class, "uuidToString", UuidValue.class),
     UUID_TO_BINARY(SqlFunctions.class, "uuidToBinary", UuidValue.class),
+    INT_TO_BINARY(SqlFunctions.class, "intToBinary", Object.class, int.class, boolean.class),
     BINARY_TO_UUID(SqlFunctions.class, "binaryToUuid", ByteString.class),
     INITCAP(SqlFunctions.class, "initcap", String.class),
     SUBSTRING(SqlFunctions.class, "substring", String.class, int.class, int.class),
@@ -795,6 +827,7 @@ public enum BuiltInMethod {
     TAND(SqlFunctions.class, "tand", double.class),
     TANH(SqlFunctions.class, "tanh", long.class),
     SINH(SqlFunctions.class, "sinh", long.class),
+    HYPOT(SqlFunctions.class, "hypot", double.class, double.class),
     TRUNCATE(SqlFunctions.class, "truncate", String.class, int.class),
     TRUNCATE_OR_PAD(SqlFunctions.class, "truncateOrPad", String.class, int.class),
     TRIM(
@@ -950,6 +983,7 @@ public enum BuiltInMethod {
     MODIFIABLE_TABLE_GET_MODIFIABLE_COLLECTION(ModifiableTable.class, "getModifiableCollection"),
     SCANNABLE_TABLE_SCAN(ScannableTable.class, "scan", DataContext.class),
     STRING_TO_BOOLEAN(SqlFunctions.class, "toBoolean", String.class),
+    NUMBER_TO_BOOLEAN(SqlFunctions.class, "toBoolean", Number.class),
     INTERNAL_TO_DATE(SqlFunctions.class, "internalToDate", int.class),
     INTERNAL_TO_TIME(SqlFunctions.class, "internalToTime", int.class),
     INTERNAL_TO_TIMESTAMP(SqlFunctions.class, "internalToTimestamp", long.class),
@@ -963,6 +997,8 @@ public enum BuiltInMethod {
     STRING_TO_TIMESTAMP_WITH_LOCAL_TIME_ZONE(
             SqlFunctions.class, "toTimestampWithLocalTimeZone", String.class),
     STRING_TO_BINARY(SqlFunctions.class, "stringToBinary", String.class, Charset.class),
+    BYTE_ARRAY_TO_BYTE_STRING(SqlFunctions.class, "byteArrayToByteString", byte[].class),
+    BYTE_STRING_TO_BYTE_ARRAY(SqlFunctions.class, "byteStringToByteArray", ByteString.class),
     TIMESTAMP_STRING_TO_TIMESTAMP_WITH_LOCAL_TIME_ZONE(
             SqlFunctions.class, "toTimestampWithLocalTimeZone", String.class, TimeZone.class),
     TIME_WITH_LOCAL_TIME_ZONE_TO_TIME(
@@ -1183,6 +1219,7 @@ public enum BuiltInMethod {
     STR_TO_MAP(SqlFunctions.class, "strToMap", String.class, String.class, String.class),
     SUBSTRING_INDEX(SqlFunctions.class, "substringIndex", String.class, String.class, int.class),
     SELECTIVITY(Selectivity.class, "getSelectivity", RexNode.class),
+    INPUT_FIELDS_USED(InputFieldsUsed.class, "getInputFieldsUsed"),
     UNIQUE_KEYS(UniqueKeys.class, "getUniqueKeys", boolean.class),
     AVERAGE_ROW_SIZE(Size.class, "averageRowSize"),
     AVERAGE_COLUMN_SIZES(Size.class, "averageColumnSizes"),
@@ -1266,7 +1303,8 @@ public enum BuiltInMethod {
             FunctionalDependency.class, "dependents", ImmutableBitSet.class),
     FUNCTIONAL_DEPENDENCY_DETERMINANTS(
             FunctionalDependency.class, "determinants", ImmutableBitSet.class),
-    FUNCTIONAL_DEPENDENCY_GET_FDS(FunctionalDependency.class, "getFDs");
+    FUNCTIONAL_DEPENDENCY_GET_FDS(FunctionalDependency.class, "getFDs"),
+    AGE(SqlFunctions.class, "age", long[].class);
 
     @SuppressWarnings("ImmutableEnumChecker")
     public final Method method;
