@@ -21,6 +21,7 @@ import os
 import uuid
 from collections import defaultdict
 from typing import Tuple
+from unittest import mock
 
 from pyflink.common import Row, Configuration
 from pyflink.common.time import Time
@@ -1792,6 +1793,18 @@ class CommonDataStreamTests(PyFlinkTestCase):
         # We disable chaining for map_operator_1, therefore, it cannot be chained with
         # upstream and downstream operators.
         assert_chainable(j_generated_stream_graph, False, False)
+
+    def test_execute_and_collect_with_limit_gets_type_once(self):
+        ds = self.env.from_collection([1, 2, 3], Types.INT())
+        with mock.patch.object(ds, 'get_type', wraps=ds.get_type) as get_type:
+            self.assertEqual([1, 2, 3], ds.execute_and_collect(limit=3))
+            get_type.assert_called_once()
+
+    def test_execute_and_collect_with_limit_ignores_type_without_results(self):
+        ds = self.env.from_collection([], Types.INT())
+        with mock.patch.object(ds, 'get_type', side_effect=TypeError('unsupported')):
+            self.assertEqual([], ds.execute_and_collect(limit=3))
+            self.assertEqual([], ds.execute_and_collect('test_job', 3))
 
     def test_execute_and_collect(self):
         test_data = ['pyflink', 'datastream', 'execute', 'collect']
