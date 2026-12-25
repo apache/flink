@@ -116,6 +116,14 @@ public class FlinkAggregateProjectMergeRule extends AggregateProjectMergeRule {
         }
 
         final ImmutableBitSet newGroupSet = aggregate.getGroupSet().permute(map);
+        if (aggregate.getGroupType() != Aggregate.Group.SIMPLE
+                && newGroupSet.cardinality() != aggregate.getGroupCount()) {
+            // The project maps two group keys to the same input column. For grouping
+            // sets the keys are only distinguishable by set membership (one may be
+            // NULL in a subtotal row while the other is not), so merging would
+            // collapse distinct grouping sets into duplicates. Keep the project.
+            return null;
+        }
         ImmutableList<ImmutableBitSet> newGroupingSets = null;
         if (aggregate.getGroupType() != Aggregate.Group.SIMPLE) {
             newGroupingSets =

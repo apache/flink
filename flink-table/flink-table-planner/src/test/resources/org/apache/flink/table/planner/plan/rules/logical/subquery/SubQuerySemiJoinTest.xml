@@ -149,6 +149,37 @@ LogicalProject(a=[$0], b=[$1])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testExistsOverRollupAggregateWithCorrelatedPredicateOnResult">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM x WHERE EXISTS (SELECT 1 FROM (SELECT c, COUNT(*) AS cnt FROM y WHERE y.c = x.a GROUP BY ROLLUP (c)) t WHERE t.cnt = x.b)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1])
++- LogicalFilter(condition=[EXISTS({
+LogicalFilter(condition=[=($1, $cor1.b)])
+  LogicalAggregate(group=[{0}], groups=[[{0}, {}]], cnt=[COUNT()])
+    LogicalProject(c=[$0])
+      LogicalFilter(condition=[=($0, $cor1.a)])
+        LogicalTableScan(table=[[default_catalog, default_database, y]])
+})], variablesSet=[[$cor1]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, x]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1])
++- LogicalJoin(condition=[AND(=($3, $1), =($2, $0))], joinType=[semi])
+   :- LogicalTableScan(table=[[default_catalog, default_database, x]])
+   +- LogicalProject(c1=[$1], cnt=[$2])
+      +- LogicalFilter(condition=[true])
+         +- LogicalAggregate(group=[{0, 1}], groups=[[{0, 1}, {1}]], cnt=[COUNT()])
+            +- LogicalProject(c=[$0], c1=[$0])
+               +- LogicalFilter(condition=[true])
+                  +- LogicalTableScan(table=[[default_catalog, default_database, y]])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testExistsWithCorrelatedOnHaving">
     <Resource name="sql">
       <![CDATA[SELECT SUM(a) AS s FROM x GROUP BY b HAVING EXISTS (SELECT * FROM y WHERE y.d = x.b)]]>

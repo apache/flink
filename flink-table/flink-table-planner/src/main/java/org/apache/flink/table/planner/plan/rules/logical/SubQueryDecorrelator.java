@@ -560,6 +560,16 @@ public class SubQueryDecorrelator extends RelShuttleImpl {
                                             rel.getVariablesSet()))
                             .withHints(rel.getHints());
 
+            // The filter's own correlated conditions still reference the old child
+            // output positions, so re-index them like the remaining condition above.
+            // frame.c is already in new positions and must not be remapped again.
+            for (int i = 0; i < corConditions.size(); i++) {
+                corConditions.set(
+                        i,
+                        adjustInputRefs(
+                                corConditions.get(i), frame.oldToNewOutputs, frame.r.getRowType()));
+            }
+
             // Adds input's correlation condition
             if (frame.c != null) {
                 corConditions.add(frame.c);

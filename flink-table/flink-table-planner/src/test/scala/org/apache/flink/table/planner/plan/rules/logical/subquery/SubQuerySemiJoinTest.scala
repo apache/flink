@@ -1085,6 +1085,17 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
+  def testExistsOverRollupAggregateWithCorrelatedPredicateOnResult(): Unit = {
+    // FLINK-42078: the copy of the correlated ROLLUP key shifts the aggregate
+    // outputs, so the correlated predicate on cnt must be re-indexed to the
+    // shifted cnt column instead of comparing the copy.
+    util.verifyRelPlan(
+      "SELECT * FROM x WHERE EXISTS (" +
+        "SELECT 1 FROM (SELECT c, COUNT(*) AS cnt FROM y WHERE y.c = x.a " +
+        "GROUP BY ROLLUP (c)) t WHERE t.cnt = x.b)")
+  }
+
+  @Test
   def testExistsWithUncorrelatedOnWhere_ComplexCondition1(): Unit = {
     val sqlQuery = "SELECT * FROM l WHERE " +
       "b > 10 AND EXISTS (SELECT CAST(e AS INTEGER), 1 FROM r WHERE e > 0)"
