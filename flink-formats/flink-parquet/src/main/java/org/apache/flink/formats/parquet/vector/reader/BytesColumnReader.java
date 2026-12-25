@@ -19,6 +19,7 @@ package org.apache.flink.formats.parquet.vector.reader;
 
 import org.apache.flink.table.data.columnar.vector.writable.WritableBytesVector;
 import org.apache.flink.table.data.columnar.vector.writable.WritableIntVector;
+import org.apache.flink.util.FlinkRuntimeException;
 
 import org.apache.parquet.column.ColumnDescriptor;
 import org.apache.parquet.column.page.PageReader;
@@ -72,26 +73,55 @@ public class BytesColumnReader extends AbstractColumnReader<WritableBytesVector>
     @Override
     protected void readBatchFromDictionaryIds(
             int rowId, int num, WritableBytesVector column, WritableIntVector dictionaryIds) {
-        for (int i = rowId; i < rowId + num; ++i) {
-            if (!column.isNullAt(i)) {
-                byte[] bytes = dictionary.decodeToBinary(dictionaryIds.getInt(i)).getBytesUnsafe();
-                column.appendBytes(i, bytes, 0, bytes.length);
+        try {
+            for (int i = rowId; i < rowId + num; ++i) {
+                if (!column.isNullAt(i)) {
+                    byte[] bytes =
+                            dictionary.decodeToBinary(dictionaryIds.getInt(i)).getBytesUnsafe();
+                    column.appendBytes(i, bytes, 0, bytes.length);
+                }
             }
+        } catch (RuntimeException e) {
+            // Dictionary encoded values append to the same vector, so they fail the same way and
+            // must carry the same column context as plain encoded ones.
+            throw readFailure(descriptor.getPath(), e);
         }
     }
 
     private void readBinary(int total, WritableBytesVector v, int rowId) {
-        for (int i = 0; i < total; i++) {
-            int len = readDataBuffer(4).getInt();
-            ByteBuffer buffer = readDataBuffer(len);
-            if (buffer.hasArray()) {
-                v.appendBytes(
-                        rowId + i, buffer.array(), buffer.arrayOffset() + buffer.position(), len);
-            } else {
-                byte[] bytes = new byte[len];
-                buffer.get(bytes);
-                v.appendBytes(rowId + i, bytes, 0, bytes.length);
+        try {
+            for (int i = 0; i < total; i++) {
+                int len = readDataBuffer(4).getInt();
+                ByteBuffer buffer = readDataBuffer(len);
+                if (buffer.hasArray()) {
+                    v.appendBytes(
+                            rowId + i,
+                            buffer.array(),
+                            buffer.arrayOffset() + buffer.position(),
+                            len);
+                } else {
+                    byte[] bytes = new byte[len];
+                    buffer.get(bytes);
+                    v.appendBytes(rowId + i, bytes, 0, bytes.length);
+                }
             }
+        } catch (RuntimeException e) {
+            // Errors such as a value exceeding the maximum array size would otherwise surface
+            // without any context about which column failed to read.
+            throw readFailure(descriptor.getPath(), e);
         }
+    }
+
+    /**
+     * Wraps an error raised while appending values of one column, so that the column that could not
+     * be read is part of the message. Used by both the plain and the dictionary encoding path.
+     */
+    static FlinkRuntimeException readFailure(String[] columnPath, RuntimeException cause) {
+        return new FlinkRuntimeException(
+                "Failed to read binary column '"
+                        + String.join(".", columnPath)
+                        + "': "
+                        + cause.getMessage(),
+                cause);
     }
 }
