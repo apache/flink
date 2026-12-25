@@ -479,17 +479,21 @@ class DecimalCoderImpl(FieldCoderImpl):
     def encode_to_stream(self, value, out_stream: OutputStream):
         user_context = decimal.getcontext()
         decimal.setcontext(self.context)
-        value = value.quantize(self.scale_format)
-        bytes_value = str(value).encode("utf-8")
-        out_stream.write_bytes(bytes_value, len(bytes_value))
-        decimal.setcontext(user_context)
+        try:
+            value = value.quantize(self.scale_format)
+            bytes_value = str(value).encode("utf-8")
+            out_stream.write_bytes(bytes_value, len(bytes_value))
+        finally:
+            decimal.setcontext(user_context)
 
     def decode_from_stream(self, in_stream: InputStream, length=0):
         user_context = decimal.getcontext()
         decimal.setcontext(self.context)
-        value = decimal.Decimal(in_stream.read_bytes().decode("utf-8")).quantize(self.scale_format)
-        decimal.setcontext(user_context)
-        return value
+        try:
+            return decimal.Decimal(in_stream.read_bytes().decode("utf-8")).quantize(
+                self.scale_format)
+        finally:
+            decimal.setcontext(user_context)
 
 
 class BigDecimalCoderImpl(FieldCoderImpl):
