@@ -192,6 +192,47 @@ public class MultiJoinTestPrograms {
                                     + "LEFT JOIN Payments p ON u.user_id = p.user_id AND u.product = o.product")
                     .build();
 
+    static final TableTestProgram MULTI_JOIN_NON_EQUI_FIRST_JOIN =
+            TableTestProgram.of(
+                            "multi-join-non-equi-first-join",
+                            "a later join cannot partition a non-equi join on its own keys")
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("ak INT", "bk INT", "ck INT")
+                                    .consumedValues(
+                                            "+I[1, 2, null]",
+                                            "+I[1, 1, 1]",
+                                            "+I[1, 1, null]",
+                                            "+I[2, null, null]")
+                                    .testMaterializedData()
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT a.k, b.k, c.k "
+                                    + "FROM (VALUES (1, 5, 7), (2, 1, 8)) AS a(k, x, v) "
+                                    + "LEFT JOIN (VALUES (2, 3, 7), (1, 4, 7), (1, 2, 8)) AS b(k, x, v) "
+                                    + "ON a.x > b.x "
+                                    + "LEFT JOIN (VALUES (1), (2)) AS c(k) "
+                                    + "ON a.k = c.k AND b.k = c.k AND a.v = b.v")
+                    .build();
+
+    static final TableTestProgram MULTI_JOIN_SHARED_RIGHT_KEY =
+            TableTestProgram.of(
+                            "multi-join-shared-right-key",
+                            "two equalities on the same right field preserve earlier matches")
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("a_id INT", "b_k INT", "b_id INT", "c_id INT")
+                                    .consumedValues(
+                                            "+I[1, 2, 1, null]", "+I[1, 1, 1, 1]", "+I[2, 2, 2, 2]")
+                                    .testMaterializedData()
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT a.id, b.k, b.id, c.id "
+                                    + "FROM (VALUES (1), (2)) AS a(id) "
+                                    + "LEFT JOIN (VALUES (2, 1), (1, 1), (2, 2)) AS b(k, id) ON a.id = b.id "
+                                    + "LEFT JOIN (VALUES (1), (2)) AS c(id) ON a.id = c.id AND b.k = c.id")
+                    .build();
+
     public static final TableTestProgram MULTI_JOIN_FOUR_WAY_COMPLEX =
             TableTestProgram.of("four-way-complex-updating-join", "four way complex updating join")
                     .setupTableSource(

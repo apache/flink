@@ -19,7 +19,7 @@
 package org.apache.flink.table.planner.plan.utils;
 
 import org.apache.flink.table.connector.ChangelogMode;
-import org.apache.flink.table.runtime.operators.join.stream.keyselector.AttributeBasedJoinKeyExtractor;
+import org.apache.flink.table.runtime.operators.join.stream.keyselector.AttributeBasedJoinKeyExtractor.ConditionAttributeRef;
 import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.types.RowKind;
 
@@ -32,6 +32,7 @@ import org.apache.calcite.sql.SqlKind;
 import org.checkerframework.checker.nullness.qual.Nullable;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,21 +42,34 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 public class MultiJoinUtil {
-    public static Map<Integer, List<AttributeBasedJoinKeyExtractor.ConditionAttributeRef>>
-            createJoinAttributeMap(
-                    List<RelNode> joinInputs, List<? extends RexNode> joinConditions) {
-        final Map<Integer, List<AttributeBasedJoinKeyExtractor.ConditionAttributeRef>>
-                joinAttributeMap = new HashMap<>();
+    public static Map<Integer, List<ConditionAttributeRef>> createJoinAttributeMap(
+            List<RelNode> joinInputs, List<? extends @Nullable RexNode> joinConditions) {
+        final Map<Integer, List<ConditionAttributeRef>> joinAttributeMap = new HashMap<>();
         final List<Integer> inputFieldCounts =
                 joinInputs.stream()
                         .map(input -> input.getRowType().getFieldCount())
                         .collect(Collectors.toList());
-
         final List<Integer> inputOffsets = inputOffsets(inputFieldCounts);
 
-        for (int inputIndex = 0; inputIndex < joinConditions.size(); inputIndex++) {
-            for (final RexNode conjunct : RelOptUtil.conjunctions(joinConditions.get(inputIndex))) {
-                addJoinKey(conjunct, inputIndex, inputOffsets, inputFieldCounts, joinAttributeMap);
+        for (int i = 1; i < joinConditions.size(); i++) {
+            // A step without equi-join keys must still participate in the common key check.
+            final List<ConditionAttributeRef> keys = new ArrayList<>();
+            joinAttributeMap.put(i, keys);
+            final BitSet rightFields = new BitSet();
+            for (final RexNode conjunct : RelOptUtil.conjunctions(joinConditions.get(i))) {
+                final ConditionAttributeRef key =
+                        extractJoinKey(conjunct, i, inputOffsets, inputFieldCounts);
+                // Each lookup field needs only one binding. The full ON condition checks the rest.
+                if (key == null || rightFields.get(key.rightFieldIndex)) {
+                    continue;
+                }
+                rightFields.set(key.rightFieldIndex);
+                keys.add(key);
+                if (key.leftInputId == 0) {
+                    joinAttributeMap
+                            .computeIfAbsent(0, k -> new ArrayList<>())
+                            .add(new ConditionAttributeRef(-1, -1, 0, key.leftFieldIndex));
+                }
             }
         }
         return joinAttributeMap;
@@ -138,74 +152,36 @@ public class MultiJoinUtil {
         return IntStream.of(fields).boxed().collect(Collectors.toSet());
     }
 
-    private static void addJoinKey(
+    private static @Nullable ConditionAttributeRef extractJoinKey(
             final RexNode condition,
             final int inputIndex,
             final List<Integer> inputOffsets,
-            final List<Integer> inputFieldCounts,
-            final Map<Integer, List<AttributeBasedJoinKeyExtractor.ConditionAttributeRef>>
-                    joinAttributeMap) {
+            final List<Integer> inputFieldCounts) {
         if (!(condition instanceof RexCall) || condition.getKind() != SqlKind.EQUALS) {
-            return;
+            return null;
         }
 
-        final RexCall call = (RexCall) condition;
-        if (call.getOperands().size() != 2) {
-            return;
+        final List<RexNode> operands = ((RexCall) condition).getOperands();
+        if (operands.size() != 2
+                || !(operands.get(0) instanceof RexInputRef)
+                || !(operands.get(1) instanceof RexInputRef)) {
+            return null;
         }
 
-        final RexNode op1 = call.getOperands().get(0);
-        final RexNode op2 = call.getOperands().get(1);
-
-        if (!(op1 instanceof RexInputRef) || !(op2 instanceof RexInputRef)) {
-            return;
+        final int first = ((RexInputRef) operands.get(0)).getIndex();
+        final int second = ((RexInputRef) operands.get(1)).getIndex();
+        final InputRef left = findInputRef(Math.min(first, second), inputOffsets, inputFieldCounts);
+        final InputRef right =
+                findInputRef(Math.max(first, second), inputOffsets, inputFieldCounts);
+        // An equality between earlier inputs must not restrict matches at an earlier join.
+        if (left == null
+                || right == null
+                || left.inputIndex >= inputIndex
+                || right.inputIndex != inputIndex) {
+            return null;
         }
-
-        final InputRef inputRef1 =
-                findInputRef(((RexInputRef) op1).getIndex(), inputOffsets, inputFieldCounts);
-        final InputRef inputRef2 =
-                findInputRef(((RexInputRef) op2).getIndex(), inputOffsets, inputFieldCounts);
-
-        if (inputRef1 == null || inputRef2 == null) {
-            return;
-        }
-
-        final InputRef leftRef;
-        final InputRef rightRef;
-        if (inputRef1.inputIndex < inputRef2.inputIndex) {
-            leftRef = inputRef1;
-            rightRef = inputRef2;
-        } else {
-            leftRef = inputRef2;
-            rightRef = inputRef1;
-        }
-
-        // A later ON clause can compare two earlier inputs. Using that equality as a lookup key
-        // would discard valid matches at the earlier join.
-        if (rightRef.inputIndex != inputIndex || leftRef.inputIndex >= inputIndex) {
-            return;
-        }
-
-        // Special case for input 0:
-        // Since we are building attribute references that do left -> right index,
-        // we need a special base case for input 0 which has no input to the left.
-        // So we do {-1, -1} -> {0, attributeIndex}
-        if (leftRef.inputIndex == 0) {
-            final AttributeBasedJoinKeyExtractor.ConditionAttributeRef firstAttrRef =
-                    new AttributeBasedJoinKeyExtractor.ConditionAttributeRef(
-                            -1, -1, leftRef.inputIndex, leftRef.attributeIndex);
-            joinAttributeMap
-                    .computeIfAbsent(leftRef.inputIndex, k -> new ArrayList<>())
-                    .add(firstAttrRef);
-        }
-
-        final AttributeBasedJoinKeyExtractor.ConditionAttributeRef attrRef =
-                new AttributeBasedJoinKeyExtractor.ConditionAttributeRef(
-                        leftRef.inputIndex,
-                        leftRef.attributeIndex,
-                        rightRef.inputIndex,
-                        rightRef.attributeIndex);
-        joinAttributeMap.computeIfAbsent(rightRef.inputIndex, k -> new ArrayList<>()).add(attrRef);
+        return new ConditionAttributeRef(
+                left.inputIndex, left.attributeIndex, inputIndex, right.attributeIndex);
     }
 
     private static @Nullable InputRef findInputRef(
