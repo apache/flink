@@ -73,11 +73,18 @@ public class BytesColumnReader extends AbstractColumnReader<WritableBytesVector>
     @Override
     protected void readBatchFromDictionaryIds(
             int rowId, int num, WritableBytesVector column, WritableIntVector dictionaryIds) {
-        for (int i = rowId; i < rowId + num; ++i) {
-            if (!column.isNullAt(i)) {
-                byte[] bytes = dictionary.decodeToBinary(dictionaryIds.getInt(i)).getBytesUnsafe();
-                column.appendBytes(i, bytes, 0, bytes.length);
+        try {
+            for (int i = rowId; i < rowId + num; ++i) {
+                if (!column.isNullAt(i)) {
+                    byte[] bytes =
+                            dictionary.decodeToBinary(dictionaryIds.getInt(i)).getBytesUnsafe();
+                    column.appendBytes(i, bytes, 0, bytes.length);
+                }
             }
+        } catch (RuntimeException e) {
+            // Dictionary encoded values append to the same vector, so they fail the same way and
+            // must carry the same column context as plain encoded ones.
+            throw readFailure(descriptor.getPath(), e);
         }
     }
 
@@ -101,12 +108,20 @@ public class BytesColumnReader extends AbstractColumnReader<WritableBytesVector>
         } catch (RuntimeException e) {
             // Errors such as a value exceeding the maximum array size would otherwise surface
             // without any context about which column failed to read.
-            throw new FlinkRuntimeException(
-                    "Failed to read binary column '"
-                            + String.join(".", descriptor.getPath())
-                            + "': "
-                            + e.getMessage(),
-                    e);
+            throw readFailure(descriptor.getPath(), e);
         }
+    }
+
+    /**
+     * Wraps an error raised while appending values of one column, so that the column that could not
+     * be read is part of the message. Used by both the plain and the dictionary encoding path.
+     */
+    static FlinkRuntimeException readFailure(String[] columnPath, RuntimeException cause) {
+        return new FlinkRuntimeException(
+                "Failed to read binary column '"
+                        + String.join(".", columnPath)
+                        + "': "
+                        + cause.getMessage(),
+                cause);
     }
 }
