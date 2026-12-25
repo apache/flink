@@ -25,12 +25,17 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /** The {@link SimpleVersionedSerializer Serializer} for the enumerator state. */
 public class HybridSourceEnumeratorStateSerializer
         implements SimpleVersionedSerializer<HybridSourceEnumeratorState> {
 
-    private static final int CURRENT_VERSION = 0;
+    private static final int CURRENT_VERSION = 1;
 
     public HybridSourceEnumeratorStateSerializer() {}
 
@@ -47,6 +52,7 @@ public class HybridSourceEnumeratorStateSerializer
             out.writeInt(enumState.getWrappedStateSerializerVersion());
             out.writeInt(enumState.getWrappedState().length);
             out.write(enumState.getWrappedState());
+            writePendingSplits(enumState.getPendingSplits(), out);
             out.flush();
             return baos.toByteArray();
         }
@@ -55,8 +61,8 @@ public class HybridSourceEnumeratorStateSerializer
     @Override
     public HybridSourceEnumeratorState deserialize(int version, byte[] serialized)
             throws IOException {
-        if (version == 0) {
-            return deserializeV0(serialized);
+        if (version == 0 || version == 1) {
+            return deserialize(serialized, version);
         }
         throw new IOException(
                 String.format(
@@ -65,7 +71,8 @@ public class HybridSourceEnumeratorStateSerializer
                         version, CURRENT_VERSION));
     }
 
-    private HybridSourceEnumeratorState deserializeV0(byte[] serialized) throws IOException {
+    private HybridSourceEnumeratorState deserialize(byte[] serialized, int version)
+            throws IOException {
         try (ByteArrayInputStream bais = new ByteArrayInputStream(serialized);
                 DataInputStream in = new DataInputStream(bais)) {
             int sourceIndex = in.readInt();
@@ -73,7 +80,48 @@ public class HybridSourceEnumeratorStateSerializer
             int length = in.readInt();
             byte[] nestedBytes = new byte[length];
             in.readFully(nestedBytes);
-            return new HybridSourceEnumeratorState(sourceIndex, nestedBytes, nestedVersion);
+            return new HybridSourceEnumeratorState(
+                    sourceIndex,
+                    nestedBytes,
+                    nestedVersion,
+                    version == 0 ? Collections.emptyMap() : readPendingSplits(in));
         }
+    }
+
+    private static void writePendingSplits(
+            Map<Integer, List<HybridSourceSplit>> pendingSplits, DataOutputStream out)
+            throws IOException {
+        HybridSourceSplitSerializer splitSerializer = new HybridSourceSplitSerializer();
+        out.writeInt(splitSerializer.getVersion());
+        out.writeInt(pendingSplits.size());
+        for (Map.Entry<Integer, List<HybridSourceSplit>> entry : pendingSplits.entrySet()) {
+            out.writeInt(entry.getKey());
+            out.writeInt(entry.getValue().size());
+            for (HybridSourceSplit split : entry.getValue()) {
+                byte[] splitBytes = splitSerializer.serialize(split);
+                out.writeInt(splitBytes.length);
+                out.write(splitBytes);
+            }
+        }
+    }
+
+    private static Map<Integer, List<HybridSourceSplit>> readPendingSplits(DataInputStream in)
+            throws IOException {
+        HybridSourceSplitSerializer splitSerializer = new HybridSourceSplitSerializer();
+        int splitVersion = in.readInt();
+        int numSubtasks = in.readInt();
+        Map<Integer, List<HybridSourceSplit>> pendingSplits = new HashMap<>();
+        for (int i = 0; i < numSubtasks; i++) {
+            int subtaskId = in.readInt();
+            int numSplits = in.readInt();
+            List<HybridSourceSplit> splits = new ArrayList<>(numSplits);
+            for (int j = 0; j < numSplits; j++) {
+                byte[] splitBytes = new byte[in.readInt()];
+                in.readFully(splitBytes);
+                splits.add(splitSerializer.deserialize(splitVersion, splitBytes));
+            }
+            pendingSplits.put(subtaskId, splits);
+        }
+        return pendingSplits;
     }
 }
