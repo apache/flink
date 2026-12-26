@@ -82,6 +82,22 @@ class OptionsHintTest(param: Param) extends TableTestBase {
   }
 
   @TestTemplate
+  def testInsertWithDynamicOptionsAndGlobalConfDisabled(): Unit = {
+    util.tableEnv.getConfig
+      .set(TableConfigOptions.TABLE_DYNAMIC_TABLE_OPTIONS_ENABLED, Boolean.box(false))
+
+    val stmtSet = util.tableEnv.createStatementSet()
+    assertThatThrownBy(
+      () => stmtSet.addInsertSql("insert into t1 /*+ OPTIONS(k1='#v1') */ select d, e from t2"))
+      .hasMessageContaining(s"The 'OPTIONS' hint is allowed only when the config option "
+        + s"'${TableConfigOptions.TABLE_DYNAMIC_TABLE_OPTIONS_ENABLED.key}' is set to true")
+      .isInstanceOf[ValidationException]
+
+    // an INSERT without the hint is not affected
+    stmtSet.addInsertSql("insert into t1 select d, e from t2")
+  }
+
+  @TestTemplate
   def testInsertWithDynamicOptions(): Unit = {
     val sql =
       s"""
