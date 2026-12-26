@@ -101,6 +101,15 @@ public class HybridSourceSplitEnumerator
 
     @Override
     public void start() {
+        if (restoredEnumeratorState != null) {
+            // The parallelism may have changed, any reader can read the splits.
+            restoredEnumeratorState
+                    .getPendingSplits()
+                    .forEach(
+                            (subtaskId, splits) ->
+                                    addPendingSplits(
+                                            subtaskId % context.currentParallelism(), splits));
+        }
         switchEnumerator();
     }
 
@@ -111,6 +120,10 @@ public class HybridSourceSplitEnumerator
                 subtaskId,
                 currentSourceIndex,
                 pendingSplits);
+        if (!Objects.equals(readerSourceIndex.get(subtaskId), currentSourceIndex)) {
+            // The reader replays an earlier source and requests again once it is switched.
+            return;
+        }
         Preconditions.checkState(pendingSplits.isEmpty() || !pendingSplits.containsKey(subtaskId));
         currentEnumerator.handleSplitRequest(subtaskId, requesterHostname);
     }
@@ -135,11 +148,24 @@ public class HybridSourceSplitEnumerator
                                 HybridSourceSplit.unwrapSplits(splitsPerSource, switchedSources),
                                 subtaskId);
                     } else {
-                        pendingSplits
-                                .computeIfAbsent(subtaskId, sourceIndex -> new TreeMap<>())
-                                .put(k, splitsPerSource);
+                        addPendingSplits(subtaskId, splitsPerSource);
                     }
                 });
+    }
+
+    private void addPendingSplits(int subtaskId, List<HybridSourceSplit> splits) {
+        TreeMap<Integer, List<HybridSourceSplit>> splitsBySource =
+                pendingSplits.computeIfAbsent(subtaskId, k -> new TreeMap<>());
+        for (HybridSourceSplit split : splits) {
+            splitsBySource.computeIfAbsent(split.sourceIndex(), k -> new ArrayList<>()).add(split);
+        }
+    }
+
+    private int firstSourceIndex(int subtaskId, int restoredSourceIndex) {
+        TreeMap<Integer, List<HybridSourceSplit>> splitsBySource = pendingSplits.get(subtaskId);
+        return splitsBySource == null
+                ? restoredSourceIndex
+                : Math.min(restoredSourceIndex, splitsBySource.firstKey());
     }
 
     @Override
@@ -150,7 +176,13 @@ public class HybridSourceSplitEnumerator
 
     private void sendSwitchSourceEvent(int subtaskId, int sourceIndex) {
         readerSourceIndex.put(subtaskId, sourceIndex);
-        Source source = switchedSources.sourceOf(sourceIndex);
+        // After a restore, only the current source has been created. An earlier source is created
+        // again for the reader without registering it, so that new readers still start at the
+        // current source.
+        Source source =
+                switchedSources.contains(sourceIndex)
+                        ? switchedSources.sourceOf(sourceIndex)
+                        : sources.get(sourceIndex).factory.create(() -> null);
         context.sendEventToSourceReader(
                 subtaskId,
                 new SwitchSourceEvent(sourceIndex, source, sourceIndex >= (sources.size() - 1)));
@@ -162,11 +194,14 @@ public class HybridSourceSplitEnumerator
                 LOG.debug("Restoring splits to subtask={} {}", subtaskId, splits);
                 context.assignSplits(
                         new SplitsAssignment<>(Collections.singletonMap(subtaskId, splits)));
-                checkAndSignalNoMoreSplits(context, subtaskId, sourceIndex, sources.size());
             }
             if (splitsBySource.isEmpty()) {
                 pendingSplits.remove(subtaskId);
             }
+        }
+        if (sourceIndex < currentSourceIndex) {
+            // The enumerator of an earlier source is closed, so no more splits of it will come.
+            checkAndSignalNoMoreSplits(context, subtaskId, sourceIndex, sources.size());
         }
 
         if (sourceIndex == currentSourceIndex) {
@@ -179,10 +214,18 @@ public class HybridSourceSplitEnumerator
     public HybridSourceEnumeratorState snapshotState(long checkpointId) throws Exception {
         Object enumState = currentEnumerator.snapshotState(checkpointId);
         byte[] enumStateBytes = currentEnumeratorCheckpointSerializer.serialize(enumState);
+        Map<Integer, List<HybridSourceSplit>> pendingSplitsState = new HashMap<>();
+        pendingSplits.forEach(
+                (subtaskId, splitsBySource) -> {
+                    List<HybridSourceSplit> splits = new ArrayList<>();
+                    splitsBySource.values().forEach(splits::addAll);
+                    pendingSplitsState.put(subtaskId, splits);
+                });
         return new HybridSourceEnumeratorState(
                 currentSourceIndex,
                 enumStateBytes,
-                currentEnumeratorCheckpointSerializer.getVersion());
+                currentEnumeratorCheckpointSerializer.getVersion(),
+                pendingSplitsState);
     }
 
     @Override
@@ -202,7 +245,10 @@ public class HybridSourceSplitEnumerator
                 sourceEvent,
                 subtaskId,
                 pendingSplits);
-        if (sourceEvent instanceof SourceReaderFinishedEvent) {
+        if (sourceEvent instanceof SourceReaderRestoredEvent) {
+            handleReaderRestored(
+                    subtaskId, ((SourceReaderRestoredEvent) sourceEvent).sourceIndex());
+        } else if (sourceEvent instanceof SourceReaderFinishedEvent) {
             SourceReaderFinishedEvent srfe = (SourceReaderFinishedEvent) sourceEvent;
 
             int subtaskSourceIndex =
@@ -226,7 +272,7 @@ public class HybridSourceSplitEnumerator
                 // find initial or next index for the reader
                 subtaskSourceIndex =
                         subtaskSourceIndex == -1
-                                ? switchedSources.getFirstSourceIndex()
+                                ? firstSourceIndex(subtaskId, switchedSources.getFirstSourceIndex())
                                 : ++subtaskSourceIndex;
                 sendSwitchSourceEvent(subtaskId, subtaskSourceIndex);
                 return;
@@ -247,6 +293,16 @@ public class HybridSourceSplitEnumerator
         } else {
             currentEnumerator.handleSourceEvent(subtaskId, sourceEvent);
         }
+    }
+
+    private void handleReaderRestored(int subtaskId, int restoredSourceIndex) {
+        Preconditions.checkState(
+                restoredSourceIndex <= currentSourceIndex,
+                "Subtask %s restored splits of source %s, after the current source %s.",
+                subtaskId,
+                restoredSourceIndex,
+                currentSourceIndex);
+        sendSwitchSourceEvent(subtaskId, firstSourceIndex(subtaskId, restoredSourceIndex));
     }
 
     @Override
@@ -365,20 +421,6 @@ public class HybridSourceSplitEnumerator
         public Map<Integer, ReaderInfo> registeredReaders() {
             // TODO: not start enumerator until readers are ready?
             Map<Integer, ReaderInfo> readers = realContext.registeredReaders();
-            if (readers.size() != readerSourceIndex.size()) {
-                return filterRegisteredReaders(readers);
-            }
-            Integer lastIndex = null;
-            for (Integer sourceIndex : readerSourceIndex.values()) {
-                if (lastIndex != null && !lastIndex.equals(sourceIndex)) {
-                    return filterRegisteredReaders(readers);
-                }
-                lastIndex = sourceIndex;
-            }
-            return readers;
-        }
-
-        private Map<Integer, ReaderInfo> filterRegisteredReaders(Map<Integer, ReaderInfo> readers) {
             Map<Integer, ReaderInfo> readersForSource = new HashMap<>(readers.size());
             for (Map.Entry<Integer, ReaderInfo> e : readers.entrySet()) {
                 if (Objects.equals(readerSourceIndex.get(e.getKey()), sourceIndex)) {
