@@ -765,12 +765,17 @@ under the License.
 			<dependency>
 				<groupId>org.apache.commons</groupId>
 				<artifactId>commons-compress</artifactId>
-				<version>1.26.0</version>
+				<version>1.26.1</version>
 				<exclusions>
 					<exclusion>
 						<!-- Causes unnecessary dependency convergence errors; see MENFORCER-437 -->
 						<groupId>org.osgi</groupId>
 						<artifactId>org.osgi.core</artifactId>
+					</exclusion>
+					<exclusion>
+						<!-- Only needed by the lz4 and snappy compressors, which Flink does not use -->
+						<groupId>commons-codec</groupId>
+						<artifactId>commons-codec</artifactId>
 					</exclusion>
 				</exclusions>
 			</dependency>
