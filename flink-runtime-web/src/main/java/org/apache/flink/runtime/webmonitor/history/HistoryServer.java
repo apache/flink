@@ -307,19 +307,8 @@ public class HistoryServer {
                 config.get(HISTORY_SERVER_LAZY_FETCH_EXECUTOR_COMMON_POOL_SIZE);
         int lazyFetchExecutorIndividualPoolSize =
                 config.get(HISTORY_SERVER_LAZY_FETCH_EXECUTOR_INDIVIDUAL_POOL_SIZE);
-        int cachedRetainedJobs = config.get(HISTORY_SERVER_CACHED_RETAINED_JOBS, -1);
-        int numCachedMostRecentlyViewedJobs =
-                config.get(HISTORY_SERVER_NUM_CACHED_MOST_RECENTLY_VIEWED_JOBS);
-        if (cachedRetainedJobs == 0 || cachedRetainedJobs < -1) {
-            throw new IllegalConfigurationException(
-                    "Cannot set %s to 0 or less than -1",
-                    HISTORY_SERVER_CACHED_RETAINED_JOBS.key());
-        }
-        if (numCachedMostRecentlyViewedJobs < 1) {
-            throw new IllegalConfigurationException(
-                    "Cannot set %s to less than 1",
-                    HISTORY_SERVER_NUM_CACHED_MOST_RECENTLY_VIEWED_JOBS.key());
-        }
+        int cachedRetainedJobs = getCachedRetainedJobs(config);
+        int numCachedMostRecentlyViewedJobs = getNumCachedMostRecentlyViewedJobs(config);
         if (cachedRetainedJobs > 0) {
             int retainedJobs = config.get(HistoryServerOptions.HISTORY_SERVER_RETAINED_JOBS);
             if (retainedJobs > 0 && cachedRetainedJobs > retainedJobs) {
@@ -375,6 +364,27 @@ public class HistoryServer {
         this.shutdownHook =
                 ShutdownHookUtil.addShutdownHook(
                         HistoryServer.this::stop, HistoryServer.class.getSimpleName(), LOG);
+    }
+
+    private static int getCachedRetainedJobs(Configuration config) {
+        int cachedRetainedJobs = config.get(HISTORY_SERVER_CACHED_RETAINED_JOBS, -1);
+        if (cachedRetainedJobs == 0 || cachedRetainedJobs < -1) {
+            throw new IllegalConfigurationException(
+                    "Cannot set %s to 0 or less than -1",
+                    HISTORY_SERVER_CACHED_RETAINED_JOBS.key());
+        }
+        return cachedRetainedJobs;
+    }
+
+    private static int getNumCachedMostRecentlyViewedJobs(Configuration config) {
+        int numCachedMostRecentlyViewedJobs =
+                config.get(HISTORY_SERVER_NUM_CACHED_MOST_RECENTLY_VIEWED_JOBS);
+        if (numCachedMostRecentlyViewedJobs < 1) {
+            throw new IllegalConfigurationException(
+                    "Cannot set %s to less than 1",
+                    HISTORY_SERVER_NUM_CACHED_MOST_RECENTLY_VIEWED_JOBS.key());
+        }
+        return numCachedMostRecentlyViewedJobs;
     }
 
     private File clearWebDir(Configuration config) throws IOException {
