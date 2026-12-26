@@ -18,6 +18,7 @@
 
 package org.apache.flink.table.planner.plan.nodes.exec.spec;
 
+import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.ContextResolvedTable;
@@ -25,6 +26,7 @@ import org.apache.flink.table.connector.source.DynamicTableSource;
 import org.apache.flink.table.connector.source.LookupTableSource;
 import org.apache.flink.table.connector.source.ScanTableSource;
 import org.apache.flink.table.connector.source.VectorSearchTableSource;
+import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.factories.DynamicTableSourceFactory;
 import org.apache.flink.table.factories.FactoryUtil;
 import org.apache.flink.table.module.Module;
@@ -32,6 +34,7 @@ import org.apache.flink.table.planner.calcite.FlinkContext;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.plan.abilities.source.SourceAbilityContext;
 import org.apache.flink.table.planner.plan.abilities.source.SourceAbilitySpec;
+import org.apache.flink.table.planner.plan.abilities.source.WatermarkPushDownSpec;
 import org.apache.flink.table.types.logical.RowType;
 
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonCreator;
@@ -44,6 +47,8 @@ import javax.annotation.Nullable;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 
 /**
  * {@link DynamicTableSourceSpec} describes how to serialize/deserialize dynamic table source table
@@ -99,24 +104,55 @@ public class DynamicTableSourceSpec extends DynamicTableSpecBase {
                             context.getClassLoader(),
                             contextResolvedTable.isTemporary());
 
-            if (sourceAbilities != null) {
-                RowType newProducedType =
-                        (RowType)
-                                contextResolvedTable
-                                        .getResolvedSchema()
-                                        .toPhysicalRowDataType()
-                                        .getLogicalType();
-                for (SourceAbilitySpec spec : sourceAbilities) {
-                    SourceAbilityContext sourceAbilityContext =
-                            new SourceAbilityContext(context, typeFactory, newProducedType);
-                    spec.apply(tableSource, sourceAbilityContext);
-                    if (spec.getProducedType().isPresent()) {
-                        newProducedType = spec.getProducedType().get();
-                    }
-                }
-            }
+            forEachSourceAbility(
+                    context,
+                    typeFactory,
+                    (spec, abilityContext) -> spec.apply(tableSource, abilityContext));
         }
         return tableSource;
+    }
+
+    /** Visits the source abilities in order, each with the row type that it is applied to. */
+    private void forEachSourceAbility(
+            FlinkContext context,
+            FlinkTypeFactory typeFactory,
+            BiConsumer<SourceAbilitySpec, SourceAbilityContext> visitor) {
+        if (sourceAbilities == null) {
+            return;
+        }
+        RowType producedType =
+                (RowType)
+                        contextResolvedTable
+                                .getResolvedSchema()
+                                .toPhysicalRowDataType()
+                                .getLogicalType();
+        for (SourceAbilitySpec spec : sourceAbilities) {
+            visitor.accept(spec, new SourceAbilityContext(context, typeFactory, producedType));
+            if (spec.getProducedType().isPresent()) {
+                producedType = spec.getProducedType().get();
+            }
+        }
+    }
+
+    /**
+     * Returns the {@link WatermarkStrategy} that was pushed into the table source, or {@link
+     * WatermarkStrategy#noWatermarks()} if none was pushed.
+     */
+    public WatermarkStrategy<RowData> getPushedWatermarkStrategy(
+            FlinkContext context, FlinkTypeFactory typeFactory) {
+        final AtomicReference<WatermarkStrategy<RowData>> watermarkStrategy =
+                new AtomicReference<>(WatermarkStrategy.noWatermarks());
+        forEachSourceAbility(
+                context,
+                typeFactory,
+                (spec, abilityContext) -> {
+                    if (spec instanceof WatermarkPushDownSpec) {
+                        watermarkStrategy.set(
+                                ((WatermarkPushDownSpec) spec)
+                                        .createWatermarkStrategy(abilityContext));
+                    }
+                });
+        return watermarkStrategy.get();
     }
 
     public ScanTableSource getScanTableSource(FlinkContext context, FlinkTypeFactory typeFactory) {
