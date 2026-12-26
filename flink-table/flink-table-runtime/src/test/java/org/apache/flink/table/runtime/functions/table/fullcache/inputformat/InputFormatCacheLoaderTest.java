@@ -93,6 +93,16 @@ class InputFormatCacheLoaderTest {
     }
 
     @Test
+    void testReadMultipleSplitsWithOneCore() throws Exception {
+        try (InputFormatCacheLoader cacheLoader =
+                createCacheLoader(DEFAULT_NUM_SPLITS, DEFAULT_DELTA_NUM_SPLITS, () -> {}, 1)) {
+            cacheLoader.initializeMetrics(UnregisteredMetricsGroup.createCacheMetricGroup());
+            reloadSynchronously(cacheLoader);
+            assertCacheContent(cacheLoader.getCache());
+        }
+    }
+
+    @Test
     void testCacheMetrics() throws Exception {
         try (InputFormatCacheLoader cacheLoader = createCacheLoader(DEFAULT_DELTA_NUM_SPLITS)) {
             InterceptingCacheMetricGroup metricGroup = new InterceptingCacheMetricGroup();
@@ -200,6 +210,16 @@ class InputFormatCacheLoaderTest {
 
     private InputFormatCacheLoader createCacheLoader(
             int numSplits, int deltaNumSplits, Runnable reloadAction) throws Exception {
+        return createCacheLoader(
+                numSplits,
+                deltaNumSplits,
+                reloadAction,
+                Runtime.getRuntime().availableProcessors());
+    }
+
+    private InputFormatCacheLoader createCacheLoader(
+            int numSplits, int deltaNumSplits, Runnable reloadAction, int numCores)
+            throws Exception {
         DataType rightRowDataType =
                 DataTypes.ROW(
                         DataTypes.FIELD("f0", DataTypes.INT()),
@@ -240,7 +260,12 @@ class InputFormatCacheLoaderTest {
                         InternalSerializers.create(keyType),
                         generatedProjection);
         InputFormatCacheLoader cacheLoader =
-                new InputFormatCacheLoader(inputFormat, keySelector, rightRowSerializer);
+                new InputFormatCacheLoader(inputFormat, keySelector, rightRowSerializer) {
+                    @Override
+                    protected int getConcurrencyLevel(int numSplits) {
+                        return Math.min(numSplits, numCores);
+                    }
+                };
         cacheLoader.open(new Configuration(), Thread.currentThread().getContextClassLoader());
         return cacheLoader;
     }
