@@ -611,6 +611,7 @@ public class JobManagerOptions {
             key("jobmanager.adaptive-scheduler.executing.cooldown-after-rescaling")
                     .durationType()
                     .defaultValue(Duration.ofSeconds(30))
+                    .withDeprecatedKeys(SCHEDULER_SCALING_INTERVAL_MIN.key())
                     .withDescription("Determines the minimum time between scaling operations.");
 
     @Documentation.Section({
@@ -715,6 +716,7 @@ public class JobManagerOptions {
             key("jobmanager.adaptive-scheduler.submission.resource-wait-timeout")
                     .durationType()
                     .defaultValue(Duration.ofMinutes(5))
+                    .withDeprecatedKeys(RESOURCE_WAIT_TIMEOUT.key())
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -814,6 +816,7 @@ public class JobManagerOptions {
             key("jobmanager.adaptive-scheduler.submission.resource-stabilization-timeout")
                     .durationType()
                     .defaultValue(Duration.ofSeconds(10L))
+                    .withDeprecatedKeys(RESOURCE_STABILIZATION_TIMEOUT.key())
                     .withDescription(
                             Description.builder()
                                     .text(
