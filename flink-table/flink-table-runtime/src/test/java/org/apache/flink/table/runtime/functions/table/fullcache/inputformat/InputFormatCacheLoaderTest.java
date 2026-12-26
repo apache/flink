@@ -18,11 +18,17 @@
 
 package org.apache.flink.table.runtime.functions.table.fullcache.inputformat;
 
+import org.apache.flink.api.common.io.GenericInputFormat;
+import org.apache.flink.api.common.io.InputFormat;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.core.io.GenericInputSplit;
 import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.metrics.groups.UnregisteredMetricsGroup;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.connector.source.lookup.cache.InterceptingCacheMetricGroup;
+import org.apache.flink.table.data.GenericMapData;
+import org.apache.flink.table.data.GenericRowData;
+import org.apache.flink.table.data.MapData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.util.DataFormatConverters;
 import org.apache.flink.table.runtime.functions.table.fullcache.TestCacheLoader;
@@ -45,6 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.IOException;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -90,6 +97,32 @@ class InputFormatCacheLoaderTest {
             cache = cacheLoader.getCache();
         }
         assertThat(cache.size()).as("Cache should be cleared after close.").isZero();
+    }
+
+    @Test
+    void testParallelLoadOfMaps() throws Exception {
+        DataType rowDataType =
+                DataTypes.ROW(
+                        DataTypes.FIELD("f0", DataTypes.INT()),
+                        DataTypes.FIELD("f1", DataTypes.MAP(DataTypes.INT(), DataTypes.INT())));
+        int rowsPerSplit = 20_000;
+        try (InputFormatCacheLoader cacheLoader =
+                createCacheLoader(new MapInputFormat(2, rowsPerSplit), rowDataType, () -> {})) {
+            cacheLoader.initializeMetrics(UnregisteredMetricsGroup.createCacheMetricGroup());
+            reloadSynchronously(cacheLoader);
+
+            assertThat(cacheLoader.getCache()).hasSize(2 * rowsPerSplit);
+            cacheLoader
+                    .getCache()
+                    .forEach(
+                            (key, rows) -> {
+                                MapData map = rows.iterator().next().getMap(1);
+                                assertThat(map.keyArray().toIntArray())
+                                        .containsExactly(key.getInt(0));
+                                assertThat(map.valueArray().toIntArray())
+                                        .containsExactly(-key.getInt(0));
+                            });
+        }
     }
 
     @Test
@@ -205,9 +238,6 @@ class InputFormatCacheLoaderTest {
                         DataTypes.FIELD("f0", DataTypes.INT()),
                         DataTypes.FIELD("f1", DataTypes.STRING().bridgedTo(String.class)));
 
-        RowDataSerializer rightRowSerializer =
-                (RowDataSerializer)
-                        InternalSerializers.<RowData>create(rightRowDataType.getLogicalType());
         DataType[] dataTypes = rightRowDataType.getChildren().toArray(new DataType[] {});
         DataFormatConverters.RowConverter converter =
                 new DataFormatConverters.RowConverter(dataTypes);
@@ -221,6 +251,15 @@ class InputFormatCacheLoaderTest {
         FullCacheTestInputFormat inputFormat =
                 new FullCacheTestInputFormat(
                         dataRows, Optional.empty(), converter, numSplits, deltaNumSplits);
+        return createCacheLoader(inputFormat, rightRowDataType, reloadAction);
+    }
+
+    private InputFormatCacheLoader createCacheLoader(
+            InputFormat<RowData, ?> inputFormat, DataType rowDataType, Runnable reloadAction)
+            throws Exception {
+        RowDataSerializer rowSerializer =
+                (RowDataSerializer)
+                        InternalSerializers.<RowData>create(rowDataType.getLogicalType());
         RowType keyType = (RowType) DataTypes.ROW(DataTypes.INT()).getLogicalType();
 
         // noinspection rawtypes
@@ -240,8 +279,45 @@ class InputFormatCacheLoaderTest {
                         InternalSerializers.create(keyType),
                         generatedProjection);
         InputFormatCacheLoader cacheLoader =
-                new InputFormatCacheLoader(inputFormat, keySelector, rightRowSerializer);
+                new InputFormatCacheLoader(inputFormat, keySelector, rowSerializer);
         cacheLoader.open(new Configuration(), Thread.currentThread().getContextClassLoader());
         return cacheLoader;
+    }
+
+    /** Produces rows of an id and a map from the id to its negation. */
+    private static class MapInputFormat extends GenericInputFormat<RowData> {
+
+        private final int numSplits;
+        private final int rowsPerSplit;
+        private int nextId;
+        private int endId;
+
+        private MapInputFormat(int numSplits, int rowsPerSplit) {
+            this.numSplits = numSplits;
+            this.rowsPerSplit = rowsPerSplit;
+        }
+
+        @Override
+        public GenericInputSplit[] createInputSplits(int minNumSplits) throws IOException {
+            return super.createInputSplits(numSplits);
+        }
+
+        @Override
+        public void open(GenericInputSplit split) throws IOException {
+            super.open(split);
+            nextId = split.getSplitNumber() * rowsPerSplit;
+            endId = nextId + rowsPerSplit;
+        }
+
+        @Override
+        public boolean reachedEnd() {
+            return nextId >= endId;
+        }
+
+        @Override
+        public RowData nextRecord(RowData reuse) {
+            int id = nextId++;
+            return GenericRowData.of(id, new GenericMapData(Map.of(id, -id)));
+        }
     }
 }
