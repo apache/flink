@@ -127,13 +127,17 @@ public class InputFormatCacheLoader extends CacheLoader {
     private InputSplitCacheLoadTask createCacheLoadTask(
             InputSplit inputSplit, ConcurrentHashMap<RowData, Collection<RowData>> newCache) {
         try {
-            // InputFormat and KeySelector are not thread-safe,
+            // InputFormat, KeySelector and the serializer are not thread-safe,
             // so we create copies of them for each task
             InputFormat<RowData, InputSplit> inputFormat =
                     InstantiationUtil.clone(initialInputFormat);
             inputFormat.configure(parameters);
             return new InputSplitCacheLoadTask(
-                    newCache, keySelector.copy(), cacheEntriesSerializer, inputFormat, inputSplit);
+                    newCache,
+                    keySelector.copy(),
+                    (RowDataSerializer) cacheEntriesSerializer.duplicate(),
+                    inputFormat,
+                    inputSplit);
         } catch (Exception e) {
             throw new RuntimeException("Failed to create InputFormatCacheLoadTask", e);
         }
