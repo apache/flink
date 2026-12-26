@@ -111,6 +111,10 @@ public class HybridSourceSplitEnumerator
                 subtaskId,
                 currentSourceIndex,
                 pendingSplits);
+        if (!Objects.equals(readerSourceIndex.get(subtaskId), currentSourceIndex)) {
+            // The reader replays an earlier source and requests again once it is switched.
+            return;
+        }
         Preconditions.checkState(pendingSplits.isEmpty() || !pendingSplits.containsKey(subtaskId));
         currentEnumerator.handleSplitRequest(subtaskId, requesterHostname);
     }
@@ -162,11 +166,14 @@ public class HybridSourceSplitEnumerator
                 LOG.debug("Restoring splits to subtask={} {}", subtaskId, splits);
                 context.assignSplits(
                         new SplitsAssignment<>(Collections.singletonMap(subtaskId, splits)));
-                checkAndSignalNoMoreSplits(context, subtaskId, sourceIndex, sources.size());
             }
             if (splitsBySource.isEmpty()) {
                 pendingSplits.remove(subtaskId);
             }
+        }
+        if (sourceIndex < currentSourceIndex) {
+            // The enumerator of an earlier source is closed, so no more splits of it will come.
+            checkAndSignalNoMoreSplits(context, subtaskId, sourceIndex, sources.size());
         }
 
         if (sourceIndex == currentSourceIndex) {
@@ -365,20 +372,6 @@ public class HybridSourceSplitEnumerator
         public Map<Integer, ReaderInfo> registeredReaders() {
             // TODO: not start enumerator until readers are ready?
             Map<Integer, ReaderInfo> readers = realContext.registeredReaders();
-            if (readers.size() != readerSourceIndex.size()) {
-                return filterRegisteredReaders(readers);
-            }
-            Integer lastIndex = null;
-            for (Integer sourceIndex : readerSourceIndex.values()) {
-                if (lastIndex != null && !lastIndex.equals(sourceIndex)) {
-                    return filterRegisteredReaders(readers);
-                }
-                lastIndex = sourceIndex;
-            }
-            return readers;
-        }
-
-        private Map<Integer, ReaderInfo> filterRegisteredReaders(Map<Integer, ReaderInfo> readers) {
             Map<Integer, ReaderInfo> readersForSource = new HashMap<>(readers.size());
             for (Map.Entry<Integer, ReaderInfo> e : readers.entrySet()) {
                 if (Objects.equals(readerSourceIndex.get(e.getKey()), sourceIndex)) {
