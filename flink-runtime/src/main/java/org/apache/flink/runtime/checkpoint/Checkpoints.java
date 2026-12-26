@@ -26,6 +26,7 @@ import org.apache.flink.runtime.checkpoint.metadata.CheckpointMetadata;
 import org.apache.flink.runtime.checkpoint.metadata.MetadataSerializer;
 import org.apache.flink.runtime.checkpoint.metadata.MetadataSerializers;
 import org.apache.flink.runtime.checkpoint.metadata.MetadataV6Serializer;
+import org.apache.flink.runtime.checkpoint.metadata.MetadataV7Serializer;
 import org.apache.flink.runtime.executiongraph.ExecutionJobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.jobgraph.OperatorID;
@@ -88,6 +89,13 @@ public class Checkpoints {
     //  Writing out checkpoint metadata
     // ------------------------------------------------------------------------
 
+    private static MetadataSerializer metadataSerializer(CheckpointMetadata metadata) {
+        // Preserve the previous format for ordinary checkpoints and self-contained savepoints.
+        return metadata.getOperatorStates().stream().anyMatch(OperatorState::hasReferencedState)
+                ? MetadataV7Serializer.INSTANCE
+                : MetadataV6Serializer.INSTANCE;
+    }
+
     /**
      * Stores the checkpoint metadata with every {@link RelativeFileStateHandle} kept relative
      * unconditionally, regardless of where its file currently lives. This is only correct if the
@@ -124,7 +132,7 @@ public class Checkpoints {
         storeCheckpointMetadata(
                 checkpointMetadata,
                 dos,
-                MetadataV6Serializer.INSTANCE,
+                metadataSerializer(checkpointMetadata),
                 out.getExclusiveCheckpointDir());
     }
 
@@ -135,7 +143,7 @@ public class Checkpoints {
     public static void storeCheckpointMetadataWithoutExclusiveDir(
             CheckpointMetadata checkpointMetadata, DataOutputStream out) throws IOException {
         storeCheckpointMetadataWithoutExclusiveDir(
-                checkpointMetadata, out, MetadataV6Serializer.INSTANCE);
+                checkpointMetadata, out, metadataSerializer(checkpointMetadata));
     }
 
     public static void storeCheckpointMetadata(
@@ -144,7 +152,7 @@ public class Checkpoints {
             @Nullable Path exclusiveDir)
             throws IOException {
         storeCheckpointMetadata(
-                checkpointMetadata, out, MetadataV6Serializer.INSTANCE, exclusiveDir);
+                checkpointMetadata, out, metadataSerializer(checkpointMetadata), exclusiveDir);
     }
 
     public static void storeCheckpointMetadataWithoutExclusiveDir(

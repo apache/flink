@@ -73,6 +73,19 @@ class OperatorSubtaskStateTest {
     }
 
     @Test
+    void borrowedStateKeepsTheOriginalOwner() throws IOException {
+        final OperatorSubtaskState original = generateSampleOperatorSubtaskState().f1;
+        final OperatorSubtaskState borrowed = original.toBuilder().setRefCheckpointId(99).build();
+
+        assertThat(original.getRefCheckpointId()).isEmpty();
+        assertThat(original.getDiscardables()).isNotEmpty();
+        assertThat(borrowed.getDiscardables()).isEmpty();
+        assertThat(borrowed.getStateSize()).isEqualTo(original.getStateSize());
+        assertThat(borrowed).isNotEqualTo(original);
+        assertThat(borrowed.toBuilder().build().getRefCheckpointId()).hasValue(99L);
+    }
+
+    @Test
     void testGetDiscardables() throws IOException {
         Tuple2<List<StateObject>, OperatorSubtaskState> opStates =
                 generateSampleOperatorSubtaskState();

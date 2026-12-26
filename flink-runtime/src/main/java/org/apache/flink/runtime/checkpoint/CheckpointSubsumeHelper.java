@@ -21,8 +21,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Encapsulates the logic to subsume older checkpoints by {@link CompletedCheckpointStore checkpoint
@@ -55,9 +57,17 @@ class CheckpointSubsumeHelper {
         CompletedCheckpoint latest = checkpoints.peekLast();
         Optional<CompletedCheckpoint> lastSubsumedCheckpoint = Optional.empty();
         Optional<CompletedCheckpoint> latestNotSavepoint = getLatestNotSavepoint(checkpoints);
+        // A protected ancestor is extra retention. It must not displace one of the last N
+        // checkpoints, including when an earlier ancestor depends on another checkpoint.
+        final Set<Long> referenced = computeReferencedCheckpointIds(checkpoints, numRetain);
+        int protectedCount = 0;
         Iterator<CompletedCheckpoint> iterator = checkpoints.iterator();
-        while (checkpoints.size() > numRetain && iterator.hasNext()) {
+        while (checkpoints.size() - protectedCount > numRetain && iterator.hasNext()) {
             CompletedCheckpoint next = iterator.next();
+            if (referenced.contains(next.getCheckpointID())) {
+                protectedCount++;
+                continue;
+            }
             if (canSubsume(next, latest, latestNotSavepoint)) {
                 // always return the subsumed checkpoint with larger checkpoint id.
                 if (!lastSubsumedCheckpoint.isPresent()
@@ -75,6 +85,32 @@ class CheckpointSubsumeHelper {
             // Don't break out from the loop to subsume intermediate savepoints
         }
         return lastSubsumedCheckpoint;
+    }
+
+    /** References only point backwards, so a single newest-to-oldest pass follows the chain. */
+    static Set<Long> computeReferencedCheckpointIds(
+            Deque<CompletedCheckpoint> checkpoints, int numRetain) {
+        final Set<Long> referenced = new HashSet<>();
+        final Iterator<CompletedCheckpoint> iterator = checkpoints.descendingIterator();
+        boolean seenCheckpoint = false;
+        while (iterator.hasNext()) {
+            final CompletedCheckpoint checkpoint = iterator.next();
+            final boolean firstCheckpoint =
+                    !seenCheckpoint && !checkpoint.getProperties().isSavepoint();
+            seenCheckpoint |= firstCheckpoint;
+            if (numRetain-- > 0
+                    || firstCheckpoint
+                    || referenced.contains(checkpoint.getCheckpointID())) {
+                for (OperatorState operator : checkpoint.getOperatorStates().values()) {
+                    if (operator.hasReferencedState()) {
+                        for (OperatorSubtaskState subtask : operator.getStates()) {
+                            subtask.getRefCheckpointId().ifPresent(referenced::add);
+                        }
+                    }
+                }
+            }
+        }
+        return referenced;
     }
 
     private static Optional<CompletedCheckpoint> getLatestNotSavepoint(
