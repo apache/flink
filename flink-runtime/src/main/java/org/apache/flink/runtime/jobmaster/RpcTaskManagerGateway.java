@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.jobmaster;
 
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.clusterframework.types.AllocationID;
 import org.apache.flink.runtime.deployment.TaskDeploymentDescriptor;
@@ -32,6 +33,8 @@ import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 import org.apache.flink.runtime.taskexecutor.TaskExecutorGateway;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.SerializedValue;
+
+import javax.annotation.Nullable;
 
 import java.time.Duration;
 import java.util.Set;
@@ -85,12 +88,16 @@ public class RpcTaskManagerGateway implements TaskManagerGateway {
             JobID jobId,
             long completedCheckpointId,
             long completedTimestamp,
-            long lastSubsumedCheckpointId) {
+            long lastSubsumedCheckpointId,
+            @Nullable RegionalCheckpointInfo regionalInfo,
+            long fallbackCheckpointId) {
         taskExecutorGateway.confirmCheckpoint(
                 executionAttemptID,
                 completedCheckpointId,
                 completedTimestamp,
-                lastSubsumedCheckpointId);
+                lastSubsumedCheckpointId,
+                regionalInfo,
+                fallbackCheckpointId);
     }
 
     @Override

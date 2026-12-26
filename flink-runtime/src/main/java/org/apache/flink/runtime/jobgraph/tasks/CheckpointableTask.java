@@ -17,6 +17,7 @@
 package org.apache.flink.runtime.jobgraph.tasks;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.runtime.checkpoint.CheckpointException;
 import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
 import org.apache.flink.runtime.checkpoint.CheckpointMetricsBuilder;
@@ -75,6 +76,26 @@ public interface CheckpointableTask {
      * @return future that completes when the notification has been processed by the task.
      */
     Future<Void> notifyCheckpointCompleteAsync(long checkpointId);
+
+    /** Delivers completion with the checkpoint's regional context to a healthy task. */
+    default Future<Void> notifyRegionalCheckpointCompleteAsync(
+            long checkpointId, RegionalCheckpointInfo info) {
+        return notifyCheckpointCompleteAsync(checkpointId);
+    }
+
+    /**
+     * Invoked when a regional checkpoint has completed but this task's region fell back to a
+     * historical checkpoint. The task should clean up stale local state from the failed checkpoint
+     * attempt.
+     *
+     * @param checkpointId The ID of the completed regional checkpoint.
+     * @param fallbackCheckpointId The ID of the historical checkpoint this task fell back to.
+     * @return future that completes when the notification has been processed by the task.
+     */
+    default Future<Void> notifyRegionalCheckpointFallbackAsync(
+            long checkpointId, long fallbackCheckpointId) {
+        return CompletableFuture.completedFuture(null);
+    }
 
     /**
      * Invoked when a checkpoint has been aborted, i.e., when the checkpoint coordinator has

@@ -18,6 +18,7 @@
 package org.apache.flink.streaming.runtime.tasks;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.channel.ChannelStateWriter;
@@ -84,7 +85,14 @@ public class FinishedOperatorChain<OUT, OP extends StreamOperator<OUT>>
     public void notifyCheckpointComplete(long checkpointId) throws Exception {}
 
     @Override
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info) {}
+
+    @Override
     public void notifyCheckpointAborted(long checkpointId) throws Exception {}
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId)
+            throws Exception {}
 
     @Override
     public void notifyCheckpointSubsumed(long checkpointId) throws Exception {}

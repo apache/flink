@@ -24,6 +24,7 @@ import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.RuntimeContext;
 import org.apache.flink.api.common.state.ListState;
 import org.apache.flink.api.common.state.ListStateDescriptor;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.common.typeutils.base.array.BytePrimitiveArraySerializer;
 import org.apache.flink.api.connector.source.ReaderOutput;
 import org.apache.flink.api.connector.source.RichSourceReaderContext;
@@ -707,6 +708,19 @@ public class SourceOperator<OUT, SplitT extends SourceSplit> extends AbstractStr
     public void notifyCheckpointComplete(long checkpointId) throws Exception {
         super.notifyCheckpointComplete(checkpointId);
         sourceReader.notifyCheckpointComplete(checkpointId);
+    }
+
+    @Override
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info)
+            throws Exception {
+        super.notifyCheckpointComplete(checkpointId);
+        sourceReader.notifyRegionalCheckpointComplete(checkpointId, info);
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId) {
+        super.notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId);
+        sourceReader.notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId);
     }
 
     @Override

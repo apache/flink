@@ -397,6 +397,11 @@ public abstract class AbstractStreamOperatorV2<OUT>
     }
 
     @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId) {
+        stateHandler.notifyRegionalCheckpointFallback(checkpointId);
+    }
+
+    @Override
     public void notifyCheckpointAborted(long checkpointId) throws Exception {
         stateHandler.notifyCheckpointAborted(checkpointId);
     }

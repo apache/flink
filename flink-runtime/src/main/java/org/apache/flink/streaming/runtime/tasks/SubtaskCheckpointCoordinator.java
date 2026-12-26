@@ -18,6 +18,7 @@
 package org.apache.flink.streaming.runtime.tasks;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.runtime.checkpoint.CheckpointException;
 import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
 import org.apache.flink.runtime.checkpoint.CheckpointMetricsBuilder;
@@ -97,6 +98,33 @@ public interface SubtaskCheckpointCoordinator extends Closeable {
     void notifyCheckpointSubsumed(
             long checkpointId, OperatorChain<?, ?> operatorChain, Supplier<Boolean> isRunning)
             throws Exception;
+
+    /**
+     * Notified on the task side when a regional checkpoint has completed but this task's region
+     * fell back to a historical checkpoint. Triggers cleanup of stale local state from the failed
+     * checkpoint attempt and propagates the notification to operators in the chain.
+     *
+     * @param checkpointId The completed regional checkpoint id.
+     * @param fallbackCheckpointId The historical checkpoint id this task fell back to.
+     * @param operatorChain The chain of operators executed by the task.
+     * @param isRunning Whether the task is running.
+     */
+    default void notifyRegionalCheckpointFallback(
+            long checkpointId,
+            long fallbackCheckpointId,
+            OperatorChain<?, ?> operatorChain,
+            Supplier<Boolean> isRunning)
+            throws Exception {}
+
+    /** Completes a healthy task and forwards the fallback information to its operators. */
+    default void notifyRegionalCheckpointComplete(
+            long checkpointId,
+            RegionalCheckpointInfo info,
+            OperatorChain<?, ?> operatorChain,
+            Supplier<Boolean> isRunning)
+            throws Exception {
+        notifyCheckpointComplete(checkpointId, operatorChain, isRunning);
+    }
 
     /** Waits for all the pending checkpoints to finish their asynchronous step. */
     void waitForPendingCheckpoints() throws Exception;

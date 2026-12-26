@@ -18,6 +18,7 @@
 package org.apache.flink.streaming.runtime.tasks;
 
 import org.apache.flink.annotation.VisibleForTesting;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.runtime.checkpoint.CheckpointException;
 import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
@@ -449,13 +450,55 @@ class SubtaskCheckpointCoordinatorImpl implements SubtaskCheckpointCoordinator {
                 checkpointId, operatorChain, isRunning, Task.NotifyCheckpointOperation.SUBSUME);
     }
 
+    @Override
+    public void notifyRegionalCheckpointComplete(
+            long checkpointId,
+            RegionalCheckpointInfo info,
+            OperatorChain<?, ?> operatorChain,
+            Supplier<Boolean> isRunning)
+            throws Exception {
+        notifyCheckpoint(
+                checkpointId,
+                operatorChain,
+                isRunning,
+                Task.NotifyCheckpointOperation.COMPLETE,
+                info,
+                -1L);
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(
+            long checkpointId,
+            long fallbackCheckpointId,
+            OperatorChain<?, ?> operatorChain,
+            Supplier<Boolean> isRunning)
+            throws Exception {
+        notifyCheckpoint(
+                checkpointId,
+                operatorChain,
+                isRunning,
+                Task.NotifyCheckpointOperation.REGIONAL_FALLBACK,
+                null,
+                fallbackCheckpointId);
+    }
+
     private void notifyCheckpoint(
             long checkpointId,
             OperatorChain<?, ?> operatorChain,
             Supplier<Boolean> isRunning,
-            Task.NotifyCheckpointOperation notifyCheckpointOperation)
+            Task.NotifyCheckpointOperation operation)
             throws Exception {
+        notifyCheckpoint(checkpointId, operatorChain, isRunning, operation, null, -1L);
+    }
 
+    private void notifyCheckpoint(
+            long checkpointId,
+            OperatorChain<?, ?> operatorChain,
+            Supplier<Boolean> isRunning,
+            Task.NotifyCheckpointOperation notifyCheckpointOperation,
+            @Nullable RegionalCheckpointInfo info,
+            long fallbackCheckpointId)
+            throws Exception {
         Exception previousException = null;
         try {
             if (!isRunning.get()) {
@@ -471,7 +514,9 @@ class SubtaskCheckpointCoordinatorImpl implements SubtaskCheckpointCoordinator {
                         checkpointId,
                         taskName);
 
-                if (notifyCheckpointOperation.equals(Task.NotifyCheckpointOperation.ABORT)) {
+                if (notifyCheckpointOperation == Task.NotifyCheckpointOperation.ABORT
+                        || notifyCheckpointOperation
+                                == Task.NotifyCheckpointOperation.REGIONAL_FALLBACK) {
                     boolean canceled = cancelAsyncCheckpointRunnable(checkpointId);
 
                     if (!canceled) {
@@ -494,7 +539,15 @@ class SubtaskCheckpointCoordinatorImpl implements SubtaskCheckpointCoordinator {
                             operatorChain.notifyCheckpointAborted(checkpointId);
                             break;
                         case COMPLETE:
-                            operatorChain.notifyCheckpointComplete(checkpointId);
+                            if (info == null) {
+                                operatorChain.notifyCheckpointComplete(checkpointId);
+                            } else {
+                                operatorChain.notifyRegionalCheckpointComplete(checkpointId, info);
+                            }
+                            break;
+                        case REGIONAL_FALLBACK:
+                            operatorChain.notifyRegionalCheckpointFallback(
+                                    checkpointId, fallbackCheckpointId);
                             break;
                         case SUBSUME:
                             operatorChain.notifyCheckpointSubsumed(checkpointId);
@@ -506,6 +559,7 @@ class SubtaskCheckpointCoordinatorImpl implements SubtaskCheckpointCoordinator {
         } finally {
             try {
                 switch (notifyCheckpointOperation) {
+                    case REGIONAL_FALLBACK:
                     case ABORT:
                         env.getTaskStateManager().notifyCheckpointAborted(checkpointId);
                         break;
@@ -526,6 +580,7 @@ class SubtaskCheckpointCoordinatorImpl implements SubtaskCheckpointCoordinator {
             throws Exception {
         if (fileMergingSnapshotManager != null) {
             switch (notifyCheckpointOperation) {
+                case REGIONAL_FALLBACK:
                 case ABORT:
                     fileMergingSnapshotManager.notifyCheckpointAborted(
                             FileMergingSnapshotManager.SubtaskKey.of(env), checkpointId);

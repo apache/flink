@@ -26,6 +26,7 @@ import org.apache.flink.api.common.JobInfoImpl;
 import org.apache.flink.api.common.TaskInfo;
 import org.apache.flink.api.common.TaskInfoImpl;
 import org.apache.flink.api.common.cache.DistributedCache;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.common.time.Deadline;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.TaskManagerOptions;
@@ -1487,10 +1488,33 @@ public class Task
                 NotifyCheckpointOperation.SUBSUME);
     }
 
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info) {
+        notifyCheckpoint(
+                checkpointId,
+                CheckpointStoreUtil.INVALID_CHECKPOINT_ID,
+                NotifyCheckpointOperation.COMPLETE,
+                info);
+    }
+
+    public void notifyRegionalCheckpointFallback(
+            final long checkpointId, final long fallbackCheckpointId) {
+        notifyCheckpoint(
+                checkpointId, fallbackCheckpointId, NotifyCheckpointOperation.REGIONAL_FALLBACK);
+    }
+
     private void notifyCheckpoint(
             long checkpointId,
             long latestCompletedCheckpointId,
             NotifyCheckpointOperation notifyCheckpointOperation) {
+        notifyCheckpoint(
+                checkpointId, latestCompletedCheckpointId, notifyCheckpointOperation, null);
+    }
+
+    private void notifyCheckpoint(
+            long checkpointId,
+            long latestCompletedCheckpointId,
+            NotifyCheckpointOperation notifyCheckpointOperation,
+            @Nullable RegionalCheckpointInfo info) {
         TaskInvokable invokable = this.invokable;
 
         if (executionState == ExecutionState.RUNNING && invokable != null) {
@@ -1503,8 +1527,18 @@ public class Task
                                         checkpointId, latestCompletedCheckpointId);
                         break;
                     case COMPLETE:
+                        if (info == null) {
+                            ((CheckpointableTask) invokable)
+                                    .notifyCheckpointCompleteAsync(checkpointId);
+                        } else {
+                            ((CheckpointableTask) invokable)
+                                    .notifyRegionalCheckpointCompleteAsync(checkpointId, info);
+                        }
+                        break;
+                    case REGIONAL_FALLBACK:
                         ((CheckpointableTask) invokable)
-                                .notifyCheckpointCompleteAsync(checkpointId);
+                                .notifyRegionalCheckpointFallbackAsync(
+                                        checkpointId, latestCompletedCheckpointId);
                         break;
                     case SUBSUME:
                         ((CheckpointableTask) invokable)
@@ -1523,6 +1557,7 @@ public class Task
                 switch (notifyCheckpointOperation) {
                     case ABORT:
                     case COMPLETE:
+                    case REGIONAL_FALLBACK:
                         if (getExecutionState() == ExecutionState.RUNNING) {
                             failExternally(
                                     new RuntimeException(
@@ -1899,6 +1934,7 @@ public class Task
     public enum NotifyCheckpointOperation {
         ABORT,
         COMPLETE,
+        REGIONAL_FALLBACK,
         SUBSUME
     }
 }
