@@ -22,6 +22,7 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobInfo;
 import org.apache.flink.api.common.state.CheckpointListener;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.metrics.groups.OperatorCoordinatorMetricGroup;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.executiongraph.ExecutionAttemptID;
@@ -31,6 +32,7 @@ import org.apache.flink.runtime.messages.Acknowledge;
 import javax.annotation.Nullable;
 
 import java.io.Serializable;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -168,6 +170,11 @@ public interface OperatorCoordinator extends CheckpointListener, AutoCloseable {
     @Override
     default void notifyCheckpointAborted(long checkpointId) {}
 
+    @Override
+    default void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info) {
+        notifyCheckpointComplete(checkpointId);
+    }
+
     /**
      * Resets the coordinator to the given checkpoint. When this method is called, the coordinator
      * can discard all other in-flight working state. All subtasks will also have been reset to the
@@ -250,7 +257,33 @@ public interface OperatorCoordinator extends CheckpointListener, AutoCloseable {
         return false;
     }
 
-    // ------------------------------------------------------------------------
+    /** Whether this coordinator can produce a consistent snapshot for a subset of readers. */
+    default boolean supportsRegionCheckpoint() {
+        return false;
+    }
+
+    /**
+     * Corrects the original coordinator snapshot before the checkpoint is persisted. Subtasks in
+     * {@code fallbackSubtaskIds} use state from {@code fallbackCheckpointId}, while the others use
+     * state from {@code checkpointId}. The returned bytes must describe this same cut, even if the
+     * coordinator has since processed new events.
+     *
+     * <p>Called after all task responses are known and only for coordinators that opt in. Complete
+     * {@code resultFuture} exceptionally if the snapshot cannot be corrected. Do not commit side
+     * effects here, as persistence may still fail.
+     */
+    default void checkpointCoordinatorForRegionFallback(
+            long checkpointId,
+            long fallbackCheckpointId,
+            Set<Integer> fallbackSubtaskIds,
+            CompletableFuture<byte[]> resultFuture)
+            throws Exception {
+        throw new UnsupportedOperationException(
+                "This OperatorCoordinator does not support region checkpoints. "
+                        + "Override supportsRegionCheckpoint() to return true and implement "
+                        + "checkpointCoordinatorForRegionFallback() to enable it.");
+    }
+
     // ------------------------------------------------------------------------
 
     /**

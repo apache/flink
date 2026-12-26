@@ -21,6 +21,7 @@ package org.apache.flink.runtime.operators.coordination;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobInfo;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.metrics.groups.OperatorCoordinatorMetricGroup;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.jobgraph.OperatorID;
@@ -36,6 +37,7 @@ import javax.annotation.Nullable;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -52,7 +54,7 @@ public class RecreateOnResetOperatorCoordinator implements OperatorCoordinator {
     private final Provider provider;
     private final long closingTimeoutMs;
     private final OperatorCoordinator.Context context;
-    private DeferrableCoordinator coordinator;
+    private volatile DeferrableCoordinator coordinator;
     private boolean started;
     private volatile boolean closed;
 
@@ -114,6 +116,43 @@ public class RecreateOnResetOperatorCoordinator implements OperatorCoordinator {
             throws Exception {
         coordinator.applyCall(
                 "checkpointCoordinator", c -> c.checkpointCoordinator(checkpointId, resultFuture));
+    }
+
+    @Override
+    public boolean supportsRegionCheckpoint() {
+        final OperatorCoordinator current = coordinator.internalCoordinator;
+        return current != null && current.supportsRegionCheckpoint();
+    }
+
+    @Override
+    public void checkpointCoordinatorForRegionFallback(
+            long checkpointId,
+            long fallbackCheckpointId,
+            Set<Integer> fallbackSubtaskIds,
+            CompletableFuture<byte[]> resultFuture)
+            throws Exception {
+        coordinator.applyCall(
+                "checkpointCoordinatorForRegionFallback",
+                c ->
+                        c.checkpointCoordinatorForRegionFallback(
+                                checkpointId,
+                                fallbackCheckpointId,
+                                fallbackSubtaskIds,
+                                resultFuture));
+    }
+
+    @Override
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info) {
+        coordinator.applyCall(
+                "regionalCheckpointComplete",
+                c -> c.notifyRegionalCheckpointComplete(checkpointId, info));
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId) {
+        coordinator.applyCall(
+                "regionalCheckpointFallback",
+                c -> c.notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId));
     }
 
     @Override
@@ -337,7 +376,7 @@ public class RecreateOnResetOperatorCoordinator implements OperatorCoordinator {
         private final BlockingQueue<NamedCall> pendingCalls;
         private final Map<String, String> mdc;
         private QuiesceableContext internalQuiesceableContext;
-        private OperatorCoordinator internalCoordinator;
+        private volatile OperatorCoordinator internalCoordinator;
         private boolean hasCaughtUp;
         private boolean closed;
         private volatile boolean failed;

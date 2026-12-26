@@ -105,6 +105,8 @@ class AbstractUdfStreamOperatorLifecycleTest {
                     + "moveToNextKey[class java.lang.Object], "
                     + "notifyCheckpointAborted[long], "
                     + "notifyCheckpointComplete[long], "
+                    + "notifyRegionalCheckpointComplete[long, class org.apache.flink.api.common.state.RegionalCheckpointInfo], "
+                    + "notifyRegionalCheckpointFallback[long, long], "
                     + "open[], "
                     + "prepareSnapshotPreBarrier[long], "
                     + "setCurrentKey[class java.lang.Object], "
