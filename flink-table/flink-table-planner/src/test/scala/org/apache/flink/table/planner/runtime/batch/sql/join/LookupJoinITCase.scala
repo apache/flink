@@ -350,6 +350,22 @@ class LookupJoinITCase extends BatchTestBase {
   }
 
   @TestTemplate
+  def testJoinTemporalTableWithFilteredView(): Unit = {
+    tEnv.executeSql("CREATE TEMPORARY VIEW filtered_view AS SELECT * FROM userTable WHERE age > 20")
+
+    val sql = "SELECT T.id, T.len, D.name, D.age FROM T LEFT JOIN filtered_view " +
+      "for system_time as of T.proctime AS D ON T.id = D.id"
+    val expected = Seq(
+      BatchTestBase.row(1, 12, null, null),
+      BatchTestBase.row(2, 15, "Jark", 22),
+      BatchTestBase.row(3, 15, "Fabian", 33),
+      BatchTestBase.row(8, 11, null, null),
+      BatchTestBase.row(9, 12, null, null)
+    )
+    checkResult(sql, expected)
+  }
+
+  @TestTemplate
   def testJoinTemporalTableWithComputedColumn(): Unit = {
     val sql = s"SELECT T.id, T.len, T.content, D.name, D.age, D.nominal_age " +
       "FROM T JOIN userTableWithComputedColumn " +
