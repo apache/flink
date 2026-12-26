@@ -19,7 +19,6 @@
 package org.apache.flink.table.planner.plan.nodes.exec.common;
 
 import org.apache.flink.api.common.ExecutionConfig;
-import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.io.InputFormat;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.connector.source.Boundedness;
@@ -173,11 +172,12 @@ public abstract class CommonExecTableSourceScan extends ExecNodeBase<RowData>
         } else if (provider instanceof SourceProvider) {
             final Source<RowData, ?, ?> source = ((SourceProvider) provider).createSource();
             lineageVertex = TableLineageUtils.extractLineageDataset(source);
-            // TODO: Push down watermark strategy to source scan
             sourceTransform =
                     env.fromSource(
                                     source,
-                                    WatermarkStrategy.noWatermarks(),
+                                    tableSourceSpec.getPushedWatermarkStrategy(
+                                            planner.getFlinkContext(),
+                                            ShortcutUtils.unwrapTypeFactory(planner)),
                                     metadata.getName(),
                                     outputTypeInfo)
                             .getTransformation();
