@@ -260,7 +260,6 @@ public class MetricOptions {
             key("metrics.scope.jm-job")
                     .stringType()
                     .defaultValue("<host>.jobmanager.<job_name>")
-                    .withDeprecatedKeys("metrics.scope.jm.job")
                     .withDescription(
                             "Defines the scope format string that is applied to all metrics scoped to a job on a JobManager. Only effective when a identifier-based reporter is configured");
 
@@ -280,7 +279,6 @@ public class MetricOptions {
             key("metrics.scope.tm-job")
                     .stringType()
                     .defaultValue("<host>.taskmanager.<tm_id>.<job_name>")
-                    .withDeprecatedKeys("metrics.scope.tm.job")
                     .withDescription(
                             "Defines the scope format string that is applied to all metrics scoped to a job on a TaskManager. Only effective when a identifier-based reporter is configured");
 

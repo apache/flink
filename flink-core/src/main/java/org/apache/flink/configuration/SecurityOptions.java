@@ -82,7 +82,6 @@ public class SecurityOptions {
             key("security.kerberos.login.principal")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("security.principal")
                     .withDescription("Kerberos principal name associated with the keytab.");
 
     @Documentation.Section(Documentation.Sections.SECURITY_AUTH_KERBEROS)
@@ -90,7 +89,6 @@ public class SecurityOptions {
             key("security.kerberos.login.keytab")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("security.keytab")
                     .withDescription(
                             "Absolute path to a Kerberos keytab file that contains the user credentials.");
 
@@ -133,7 +131,6 @@ public class SecurityOptions {
                     .stringType()
                     .asList()
                     .noDefaultValue()
-                    .withDeprecatedKeys("yarn.security.kerberos.additionalFileSystems")
                     .withDescription(
                             "A semicolon-separated list of Kerberos-secured Hadoop filesystems Flink is going to access. For example, "
                                     + "security.kerberos.access.hadoopFileSystems=hdfs://namenode2:9002;hdfs://namenode3:9003. "
@@ -616,8 +613,7 @@ public class SecurityOptions {
                                             link(
                                                     "https://github.com/netty/netty/issues/832",
                                                     "here"))
-                                    .build())
-                    .withDeprecatedKeys("security.ssl.session-cache-size");
+                                    .build());
 
     /** SSL session timeout. */
     @Documentation.Section(Documentation.Sections.EXPERT_SECURITY_SSL)
@@ -626,8 +622,7 @@ public class SecurityOptions {
                     .intType()
                     .defaultValue(-1)
                     .withDescription(
-                            "The timeout (in ms) for the cached SSL session objects. (-1 = use system default)")
-                    .withDeprecatedKeys("security.ssl.session-timeout");
+                            "The timeout (in ms) for the cached SSL session objects. (-1 = use system default)");
 
     /** SSL session timeout during handshakes. */
     @Documentation.Section(Documentation.Sections.EXPERT_SECURITY_SSL)
@@ -636,8 +631,7 @@ public class SecurityOptions {
                     .intType()
                     .defaultValue(-1)
                     .withDescription(
-                            "The timeout (in ms) during SSL handshake. (-1 = use system default)")
-                    .withDeprecatedKeys("security.ssl.handshake-timeout");
+                            "The timeout (in ms) during SSL handshake. (-1 = use system default)");
 
     /** SSL session timeout after flushing the <tt>close_notify</tt> message. */
     @Documentation.Section(Documentation.Sections.EXPERT_SECURITY_SSL)
@@ -648,8 +642,7 @@ public class SecurityOptions {
                     .withDescription(
                             "The timeout (in ms) for flushing the `close_notify` that was triggered by closing a "
                                     + "channel. If the `close_notify` was not flushed in the given timeout the channel will be closed "
-                                    + "forcibly. (-1 = use system default)")
-                    .withDeprecatedKeys("security.ssl.close-notify-flush-timeout");
+                                    + "forcibly. (-1 = use system default)");
 
     /**
      * Checks whether SSL for internal communication (rpc, data transport, blob server) is enabled.

@@ -108,7 +108,6 @@ public class ExecutionOptions {
             ConfigOptions.key("execution.buffer-timeout.interval")
                     .durationType()
                     .defaultValue(Duration.ofMillis(100))
-                    .withDeprecatedKeys("execution.buffer-timeout")
                     .withDescription(
                             Description.builder()
                                     .text(

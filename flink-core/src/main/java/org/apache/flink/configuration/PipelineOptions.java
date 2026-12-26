@@ -256,7 +256,6 @@ public class PipelineOptions {
             key("pipeline.operator-chaining.enabled")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys("pipeline.operator-chaining")
                     .withDescription(
                             "Operator chaining allows non-shuffle operations to be co-located in the same thread "
                                     + "fully avoiding serialization and de-serialization.");

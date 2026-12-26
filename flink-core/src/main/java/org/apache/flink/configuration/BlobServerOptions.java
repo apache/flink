@@ -104,7 +104,6 @@ public class BlobServerOptions {
             key("blob.service.cleanup.interval")
                     .longType()
                     .defaultValue(3_600L) // once per hour
-                    .withDeprecatedKeys("library-cache-manager.cleanup.interval")
                     .withDescription(
                             "Cleanup interval of the blob caches at the task managers (in seconds).");
 

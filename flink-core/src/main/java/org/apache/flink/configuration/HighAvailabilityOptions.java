@@ -48,7 +48,6 @@ public class HighAvailabilityOptions {
             key("high-availability.type")
                     .stringType()
                     .defaultValue("NONE")
-                    .withDeprecatedKeys("recovery.mode", "high-availability")
                     .withDescription(
                             "Defines high-availability mode used for cluster execution."
                                     + " To enable high-availability, set this mode to \"ZOOKEEPER\", \"KUBERNETES\", or specify the fully qualified name of the factory class.");
@@ -62,9 +61,6 @@ public class HighAvailabilityOptions {
             key("high-availability.cluster-id")
                     .stringType()
                     .defaultValue("/default")
-                    .withDeprecatedKeys(
-                            "high-availability.zookeeper.path.namespace",
-                            "recovery.zookeeper.path.namespace")
                     .withDescription(
                             "The ID of the Flink cluster, used to separate multiple Flink clusters from each other."
                                     + " Needs to be set for standalone clusters but is automatically inferred in YARN.");
@@ -75,9 +71,6 @@ public class HighAvailabilityOptions {
             key("high-availability.storageDir")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys(
-                            "high-availability.zookeeper.storageDir",
-                            "recovery.zookeeper.storageDir")
                     .withDescription(
                             "File system path (URI) where Flink persists metadata in high-availability setups.");
 
@@ -91,7 +84,6 @@ public class HighAvailabilityOptions {
             key("high-availability.jobmanager.port")
                     .stringType()
                     .defaultValue("0")
-                    .withDeprecatedKeys("recovery.jobmanager.port")
                     .withDescription(
                             "The port (range) used by the Flink Master for its RPC connections in highly-available setups. "
                                     + "In highly-available setups, this value is used instead of '"
@@ -113,7 +105,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.quorum")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("recovery.zookeeper.quorum")
                     .withDescription(
                             "The ZooKeeper quorum to use, when running Flink in a high-availability mode with ZooKeeper.");
 
@@ -123,7 +114,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.path.root")
                     .stringType()
                     .defaultValue("/flink")
-                    .withDeprecatedKeys("recovery.zookeeper.path.root")
                     .withDescription(
                             "The root path under which Flink stores its entries in ZooKeeper.");
 
@@ -133,9 +123,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.path.execution-plans")
                     .stringType()
                     .defaultValue("/execution-plans")
-                    .withDeprecatedKeys(
-                            "recovery.zookeeper.path.jobgraphs",
-                            "high-availability.zookeeper.path.jobgraphs")
                     .withDescription("ZooKeeper root path (ZNode) for execution plans");
 
     /** ZooKeeper root path (ZNode) for applications. */
@@ -155,7 +142,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.client.session-timeout")
                     .durationType()
                     .defaultValue(Duration.ofMillis(60000))
-                    .withDeprecatedKeys("recovery.zookeeper.client.session-timeout")
                     .withDescription("Defines the session timeout for the ZooKeeper session.");
 
     @Documentation.Section(Documentation.Sections.EXPERT_ZOOKEEPER_HIGH_AVAILABILITY)
@@ -163,7 +149,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.client.connection-timeout")
                     .durationType()
                     .defaultValue(Duration.ofMillis(15000))
-                    .withDeprecatedKeys("recovery.zookeeper.client.connection-timeout")
                     .withDescription("Defines the connection timeout for ZooKeeper.");
 
     @Documentation.Section(Documentation.Sections.EXPERT_ZOOKEEPER_HIGH_AVAILABILITY)
@@ -171,7 +156,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.client.retry-wait")
                     .durationType()
                     .defaultValue(Duration.ofMillis(5000))
-                    .withDeprecatedKeys("recovery.zookeeper.client.retry-wait")
                     .withDescription("Defines the pause between consecutive retries.");
 
     @Documentation.Section(Documentation.Sections.EXPERT_ZOOKEEPER_HIGH_AVAILABILITY)
@@ -188,7 +172,6 @@ public class HighAvailabilityOptions {
             key("high-availability.zookeeper.client.max-retry-attempts")
                     .intType()
                     .defaultValue(3)
-                    .withDeprecatedKeys("recovery.zookeeper.client.max-retry-attempts")
                     .withDescription(
                             "Defines the number of connection retries before the client gives up.");
 

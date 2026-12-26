@@ -46,7 +46,6 @@ public class BatchExecutionOptions {
             key("execution.batch.adaptive.auto-parallelism.min-parallelism")
                     .intType()
                     .defaultValue(1)
-                    .withDeprecatedKeys("jobmanager.adaptive-batch-scheduler.min-parallelism")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -62,7 +61,6 @@ public class BatchExecutionOptions {
             key("execution.batch.adaptive.auto-parallelism.max-parallelism")
                     .intType()
                     .defaultValue(128)
-                    .withDeprecatedKeys("jobmanager.adaptive-batch-scheduler.max-parallelism")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -79,8 +77,6 @@ public class BatchExecutionOptions {
                     key("execution.batch.adaptive.auto-parallelism.avg-data-volume-per-task")
                             .memoryType()
                             .defaultValue(MemorySize.ofMebiBytes(16))
-                            .withDeprecatedKeys(
-                                    "jobmanager.adaptive-batch-scheduler.avg-data-volume-per-task")
                             .withDescription(
                                     Description.builder()
                                             .text(
@@ -101,8 +97,6 @@ public class BatchExecutionOptions {
             key("execution.batch.adaptive.auto-parallelism.default-source-parallelism")
                     .intType()
                     .noDefaultValue()
-                    .withDeprecatedKeys(
-                            "jobmanager.adaptive-batch-scheduler.default-source-parallelism")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -123,7 +117,6 @@ public class BatchExecutionOptions {
             key("execution.batch.speculative.enabled")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("jobmanager.adaptive-batch-scheduler.speculative.enabled")
                     .withDescription("Controls whether to enable speculative execution.");
 
     @Documentation.Section({Documentation.Sections.EXPERT_SCHEDULING})
@@ -131,8 +124,6 @@ public class BatchExecutionOptions {
             key("execution.batch.speculative.max-concurrent-executions")
                     .intType()
                     .defaultValue(2)
-                    .withDeprecatedKeys(
-                            "jobmanager.adaptive-batch-scheduler.speculative.max-concurrent-executions")
                     .withDescription(
                             "Controls the maximum number of execution attempts of each operator "
                                     + "that can execute concurrently, including the original one "
@@ -143,8 +134,6 @@ public class BatchExecutionOptions {
             key("execution.batch.speculative.block-slow-node-duration")
                     .durationType()
                     .defaultValue(Duration.ofMinutes(1))
-                    .withDeprecatedKeys(
-                            "jobmanager.adaptive-batch-scheduler.speculative.block-slow-node-duration")
                     .withDescription(
                             "Controls how long an detected slow node should be blocked for.");
 

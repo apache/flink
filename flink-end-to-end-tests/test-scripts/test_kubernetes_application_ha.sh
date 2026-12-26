@@ -59,7 +59,7 @@ mkdir -p "$LOCAL_LOGS_PATH"
     -Dkubernetes.pod-template-file.default=${CONTAINER_SCRIPTS}/kubernetes-pod-template.yaml \
     -Dhigh-availability.type=org.apache.flink.kubernetes.highavailability.KubernetesHaServicesFactory \
     -Dhigh-availability.storageDir=file:///flink-ha \
-    -Drestart-strategy=fixed-delay \
+    -Drestart-strategy.type=fixed-delay \
     -Drestart-strategy.fixed-delay.attempts=10 \
     local:///opt/flink/examples/streaming/StateMachineExample.jar
 

@@ -66,7 +66,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.storage")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("state.checkpoint-storage")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -101,7 +100,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.num-retained")
                     .intType()
                     .defaultValue(1)
-                    .withDeprecatedKeys("state.checkpoints.num-retained")
                     .withDescription("The maximum number of completed checkpoints to retain.");
 
     /* Option whether to clean individual checkpoint's operatorstates in parallel. If enabled,
@@ -113,7 +111,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.cleaner.parallel-mode")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys("state.checkpoint.cleaner.parallel-mode")
                     .withDescription(
                             "Option whether to discard a checkpoint's states in parallel using"
                                     + " the ExecutorService passed into the cleaner");
@@ -133,7 +130,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.incremental")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("state.backend.incremental")
                     .withDescription(
                             "Option whether to create incremental checkpoints, if possible. For"
                                     + " an incremental checkpoint, only a diff from the previous checkpoint is stored, rather than the"
@@ -153,7 +149,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.local-backup.dirs")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("taskmanager.state.local.root-dirs")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -180,7 +175,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.savepoint-dir")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("state.savepoints.dir", "savepoints.state.backend.fs.dir")
                     .withDescription(
                             "The default directory for savepoints. Used by the state backends that write savepoints to"
                                     + " file systems (HashMapStateBackend, EmbeddedRocksDBStateBackend).");
@@ -196,7 +190,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.dir")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("state.checkpoints.dir", "state.backend.fs.checkpointdir")
                     .withDescription(
                             "The default directory used for storing the data files and meta data of checkpoints "
                                     + "in a Flink supported filesystem. The storage path must be accessible from all participating processes/nodes"
@@ -215,7 +208,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.create-subdir")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys("state.checkpoints.create-subdir")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -266,10 +258,7 @@ public class CheckpointingOptions {
                     .defaultValue(MemorySize.parse("20kb"))
                     .withDescription(
                             "The minimum size of state data files. All state chunks smaller than that are stored"
-                                    + " inline in the root checkpoint metadata file. The max memory threshold for this configuration is 1MB.")
-                    .withDeprecatedKeys(
-                            "state.storage.fs.memory-threshold",
-                            "state.backend.fs.memory-threshold");
+                                    + " inline in the root checkpoint metadata file. The max memory threshold for this configuration is 1MB.");
 
     /**
      * The default size of the write buffer for the checkpoint streams that write to file systems.
@@ -283,10 +272,7 @@ public class CheckpointingOptions {
                             String.format(
                                     "The default size of the write buffer for the checkpoint streams that write to file systems. "
                                             + "The actual write buffer size is determined to be the maximum of the value of this option and option '%s'.",
-                                    FS_SMALL_FILE_THRESHOLD.key()))
-                    .withDeprecatedKeys(
-                            "state.storage.fs.write-buffer-size",
-                            "state.backend.fs.write-buffer-size");
+                                    FS_SMALL_FILE_THRESHOLD.key()));
 
     /**
      * This option configures local backup for the state backend, which indicates whether to make
@@ -301,7 +287,6 @@ public class CheckpointingOptions {
                     .booleanType()
                     .defaultValue(StateRecoveryOptions.LOCAL_RECOVERY.defaultValue())
                     .withFallbackKeys(StateRecoveryOptions.LOCAL_RECOVERY.key())
-                    .withDeprecatedKeys("state.backend.local-recovery")
                     .withDescription(
                             "This option configures local backup for the state backend, "
                                     + "which indicates whether to make backup checkpoint on local disk.  "
@@ -563,7 +548,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.unaligned.enabled")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("execution.checkpointing.unaligned")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -589,7 +573,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.aligned-checkpoint-timeout")
                     .durationType()
                     .defaultValue(Duration.ofSeconds(0L))
-                    .withDeprecatedKeys("execution.checkpointing.alignment-timeout")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -677,8 +660,6 @@ public class CheckpointingOptions {
             ConfigOptions.key("execution.checkpointing.checkpoints-after-tasks-finish")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys(
-                            "execution.checkpointing.checkpoints-after-tasks-finish.enabled")
                     .withDescription(
                             Description.builder()
                                     .text(

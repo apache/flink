@@ -80,7 +80,6 @@ public class CleanupOptions {
             ConfigOptions.key(CLEANUP_STRATEGY_PARAM + ".type")
                     .stringType()
                     .defaultValue(EXPONENTIAL_DELAY_LABEL)
-                    .withDeprecatedKeys(CLEANUP_STRATEGY_PARAM)
                     .withDescription(
                             Description.builder()
                                     .text(

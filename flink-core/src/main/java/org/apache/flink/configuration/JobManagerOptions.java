@@ -244,7 +244,6 @@ public class JobManagerOptions {
             key("jobmanager.execution.attempts-history-size")
                     .intType()
                     .defaultValue(16)
-                    .withDeprecatedKeys("job-manager.max-attempts-history-size")
                     .withDescription(
                             "The maximum number of historical execution attempts kept in history.");
 

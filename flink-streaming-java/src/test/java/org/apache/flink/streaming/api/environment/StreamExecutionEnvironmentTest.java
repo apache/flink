@@ -446,17 +446,17 @@ class StreamExecutionEnvironmentTest {
         config.set(ExecutionOptions.BUFFER_TIMEOUT_ENABLED, false);
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 
-        // The execution.buffer-timeout's default value 100ms will not take effect.
+        // The execution.buffer-timeout.interval's default value 100ms will not take effect.
         env.configure(config, this.getClass().getClassLoader());
         assertThat(env.getBufferTimeout())
                 .isEqualTo(ExecutionOptions.DISABLED_NETWORK_BUFFER_TIMEOUT);
 
-        // Setting execution.buffer-timeout's to 0ms will not take effect.
+        // Setting execution.buffer-timeout.interval's to 0ms will not take effect.
         env.setBufferTimeout(0);
         assertThat(env.getBufferTimeout())
                 .isEqualTo(ExecutionOptions.DISABLED_NETWORK_BUFFER_TIMEOUT);
 
-        // Setting execution.buffer-timeout's to -1ms will not take effect.
+        // Setting execution.buffer-timeout.interval's to -1ms will not take effect.
         env.setBufferTimeout(-1);
         assertThat(env.getBufferTimeout())
                 .isEqualTo(ExecutionOptions.DISABLED_NETWORK_BUFFER_TIMEOUT);

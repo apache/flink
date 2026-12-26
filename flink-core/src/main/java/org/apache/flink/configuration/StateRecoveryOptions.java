@@ -38,7 +38,6 @@ public class StateRecoveryOptions {
             key("execution.state-recovery.path")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("execution.savepoint.path")
                     .withDescription(
                             "Path to a savepoint to restore the job from (for example hdfs:///flink/savepoint-1537).");
 
@@ -50,7 +49,6 @@ public class StateRecoveryOptions {
             key("execution.state-recovery.ignore-unclaimed-state")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("execution.savepoint.ignore-unclaimed-state")
                     .withDescription(
                             "Allow to skip savepoint state that cannot be restored. "
                                     + "Allow this if you removed an operator from your pipeline after the savepoint was triggered.");
@@ -62,7 +60,6 @@ public class StateRecoveryOptions {
             key("execution.state-recovery.claim-mode")
                     .enumType(RecoveryClaimMode.class)
                     .defaultValue(RecoveryClaimMode.DEFAULT)
-                    .withDeprecatedKeys("execution.savepoint-restore-mode")
                     .withDescription(
                             "Describes the mode how Flink should restore from the given"
                                     + " savepoint or retained checkpoint.");
@@ -77,15 +74,12 @@ public class StateRecoveryOptions {
             key("execution.state-recovery.approximate-local-recovery")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("execution.checkpointing.approximate-local-recovery")
                     .withDescription("Flag to enable approximate local recovery.");
 
     public static final ConfigOption<Long> CHECKPOINT_ID_OF_IGNORED_IN_FLIGHT_DATA =
             ConfigOptions.key("execution.state-recovery.without-channel-state.checkpoint-id")
                     .longType()
                     .defaultValue(-1L)
-                    .withDeprecatedKeys(
-                            "execution.checkpointing.recover-without-channel-state.checkpoint-id")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -110,7 +104,6 @@ public class StateRecoveryOptions {
             ConfigOptions.key("execution.state-recovery.from-local")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("state.backend.local-recovery")
                     .withDescription(
                             "This option configures local recovery for the state backend, "
                                     + "which indicates whether to recovery from local snapshot."

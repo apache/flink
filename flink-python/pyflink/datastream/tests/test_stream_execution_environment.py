@@ -138,8 +138,8 @@ class StreamExecutionEnvironmentTests(PyFlinkTestCase):
 
     def test_configure(self):
         configuration = Configuration()
-        configuration.set_string('pipeline.operator-chaining', 'false')
-        configuration.set_string('execution.buffer-timeout', '1 min')
+        configuration.set_string('pipeline.operator-chaining.enabled', 'false')
+        configuration.set_string('execution.buffer-timeout.interval', '1 min')
         configuration.set_string('execution.checkpointing.timeout', '12000')
         self.env.configure(configuration)
         self.assertEqual(self.env.is_chaining_enabled(), False)
