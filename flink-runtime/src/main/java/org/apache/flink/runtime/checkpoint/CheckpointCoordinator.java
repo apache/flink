@@ -20,6 +20,7 @@ package org.apache.flink.runtime.checkpoint;
 
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.core.execution.CheckpointType;
@@ -40,6 +41,7 @@ import org.apache.flink.runtime.messages.checkpoint.DeclineCheckpoint;
 import org.apache.flink.runtime.operators.coordination.OperatorCoordinator;
 import org.apache.flink.runtime.operators.coordination.OperatorInfo;
 import org.apache.flink.runtime.persistence.PossibleInconsistentStateException;
+import org.apache.flink.runtime.scheduler.strategy.SchedulingTopology;
 import org.apache.flink.runtime.state.CheckpointStorage;
 import org.apache.flink.runtime.state.CheckpointStorageCoordinatorView;
 import org.apache.flink.runtime.state.CheckpointStorageLocation;
@@ -259,6 +261,16 @@ public class CheckpointCoordinator {
 
     private boolean forceFullSnapshot;
 
+    @Nullable private final SchedulingTopology regionalTopology;
+    private final double maxFailedRegionRatio;
+    private final int maxConsecutiveRegionalCheckpoints;
+
+    @GuardedBy("lock")
+    private int consecutiveRegionalCheckpoints;
+
+    @GuardedBy("lock")
+    private boolean latestCheckpointWasRegional;
+
     private final long initialTriggeringDelay;
 
     private long triggerDelay;
@@ -277,6 +289,7 @@ public class CheckpointCoordinator {
             ScheduledExecutor timer,
             CheckpointFailureManager failureManager,
             CheckpointPlanCalculator checkpointPlanCalculator,
+            @Nullable SchedulingTopology schedulingTopology,
             CheckpointStatsTracker statsTracker) {
 
         this(
@@ -291,6 +304,7 @@ public class CheckpointCoordinator {
                 timer,
                 failureManager,
                 checkpointPlanCalculator,
+                schedulingTopology,
                 SystemClock.getInstance(),
                 statsTracker,
                 VertexFinishedStateChecker::new);
@@ -309,6 +323,7 @@ public class CheckpointCoordinator {
             ScheduledExecutor timer,
             CheckpointFailureManager failureManager,
             CheckpointPlanCalculator checkpointPlanCalculator,
+            @Nullable SchedulingTopology schedulingTopology,
             Clock clock,
             CheckpointStatsTracker statsTracker,
             BiFunction<
@@ -335,6 +350,12 @@ public class CheckpointCoordinator {
         this.checkpointsCleaner = checkNotNull(checkpointsCleaner);
         this.failureManager = checkNotNull(failureManager);
         this.checkpointPlanCalculator = checkNotNull(checkpointPlanCalculator);
+        this.regionalTopology =
+                chkConfig.isRegionalCheckpointEnabled() ? checkNotNull(schedulingTopology) : null;
+        this.maxFailedRegionRatio = chkConfig.getRegionalMaxFailureRatio();
+        this.maxConsecutiveRegionalCheckpoints = chkConfig.getRegionalMaxConsecutiveFailures();
+        // Establish a compatible baseline after startup, rescaling, and NO_CLAIM restore.
+        this.consecutiveRegionalCheckpoints = maxConsecutiveRegionalCheckpoints;
         this.clock = checkNotNull(clock);
         this.isExactlyOnceMode = chkConfig.isExactlyOnce();
         this.unalignedCheckpointsEnabled = chkConfig.isUnalignedCheckpointsEnabled();
@@ -458,6 +479,17 @@ public class CheckpointCoordinator {
 
     public boolean isShutdown() {
         return shutdown;
+    }
+
+    /** Whether a source should retain its original snapshot for a possible correction. */
+    public boolean isRegionalCheckpointCandidate(long checkpointId) {
+        if (regionalTopology == null) {
+            return false;
+        }
+        synchronized (lock) {
+            PendingCheckpoint pending = pendingCheckpoints.get(checkpointId);
+            return pending != null && !pending.getProps().isSavepoint();
+        }
     }
 
     /**
@@ -1094,6 +1126,90 @@ public class CheckpointCoordinator {
         }
     }
 
+    private boolean canFallback(PendingCheckpoint checkpoint) {
+        return regionalTopology != null
+                && maxFailedRegionRatio > 0
+                && consecutiveRegionalCheckpoints < maxConsecutiveRegionalCheckpoints
+                && checkpoint.canUseRegionalCheckpoint();
+    }
+
+    private void tryRegionalCompletion(PendingCheckpoint checkpoint, CheckpointException cause) {
+        assert Thread.holdsLock(lock);
+        if (!checkpoint.isReadyForRegionalCheckpoint()) {
+            return;
+        }
+        try {
+            CompletedCheckpoint previous = completedCheckpointStore.getLatestCheckpoint();
+            RegionalCheckpointPlan plan =
+                    canFallback(checkpoint) && previous != null
+                            ? RegionalCheckpointPlan.create(
+                                    regionalTopology,
+                                    checkpoint,
+                                    checkpoint.getDeclinedTasks(),
+                                    previous,
+                                    maxFailedRegionRatio)
+                            : null;
+            if (plan == null) {
+                abortPendingCheckpoint(checkpoint, cause);
+                return;
+            }
+            checkpoint.setRegionalPlan(plan);
+            CompletableFuture<Void> corrections =
+                    plan.correctCoordinators(
+                            checkpoint.getCheckpointID(), coordinatorsToCheckpoint);
+            FutureUtils.orTimeout(
+                            corrections,
+                            checkpointTimeout,
+                            TimeUnit.MILLISECONDS,
+                            "Regional checkpoint correction timed out")
+                    .whenCompleteAsync(
+                            (ignored, error) -> finishRegionalCheckpoint(checkpoint, plan, error),
+                            timer);
+        } catch (Exception error) {
+            abortPendingCheckpoint(
+                    checkpoint,
+                    new CheckpointException(
+                            CheckpointFailureReason.FINALIZE_CHECKPOINT_FAILURE, error));
+        }
+    }
+
+    private void finishRegionalCheckpoint(
+            PendingCheckpoint checkpoint, RegionalCheckpointPlan plan, @Nullable Throwable error) {
+        synchronized (lock) {
+            if (shutdown || checkpoint.isDisposed()) {
+                return;
+            }
+            // An overlapping checkpoint may have changed the baseline during async correction.
+            if (error != null
+                    || completedCheckpointStore.getLatestCheckpointId() != plan.getFallbackId()) {
+                abortPendingCheckpoint(
+                        checkpoint,
+                        new CheckpointException(
+                                CheckpointFailureReason.FINALIZE_CHECKPOINT_FAILURE, error));
+                return;
+            }
+            try {
+                checkpoint
+                        .applyRegionalPlan()
+                        .forEach(
+                                (attempt, snapshot) ->
+                                        discardSubtaskState(
+                                                job,
+                                                attempt,
+                                                checkpoint.getCheckpointID(),
+                                                snapshot));
+                completePendingCheckpoint(checkpoint);
+            } catch (Exception failure) {
+                if (!checkpoint.isDisposed()) {
+                    abortPendingCheckpoint(
+                            checkpoint,
+                            new CheckpointException(
+                                    CheckpointFailureReason.FINALIZE_CHECKPOINT_FAILURE, failure));
+                }
+            }
+        }
+    }
+
     // Returns true if the checkpoint is successfully completed, false otherwise.
     private boolean maybeCompleteCheckpoint(PendingCheckpoint checkpoint) {
         synchronized (lock) {
@@ -1167,8 +1283,14 @@ public class CheckpointCoordinator {
                         job,
                         taskManagerLocationInfo,
                         checkpointException.getCause());
-                abortPendingCheckpoint(
-                        checkpoint, checkpointException, message.getTaskExecutionId());
+                if (canFallback(checkpoint)) {
+                    if (checkpoint.declineTask(message.getTaskExecutionId())) {
+                        tryRegionalCompletion(checkpoint, checkpointException);
+                    }
+                } else {
+                    abortPendingCheckpoint(
+                            checkpoint, checkpointException, message.getTaskExecutionId());
+                }
             } else if (LOG.isDebugEnabled()) {
                 if (recentExpiredCheckpoints.contains(checkpointId)) {
                     // message is for an expired checkpoint
@@ -1263,6 +1385,12 @@ public class CheckpointCoordinator {
 
                         if (checkpoint.isFullyAcknowledged()) {
                             completePendingCheckpoint(checkpoint);
+                        } else if (regionalTopology != null
+                                && checkpoint.isReadyForRegionalCheckpoint()) {
+                            tryRegionalCompletion(
+                                    checkpoint,
+                                    new CheckpointException(
+                                            CheckpointFailureReason.CHECKPOINT_DECLINED));
                         }
                         break;
                     case DUPLICATE:
@@ -1383,6 +1511,14 @@ public class CheckpointCoordinator {
                 lastSubsumed = null;
             }
 
+            if (regionalTopology != null && !props.isSavepoint()) {
+                latestCheckpointWasRegional = pendingCheckpoint.getRegionalPlan() != null;
+                if (latestCheckpointWasRegional) {
+                    consecutiveRegionalCheckpoints++;
+                } else {
+                    consecutiveRegionalCheckpoints = 0;
+                }
+            }
             reportCompletedCheckpoint(completedCheckpoint);
             pendingCheckpoint.getCompletionFuture().complete(completedCheckpoint);
         } catch (Exception exception) {
@@ -1434,11 +1570,20 @@ public class CheckpointCoordinator {
             dropSubsumedCheckpoints(checkpointId);
 
             // send the "notify complete" call to all vertices, coordinators, etc.
-            sendAcknowledgeMessages(
-                    pendingCheckpoint.getCheckpointPlan().getTasksToCommitTo(),
-                    checkpointId,
-                    completedCheckpoint.getTimestamp(),
-                    extractIdIfDiscardedOnSubsumed(lastSubsumed));
+            List<ExecutionVertex> tasks =
+                    pendingCheckpoint.getCheckpointPlan().getTasksToCommitTo();
+            long lastSubsumedId = extractIdIfDiscardedOnSubsumed(lastSubsumed);
+            if (regionalTopology != null && !props.isSavepoint()) {
+                sendRegionalAcknowledgeMessages(
+                        tasks,
+                        checkpointId,
+                        completedCheckpoint.getTimestamp(),
+                        lastSubsumedId,
+                        pendingCheckpoint.getRegionalPlan());
+            } else {
+                sendAcknowledgeMessages(
+                        tasks, checkpointId, completedCheckpoint.getTimestamp(), lastSubsumedId);
+            }
         }
     }
 
@@ -1591,10 +1736,54 @@ public class CheckpointCoordinator {
         }
     }
 
+    private void sendRegionalAcknowledgeMessages(
+            List<ExecutionVertex> tasksToCommit,
+            long completedCheckpointId,
+            long completedTimestamp,
+            long lastSubsumedCheckpointId,
+            @Nullable RegionalCheckpointPlan plan) {
+        RegionalCheckpointInfo info =
+                plan == null ? RegionalCheckpointInfo.globalCheckpoint() : plan.getInfo();
+        for (ExecutionVertex vertex : tasksToCommit) {
+            Execution task = vertex.getCurrentExecutionAttempt();
+            if (task == null) {
+                continue;
+            }
+            if (plan != null && plan.isFallback(vertex)) {
+                task.notifyCheckpointOnComplete(
+                        completedCheckpointId,
+                        completedTimestamp,
+                        lastSubsumedCheckpointId,
+                        null,
+                        plan.getFallbackId());
+            } else {
+                task.notifyCheckpointOnComplete(
+                        completedCheckpointId,
+                        completedTimestamp,
+                        lastSubsumedCheckpointId,
+                        info,
+                        CheckpointStoreUtil.INVALID_CHECKPOINT_ID);
+            }
+        }
+        for (OperatorCoordinatorCheckpointContext context : coordinatorsToCheckpoint) {
+            if (plan != null && plan.isFallback(context.operatorId())) {
+                context.notifyRegionalCheckpointFallback(
+                        completedCheckpointId, plan.getFallbackId());
+            } else {
+                context.notifyRegionalCheckpointComplete(completedCheckpointId, info);
+            }
+        }
+    }
+
     private void sendAbortedMessages(
             List<ExecutionVertex> tasksToAbort, long checkpointId, long timeStamp) {
         assert (Thread.holdsLock(lock));
-        long latestCompletedCheckpointId = completedCheckpointStore.getLatestCheckpointId();
+        // Abort notifications replay only global completions. Replaying a regional id as a
+        // global one could commit side effects on a task whose fallback notification was lost.
+        long latestCompletedCheckpointId =
+                latestCheckpointWasRegional
+                        ? CheckpointStoreUtil.INVALID_CHECKPOINT_ID
+                        : completedCheckpointStore.getLatestCheckpointId();
 
         // send notification of aborted checkpoints asynchronously.
         executor.execute(

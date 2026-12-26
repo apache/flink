@@ -910,6 +910,7 @@ public class CheckpointCoordinatorTestingUtils {
                     timer,
                     failureManager,
                     checkpointPlanCalculator,
+                    executionGraph.getSchedulingTopology(),
                     clock,
                     checkpointStatsTracker,
                     vertexFinishedStateCheckerFactory);

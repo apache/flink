@@ -628,6 +628,7 @@ class OperatorCoordinatorHolderTest {
                                 },
                                 IteratorChain::new,
                                 false),
+                        null,
                         NoOpCheckpointStatsTracker.INSTANCE));
         holder.start();
 

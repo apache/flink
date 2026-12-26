@@ -94,6 +94,7 @@ class FailoverStrategyCheckpointCoordinatorTest {
                                 new ExecutionGraphCheckpointPlanCalculatorContext(graph),
                                 graph.getVerticesTopologically(),
                                 false),
+                        graph.getSchedulingTopology(),
                         mock(CheckpointStatsTracker.class));
 
         // switch current execution's state to running to allow checkpoint could be triggered.
