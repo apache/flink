@@ -21,13 +21,22 @@ package org.apache.flink.table.runtime.functions.table.fullcache;
 import org.apache.flink.metrics.groups.CacheMetricGroup;
 import org.apache.flink.metrics.groups.UnregisteredMetricsGroup;
 import org.apache.flink.table.connector.source.lookup.cache.InterceptingCacheMetricGroup;
+import org.apache.flink.table.connector.source.lookup.cache.trigger.CacheReloadTrigger;
+import org.apache.flink.table.connector.source.lookup.cache.trigger.PeriodicCacheReloadTrigger;
+import org.apache.flink.table.connector.source.lookup.cache.trigger.PeriodicCacheReloadTrigger.ScheduleMode;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.runtime.functions.table.lookup.fullcache.CacheLoader;
 import org.apache.flink.table.runtime.functions.table.lookup.fullcache.LookupFullCache;
+import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.concurrent.FutureUtils;
 import org.apache.flink.util.function.ThrowingRunnable;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -36,6 +45,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
 
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.row;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -116,6 +126,36 @@ class LookupFullCacheTest {
         }
         assertThat(reloadTrigger.isClosed()).isTrue();
         assertThat(cacheLoader.isStopped()).isTrue();
+    }
+
+    @ParameterizedTest
+    @MethodSource("loadFailures")
+    void testFailureDuringFirstLoad(Throwable failure) throws Exception {
+        CacheLoader cacheLoader =
+                new CacheLoader() {
+                    @Override
+                    protected boolean updateCache() throws Exception {
+                        ExceptionUtils.rethrowException(failure);
+                        return true;
+                    }
+                };
+        // unlike the manual trigger, this trigger does not wait for the load
+        CacheReloadTrigger asyncTrigger =
+                new PeriodicCacheReloadTrigger(Duration.ofDays(1), ScheduleMode.FIXED_RATE);
+        try (LookupFullCache fullCache = new LookupFullCache(cacheLoader, asyncTrigger)) {
+            fullCache.setUserCodeClassLoader(Thread.currentThread().getContextClassLoader());
+            CacheMetricGroup metricGroup = UnregisteredMetricsGroup.createCacheMetricGroup();
+            // subtasks share the cache, so every caller of open() has to see the failure
+            for (int i = 0; i < 2; i++) {
+                assertThatThrownBy(() -> fullCache.open(metricGroup))
+                        .hasMessage("Failed to open lookup 'FULL' cache.")
+                        .hasRootCause(failure);
+            }
+        }
+    }
+
+    private static Stream<Throwable> loadFailures() {
+        return Stream.of(new IOException("Load failed."), new OutOfMemoryError("Load failed."));
     }
 
     @Test
