@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.jobgraph.tasks;
 
 import org.apache.flink.annotation.VisibleForTesting;
+import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.checkpoint.CheckpointRetentionPolicy;
 import org.apache.flink.util.Preconditions;
@@ -78,6 +79,12 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
 
     private final boolean createDirectoriesOnJobStart;
 
+    private final boolean regionalCheckpointEnabled;
+
+    private final double regionalMaxFailureRatio;
+
+    private final int regionalMaxConsecutiveFailures;
+
     /**
      * @deprecated use {@link #builder()}.
      */
@@ -108,7 +115,10 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
                 false,
                 false,
                 false,
-                true);
+                true,
+                CheckpointingOptions.REGIONAL_CHECKPOINT_ENABLED.defaultValue(),
+                CheckpointingOptions.REGIONAL_CHECKPOINT_MAX_FAILURE_RATIO.defaultValue(),
+                CheckpointingOptions.REGIONAL_CHECKPOINT_MAX_CONSECUTIVE_FAILURES.defaultValue());
     }
 
     private CheckpointCoordinatorConfiguration(
@@ -126,7 +136,10 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
             boolean enableCheckpointsAfterTasksFinish,
             boolean recoverOutputOnDownstreamTask,
             boolean pauseSourcesUntilFirstCheckpoint,
-            boolean createDirectoriesOnJobStart) {
+            boolean createDirectoriesOnJobStart,
+            boolean regionalCheckpointEnabled,
+            double regionalMaxFailureRatio,
+            int regionalMaxConsecutiveFailures) {
 
         if (checkpointIntervalDuringBacklog < MINIMAL_CHECKPOINT_TIME) {
             // interval of max value means disable periodic checkpoint
@@ -144,6 +157,13 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
         Preconditions.checkArgument(
                 !isUnalignedCheckpointsEnabled || maxConcurrentCheckpoints <= 1,
                 "maxConcurrentCheckpoints can't be > 1 if UnalignedCheckpoints enabled");
+
+        Preconditions.checkArgument(
+                regionalMaxFailureRatio >= 0.0 && regionalMaxFailureRatio <= 1.0,
+                "Regional checkpoint failure ratio must be between 0 and 1");
+        Preconditions.checkArgument(
+                regionalMaxConsecutiveFailures >= 0,
+                "Regional checkpoint consecutive failure limit must be non-negative");
 
         // max "in between duration" can be one year - this is to prevent numeric overflows
         if (minPauseBetweenCheckpoints > 365L * 24 * 60 * 60 * 1_000) {
@@ -169,6 +189,9 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
         this.recoverOutputOnDownstreamTask = recoverOutputOnDownstreamTask;
         this.pauseSourcesUntilFirstCheckpoint = pauseSourcesUntilFirstCheckpoint;
         this.createDirectoriesOnJobStart = createDirectoriesOnJobStart;
+        this.regionalCheckpointEnabled = regionalCheckpointEnabled;
+        this.regionalMaxFailureRatio = regionalMaxFailureRatio;
+        this.regionalMaxConsecutiveFailures = regionalMaxConsecutiveFailures;
     }
 
     public long getCheckpointInterval() {
@@ -231,6 +254,18 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
         return createDirectoriesOnJobStart;
     }
 
+    public boolean isRegionalCheckpointEnabled() {
+        return regionalCheckpointEnabled;
+    }
+
+    public double getRegionalMaxFailureRatio() {
+        return regionalMaxFailureRatio;
+    }
+
+    public int getRegionalMaxConsecutiveFailures() {
+        return regionalMaxConsecutiveFailures;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -252,7 +287,10 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
                 && checkpointIdOfIgnoredInFlightData == that.checkpointIdOfIgnoredInFlightData
                 && enableCheckpointsAfterTasksFinish == that.enableCheckpointsAfterTasksFinish
                 && recoverOutputOnDownstreamTask == that.recoverOutputOnDownstreamTask
-                && createDirectoriesOnJobStart == that.createDirectoriesOnJobStart;
+                && createDirectoriesOnJobStart == that.createDirectoriesOnJobStart
+                && regionalCheckpointEnabled == that.regionalCheckpointEnabled
+                && Double.compare(regionalMaxFailureRatio, that.regionalMaxFailureRatio) == 0
+                && regionalMaxConsecutiveFailures == that.regionalMaxConsecutiveFailures;
     }
 
     @Override
@@ -270,7 +308,10 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
                 checkpointIdOfIgnoredInFlightData,
                 enableCheckpointsAfterTasksFinish,
                 recoverOutputOnDownstreamTask,
-                createDirectoriesOnJobStart);
+                createDirectoriesOnJobStart,
+                regionalCheckpointEnabled,
+                regionalMaxFailureRatio,
+                regionalMaxConsecutiveFailures);
     }
 
     @Override
@@ -302,6 +343,12 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
                 + recoverOutputOnDownstreamTask
                 + ", createDirectoriesOnJobStart="
                 + createDirectoriesOnJobStart
+                + ", regionalCheckpointEnabled="
+                + regionalCheckpointEnabled
+                + ", regionalMaxFailureRatio="
+                + regionalMaxFailureRatio
+                + ", regionalMaxConsecutiveFailures="
+                + regionalMaxConsecutiveFailures
                 + '}';
     }
 
@@ -346,6 +393,12 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
         private boolean recoverOutputOnDownstreamTask;
         private boolean pauseSourcesUntilFirstCheckpoint;
         private boolean createDirectoriesOnJobStart = true;
+        private boolean regionalCheckpointEnabled =
+                CheckpointingOptions.REGIONAL_CHECKPOINT_ENABLED.defaultValue();
+        private double regionalMaxFailureRatio =
+                CheckpointingOptions.REGIONAL_CHECKPOINT_MAX_FAILURE_RATIO.defaultValue();
+        private int regionalMaxConsecutiveFailures =
+                CheckpointingOptions.REGIONAL_CHECKPOINT_MAX_CONSECUTIVE_FAILURES.defaultValue();
 
         public CheckpointCoordinatorConfiguration build() {
             return new CheckpointCoordinatorConfiguration(
@@ -363,7 +416,10 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
                     enableCheckpointsAfterTasksFinish,
                     recoverOutputOnDownstreamTask,
                     pauseSourcesUntilFirstCheckpoint,
-                    createDirectoriesOnJobStart);
+                    createDirectoriesOnJobStart,
+                    regionalCheckpointEnabled,
+                    regionalMaxFailureRatio,
+                    regionalMaxConsecutiveFailures);
         }
 
         public CheckpointCoordinatorConfigurationBuilder setCheckpointInterval(
@@ -452,6 +508,24 @@ public class CheckpointCoordinatorConfiguration implements Serializable {
         public CheckpointCoordinatorConfigurationBuilder setCreateDirectoriesOnJobStart(
                 boolean createDirectoriesOnJobStart) {
             this.createDirectoriesOnJobStart = createDirectoriesOnJobStart;
+            return this;
+        }
+
+        public CheckpointCoordinatorConfigurationBuilder setRegionalCheckpointEnabled(
+                boolean regionalCheckpointEnabled) {
+            this.regionalCheckpointEnabled = regionalCheckpointEnabled;
+            return this;
+        }
+
+        public CheckpointCoordinatorConfigurationBuilder setRegionalMaxFailureRatio(
+                double regionalMaxFailureRatio) {
+            this.regionalMaxFailureRatio = regionalMaxFailureRatio;
+            return this;
+        }
+
+        public CheckpointCoordinatorConfigurationBuilder setRegionalMaxConsecutiveFailures(
+                int regionalMaxConsecutiveFailures) {
+            this.regionalMaxConsecutiveFailures = regionalMaxConsecutiveFailures;
             return this;
         }
     }
