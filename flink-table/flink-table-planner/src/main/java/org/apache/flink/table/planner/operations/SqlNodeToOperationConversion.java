@@ -61,6 +61,7 @@ import org.apache.flink.sql.parser.dql.SqlUnloadModule;
 import org.apache.flink.table.api.InsertConflictStrategy;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.api.config.TableConfigOptions;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogDatabase;
 import org.apache.flink.table.catalog.CatalogDatabaseImpl;
@@ -118,6 +119,7 @@ import org.apache.flink.table.planner.hint.FlinkHints;
 import org.apache.flink.table.planner.operations.converters.SqlNodeConverters;
 import org.apache.flink.table.planner.utils.OperationConverterUtils;
 import org.apache.flink.table.planner.utils.RowLevelModificationContextUtils;
+import org.apache.flink.table.planner.utils.ShortcutUtils;
 
 import org.apache.calcite.rel.RelRoot;
 import org.apache.calcite.rel.hint.HintStrategyTable;
@@ -348,6 +350,15 @@ public class SqlNodeToOperationConversion {
                 flinkPlanner.config().getSqlToRelConverterConfig().getHintStrategyTable();
         List<RelHint> tableHints = SqlUtil.getRelHint(hintStrategyTable, insert.getTableHints());
         Map<String, String> dynamicOptions = FlinkHints.getHintedOptions(tableHints);
+        if (!dynamicOptions.isEmpty()
+                && !ShortcutUtils.unwrapTableConfig(flinkPlanner.cluster())
+                        .get(TableConfigOptions.TABLE_DYNAMIC_TABLE_OPTIONS_ENABLED)) {
+            throw new ValidationException(
+                    String.format(
+                            "The '%s' hint is allowed only when the config option '%s' is set to true.",
+                            FlinkHints.HINT_NAME_OPTIONS,
+                            TableConfigOptions.TABLE_DYNAMIC_TABLE_OPTIONS_ENABLED.key()));
+        }
 
         UnresolvedIdentifier unresolvedIdentifier = UnresolvedIdentifier.of(targetTablePath);
         ObjectIdentifier identifier = catalogManager.qualifyIdentifier(unresolvedIdentifier);
