@@ -31,6 +31,7 @@ import org.apache.flink.table.operations.QueryOperation;
 import org.apache.flink.table.operations.utils.OperationTreeBuilder;
 import org.apache.flink.table.types.AbstractDataType;
 
+import java.util.Map;
 import java.util.function.Function;
 
 /** Test step for execution of a Table API. Similar to {@link SqlTestStep}. */
@@ -88,6 +89,8 @@ public class TableApiTestStep implements TestStep {
                     }
 
                     @Override
+                    public Table from(String path, Map<String, String> dynamicOptions) {
+                        return env.from(path, dynamicOptions);
                     public Table createTable(QueryOperation operation) {
                         return ((TableEnvironmentImpl) env).createTable(operation);
                     }
@@ -150,6 +153,7 @@ public class TableApiTestStep implements TestStep {
         /** See {@link TableEnvironment#sqlQuery(String)}. */
         Table sqlQuery(String query);
 
+        Table from(String path, Map<String, String> dynamicOptions);
         /** See {@link TableEnvironmentImpl#createTable(QueryOperation)}. */
         Table createTable(QueryOperation operation);
 
