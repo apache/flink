@@ -563,6 +563,25 @@ class LookupJoinITCase(cacheType: LookupCacheType) extends StreamingTestBase {
   }
 
   @TestTemplate
+  def testJoinTemporalTableWithFilteredView(): Unit = {
+    tEnv.executeSql(
+      "CREATE TEMPORARY VIEW filtered_view AS SELECT * FROM user_table WHERE age > 20")
+
+    val sink = new TestingAppendSink
+    tEnv
+      .sqlQuery(
+        "SELECT T.id, T.len, D.name, D.age FROM src AS T LEFT JOIN filtered_view " +
+          "for system_time as of T.proctime AS D ON T.id = D.id")
+      .toDataStream
+      .addSink(sink)
+    env.execute()
+
+    val expected =
+      Seq("1,12,null,null", "2,15,Jark,22", "3,15,Fabian,33", "8,11,null,null", "9,12,null,null")
+    assertThat(sink.getAppendResults.sorted).isEqualTo(expected.sorted)
+  }
+
+  @TestTemplate
   def testJoinTemporalTableWithComputedColumn(): Unit = {
     val sql = s"SELECT T.id, T.len, T.content, D.name, D.age, D.nominal_age " +
       "FROM src AS T JOIN userTableWithComputedColumn " +
