@@ -28,11 +28,11 @@ import org.forstdb.RocksIterator;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The abstract iterator access request for ForStDB.
@@ -43,7 +43,7 @@ import java.util.List;
  * @param <UV> The type of user value in iterator.
  * @param <R> The type of result.
  */
-public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
+public abstract class ForStDBIterRequest<K, N, UK, UV, R> {
 
     /**
      * ContextKey that use to calculate prefix bytes. All entries under the same key have the same
@@ -114,12 +114,20 @@ public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
         return true;
     }
 
-    public void process(RocksDB db, int cacheSizeLimit) throws IOException {
+    /**
+     * Reads the next page of entries and completes the state future with it.
+     *
+     * @param openIterators the open iterators of all requests. If there are more entries to load,
+     *     the iterator stays open and tracked when this method returns.
+     */
+    public void process(RocksDB db, int cacheSizeLimit, Set<RocksIterator> openIterators)
+            throws IOException {
         // step 1: setup iterator, seek to the key
         byte[] prefix = getKeyPrefixBytes();
         int userKeyOffset = prefix.length;
         if (rocksIterator == null) {
             rocksIterator = db.newIterator(table.getColumnFamilyHandle());
+            openIterators.add(rocksIterator);
             rocksIterator.seek(prefix);
         }
 
@@ -133,8 +141,7 @@ public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
                 entries.add(new RawEntry(key, rocksIterator.value()));
             } else {
                 encounterEnd = true;
-                rocksIterator.close();
-                rocksIterator = null;
+                close(openIterators);
                 break;
             }
             rocksIterator.next();
@@ -149,8 +156,7 @@ public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
                 throw new IOException("Failed to iterate ForStDB.", e);
             }
             encounterEnd = true;
-            rocksIterator.close();
-            rocksIterator = null;
+            close(openIterators);
         }
 
         // step 3: deserialize the entries
@@ -168,9 +174,10 @@ public abstract class ForStDBIterRequest<K, N, UK, UV, R> implements Closeable {
     public abstract void buildIteratorAndCompleteFuture(
             Collection<R> partialResult, boolean encounterEnd);
 
-    public void close() throws IOException {
+    public void close(Set<RocksIterator> openIterators) {
         if (rocksIterator != null) {
             rocksIterator.close();
+            openIterators.remove(rocksIterator);
             rocksIterator = null;
         }
     }

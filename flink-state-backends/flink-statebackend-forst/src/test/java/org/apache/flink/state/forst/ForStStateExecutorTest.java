@@ -282,6 +282,8 @@ class ForStStateExecutorTest extends ForStDBOperationTestBase {
             } finally {
                 forStStateExecutor.shutdown();
             }
+            // No longer tracked, so shutdown did not close it again.
+            assertThat(fault.closes).hasValue(1);
         }
     }
 
@@ -338,6 +340,101 @@ class ForStStateExecutorTest extends ForStDBOperationTestBase {
                 forStStateExecutor.shutdown();
             }
             assertThat(held.closes).hasValue(1);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "false, true", "true, false"})
+    void testShutdownClosesPartialPageIteratorOfSucceededRequest(
+            boolean sync, boolean laterBatchFails) throws Exception {
+        ForStMapState<Integer, VoidNamespace, String, String> state =
+                buildForStMapState("map-state");
+        ForStMapState<Integer, VoidNamespace, String, String> failingState =
+                buildForStMapState("failing-map-state");
+        putEntries(state, ForStIterateOperation.CACHE_SIZE_LIMIT + 10, null);
+        // Cannot be deserialized.
+        putEntries(failingState, 1, new byte[0]);
+        IteratorFault partial = new IteratorFault(state.getColumnFamilyHandle(), NO_ERROR);
+        try (WriteOptions writeOptions = new WriteOptions()) {
+            ForStStateExecutor forStStateExecutor =
+                    new ForStStateExecutor(
+                            false, false, 2, 1, new FaultyIteratorDb(db, partial), writeOptions);
+            try {
+                StateRequest<?, ?, ?, ?> request =
+                        buildMapRequest(state, StateRequestType.MAP_ITER, KEY, null, 0);
+                if (sync) {
+                    forStStateExecutor.executeRequestSync(request);
+                } else {
+                    assertThat(executeAsync(forStStateExecutor, request))
+                            .succeedsWithin(30, TimeUnit.SECONDS);
+                }
+                if (laterBatchFails) {
+                    assertThat(
+                                    executeAsync(
+                                            forStStateExecutor,
+                                            buildMapRequest(
+                                                    failingState,
+                                                    StateRequestType.MAP_ITER,
+                                                    KEY,
+                                                    null,
+                                                    0)))
+                            .failsWithin(30, TimeUnit.SECONDS);
+                }
+                // The next page may still be requested.
+                assertThat(partial.closes).hasValue(0);
+            } finally {
+                forStStateExecutor.shutdown();
+            }
+            assertThat(partial.closes).hasValue(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testFullyIteratedIteratorIsClosedOnlyOnce(boolean followedByOtherKey) throws Exception {
+        ForStMapState<Integer, VoidNamespace, String, String> state =
+                buildForStMapState("map-state");
+        int entryCount = 2 * ForStIterateOperation.CACHE_SIZE_LIMIT + 10;
+        putEntries(state, entryCount, null);
+        if (followedByOtherKey) {
+            // The scan ends on an entry of another key instead of the end of the column family.
+            int otherKey = KEY + 1;
+            while (keyGroup(otherKey) <= keyGroup(KEY)) {
+                otherKey++;
+            }
+            putEntries(state, otherKey, 1, null);
+        }
+        IteratorFault iterated = new IteratorFault(state.getColumnFamilyHandle(), NO_ERROR);
+        try (WriteOptions writeOptions = new WriteOptions()) {
+            ForStStateExecutor forStStateExecutor =
+                    new ForStStateExecutor(
+                            false, false, 2, 1, new FaultyIteratorDb(db, iterated), writeOptions);
+            try {
+                AtomicInteger entries = new AtomicInteger();
+                StateRequestType requestType = StateRequestType.MAP_ITER;
+                Object payload = null;
+                ForStMapIterator<?> page;
+                do {
+                    assertThat(iterated.closes).hasValue(0);
+                    StateRequest<?, ?, ?, ?> request =
+                            buildMapRequest(state, requestType, KEY, payload, 0);
+                    assertThat(executeAsync(forStStateExecutor, request))
+                            .succeedsWithin(30, TimeUnit.SECONDS);
+                    page =
+                            (ForStMapIterator<?>)
+                                    ((TestAsyncFuture<?>) request.getFuture()).getCompletedResult();
+                    page.getCurrentCache().forEach(entry -> entries.incrementAndGet());
+                    requestType = StateRequestType.ITERATOR_LOADING;
+                    payload = page.nextPayloadForContinuousLoading();
+                } while (page.hasNextLoading());
+
+                assertThat(entries).hasValue(entryCount);
+                assertThat(iterated.closes).hasValue(1);
+            } finally {
+                forStStateExecutor.shutdown();
+            }
+            // No longer tracked, so shutdown did not close it again.
+            assertThat(iterated.closes).hasValue(1);
         }
     }
 
@@ -546,20 +643,41 @@ class ForStStateExecutorTest extends ForStDBOperationTestBase {
                 innerTable, requestType, false, value, stateFuture, recordContext);
     }
 
+    private static CompletableFuture<Void> executeAsync(
+            ForStStateExecutor executor, StateRequest<?, ?, ?, ?> request) {
+        AsyncRequestContainer<StateRequest<?, ?, ?, ?>> requests =
+                executor.createRequestContainer();
+        requests.offer(request);
+        return executor.executeBatchRequests(requests);
+    }
+
     /** Stores {@code count} entries under {@link #KEY}, with {@code rawValue} if not null. */
     private void putEntries(
             ForStMapState<Integer, VoidNamespace, String, String> state,
             int count,
             @Nullable byte[] rawValue)
             throws Exception {
+        putEntries(state, KEY, count, rawValue);
+    }
+
+    private void putEntries(
+            ForStMapState<Integer, VoidNamespace, String, String> state,
+            int key,
+            int count,
+            @Nullable byte[] rawValue)
+            throws Exception {
         for (int i = 0; i < count; i++) {
-            ContextKey<Integer, VoidNamespace> contextKey = buildContextKey(KEY);
+            ContextKey<Integer, VoidNamespace> contextKey = buildContextKey(key);
             contextKey.setUserKey("uk-" + i);
             db.put(
                     state.getColumnFamilyHandle(),
                     state.serializeKey(contextKey),
                     rawValue != null ? rawValue : state.serializeValue("uv-" + i));
         }
+    }
+
+    private static int keyGroup(int key) {
+        return KeyGroupRangeAssignment.assignToKeyGroup(key, 128);
     }
 
     private static void await(CountDownLatch latch) {

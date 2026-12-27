@@ -34,12 +34,12 @@ import org.junit.jupiter.api.Test;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -280,7 +280,7 @@ class ForStDBIterateOperationTest extends ForStDBOperationTestBase {
     }
 
     /**
-     * An iterate request that records {@link #close()} calls and captures the native iterator that
+     * An iterate request that records {@link #close} calls and captures the native iterator that
      * {@link ForStDBIterRequest#process} created, so a test can assert the handle was released.
      */
     private static class TestIterRequest
@@ -322,9 +322,9 @@ class ForStDBIterateOperationTest extends ForStDBOperationTestBase {
                 Collection<String> partialResult, boolean encounterEnd) {}
 
         @Override
-        public void close() throws IOException {
+        public void close(Set<RocksIterator> openIterators) {
             closeCount.incrementAndGet();
-            super.close();
+            super.close(openIterators);
         }
     }
 
