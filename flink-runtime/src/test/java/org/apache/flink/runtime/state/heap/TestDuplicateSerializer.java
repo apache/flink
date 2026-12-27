@@ -18,6 +18,7 @@
 
 package org.apache.flink.runtime.state.heap;
 
+import org.apache.flink.api.common.typeutils.SimpleTypeSerializerSnapshot;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.common.typeutils.TypeSerializerSnapshot;
 import org.apache.flink.core.memory.DataInputView;
@@ -50,6 +51,7 @@ public class TestDuplicateSerializer extends TypeSerializer<Integer> {
 
     @Override
     public TypeSerializer<Integer> duplicate() {
+        assertThat(disabled).isFalse();
         return new TestDuplicateSerializer();
     }
 
@@ -113,6 +115,14 @@ public class TestDuplicateSerializer extends TypeSerializer<Integer> {
 
     @Override
     public TypeSerializerSnapshot<Integer> snapshotConfiguration() {
-        throw new UnsupportedOperationException();
+        assertThat(disabled).isFalse();
+        return new Snapshot();
+    }
+
+    /** Restores an independent serializer with the same integer encoding. */
+    public static class Snapshot extends SimpleTypeSerializerSnapshot<Integer> {
+        public Snapshot() {
+            super(TestDuplicateSerializer::new);
+        }
     }
 }

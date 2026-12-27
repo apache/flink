@@ -31,6 +31,7 @@ import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
+import org.apache.flink.runtime.state.FullSnapshotResources;
 import org.apache.flink.runtime.state.HeapPriorityQueuesManager;
 import org.apache.flink.runtime.state.InternalKeyContext;
 import org.apache.flink.runtime.state.KeyGroupedInternalPriorityQueue;
@@ -550,8 +551,8 @@ public class HeapKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
     @Override
     public SavepointResources<K> savepoint() {
 
-        HeapSnapshotResources<K> snapshotResources =
-                HeapSnapshotResources.create(
+        final FullSnapshotResources<K> snapshotResources =
+                HeapSnapshotResources.createForSavepoint(
                         registeredKVStates,
                         priorityQueuesManager.getRegisteredPQStates(),
                         keyGroupCompressionDecorator,
