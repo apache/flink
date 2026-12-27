@@ -90,8 +90,8 @@ public class TestScanTableSourceWithWatermarkPushDown
                         new FromElementsGeneratorFunction<>(typeInfo, DATA.toArray(new RowData[0])),
                         DATA.size(),
                         typeInfo);
-        // the pushed watermark strategy must be applied by the connector itself (like
-        // KafkaDynamicSource); the planner does not apply it for SourceProvider sources
+        // a DataStreamScanProvider has to apply the pushed watermark strategy itself (like
+        // KafkaDynamicSource); for a SourceProvider the planner applies it
         return new DataStreamScanProvider() {
             @Override
             public DataStream<RowData> produceDataStream(
