@@ -130,7 +130,7 @@ class ForStAsyncAndSyncCompatibilityTest {
         }
         SnapshotResult<KeyedStateHandle> snapshotResult = snapshot.get();
         KeyedStateHandle stateHandle = snapshotResult.getJobManagerOwnedSnapshot();
-        IOUtils.closeQuietly(keyedBackend);
+        keyedBackend.dispose();
         ForStSyncKeyedStateBackend<String> syncKeyedStateBackend =
                 createSyncKeyedStateBackend(
                         forStStateBackend,
@@ -252,7 +252,7 @@ class ForStAsyncAndSyncCompatibilityTest {
             context.release();
             aec.drainInflightRecords(0);
         } finally {
-            IOUtils.closeQuietly(asyncKeyedStateBackend);
+            asyncKeyedStateBackend.dispose();
         }
     }
 

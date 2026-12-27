@@ -94,7 +94,7 @@ public class ForStStateTestBase {
 
     @AfterEach
     void tearDown() throws Exception {
-        keyedBackend.close();
+        keyedBackend.dispose();
     }
 
     protected void setCurrentContext(Object record, String key) {
