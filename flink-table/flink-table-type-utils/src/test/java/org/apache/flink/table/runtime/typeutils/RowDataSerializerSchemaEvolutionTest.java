@@ -21,6 +21,8 @@ package org.apache.flink.table.runtime.typeutils;
 import org.apache.flink.api.common.serialization.SerializerConfig;
 import org.apache.flink.api.common.serialization.SerializerConfigImpl;
 import org.apache.flink.api.common.typeutils.StateSchemaEvolvingSerializer;
+import org.apache.flink.api.common.typeutils.TypeSerializer;
+import org.apache.flink.api.common.typeutils.TypeSerializerSchemaCompatibility;
 import org.apache.flink.api.common.typeutils.TypeSerializerSnapshot;
 import org.apache.flink.api.java.typeutils.runtime.kryo.KryoSerializer;
 import org.apache.flink.configuration.ConfigOption;
@@ -624,6 +626,38 @@ class RowDataSerializerSchemaEvolutionTest {
                                 new IntType()));
 
         assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    /**
+     * The rows nested in a name-less snapshot are name-less as well, but their logical type still
+     * tells the names. A nested change that moves a field must not be matched by position.
+     */
+    @Test
+    void positionalNestedRowIsOnlyCompatibleWhenFieldsAreAppended() {
+        RowType oldNested = row(new String[] {"a", "b"}, new IntType(), new IntType());
+        RowDataSerializerSnapshot oldSnap =
+                (RowDataSerializerSnapshot)
+                        new RowDataSerializer(
+                                        new LogicalType[] {oldNested},
+                                        new TypeSerializer<?>[] {
+                                            new RowDataSerializer(new IntType(), new IntType())
+                                        })
+                                .snapshotConfiguration();
+        RowType reordered = row(new String[] {"b", "a"}, new IntType(), new IntType());
+        RowType inserted =
+                row(new String[] {"a", "c", "b"}, new IntType(), new IntType(), new IntType());
+        RowType appended =
+                row(new String[] {"a", "b", "c"}, new IntType(), new IntType(), new IntType());
+
+        assertThat(resolveNested(reordered, oldSnap).isIncompatible()).isTrue();
+        assertThat(resolveNested(inserted, oldSnap).isIncompatible()).isTrue();
+        assertThat(resolveNested(appended, oldSnap).isCompatibleAfterMigration()).isTrue();
+    }
+
+    private static TypeSerializerSchemaCompatibility<RowData> resolveNested(
+            RowType newNested, RowDataSerializerSnapshot oldSnapshot) {
+        return newSnapshot(row(new String[] {"r"}, newNested))
+                .resolveSchemaCompatibility(oldSnapshot);
     }
 
     @Test

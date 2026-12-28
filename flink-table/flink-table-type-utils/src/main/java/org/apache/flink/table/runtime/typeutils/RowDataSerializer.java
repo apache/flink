@@ -49,6 +49,7 @@ import javax.annotation.Nullable;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
@@ -599,6 +600,10 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                 if (!bothRowWithSameNullability(oldType, newType) && !oldType.equals(newType)) {
                     return TypeSerializerSchemaCompatibility.incompatible();
                 }
+                if (oldType instanceof RowType
+                        && !keepsFieldPositions((RowType) oldType, (RowType) newType)) {
+                    return TypeSerializerSchemaCompatibility.incompatible();
+                }
             }
             for (int i = oldSnapshot.types.length; i < types.length; i++) {
                 if (!types[i].isNullable()) {
@@ -615,6 +620,19 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
             return canRemapAligned(alignedNewNested, oldSnapshot)
                     ? TypeSerializerSchemaCompatibility.compatibleAfterMigration()
                     : TypeSerializerSchemaCompatibility.incompatible();
+        }
+
+        /**
+         * Whether every field of the old nested row stays at its position in the new one. The
+         * snapshot of a row nested in a name-less one carries no names either, so its values are
+         * matched by position as well, but its logical type does name the fields and shows when
+         * that would assign a value to another field.
+         */
+        private static boolean keepsFieldPositions(RowType oldType, RowType newType) {
+            List<String> oldNames = oldType.getFieldNames();
+            List<String> newNames = newType.getFieldNames();
+            return newNames.size() >= oldNames.size()
+                    && newNames.subList(0, oldNames.size()).equals(oldNames);
         }
 
         /**
