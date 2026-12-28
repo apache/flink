@@ -116,6 +116,9 @@ cdef class IntCoderImpl(FieldCoderImpl):
 cdef class BigIntCoderImpl(FieldCoderImpl):
     pass
 
+cdef class BigIntegerCoderImpl(FieldCoderImpl):
+    pass
+
 cdef class BooleanCoderImpl(FieldCoderImpl):
     pass
 
@@ -129,6 +132,9 @@ cdef class BinaryCoderImpl(FieldCoderImpl):
     pass
 
 cdef class CharCoderImpl(FieldCoderImpl):
+    pass
+
+cdef class CharacterCoderImpl(FieldCoderImpl):
     pass
 
 cdef class BigDecimalCoderImpl(FieldCoderImpl):

@@ -398,6 +398,13 @@ class BigIntCoder(FieldCoder):
         return coder_impl.BigIntCoderImpl()
 
 
+class BigIntegerCoder(FieldCoder):
+    """Coder for java.math.BigInteger in DataStream records."""
+
+    def get_impl(self):
+        return coder_impl.BigIntegerCoderImpl()
+
+
 class TinyIntCoder(FieldCoder):
     """
     Coder for Byte.
@@ -495,6 +502,13 @@ class CharCoder(FieldCoder):
 
     def get_impl(self):
         return coder_impl.CharCoderImpl()
+
+
+class CharacterCoder(FieldCoder):
+    """Coder for a single Java char in DataStream records."""
+
+    def get_impl(self):
+        return coder_impl.CharacterCoderImpl()
 
 
 class DateCoder(FieldCoder):
@@ -729,8 +743,8 @@ def from_type_info_proto(type_info):
         type_info_name.LONG: BigIntCoder(),
         type_info_name.FLOAT: FloatCoder(),
         type_info_name.DOUBLE: DoubleCoder(),
-        type_info_name.CHAR: CharCoder(),
-        type_info_name.BIG_INT: BigIntCoder(),
+        type_info_name.CHAR: CharacterCoder(),
+        type_info_name.BIG_INT: BigIntegerCoder(),
         type_info_name.BIG_DEC: BigDecimalCoder(),
         type_info_name.SQL_DATE: DateCoder(),
         type_info_name.SQL_TIME: TimeCoder(),
@@ -778,6 +792,8 @@ def from_type_info_proto(type_info):
             raise ValueError("Unsupported type_info %s." % type_info)
 
 
+# Python state persists BIG_INT as a long and CHAR as a string. Keep these encodings
+# independent of the Java serializers used by from_type_info_proto.
 _basic_type_info_mappings = {
     BasicType.BYTE: TinyIntCoder(),
     BasicType.BOOLEAN: BooleanCoder(),
