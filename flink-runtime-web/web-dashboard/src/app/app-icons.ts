@@ -36,6 +36,7 @@ import {
   MenuFoldOutline,
   MenuUnfoldOutline,
   MinusOutline,
+  MoonOutline,
   PicCenterOutline,
   PlayCircleOutline,
   PlusOutline,
@@ -48,6 +49,7 @@ import {
   ScheduleOutline,
   SettingOutline,
   ShrinkOutline,
+  SunOutline,
   SyncOutline,
   UploadOutline,
   VerticalLeftOutline,
@@ -90,5 +92,7 @@ export const APP_ICONS = [
   ArrowsAltOutline,
   ShrinkOutline,
   PicCenterOutline,
-  AimOutline
+  AimOutline,
+  SunOutline,
+  MoonOutline
 ];

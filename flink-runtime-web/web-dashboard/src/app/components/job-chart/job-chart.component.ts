@@ -30,11 +30,13 @@ import {
   ViewChild
 } from '@angular/core';
 import { Subject } from 'rxjs';
-import { takeUntil } from 'rxjs/operators';
+import { skip, takeUntil } from 'rxjs/operators';
 
 import { Chart } from '@antv/g2';
 import { HumanizeChartNumericPipe } from '@flink-runtime-web/components/humanize-chart-numeric.pipe';
 import { JobChartService } from '@flink-runtime-web/components/job-chart/job-chart.service';
+import { ThemeService } from '@flink-runtime-web/services';
+import { CHART_PALETTES, ChartPalette } from '@flink-runtime-web/utils';
 import { timeFormat } from 'd3-time-format';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzIconModule } from 'ng-zorro-antd/icon';
@@ -120,7 +122,8 @@ export class JobChartComponent implements AfterViewInit, OnDestroy {
 
   constructor(
     private cdr: ChangeDetectorRef,
-    private jobChartService: JobChartService
+    private jobChartService: JobChartService,
+    private themeService: ThemeService
   ) {}
 
   ngAfterViewInit(): void {
@@ -140,11 +143,33 @@ export class JobChartComponent implements AfterViewInit, OnDestroy {
       .scale('x', { type: 'time', tickMethod: timeAxisTicks })
       .style('lineWidth', 2)
       .animate(false)
+      .legend(false);
+    this.applyPalette(CHART_PALETTES[this.themeService.theme]);
+    this.chartInstance.render();
+    this.themeService
+      .themeChanges()
+      .pipe(skip(1), takeUntil(this.destroy$))
+      .subscribe(theme => {
+        this.applyPalette(CHART_PALETTES[theme]);
+        this.chartInstance.render();
+      });
+    this.jobChartService.resize$.pipe(takeUntil(this.destroy$)).subscribe(() => {
+      if (this.chartInstance) {
+        setTimeout(() => {
+          this.chartInstance.forceFit();
+        });
+      }
+    });
+  }
+
+  private applyPalette(palette: ChartPalette): void {
+    this.chartInstance.theme({ type: palette.g2Theme });
+    this.lineMark
       .axis('x', {
         title: false,
         grid: false,
         line: true,
-        lineStroke: '#bfbfbf',
+        lineStroke: palette.axisLine,
         lineStrokeOpacity: 1,
         lineLineWidth: 1,
         labelTransform: 'rotate(0)',
@@ -155,18 +180,9 @@ export class JobChartComponent implements AfterViewInit, OnDestroy {
         tick: false,
         grid: true,
         gridLineDash: [0, 0],
-        gridStroke: '#d9d9d9',
+        gridStroke: palette.grid,
         gridStrokeOpacity: 1
-      })
-      .legend(false);
-    this.chartInstance.render();
-    this.jobChartService.resize$.pipe(takeUntil(this.destroy$)).subscribe(() => {
-      if (this.chartInstance) {
-        setTimeout(() => {
-          this.chartInstance.forceFit();
-        });
-      }
-    });
+      });
   }
 
   ngOnDestroy(): void {

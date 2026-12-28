@@ -1,0 +1,49 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Runtime theme tokens. Component styles are compiled once against the light Less variables, so
+// anything that must follow the active theme reads these instead. Both global bundles emit this
+// block from their own variables; the dark bundle is loaded after the light one and wins while active.
+:root {
+  --flink-body-bg: @body-background;
+  --flink-layout-bg: darken(@component-background, 5%);
+  --flink-component-bg: @component-background;
+  --flink-component-bg-alt: darken(@component-background, 1%);
+  --flink-popover-bg: @popover-background;
+  --flink-sider-bg: @layout-sider-background;
+  --flink-border-base: @border-color-base;
+  --flink-border-split: @border-color-split;
+  --flink-background-light: @background-color-light;
+  --flink-item-hover-bg: @item-hover-bg;
+  --flink-selected-bg: @select-item-selected-bg;
+  --flink-text: @text-color;
+  --flink-text-secondary: @text-color-secondary;
+  --flink-heading: @heading-color;
+  --flink-primary: @primary-color;
+  --flink-link: @link-color;
+  --flink-link-hover: @link-hover-color;
+  --flink-error: @error-color;
+  --flink-error-fade: fade(@error-color, 30%);
+  --flink-shadow: @flink-shadow-color;
+  --flink-sider-shadow: @flink-sider-shadow-color;
+  --flink-neutral-badge-bg: @flink-neutral-badge-bg;
+  --flink-no-ack-fill: @flink-no-ack-fill;
+  --flink-no-ack-stripe: @flink-no-ack-stripe;
+
+  color-scheme: @flink-color-scheme;
+}

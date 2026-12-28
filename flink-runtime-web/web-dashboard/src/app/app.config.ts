@@ -24,7 +24,7 @@ import { provideRouter, withHashLocation } from '@angular/router';
 import { APP_ICONS } from '@flink-runtime-web/app-icons';
 import { AppInterceptor } from '@flink-runtime-web/app.interceptor';
 import { APP_ROUTES } from '@flink-runtime-web/routes';
-import { StatusService } from '@flink-runtime-web/services';
+import { StatusService, ThemeService } from '@flink-runtime-web/services';
 import { NzConfig, provideNzConfig } from 'ng-zorro-antd/core/config';
 import { en_US, provideNzI18n } from 'ng-zorro-antd/i18n';
 import { provideNzIcons } from 'ng-zorro-antd/icon';
@@ -42,6 +42,7 @@ export const appConfig: ApplicationConfig = {
       multi: true
     },
     provideAppInitializer(() => inject(StatusService).boot()),
+    provideAppInitializer(() => inject(ThemeService).boot()),
     provideNzI18n(en_US),
     provideNzIcons(APP_ICONS),
     provideNzConfig(ngZorroConfig),

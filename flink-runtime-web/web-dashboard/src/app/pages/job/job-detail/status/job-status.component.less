@@ -23,8 +23,8 @@
   flex-direction: column;
   margin: -24px -24px 0;
   padding: 16px 32px 0;
-  border-bottom: 1px solid @border-color-split;
-  background: @component-background;
+  border-bottom: 1px solid var(--flink-border-split);
+  background: var(--flink-component-bg);
 
   nz-descriptions {
     margin-bottom: @margin-xs;
@@ -39,7 +39,7 @@
       &:hover {
         border-color: @error-color;
         background-color: @error-color;
-        box-shadow: 0 2px 6px fade(@error-color, 30%);
+        box-shadow: 0 2px 6px var(--flink-error-fade);
         color: #fff;
       }
     }
@@ -54,13 +54,13 @@
     display: inline-flex;
     align-items: center;
     margin-right: @margin-xs;
-    color: @link-color;
+    color: var(--flink-link);
     font-size: @font-size-base;
     text-decoration: none;
     cursor: pointer;
 
     &:hover {
-      color: @link-hover-color;
+      color: var(--flink-link-hover);
     }
 
     &::before {

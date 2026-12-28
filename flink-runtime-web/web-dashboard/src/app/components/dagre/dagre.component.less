@@ -50,8 +50,8 @@ nz-slider {
   user-select: none;
 
   .edge-marker {
-    color: @text-color;
-    fill: @text-color;
+    color: var(--flink-text);
+    fill: var(--flink-text);
   }
 
   .edge-marker-focus {
@@ -61,7 +61,7 @@ nz-slider {
 
   .edge {
     fill: none;
-    stroke: @text-color;
+    stroke: var(--flink-text);
     stroke-opacity: 0.6;
     stroke-width: 1px;
 
@@ -75,7 +75,7 @@ nz-slider {
     }
 
     &.pending {
-      stroke: @text-color;
+      stroke: var(--flink-text);
       stroke-dasharray: 10;
       stroke-dashoffset: 0;
       stroke-linecap: round;
@@ -86,7 +86,7 @@ nz-slider {
   .link-group {
     .edge-label {
       font-size: 10px;
-      fill: @text-color;
+      fill: var(--flink-text);
       stroke: none;
     }
   }
@@ -99,7 +99,7 @@ nz-slider {
   .nodes-chart-overlay {
     opacity: 0;
     pointer-events: none;
-    fill: @component-background;
+    fill: var(--flink-component-bg);
     -webkit-transition: opacity ease-in 0.45s;
 
     &.active {

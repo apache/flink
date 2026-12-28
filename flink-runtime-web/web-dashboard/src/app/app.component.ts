@@ -22,7 +22,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { fromEvent, merge } from 'rxjs';
 import { map, startWith } from 'rxjs/operators';
 
-import { StatusService } from '@flink-runtime-web/services';
+import { StatusService, ThemeService } from '@flink-runtime-web/services';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzBadgeModule } from 'ng-zorro-antd/badge';
 import { NzDividerModule } from 'ng-zorro-antd/divider';
@@ -63,6 +63,15 @@ export class AppComponent {
   historyServerEnv = this.statusService.configuration.features['web-history'];
   webSubmitEnabled = this.statusService.configuration.features['web-submit'];
 
+  get isDarkTheme(): boolean {
+    return this.themeService.theme === 'dark';
+  }
+
+  toggleTheme(): void {
+    this.themeService.toggle();
+    this.cdr.markForCheck();
+  }
+
   showMessage(): void {
     if (this.statusService.listOfErrorMessage.length) {
       this.visible = true;
@@ -83,6 +92,7 @@ export class AppComponent {
 
   constructor(
     public statusService: StatusService,
+    public themeService: ThemeService,
     private cdr: ChangeDetectorRef
   ) {
     this.statusService.registerAppCdr(this.cdr);

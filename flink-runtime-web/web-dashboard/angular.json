@@ -59,7 +59,12 @@
               }
             ],
             "styles": [
-              "src/styles/index.less"
+              "src/styles/index.less",
+              {
+                "input": "src/styles/index-dark.less",
+                "bundleName": "theme-dark",
+                "inject": false
+              }
             ],
             "stylePreprocessorOptions": {
               "includePaths": [
