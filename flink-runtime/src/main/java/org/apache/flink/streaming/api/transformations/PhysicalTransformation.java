@@ -21,7 +21,11 @@ package org.apache.flink.streaming.api.transformations;
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.api.dag.Transformation;
+import org.apache.flink.streaming.api.lineage.SourceLineageVertex;
 import org.apache.flink.streaming.api.operators.ChainingStrategy;
+
+import java.util.Collections;
+import java.util.List;
 
 /**
  * A {@link Transformation} that creates a physical operation. It enables setting {@link
@@ -34,6 +38,23 @@ import org.apache.flink.streaming.api.operators.ChainingStrategy;
 public abstract class PhysicalTransformation<T> extends Transformation<T> {
 
     private boolean supportsConcurrentExecutionAttempts = true;
+
+    private List<SourceLineageVertex> additionalLineageSources = Collections.emptyList();
+
+    /** Returns the immutable list of source dependencies that are not physical inputs. */
+    public List<SourceLineageVertex> getAdditionalLineageSources() {
+        return additionalLineageSources;
+    }
+
+    /**
+     * Replaces the source dependencies that are not physical inputs.
+     *
+     * @param additionalLineageSources source vertices to copy into the metadata list
+     * @throws NullPointerException if the list or any of its elements is null
+     */
+    public void setAdditionalLineageSources(List<SourceLineageVertex> additionalLineageSources) {
+        this.additionalLineageSources = List.copyOf(additionalLineageSources);
+    }
 
     /**
      * Creates a new {@code Transformation} with the given name, output type and parallelism.

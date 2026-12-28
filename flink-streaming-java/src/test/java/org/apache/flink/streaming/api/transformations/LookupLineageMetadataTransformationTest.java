@@ -27,6 +27,7 @@ import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.api.java.functions.KeySelector;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.streaming.api.functions.co.CoMapFunction;
 import org.apache.flink.streaming.api.functions.sink.v2.DiscardingSink;
 import org.apache.flink.streaming.api.lineage.DefaultLineageDataset;
 import org.apache.flink.streaming.api.lineage.LineageGraph;
@@ -36,6 +37,7 @@ import org.apache.flink.streaming.api.lineage.LineageVertex;
 import org.apache.flink.streaming.api.lineage.LineageVertexProvider;
 import org.apache.flink.streaming.api.lineage.SourceLineageVertex;
 import org.apache.flink.streaming.api.operators.StreamMap;
+import org.apache.flink.streaming.api.operators.co.CoStreamMap;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -113,6 +115,51 @@ class LookupLineageMetadataTransformationTest {
         assertThat(lookup.getParallelism()).isEqualTo(3);
         assertThat(lookup.getMaxParallelism()).isEqualTo(16);
         assertThat(input.getInputs()).isEmpty();
+    }
+
+    @Test
+    void testAdditionalSourcesOnTwoInputTransformation() {
+        StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
+        SourceLineageVertex left = sourceVertex("left");
+        SourceLineageVertex right = sourceVertex("right");
+        SourceLineageVertex dimension = sourceVertex("dim");
+        Transformation<Long> leftInput = source(env, left);
+        Transformation<Long> rightInput = source(env, right);
+        TwoInputTransformation<Long, Long, Long> join =
+                new TwoInputTransformation<>(
+                        leftInput,
+                        rightInput,
+                        "join",
+                        new CoStreamMap<>(
+                                new CoMapFunction<Long, Long, Long>() {
+                                    @Override
+                                    public Long map1(Long value) {
+                                        return value;
+                                    }
+
+                                    @Override
+                                    public Long map2(Long value) {
+                                        return value;
+                                    }
+                                }),
+                        Types.LONG,
+                        1);
+        List<SourceLineageVertex> supplied = new ArrayList<>(List.of(dimension, dimension));
+        join.setAdditionalLineageSources(supplied);
+        supplied.clear();
+        assertThat(join.getAdditionalLineageSources()).containsExactly(dimension, dimension);
+        assertThatThrownBy(() -> join.getAdditionalLineageSources().clear())
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatNullPointerException().isThrownBy(() -> join.setAdditionalLineageSources(null));
+        assertThatNullPointerException()
+                .isThrownBy(() -> join.setAdditionalLineageSources(Arrays.asList(dimension, null)));
+        SinkTransformation<Long, Long> result = sink(env, join, "joined");
+        SinkTransformation<Long, Long> other = sink(env, leftInput, "other");
+        LineageGraph graph = LineageGraphUtils.convertToLineageGraph(List.of(result, other));
+        assertInputs(graph, result, left, right, dimension);
+        assertInputs(graph, other, left);
+        assertThat(graph.relations()).hasSize(4);
+        assertThat(join.getInputs()).containsExactly(leftInput, rightInput);
     }
 
     @Test

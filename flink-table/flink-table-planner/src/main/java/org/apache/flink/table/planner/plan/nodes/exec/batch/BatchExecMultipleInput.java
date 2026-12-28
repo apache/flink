@@ -22,9 +22,11 @@ import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.operators.ResourceSpec;
 import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.configuration.ReadableConfig;
+import org.apache.flink.streaming.api.lineage.SourceLineageVertex;
 import org.apache.flink.streaming.api.operators.ChainingStrategy;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
 import org.apache.flink.streaming.api.transformations.MultipleInputTransformation;
+import org.apache.flink.streaming.api.transformations.PhysicalTransformation;
 import org.apache.flink.table.api.TableConfig;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.planner.codegen.CodeGeneratorContext;
@@ -51,9 +53,13 @@ import org.apache.flink.table.types.logical.RowType;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import scala.Tuple2;
@@ -123,6 +129,10 @@ public class BatchExecMultipleInput extends ExecNodeBase<RowData>
             inputTransforms.add(inputEdge.translateToPlan(planner));
         }
         final Transformation<?> outputTransform = rootNode.translateToPlan(planner);
+        // Capture the original group before codegen rewrites exec edges or the wrapper generator
+        // reorders its external inputs. Boundary metadata is still reachable through those inputs.
+        final List<SourceLineageVertex> additionalLineageSources =
+                collectAdditionalLineageSources(outputTransform, inputTransforms);
         final int[] readOrders =
                 getInputProperties().stream()
                         .map(InputProperty::getPriority)
@@ -235,6 +245,7 @@ public class BatchExecMultipleInput extends ExecNodeBase<RowData>
                         InternalTypeInfo.of(getOutputType()),
                         parallelism,
                         false);
+        multipleInputTransform.setAdditionalLineageSources(additionalLineageSources);
         multipleInputTransform.setDescription(createTransformationDescription(config));
         if (maxParallelism > 0) {
             multipleInputTransform.setMaxParallelism(maxParallelism);
@@ -269,6 +280,35 @@ public class BatchExecMultipleInput extends ExecNodeBase<RowData>
     @VisibleForTesting
     public ExecNode<?> getRootNode() {
         return rootNode;
+    }
+
+    private static List<SourceLineageVertex> collectAdditionalLineageSources(
+            Transformation<?> outputTransform, List<Transformation<?>> inputTransforms) {
+        final Set<Transformation<?>> boundaries =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        boundaries.addAll(inputTransforms);
+        final Set<Transformation<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Set<SourceLineageVertex> vertices =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+        final List<SourceLineageVertex> sources = new ArrayList<>();
+        final Deque<Transformation<?>> pending = new ArrayDeque<>();
+        pending.add(outputTransform);
+        while (!pending.isEmpty()) {
+            final Transformation<?> current = pending.removeFirst();
+            if (boundaries.contains(current) || !visited.add(current)) {
+                continue;
+            }
+            if (current instanceof PhysicalTransformation) {
+                for (SourceLineageVertex source :
+                        ((PhysicalTransformation<?>) current).getAdditionalLineageSources()) {
+                    if (vertices.add(source)) {
+                        sources.add(source);
+                    }
+                }
+            }
+            pending.addAll(current.getInputs());
+        }
+        return sources;
     }
 
     private boolean allSupportFusionCodegen() {

@@ -577,7 +577,7 @@ class LookupJoinLineageGraphTest extends TableTestBase {
                 (TableLineageDataset)
                         onlyLookup(roots).getAdditionalLineageSources().get(0).datasets().get(0);
         assertThat(dataset.name()).isEqualTo(PREFIX + "Dim");
-        assertThat(dataset.namespace()).isEmpty();
+        assertThat(dataset.namespace()).isEqualTo("values://TestValuesLookupFunction");
         assertThat(dataset.facets()).isEmpty();
         assertThat(dataset.objectPath()).isEqualTo(new ObjectPath("default_database", "Dim"));
         assertThat(dataset.catalogContext().getCatalogName()).isEqualTo("default_catalog");

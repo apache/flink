@@ -114,7 +114,8 @@ public class LookupJoinLineageBoundednessTest extends TableTestBase {
                     }) {
                 reset();
                 declaration = vertex;
-                assertTranslation(batch, Boundedness.CONTINUOUS_UNBOUNDED);
+                assertTranslation(
+                        batch, batch ? Boundedness.BOUNDED : Boundedness.CONTINUOUS_UNBOUNDED);
                 if (vertex instanceof SourceLineageVertex) {
                     assertThat(((CountingSourceVertex) vertex).boundednessCalls).isEqualTo(1);
                 }
@@ -127,19 +128,21 @@ public class LookupJoinLineageBoundednessTest extends TableTestBase {
         for (boolean batch : new boolean[] {false, true}) {
             reset();
             metadataFailure = new IllegalStateException("metadata-canary");
-            assertTranslation(batch, Boundedness.CONTINUOUS_UNBOUNDED);
+            assertTranslation(
+                    batch, batch ? Boundedness.BOUNDED : Boundedness.CONTINUOUS_UNBOUNDED);
             reset();
             CountingSourceVertex vertex =
                     new CountingSourceVertex(
                             null, new IllegalArgumentException("boundedness-canary"));
             declaration = vertex;
-            assertTranslation(batch, Boundedness.CONTINUOUS_UNBOUNDED);
+            assertTranslation(
+                    batch, batch ? Boundedness.BOUNDED : Boundedness.CONTINUOUS_UNBOUNDED);
             assertThat(vertex.boundednessCalls).isEqualTo(1);
         }
     }
 
     @Test
-    void unknownValuesSourceDoesNotInferBoundednessFromDdlOrExecutionMode() {
+    void unknownValuesSourceUsesNodeModeWithoutOverridingBatchValidation() {
         for (boolean batch : new boolean[] {false, true}) {
             for (boolean ddlBounded : new boolean[] {false, true}) {
                 TableTestUtil util = fixture(batch);
@@ -163,7 +166,8 @@ public class LookupJoinLineageBoundednessTest extends TableTestBase {
                     List<Transformation<?>> roots =
                             util.generateTransformations(insert("ResultTable", "Dim"));
                     assertThat(onlyLookup(roots).getAdditionalLineageSources().get(0).boundedness())
-                            .isEqualTo(Boundedness.CONTINUOUS_UNBOUNDED);
+                            .isEqualTo(
+                                    batch ? Boundedness.BOUNDED : Boundedness.CONTINUOUS_UNBOUNDED);
                     assertSingleLookupGraph(roots, "Dim");
                 }
             }
@@ -278,7 +282,7 @@ public class LookupJoinLineageBoundednessTest extends TableTestBase {
         assertThat(table.sourceCalls).isEqualTo(1);
         assertThat(metadataCalls).isEqualTo(1);
         assertThat(vertex.boundednessCalls).isEqualTo(1);
-        assertThat(vertex.datasetCalls).isZero();
+        assertThat(vertex.datasetCalls).isEqualTo(1);
         assertNoRuntimeCalls();
         assertPhysicalState(transformation);
         assertThat(transformation.metadataWrites).isEqualTo(1);
@@ -375,10 +379,15 @@ public class LookupJoinLineageBoundednessTest extends TableTestBase {
             throws Throwable {
         Method method =
                 CommonExecLookupJoin.class.getDeclaredMethod(
-                        "attachLookupLineage", RelOptTable.class, Transformation.class);
+                        "attachLookupLineage",
+                        RelOptTable.class,
+                        Transformation.class,
+                        Object.class,
+                        Boundedness.class);
         method.setAccessible(true);
         try {
-            return method.invoke(null, table, transformation);
+            return method.invoke(
+                    null, table, transformation, null, Boundedness.CONTINUOUS_UNBOUNDED);
         } catch (InvocationTargetException e) {
             throw e.getCause();
         }

@@ -19,6 +19,7 @@
 package org.apache.flink.table.planner.plan.nodes.exec.batch;
 
 import org.apache.flink.FlinkVersion;
+import org.apache.flink.api.connector.source.Boundedness;
 import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.configuration.ReadableConfig;
 import org.apache.flink.table.connector.ChangelogMode;
@@ -150,7 +151,7 @@ public class BatchExecLookupJoin extends CommonExecLookupJoin
             PlannerBase planner, ExecNodeConfig config) {
         // There's no optimization when lookupKeyContainsPrimaryKey is true for batch, so set it to
         // false for now. We can add it to CommonExecLookupJoin when needed.
-        return createJoinTransformation(planner, config, false, false);
+        return createJoinTransformation(planner, config, false, false, Boundedness.BOUNDED);
     }
 
     @Override

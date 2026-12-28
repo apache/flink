@@ -23,7 +23,7 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.streaming.api.transformations.LegacySinkTransformation;
 import org.apache.flink.streaming.api.transformations.LegacySourceTransformation;
-import org.apache.flink.streaming.api.transformations.OneInputTransformation;
+import org.apache.flink.streaming.api.transformations.PhysicalTransformation;
 import org.apache.flink.streaming.api.transformations.SinkTransformation;
 import org.apache.flink.streaming.api.transformations.SourceTransformation;
 
@@ -101,22 +101,24 @@ public class LineageGraphUtils {
     }
 
     private static List<SourceLineageVertex> processSources(Transformation<?> transformation) {
+        List<SourceLineageVertex> sources = new ArrayList<>();
         if (transformation instanceof SourceTransformation) {
             if (((SourceTransformation) transformation).getLineageVertex() != null) {
-                return Collections.singletonList(
+                sources.add(
                         (SourceLineageVertex)
                                 ((SourceTransformation) transformation).getLineageVertex());
             }
         } else if (transformation instanceof LegacySourceTransformation) {
             if (((LegacySourceTransformation) transformation).getLineageVertex() != null) {
-                return Collections.singletonList(
+                sources.add(
                         (SourceLineageVertex)
                                 ((LegacySourceTransformation) transformation).getLineageVertex());
             }
         }
-        if (transformation instanceof OneInputTransformation) {
-            return ((OneInputTransformation<?, ?>) transformation).getAdditionalLineageSources();
+        if (transformation instanceof PhysicalTransformation) {
+            sources.addAll(
+                    ((PhysicalTransformation<?>) transformation).getAdditionalLineageSources());
         }
-        return Collections.emptyList();
+        return sources;
     }
 }

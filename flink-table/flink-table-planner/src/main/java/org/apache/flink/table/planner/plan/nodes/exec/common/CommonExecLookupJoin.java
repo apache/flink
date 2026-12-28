@@ -27,20 +27,15 @@ import org.apache.flink.configuration.ReadableConfig;
 import org.apache.flink.streaming.api.datastream.AsyncDataStream;
 import org.apache.flink.streaming.api.functions.ProcessFunction;
 import org.apache.flink.streaming.api.functions.async.AsyncFunction;
-import org.apache.flink.streaming.api.lineage.LineageDataset;
-import org.apache.flink.streaming.api.lineage.LineageVertex;
-import org.apache.flink.streaming.api.lineage.LineageVertexProvider;
-import org.apache.flink.streaming.api.lineage.SourceLineageVertex;
 import org.apache.flink.streaming.api.operators.ProcessOperator;
 import org.apache.flink.streaming.api.operators.SimpleOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
 import org.apache.flink.streaming.api.operators.async.AsyncWaitOperatorFactory;
-import org.apache.flink.streaming.api.transformations.OneInputTransformation;
+import org.apache.flink.streaming.api.transformations.PhysicalTransformation;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.catalog.ContextResolvedTable;
 import org.apache.flink.table.catalog.DataTypeFactory;
 import org.apache.flink.table.connector.ChangelogMode;
-import org.apache.flink.table.connector.source.DynamicTableSource;
 import org.apache.flink.table.connector.source.LookupTableSource;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.conversion.DataStructureConverter;
@@ -57,8 +52,7 @@ import org.apache.flink.table.planner.codegen.FilterCodeGenerator;
 import org.apache.flink.table.planner.codegen.FunctionCallCodeGenerator;
 import org.apache.flink.table.planner.codegen.LookupJoinCodeGenerator;
 import org.apache.flink.table.planner.delegation.PlannerBase;
-import org.apache.flink.table.planner.lineage.TableLineageUtils;
-import org.apache.flink.table.planner.lineage.TableSourceLineageVertexImpl;
+import org.apache.flink.table.planner.lineage.LookupTableLineageResolver;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecEdge;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecNode;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecNodeBase;
@@ -265,7 +259,8 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
             PlannerBase planner,
             ExecNodeConfig config,
             boolean upsertMaterialize,
-            boolean lookupKeyContainsPrimaryKey) {
+            boolean lookupKeyContainsPrimaryKey,
+            Boundedness fallbackBoundedness) {
         RelOptTable temporalTable =
                 temporalTableSourceSpec.getTemporalTable(
                         planner.getFlinkContext(), unwrapTypeFactory(planner));
@@ -281,14 +276,15 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
                 retryOptions != null ? retryOptions.toRetryStrategy() : null;
 
         boolean tryApplyCustomShuffle = preferCustomShuffle && !upsertMaterialize;
-        UserDefinedFunction lookupFunction =
-                LookupJoinUtil.getLookupFunction(
+        LookupJoinUtil.LookupFunctionResult lookupFunctionResult =
+                LookupJoinUtil.getLookupFunctionWithLineage(
                         temporalTable,
                         lookupKeys.keySet(),
                         planner.getFlinkContext().getClassLoader(),
                         isAsyncEnabled,
                         retryStrategy,
                         tryApplyCustomShuffle);
+        UserDefinedFunction lookupFunction = lookupFunctionResult.getFunction();
         Transformation<RowData> inputTransformation =
                 (Transformation<RowData>) inputEdge.translateToPlan(planner);
         if (tryApplyCustomShuffle) {
@@ -347,7 +343,11 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
                                     resultRowType,
                                     isLeftOuterJoin,
                                     asyncLookupOptions);
-                    return attachLookupLineage(temporalTable, joinTransformation);
+                    return attachLookupLineage(
+                            temporalTable,
+                            joinTransformation,
+                            lookupFunctionResult.getRawFunction(),
+                            fallbackBoundedness);
                 }
                 operatorFactory =
                         createAsyncLookupJoin(
@@ -388,58 +388,40 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
                             inputTransformation.getParallelism(),
                             false);
         }
-        return attachLookupLineage(temporalTable, joinTransformation);
+        return attachLookupLineage(
+                temporalTable,
+                joinTransformation,
+                lookupFunctionResult.getRawFunction(),
+                fallbackBoundedness);
     }
 
     private static Transformation<RowData> attachLookupLineage(
-            RelOptTable temporalTable, Transformation<RowData> joinTransformation) {
+            RelOptTable temporalTable,
+            Transformation<RowData> joinTransformation,
+            @Nullable Object rawFunction,
+            Boundedness fallbackBoundedness) {
         if (!(temporalTable instanceof TableSourceTable)
-                || !(joinTransformation instanceof OneInputTransformation)) {
+                || !(joinTransformation instanceof PhysicalTransformation)) {
             return joinTransformation;
         }
-
         final TableSourceTable table = (TableSourceTable) temporalTable;
-        final LineageDataset dataset;
         try {
-            ContextResolvedTable contextResolvedTable = table.contextResolvedTable();
-            if (contextResolvedTable == null) {
-                return joinTransformation;
+            ContextResolvedTable resolved = table.contextResolvedTable();
+            if (resolved != null) {
+                LookupTableLineageResolver.resolve(
+                                resolved, rawFunction, table.tableSource(), fallbackBoundedness)
+                        .ifPresent(
+                                vertex ->
+                                        ((PhysicalTransformation<?>) joinTransformation)
+                                                .setAdditionalLineageSources(
+                                                        Collections.singletonList(vertex)));
             }
-            dataset =
-                    TableLineageUtils.createTableLineageDataset(
-                            contextResolvedTable, Optional.empty());
         } catch (UnsupportedOperationException
                 | IllegalArgumentException
                 | IllegalStateException e) {
-            // A logical identity cannot be reconstructed for every legacy/catalog table.
-            return joinTransformation;
+            // Some legacy/catalog tables cannot provide a logical identity.
         }
-
-        Boundedness boundedness = lookupBoundedness(table.tableSource());
-        ((OneInputTransformation<?, ?>) joinTransformation)
-                .setAdditionalLineageSources(
-                        Collections.singletonList(
-                                new TableSourceLineageVertexImpl(
-                                        Collections.singletonList(dataset), boundedness)));
         return joinTransformation;
-    }
-
-    private static Boundedness lookupBoundedness(DynamicTableSource tableSource) {
-        if (tableSource instanceof LineageVertexProvider) {
-            try {
-                LineageVertex vertex = ((LineageVertexProvider) tableSource).getLineageVertex();
-                if (vertex instanceof SourceLineageVertex) {
-                    Boundedness boundedness = ((SourceLineageVertex) vertex).boundedness();
-                    if (boundedness != null) {
-                        return boundedness;
-                    }
-                }
-            } catch (RuntimeException e) {
-                // Metadata is optional. Do not mask business/provider creation failures.
-            }
-        }
-        // Without a declaration the lookup source does not promise a termination boundary.
-        return Boundedness.CONTINUOUS_UNBOUNDED;
     }
 
     protected abstract Transformation<RowData> createKeyOrderedAsyncLookupJoin(
