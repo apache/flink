@@ -55,8 +55,8 @@ notes:
 
 see_also:
   - {name: REGEXP_EXTRACT_ALL, ref: regular-expressions/regexp-extract-all}
-  - {name: REGEXP_SUBSTR, ref: regular-expressions/regexp-substr}
   - {name: REGEXP_REPLACE, ref: regular-expressions/regexp-replace}
+  - {name: REGEXP_SUBSTR, ref: regular-expressions/regexp-substr}
 
 examples:
   - title: Extract a capturing group
@@ -113,7 +113,7 @@ examples:
       | foothebar | foo(.*?)(bar) | -1 | NULL                          |
 
   - title: NULL arguments
-    description: A NULL argument returns NULL.
+    description: "`REGEXP_EXTRACT` returns NULL if any argument is NULL."
     sql: |
       SELECT str, regex, n,
         REGEXP_EXTRACT(str, regex, n) AS `REGEXP_EXTRACT(str, regex, n)`

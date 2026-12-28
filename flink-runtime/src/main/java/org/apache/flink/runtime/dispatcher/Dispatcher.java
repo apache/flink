@@ -495,6 +495,7 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
         } else {
             // Session Mode
             recoverApplicationsAndJobsInSessionMode();
+            recoverSingleJobApplicationsFromJobResultStore();
         }
 
         checkState(recoveredDirtyJobResultsByApplicationId.isEmpty());
@@ -658,37 +659,18 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
 
     private void startApplicationCleanup(ApplicationResult applicationResult) {
         ApplicationID applicationId = applicationResult.getApplicationId();
-        ApplicationState applicationState = applicationResult.getApplicationState();
 
-        Map<JobID, ExecutionGraphInfo> jobs = new HashMap<>();
         Collection<JobResult> dirtyJobResults =
                 recoveredDirtyJobResultsByApplicationId.remove(applicationId);
-        if (dirtyJobResults != null) {
-            for (JobResult jobResult : dirtyJobResults) {
-                JobID jobId = jobResult.getJobId();
-                ExecutionGraphInfo executionGraphInfo =
-                        new ExecutionGraphInfo(
-                                ArchivedExecutionGraph.createSparseArchivedExecutionGraph(
-                                        jobResult, -1));
-                jobs.put(jobId, executionGraphInfo);
-
-                runJobWithCleanupRunner(jobResult, false);
-            }
+        if (dirtyJobResults == null) {
+            dirtyJobResults = Collections.emptyList();
+        }
+        for (JobResult jobResult : dirtyJobResults) {
+            runJobWithCleanupRunner(jobResult, false);
         }
 
-        long[] stateTimestamps = new long[ApplicationState.values().length];
-        stateTimestamps[ApplicationState.CREATED.ordinal()] = applicationResult.getStartTime();
-        stateTimestamps[applicationState.ordinal()] = applicationResult.getEndTime();
-
         ArchivedApplication sparseArchivedApplication =
-                new ArchivedApplication(
-                        applicationId,
-                        applicationResult.getApplicationName(),
-                        applicationState,
-                        stateTimestamps,
-                        jobs,
-                        Collections.emptyList());
-
+                createSparseArchivedApplication(applicationResult, dirtyJobResults);
         writeToArchivedApplicationStore(sparseArchivedApplication);
 
         // the dirty result already exists
@@ -696,7 +678,33 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
         applicationCreateDirtyResultFutures.put(applicationId, FutureUtils.completedVoidFuture());
         applicationTerminationFutures.put(applicationId, new CompletableFuture<>());
 
-        removeApplication(applicationId, jobs.keySet());
+        removeApplication(applicationId, sparseArchivedApplication.getJobs().keySet());
+    }
+
+    private static ArchivedApplication createSparseArchivedApplication(
+            ApplicationResult applicationResult, Collection<JobResult> dirtyJobResults) {
+        ApplicationState applicationState = applicationResult.getApplicationState();
+
+        Map<JobID, ExecutionGraphInfo> jobs = new HashMap<>();
+        for (JobResult jobResult : dirtyJobResults) {
+            jobs.put(
+                    jobResult.getJobId(),
+                    new ExecutionGraphInfo(
+                            ArchivedExecutionGraph.createSparseArchivedExecutionGraph(
+                                    jobResult, -1)));
+        }
+
+        long[] stateTimestamps = new long[ApplicationState.values().length];
+        stateTimestamps[ApplicationState.CREATED.ordinal()] = applicationResult.getStartTime();
+        stateTimestamps[applicationState.ordinal()] = applicationResult.getEndTime();
+
+        return new ArchivedApplication(
+                applicationResult.getApplicationId(),
+                applicationResult.getApplicationName(),
+                applicationState,
+                stateTimestamps,
+                jobs,
+                Collections.emptyList());
     }
 
     private void recoverApplicationsAndJobsInSessionMode() {
@@ -727,6 +735,64 @@ public abstract class Dispatcher extends FencedRpcEndpoint<DispatcherId>
                 jobIterator.remove();
                 suspendedJobIdsByApplicationId.remove(applicationId);
             }
+        }
+    }
+
+    /**
+     * Attempt the termination of the {@link SingleJobApplication}s only having a dirty job result
+     * entry. In case of leader change crashed after writing to {@link JobResultStore} but before
+     * writing to {@link ApplicationResultStore}.
+     */
+    private void recoverSingleJobApplicationsFromJobResultStore() throws Exception {
+        for (ApplicationID applicationId :
+                new ArrayList<>(recoveredDirtyJobResultsByApplicationId.keySet())) {
+            final Collection<JobResult> dirtyJobResults =
+                    recoveredDirtyJobResultsByApplicationId.get(applicationId);
+            if (dirtyJobResults.size() != 1) {
+                continue;
+            }
+            final JobResult jobResult = dirtyJobResults.iterator().next();
+            final Optional<JobStatus> jobStatus = jobResult.getJobStatus();
+            if (!jobStatus.isPresent()) {
+                log.warn(
+                        "The dirty result of the job {} has no job status. Cannot complete its application {}.",
+                        jobResult.getJobId(),
+                        applicationId);
+                continue;
+            }
+
+            final ApplicationResult applicationResult =
+                    new ApplicationResult.Builder()
+                            .applicationId(applicationId)
+                            .applicationState(ApplicationState.fromJobStatus(jobStatus.get()))
+                            .applicationName(jobResult.getJobName())
+                            .startTime(jobResult.getStartTime())
+                            .endTime(jobResult.getEndTime())
+                            .build();
+            log.info(
+                    "The application {} of the terminated job {} has no result entry. Completing the application as {}.",
+                    applicationId,
+                    jobResult.getJobId(),
+                    applicationResult.getApplicationState());
+
+            // the JobManager may have failed before it archived the application to the history
+            // server; an existing archive is not overwritten
+            historyServerArchivist
+                    .archiveApplication(
+                            createSparseArchivedApplication(applicationResult, dirtyJobResults))
+                    .exceptionally(
+                            throwable -> {
+                                log.info(
+                                        "Could not archive completed application ({}) to the history server.",
+                                        applicationId,
+                                        throwable);
+                                return null;
+                            })
+                    .get();
+            applicationResultStore
+                    .createDirtyResultAsync(new ApplicationResultEntry(applicationResult))
+                    .get();
+            startApplicationCleanup(applicationResult);
         }
     }
 

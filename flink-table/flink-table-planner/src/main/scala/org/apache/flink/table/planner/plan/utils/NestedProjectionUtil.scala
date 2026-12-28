@@ -22,7 +22,9 @@ import org.apache.flink.table.connector.source.abilities.SupportsProjectionPushD
 
 import org.apache.calcite.plan.RelOptUtil
 import org.apache.calcite.rel.`type`.{RelDataType, RelDataTypeFactory}
+import org.apache.calcite.rel.core.JoinRelType
 import org.apache.calcite.rex._
+import org.apache.calcite.sql.validate.SqlValidatorUtil
 
 import java.util.{ArrayList => JArrayList, LinkedHashMap => JLinkedHashMap, LinkedList => JLinkedList, List => JList}
 
@@ -107,6 +109,21 @@ case class JoinNestedProjectionResult(
     rewrittenProjects: JList[RexNode],
     rewrittenCondition: RexNode)
 
+/**
+ * Result of [[NestedProjectionUtil.rewriteForFilter]].
+ *
+ * @param inputProjects
+ *   expressions over the filter input, one per used leaf
+ * @param rewrittenProjects
+ *   the project expressions above the filter, rewritten to read the output of `inputProjects`
+ * @param rewrittenCondition
+ *   the filter condition, rewritten to read the output of `inputProjects`
+ */
+case class FilterNestedProjectionResult(
+    inputProjects: JList[RexNode],
+    rewrittenProjects: JList[RexNode],
+    rewrittenCondition: RexNode)
+
 object NestedProjectionUtil {
 
   /**
@@ -187,16 +204,19 @@ object NestedProjectionUtil {
    * Prepares pushing the nested field accesses of ROW columns to projects below a join.
    *
    * `projects` are the expressions of the project above the join and `condition` is the join
-   * condition. The method finds the nested fields they access and returns one projection per join
-   * input that outputs these nested fields as flat columns. It also rewrites `projects` and
-   * `condition` to read the flat columns instead of the ROW fields. The flat columns are numbered
-   * left input first, then right input.
+   * condition. Both read the columns of the left input followed by the columns of the right input.
+   * For a SEMI or ANTI join, whose output has no right columns, `projects` read only left columns.
+   * The method finds the nested fields they access and returns one projection per join input that
+   * outputs these nested fields as flat columns. It also rewrites `projects` and `condition` to
+   * read the flat columns instead of the ROW fields. The flat columns are numbered left input
+   * first, then right input.
    *
    * ROW columns from which nested fields are accessed are replaced by the extracted fields. All
    * other top-level columns pass through as whole columns.
    *
-   * The rewritten condition is typed against the join inputs. The rewritten projects are typed
-   * against the join output, so the columns of a side that generates nulls are nullable.
+   * The flat columns of the rewritten condition have the types of the projections below the join.
+   * The rewritten projects read the join output, so the flat columns of a side that generates nulls
+   * are nullable there.
    *
    * @param generatesNullsOnLeft
    *   true if the join type is an outer join that pads the left side with nulls (RIGHT or FULL)
@@ -206,7 +226,6 @@ object NestedProjectionUtil {
   def rewriteForJoin(
       projects: JList[RexNode],
       condition: RexNode,
-      joinRowType: RelDataType,
       leftRowType: RelDataType,
       rightRowType: RelDataType,
       generatesNullsOnLeft: Boolean,
@@ -215,17 +234,9 @@ object NestedProjectionUtil {
     val exprs = new JArrayList[RexNode](projects)
     exprs.add(condition)
     val leftFieldCount = leftRowType.getFieldCount
-    // 1. Build the used-field tree over the whole join output. Top-level columns that no
-    //    expression reads are added as whole columns first, so that they pass through unchanged.
-    val usedIndices = RelOptUtil.InputFinder.bits(exprs, null)
-    val allColumns = new JArrayList[RexNode](exprs)
-    joinRowType.getFieldList.foreach {
-      field =>
-        if (!usedIndices.get(field.getIndex)) {
-          allColumns.add(rexBuilder.makeInputRef(field.getType, field.getIndex))
-        }
-    }
-    val schema = build(allColumns, joinRowType)
+    val joinRowType = inputsRowType(leftRowType, rightRowType, rexBuilder.getTypeFactory)
+    // 1. Build the used-field tree over the columns of both inputs.
+    val schema = buildWithUnusedColumns(exprs, joinRowType, rexBuilder)
 
     // 2. Partition top-level columns by side, ordered by their pos in the original join row type
     val leftCols = new JArrayList[NestedColumn]
@@ -272,6 +283,58 @@ object NestedProjectionUtil {
   }
 
   /**
+   * Prepares pushing the nested field accesses of ROW columns to a project below a filter.
+   *
+   * `projects` are the expressions of the project above the filter and `condition` is the filter
+   * condition. The method returns a projection of the filter input that outputs the nested fields
+   * they access as flat columns, and rewrites `projects` and `condition` to read these columns.
+   *
+   * ROW columns from which nested fields are accessed are replaced by the extracted fields. All
+   * other top-level columns pass through as whole columns, in their input order.
+   */
+  def rewriteForFilter(
+      projects: JList[RexNode],
+      condition: RexNode,
+      inputRowType: RelDataType,
+      rexBuilder: RexBuilder): FilterNestedProjectionResult = {
+    val exprs = new JArrayList[RexNode](projects)
+    exprs.add(condition)
+    val schema = buildWithUnusedColumns(exprs, inputRowType, rexBuilder)
+
+    val cols = new JArrayList[NestedColumn](schema.columns.values())
+    java.util.Collections
+      .sort(cols, java.util.Comparator.comparingInt[NestedColumn](c => c.indexInOriginSchema))
+    val inputProjects = buildProject(cols, inputRowType, rexBuilder)
+
+    // A filter does not change nullability, so the columns keep the types of the projection.
+    val types = leafTypes(inputProjects, nullable = false, rexBuilder.getTypeFactory)
+    val rewrittenProjects = rewrite(projects, schema, rexBuilder, types)
+    val rewrittenCondition =
+      rewrite(java.util.Collections.singletonList(condition), schema, rexBuilder, types).get(0)
+
+    FilterNestedProjectionResult(inputProjects, rewrittenProjects, rewrittenCondition)
+  }
+
+  /**
+   * Like [[build]], but also adds the top-level columns of `rowType` that no expression reads, as
+   * whole columns, so that they pass through the projection unchanged.
+   */
+  private def buildWithUnusedColumns(
+      exprs: JList[RexNode],
+      rowType: RelDataType,
+      rexBuilder: RexBuilder): NestedSchema = {
+    val usedIndices = RelOptUtil.InputFinder.bits(exprs, null)
+    val allColumns = new JArrayList[RexNode](exprs)
+    rowType.getFieldList.foreach {
+      field =>
+        if (!usedIndices.get(field.getIndex)) {
+          allColumns.add(rexBuilder.makeInputRef(field.getType, field.getIndex))
+        }
+    }
+    build(allColumns, rowType)
+  }
+
+  /**
    * DFS-assign [[NestedColumn.indexOfLeafInNewSchema]] over the given columns (and their
    * descendants) starting at `startIndex`. Returns the number of leaf positions assigned.
    */
@@ -290,6 +353,18 @@ object NestedProjectionUtil {
       col.children.values().forEach(child => idx = assignLeafIndicesRec(child, idx))
       idx
     }
+  }
+
+  /**
+   * Builds the projection of a single input that outputs one column per leaf under `cols`, in the
+   * order of `cols`. Assigns the leaf positions of `cols`, starting at 0.
+   */
+  private def buildProject(
+      cols: JList[NestedColumn],
+      inputRowType: RelDataType,
+      rexBuilder: RexBuilder): JList[RexNode] = {
+    val cnt = assignLeafIndices(cols, startIndex = 0)
+    buildSideProjects(cols, inputRowType, indexShift = 0, cnt, rexBuilder)
   }
 
   /**
@@ -383,7 +458,7 @@ object NestedProjectionUtil {
   }
 
   /**
-   * Returns true if pushing the used leaves below the join removes at least one leaf.
+   * Returns true if pushing the used leaves below a join or filter removes at least one leaf.
    *
    * This is the case if `projects` and/or `condition` read a ROW column only through field accesses
    * and do not read all of its leaves.
@@ -395,6 +470,40 @@ object NestedProjectionUtil {
     val exprs = new JArrayList[RexNode](projects)
     exprs.add(condition)
     build(exprs, rowType).columns.values().exists(isPrunable)
+  }
+
+  /**
+   * Like [[hasPrunableNestedLeaf]], for the project above a join and the join condition, which read
+   * the columns of the left input followed by the columns of the right input.
+   */
+  def hasPrunableNestedLeaf(
+      projects: JList[RexNode],
+      condition: RexNode,
+      leftRowType: RelDataType,
+      rightRowType: RelDataType,
+      typeFactory: RelDataTypeFactory): Boolean = {
+    hasPrunableNestedLeaf(
+      projects,
+      condition,
+      inputsRowType(leftRowType, rightRowType, typeFactory))
+  }
+
+  /**
+   * The columns of both join inputs. The field names are unique, like those of a join output,
+   * because the columns are identified by name. The fields keep the types of the inputs: the
+   * nullability that an outer join adds is applied to the rewritten expressions instead.
+   */
+  private def inputsRowType(
+      leftRowType: RelDataType,
+      rightRowType: RelDataType,
+      typeFactory: RelDataTypeFactory): RelDataType = {
+    SqlValidatorUtil.deriveJoinRowType(
+      leftRowType,
+      rightRowType,
+      JoinRelType.INNER,
+      typeFactory,
+      null,
+      java.util.Collections.emptyList())
   }
 
   private def isPrunable(col: NestedColumn): Boolean = {

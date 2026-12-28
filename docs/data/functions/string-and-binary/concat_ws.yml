@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CONCAT_WS
+summary: Returns strings joined into one with a separator between them, skipping NULL strings.
+
+syntax:
+  sql: CONCAT_WS(sep, str1 [, str2]*)
+  java: concatWs($("sep"), $("str1"), $("str2"))
+  python: concat_ws(col("sep"), col("str1"), col("str2"))
+
+arguments:
+  - name: sep
+    type: A character string
+    required: true
+    description: The separator between two strings. It can be empty.
+  - name: str1, str2, ...
+    type: A character string
+    required: true
+    description: The strings to join, in order.
+
+returns:
+  description: The strings that aren't NULL, joined in order with `sep` between each two of them. An empty string is joined like any other, so `CONCAT_WS(',', 'a', '', 'b')` returns `a,,b`.
+  nulls: Returns NULL if `sep` is NULL. NULL strings are skipped, and if every string is NULL, the result is an empty string.
+  type: "`STRING`, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - With an empty `sep`, CONCAT_WS joins the strings like CONCAT, but skips NULL strings, where CONCAT returns NULL.
+
+see_also:
+  - {name: CONCAT, ref: string-and-binary/concat}
+  - {name: Concatenation operator, ref: string-and-binary/concatenation-operator}
+  - {name: SPLIT, ref: string-and-binary/split}
+
+examples:
+  - title: Join with a separator
+    description: A NULL part is skipped, together with its separator. An empty part is kept.
+    sql: |
+      SELECT city, region, country, CONCAT_WS(', ', city, region, country) AS `CONCAT_WS(', ', city, region, country)`
+      FROM (VALUES ('Portland', 'Oregon', 'USA'), ('Berlin', CAST(NULL AS STRING), 'Germany'), ('Springfield', '', 'USA')) AS t(city, region, country);
+    result: |
+      | city        | region | country | CONCAT_WS(', ', city, region, country) |
+      |-------------|--------|---------|----------------------------------------|
+      | Portland    | Oregon | USA     | Portland, Oregon, USA                  |
+      | Berlin      | NULL   | Germany | Berlin, Germany                        |
+      | Springfield |        | USA     | Springfield, , USA                     |
+
+  - title: Only NULL strings
+    description: If every string is NULL, the result is an empty string, not NULL.
+    sql: |
+      SELECT a, b, CONCAT_WS('-', a, b) AS `CONCAT_WS('-', a, b)`
+      FROM (VALUES (CAST(NULL AS STRING), CAST(NULL AS STRING)), ('x', CAST(NULL AS STRING))) AS t(a, b);
+    result: |
+      | a    | b    | CONCAT_WS('-', a, b) |
+      |------|------|----------------------|
+      | NULL | NULL |                      |
+      | x    | NULL | x                    |
+
+  - title: A NULL separator
+    description: A NULL separator makes the result NULL.
+    sql: |
+      SELECT sep, CONCAT_WS(sep, 'a', 'b') AS `CONCAT_WS(sep, 'a', 'b')`
+      FROM (VALUES ('~'), (CAST(NULL AS STRING))) AS t(sep);
+    result: |
+      | sep  | CONCAT_WS(sep, 'a', 'b') |
+      |------|--------------------------|
+      | ~    | a~b                      |
+      | NULL | NULL                     |

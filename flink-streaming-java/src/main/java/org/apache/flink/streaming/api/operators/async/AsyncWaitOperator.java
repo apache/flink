@@ -520,6 +520,8 @@ public class AsyncWaitOperator<IN, OUT>
                 // force reset retryAwaiting to prevent the handler to trigger retry unnecessarily
                 retryAwaiting.set(false);
 
+                inFlightDelayRetryHandlers.remove(this);
+
                 userFunction.timeout(resultHandler.inputRecord.getValue(), this);
             }
         }

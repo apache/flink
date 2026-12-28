@@ -1349,7 +1349,7 @@ class DataFrameAsOfJoinTests(PyFlinkDataFrameUTTestCase):
         right = pf.from_table(self.t_env.from_path("no_primary_key"))
         with self.assertRaisesRegex(Exception, "primary key"):
             self.left.join_asof(right, on="ts", by="id").to_table().explain()
-        with self.assertRaisesRegex(Exception, "primary key|Processing-time temporal join"):
+        with self.assertRaisesRegex(Exception, "primary key|[Pp]rocessing-time temporal join"):
             self.left.join_asof(pf.from_records([(1,)], schema=["id"]),
                                 on="pt", by="id").to_table().explain()
 

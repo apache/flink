@@ -320,6 +320,20 @@ public class MultiJoinTest extends TableTestBase {
     }
 
     @Test
+    void testMultiJoinHintWithJoinReorder() {
+        util.getTableEnv()
+                .getConfig()
+                .set(OptimizerConfigOptions.TABLE_OPTIMIZER_MULTI_JOIN_ENABLED, false)
+                .set(OptimizerConfigOptions.TABLE_OPTIMIZER_JOIN_REORDER_ENABLED, true);
+
+        util.verifyRelPlan(
+                "SELECT /*+ MULTI_JOIN(u, o, p) */u.user_id, u.name, o.order_id, p.payment_id "
+                        + "FROM Users u "
+                        + "INNER JOIN Orders o ON u.user_id = o.user_id "
+                        + "INNER JOIN Payments p ON u.user_id = p.user_id");
+    }
+
+    @Test
     void testMultiJoinPartialHintCombinedWithStateTtlHint() {
         util.getTableEnv()
                 .getConfig()

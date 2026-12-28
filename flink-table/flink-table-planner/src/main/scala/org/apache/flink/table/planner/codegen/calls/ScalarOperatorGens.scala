@@ -45,6 +45,7 @@ import org.apache.flink.types.variant.{BinaryVariant, VariantFieldGetter}
 import org.apache.flink.util.Preconditions.checkArgument
 
 import java.time.ZoneId
+import java.util.Arrays
 
 import scala.collection.JavaConversions._
 
@@ -664,8 +665,15 @@ object ScalarOperatorGens {
         (isBinaryString(left.resultType) || isUuid(left.resultType)) &&
         isInteroperable(left.resultType, right.resultType)
       ) {
+        val arraysName = classOf[Arrays].getCanonicalName
         val utilName = classOf[SqlFunctionUtils].getCanonicalName
-        (leftTerm, rightTerm) => s"$utilName.byteArrayCompare($leftTerm, $rightTerm) $operator 0"
+        operator match {
+          case "==" => (leftTerm, rightTerm) => s"$arraysName.equals($leftTerm, $rightTerm)"
+          case "!=" => (leftTerm, rightTerm) => s"!$arraysName.equals($leftTerm, $rightTerm)"
+          case _ =>
+            (leftTerm, rightTerm) =>
+              s"$utilName.byteArrayCompare($leftTerm, $rightTerm) $operator 0"
+        }
       }
       // both sides are same comparable type
       else if (
@@ -1684,7 +1692,6 @@ object ScalarOperatorGens {
     val keyTypeTerm = primitiveTypeTermForType(keyType)
     val valueTypeTerm = primitiveTypeTermForType(valueType)
     val valueDefault = primitiveDefaultValue(valueType)
-    val binaryMapTerm = newName(ctx, "binaryMap")
     val genericMapTerm = newName(ctx, "genericMap")
     val boxedValueTypeTerm = boxedTypeTermForType(valueType)
 
@@ -1701,11 +1708,19 @@ object ScalarOperatorGens {
     )
     val code =
       s"""
-         |if ($mapTerm instanceof $BINARY_MAP) {
-         |  $BINARY_MAP $binaryMapTerm = ($BINARY_MAP) $mapTerm;
-         |  final int $length = $binaryMapTerm.size();
-         |  final $BINARY_ARRAY $keys = $binaryMapTerm.keyArray();
-         |  final $BINARY_ARRAY $values = $binaryMapTerm.valueArray();
+         |if ($mapTerm instanceof $GENERIC_MAP) {
+         |  $GENERIC_MAP $genericMapTerm = ($GENERIC_MAP) $mapTerm;
+         |  $boxedValueTypeTerm $tmpValue =
+         |    ($boxedValueTypeTerm) $genericMapTerm.get(($keyTypeTerm) ${key.resultTerm});
+         |  if ($tmpValue == null) {
+         |    $nullTerm = true;
+         |  } else {
+         |    $resultTerm = $tmpValue;
+         |  }
+         |} else {
+         |  final int $length = $mapTerm.size();
+         |  final $ARRAY_DATA $keys = $mapTerm.keyArray();
+         |  final $ARRAY_DATA $values = $mapTerm.valueArray();
          |
          |  int $index = 0;
          |  boolean $found = false;
@@ -1733,15 +1748,6 @@ object ScalarOperatorGens {
          |    $nullTerm = true;
          |  } else {
          |    $resultTerm = ${rowFieldReadAccess(index, values, valueType)};
-         |  }
-         |} else {
-         |  $GENERIC_MAP $genericMapTerm = ($GENERIC_MAP) $mapTerm;
-         |  $boxedValueTypeTerm $tmpValue =
-         |    ($boxedValueTypeTerm) $genericMapTerm.get(($keyTypeTerm) ${key.resultTerm});
-         |  if ($tmpValue == null) {
-         |    $nullTerm = true;
-         |  } else {
-         |    $resultTerm = $tmpValue;
          |  }
          |}
         """.stripMargin

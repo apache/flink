@@ -18,6 +18,7 @@
 
 package org.apache.flink.runtime.rpc.pekko;
 
+import org.apache.flink.core.testutils.CommonPoolTestUtils;
 import org.apache.flink.core.testutils.FlinkAssertions;
 import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.runtime.concurrent.pekko.ScalaFutureUtils;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -330,6 +332,25 @@ class PekkoRpcServiceTest {
             assertThatThrownBy(() -> gateway.getSerializedValue().join())
                     .satisfies(
                             FlinkAssertions.anyCauseMatches(RecipientUnreachableException.class));
+        }
+    }
+
+    @Test
+    void connectsWhileCommonPoolIsBlocked() throws Exception {
+        try (final PekkoRpcActorTest.SerializedValueRespondingEndpoint endpoint =
+                new PekkoRpcActorTest.SerializedValueRespondingEndpoint(pekkoRpcService)) {
+            endpoint.start();
+
+            final OneShotLatch releaseWorkers = CommonPoolTestUtils.blockCommonPool();
+            try {
+                assertThat(
+                                pekkoRpcService.connect(
+                                        endpoint.getAddress(),
+                                        PekkoRpcActorTest.SerializedValueRespondingGateway.class))
+                        .succeedsWithin(Duration.ofSeconds(10));
+            } finally {
+                releaseWorkers.trigger();
+            }
         }
     }
 

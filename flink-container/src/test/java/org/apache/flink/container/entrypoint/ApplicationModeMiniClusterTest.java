@@ -44,6 +44,8 @@ import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -194,6 +196,9 @@ class ApplicationModeMiniClusterTest {
                                 fatalErrorHandler);
                     }
                 };
+        // not the common pool: on JDK 25+ (JDK-8319447) with 2 CPUs it has 1 worker, which the
+        // blocked start() would occupy, so closeAsync() would never run
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
         final CompletableFuture<Void> startFuture =
                 CompletableFuture.runAsync(
                         () -> {
@@ -202,17 +207,19 @@ class ApplicationModeMiniClusterTest {
                             } catch (Exception e) {
                                 throw new CompletionException(e);
                             }
-                        });
+                        },
+                        executor);
         try {
             startBlocked.await();
 
-            assertThat(CompletableFuture.supplyAsync(miniCluster::closeAsync))
+            assertThat(CompletableFuture.supplyAsync(miniCluster::closeAsync, executor))
                     .as("closing must not wait for the lock held by start()")
                     .succeedsWithin(Duration.ofSeconds(10));
         } finally {
             unblockStart.trigger();
             startFuture.get();
             miniCluster.close();
+            executor.shutdownNow();
         }
     }
 

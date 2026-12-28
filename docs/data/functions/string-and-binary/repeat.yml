@@ -1,0 +1,83 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: REPEAT
+summary: Returns a string repeated a given number of times.
+
+syntax:
+  sql: REPEAT(str, n)
+  java: $("str").repeat(n)
+  python: col("str").repeat(n)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to repeat.
+  - name: "n"
+    type: TINYINT, SMALLINT, INT
+    required: true
+    description: How many times `str` occurs in the result.
+
+returns:
+  description: "`str` repeated `n` times, without a separator. An empty string if `n` is `0` or negative."
+  nulls: Returns NULL if `str` or `n` is NULL.
+  type: "`STRING`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - A `BIGINT` `n`, such as the result of `COUNT(*)`, fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: LPAD, ref: string-and-binary/lpad}
+  - {name: RPAD, ref: string-and-binary/rpad}
+
+examples:
+  - title: Repeat a string
+    description: Repeat each string `n` times.
+    sql: |
+      SELECT str, n, REPEAT(str, n) AS `REPEAT(str, n)`
+      FROM (VALUES ('ab', 3), ('-', 5), ('😀', 2)) AS t(str, n);
+    result: |
+      | str | n | REPEAT(str, n) |
+      |-----|---|----------------|
+      | ab  | 3 | ababab         |
+      | -   | 5 | -----          |
+      | 😀  | 2 | 😀😀           |
+
+  - title: Zero, negative and NULL counts
+    description: A count of `0` or less returns an empty string. A NULL count returns NULL.
+    sql: |
+      SELECT str, n, REPEAT(str, n) AS `REPEAT(str, n)`
+      FROM (VALUES ('ab', 0), ('ab', -1), ('ab', CAST(NULL AS INT))) AS t(str, n);
+    result: |
+      | str | n    | REPEAT(str, n) |
+      |-----|------|----------------|
+      | ab  | 0    |                |
+      | ab  | -1   |                |
+      | ab  | NULL | NULL           |
+
+  - title: Repeat by a count
+    description: Draw a bar for each group. `COUNT(*)` returns a `BIGINT`, so cast it to `INT`.
+    sql: |
+      SELECT k, REPEAT('*', CAST(COUNT(*) AS INT)) AS `REPEAT('*', CAST(COUNT(*) AS INT))`
+      FROM (VALUES ('a'), ('a'), ('b'), ('a')) AS t(k)
+      GROUP BY k;
+    result: |
+      | k | REPEAT('*', CAST(COUNT(*) AS INT)) |
+      |---|------------------------------------|
+      | a | ***                                |
+      | b | *                                  |

@@ -1,0 +1,102 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: DECODE
+summary: Returns the text that a binary string encodes in a given charset.
+
+syntax:
+  sql: DECODE(binary_str, charset)
+  java: $("binaryStr").decode(charset)
+  python: col("binary_str").decode(charset)
+
+arguments:
+  - name: binary_str
+    type: A binary string
+    required: true
+    description: The encoded text.
+  - name: charset
+    type: A character string
+    required: true
+    description: The name of a charset, such as `'UTF-8'`. Case doesn't matter.
+
+returns:
+  description: The text that `binary_str` encodes in `charset`. Bytes that aren't valid in `charset` become the replacement character `�`.
+  nulls: Returns NULL if `binary_str` or `charset` is NULL.
+  type: "`STRING`, NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - "`charset` can name any charset that the Java runtime supports, also by an alias such as `'UTF8'`. `'US-ASCII'`, `'ISO-8859-1'`, `'UTF-8'`, `'UTF-16BE'`, `'UTF-16LE'` and `'UTF-16'` are always available. A name that the Java runtime doesn't support fails the job, also when it is a literal."
+  - "`'UTF-16'` reads a byte order mark at the start and leaves it out of the result. Without one, it reads big-endian."
+  - With `'UTF-8'`, the result is the same as that of `MAKE_VALID_UTF8`.
+
+see_also:
+  - {name: ENCODE, ref: string-and-binary/encode}
+  - {name: MAKE_VALID_UTF8, ref: string-and-binary/make-valid-utf8}
+  - {name: IS_VALID_UTF8, ref: string-and-binary/is-valid-utf8}
+
+examples:
+  - title: Decode bytes in two charsets
+    description: The same bytes give different text in UTF-8 and in ISO-8859-1. The byte `x'E9'` isn't valid UTF-8.
+    sql: |
+      SELECT b,
+        DECODE(b, 'UTF-8') AS `DECODE(b, 'UTF-8')`,
+        DECODE(b, 'ISO-8859-1') AS `DECODE(b, 'ISO-8859-1')`
+      FROM (VALUES (x'466C696E6B'), (x'C3A9'), (x'E9')) AS t(b);
+    result: |
+      | b             | DECODE(b, 'UTF-8') | DECODE(b, 'ISO-8859-1') |
+      |---------------|--------------------|-------------------------|
+      | x'466c696e6b' | Flink              | Flink                   |
+      | x'c3a9'       | é                  | Ã©                      |
+      | x'e9'         | �                  | é                       |
+
+  - title: Take the charset from a column
+    description: The same character in four charsets. `'UTF-16'` reads the byte order mark `x'FEFF'`.
+    sql: |
+      SELECT b, charset, DECODE(b, charset) AS `DECODE(b, charset)`
+      FROM (VALUES (x'C3A9', 'UTF-8'), (x'00E9', 'UTF-16BE'), (x'E900', 'UTF-16LE'), (x'FEFF00E9', 'UTF-16')) AS t(b, charset);
+    result: |
+      | b           | charset  | DECODE(b, charset) |
+      |-------------|----------|--------------------|
+      | x'c3a9'     | UTF-8    | é                  |
+      | x'00e9'     | UTF-16BE | é                  |
+      | x'e900'     | UTF-16LE | é                  |
+      | x'feff00e9' | UTF-16   | é                  |
+
+  - title: Bytes that aren't valid in the charset
+    description: The byte `x'FF'` isn't valid UTF-8, and `x'E9'` isn't valid US-ASCII. Each becomes the replacement character.
+    sql: |
+      SELECT b,
+        DECODE(b, 'UTF-8') AS `DECODE(b, 'UTF-8')`,
+        DECODE(b, 'US-ASCII') AS `DECODE(b, 'US-ASCII')`
+      FROM (VALUES (x'41FF42'), (x'41E942')) AS t(b);
+    result: |
+      | b         | DECODE(b, 'UTF-8') | DECODE(b, 'US-ASCII') |
+      |-----------|--------------------|-----------------------|
+      | x'41ff42' | A�B                | A�B                   |
+      | x'41e942' | A�B                | A�B                   |
+
+  - title: NULL arguments
+    description: A NULL argument returns NULL.
+    sql: |
+      SELECT b, charset, DECODE(b, charset) AS `DECODE(b, charset)`
+      FROM (VALUES (CAST(NULL AS BYTES), 'UTF-8'), (x'41', CAST(NULL AS STRING))) AS t(b, charset);
+    result: |
+      | b     | charset | DECODE(b, charset) |
+      |-------|---------|--------------------|
+      | NULL  | UTF-8   | NULL               |
+      | x'41' | NULL    | NULL               |

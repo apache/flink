@@ -211,6 +211,8 @@ object FlinkStreamRuleSets {
   val PROJECT_RULES: RuleSet = RuleSets.ofList(
     // push a projection past a filter
     CoreRules.PROJECT_FILTER_TRANSPOSE,
+    // push referenced nested-field leaves below a Filter, narrowing the filter's row type
+    ProjectNestedFieldFilterTransposeRule.INSTANCE,
     // push a projection to the children of a non semi/anti join
     // push all expressions to handle the time indicator correctly
     new FlinkProjectJoinTransposeRule(

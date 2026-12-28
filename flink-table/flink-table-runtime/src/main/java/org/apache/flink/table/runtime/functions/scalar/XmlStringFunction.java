@@ -37,19 +37,35 @@ public class XmlStringFunction extends BuiltInScalarFunction {
         super(BuiltInFunctionDefinitions.XML_STRING, context);
     }
 
-    public @Nullable StringData eval(@Nullable Variant variant) {
-        if (variant == null) {
+    public @Nullable StringData eval(@Nullable Variant document) {
+        if (document == null) {
             return null;
         }
 
         try {
-            return StringData.fromString(VariantToXmlWriter.write(variant));
+            return StringData.fromString(VariantToXmlWriter.write(document));
         } catch (Throwable e) {
-            ExceptionUtils.rethrowIfFatalErrorOrOOM(e);
-            throw new TableRuntimeException(
-                    String.format(
-                            "Failed to convert the variant to an XML string: %s", e.getMessage()),
-                    e);
+            throw conversionFailure(e);
         }
+    }
+
+    public @Nullable StringData eval(@Nullable Variant content, StringData rootName) {
+        if (content == null) {
+            return null;
+        }
+
+        try {
+            // The root name is a literal, which keeps its Java string, so toString() is cheap.
+            return StringData.fromString(VariantToXmlWriter.write(content, rootName.toString()));
+        } catch (Throwable e) {
+            throw conversionFailure(e);
+        }
+    }
+
+    private static TableRuntimeException conversionFailure(Throwable e) {
+        ExceptionUtils.rethrowIfFatalErrorOrOOM(e);
+        return new TableRuntimeException(
+                String.format("Failed to convert the variant to an XML string: %s", e.getMessage()),
+                e);
     }
 }

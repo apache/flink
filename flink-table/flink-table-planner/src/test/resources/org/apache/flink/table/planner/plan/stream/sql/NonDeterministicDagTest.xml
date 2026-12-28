@@ -2492,7 +2492,7 @@ LogicalSink(table=[default_catalog.default_database.sink2], fields=[a, b, d])
     </Resource>
     <Resource name="optimized exec plan">
       <![CDATA[
-TableSourceScan(table=[[default_catalog, default_database, nested_src, project=[deepNested, deepNested_nested1_value, deepNested_nested2_num, metadata_1], metadata=[metadata_1]]], fields=[deepNested, deepNested_nested1_value, deepNested_nested2_num, metadata_1])(reuse_id=[1])
+TableSourceScan(table=[[default_catalog, default_database, nested_src, project=[deepNested_nested1_name, deepNested_nested1_value, deepNested_nested2_num, metadata_1], metadata=[metadata_1]]], fields=[deepNested_nested1_name, deepNested_nested1_value, deepNested_nested2_num, metadata_1])(reuse_id=[1])
 
 Sink(table=[default_catalog.default_database.sink1], fields=[a, b, d])
 +- Calc(select=[a, day AS b, CAST(EXPR$2 AS BIGINT) AS d])
@@ -2502,7 +2502,7 @@ Sink(table=[default_catalog.default_database.sink1], fields=[a, b, d])
             +- Reused(reference_id=[1])
 
 Sink(table=[default_catalog.default_database.sink2], fields=[a, b, d])
-+- Calc(select=[deepNested.nested2.num AS a, deepNested.nested1.name AS b, CAST(((deepNested.nested1.value + deepNested.nested2.num) + metadata_1) AS BIGINT) AS d], where=[(((deepNested.nested1.value + deepNested.nested2.num) + metadata_1) > 100)])
++- Calc(select=[deepNested_nested2_num AS a, deepNested_nested1_name AS b, CAST(((deepNested_nested1_value + deepNested_nested2_num) + metadata_1) AS BIGINT) AS d], where=[(((deepNested_nested1_value + deepNested_nested2_num) + metadata_1) > 100)])
    +- Reused(reference_id=[1])
 ]]>
     </Resource>

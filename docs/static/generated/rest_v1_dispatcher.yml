@@ -774,6 +774,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JobConfigInfo"
+  /jobs/{jobid}/coordinators/{operatorUid}/external:
+    post:
+      description: "Send a JSON value to an operator coordinator addressed by its\
+        \ operator UID and receive its JSON response. Both bodies can be objects,\
+        \ arrays, or scalars, including null. The addressed coordinator defines their\
+        \ schemas. An empty or whitespace-only request is delivered as an empty object.\
+        \ An empty or whitespace-only response is returned as null. Duplicate object\
+        \ keys are rejected. The request body is bounded by rest.server.max-content-length."
+      operationId: deliverExternalCoordinationRequest
+      parameters:
+      - name: jobid
+        in: path
+        description: 32-character hexadecimal string value that identifies a job.
+        required: true
+        schema:
+          $ref: "#/components/schemas/JobID"
+      - name: operatorUid
+        in: path
+        description: string value that identifies an operator.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalCoordinationBody"
+      responses:
+        "200":
+          description: The request was successful.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalCoordinationBody"
   /jobs/{jobid}/exceptions:
     get:
       description: "Returns the most recent exceptions that have been handled by Flink\
@@ -2411,6 +2445,7 @@ components:
       - FAILED
       - RECONCILING
       - INITIALIZING
+    ExternalCoordinationBody: {}
     ExternalizedCheckpointInfo:
       type: object
       properties:

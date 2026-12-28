@@ -39,8 +39,8 @@ notes:
   - Over the same window as an aggregate such as `SUM`, whichever of the two comes first decides how peers are treated, so the other one can be wrong. After `SUM(v) OVER (ORDER BY v)`, `NTILE(2)` puts the values `1, 2, 2, 3` into the buckets `1, 2, 2, 2` instead of `1, 1, 2, 2`.
 
 see_also:
-  - {name: ROW_NUMBER, ref: window/row-number}
   - {name: CUME_DIST, ref: window/cume-dist}
+  - {name: ROW_NUMBER, ref: window/row-number}
 
 examples:
   - title: Split rows into buckets

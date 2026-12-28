@@ -34,6 +34,10 @@ public class DeduplicateRestoreTest extends RestoreTestBase {
     public List<TableTestProgram> programs() {
         return List.of(
                 DeduplicateRestoreTestPrograms.FIRST_ARRIVAL_RESTORE,
-                DeduplicateRestoreTestPrograms.SEQUENCE_BY_RESTORE);
+                DeduplicateRestoreTestPrograms.SEQUENCE_BY_RESTORE,
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_RESTORE,
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_UPSERT_KEY_RESTORE,
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_UPSERT_KEY_SEQUENCE_BY_RESTORE,
+                DeduplicateRestoreTestPrograms.RETRACT_INPUT_SEQUENCE_BY_RESTORE);
     }
 }

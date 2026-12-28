@@ -23,6 +23,13 @@
 
 CI_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 source "${CI_DIR}/maven-utils.sh"
+source "${CI_DIR}/../azure-pipelines/build_properties.sh"
+
+# Skip compilation and QA checks when a PR touches only ignored paths (same IGNORE_PATHS as e2e).
+if is_ignored_pattern_pullrequest ; then
+	echo "PR touches only ignored paths. Skipping compile and QA checks."
+	exit 0
+fi
 
 MVN=run_mvn "${CI_DIR}/compile.sh" "${@}"
 

@@ -755,6 +755,27 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
                 rowOfKind(RowKind.INSERT, null, null, null, "LineOrd#1", "AIR"));
     }
 
+    /** Deleting a right row replaced without UPDATE_BEFORE restores the left null padding. */
+    @TestTemplate
+    void testLeftOuterJoinRestoresNullPaddingAfterRightUpsertAndDelete() throws Exception {
+        assumeFalse(enableAsyncState);
+        useStreamingJoinOperator(leftInputSpec, rightHasUniqueKeySpec(), true, false);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        testHarness.getOutput().clear();
+
+        testHarness.processElement2(updateAfterRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"));
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"),
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, null, null));
+    }
+
     /** A left row replaced without UPDATE_BEFORE is not counted twice by the right row. */
     @TestTemplate
     void testFullOuterJoinRestoresNullPaddingAfterLeftUpsertAndDeletes() throws Exception {
@@ -793,7 +814,10 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
                 rowOfKind(RowKind.INSERT, null, null, null, "LineOrd#1", "AIR"));
     }
 
-    /** Without a unique key, a repeated row is a second row and not a replacement. */
+    /**
+     * Without a unique key, a repeated row is a second row and not a replacement, so one remains
+     * after a DELETE.
+     */
     @TestTemplate
     void testLeftOuterJoinWithoutUniqueKeyKeepsDuplicateRows() throws Exception {
         assumeFalse(enableAsyncState);
@@ -818,6 +842,11 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
         assertor.shouldEmit(
                 testHarness,
                 rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "AIR"));
+
+        testHarness.processElement1(updateAfterRecord("Ord#1", "LineOrd#1", NEW_ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", NEW_ADDRESS, "LineOrd#1", "AIR"));
     }
 
     /**
@@ -959,7 +988,7 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
 
     /**
      * A right row replaced by INSERT or UPDATE_AFTER keeps the null padding of both sides in sync
-     * when it loses and gains its match.
+     * when it loses, gains and keeps its match.
      */
     @TestTemplate
     void testFullOuterJoinReplacesMatchesOfRightUpsert() throws Exception {
@@ -985,11 +1014,16 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
                 rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, null, null),
                 rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "SHIP"));
 
+        testHarness.processElement2(updateAfterRecord("LineOrd#1", "TRUCK"));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "TRUCK"));
+
         testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", ADDRESS));
         assertor.shouldEmit(
                 testHarness,
-                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "SHIP"),
-                rowOfKind(RowKind.INSERT, null, null, null, "LineOrd#1", "SHIP"));
+                rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "TRUCK"),
+                rowOfKind(RowKind.INSERT, null, null, null, "LineOrd#1", "TRUCK"));
     }
 
     /**
@@ -1223,6 +1257,26 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
         assertor.shouldEmit(
                 testHarness, rowOfKind(RowKind.DELETE, "Ord#1", null, ADDRESS, null, null));
         assertStoresOnlyNonNullKeys();
+    }
+
+    /**
+     * The rows of each input are restored with the type of that input. Generic rows, because a
+     * binary row is copied as bytes whatever its type.
+     */
+    @TestTemplate
+    void testInnerJoinRestoresRowsOfBothInputs() throws Exception {
+        useNullKeyJoinOperator(leftInputSpec, rightInputSpec, false, false, true, null);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.processElement2(insertRecord("LineOrd#2", "AIR"));
+        final OperatorSubtaskState snapshot = testHarness.snapshot(0L, 0L);
+
+        useNullKeyJoinOperator(leftInputSpec, rightInputSpec, false, false, true, snapshot);
+        testHarness.processElement2(insertRecord("LineOrd#1", "SHIP"));
+        testHarness.processElement1(insertRecord("Ord#2", "LineOrd#2", NEW_ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS, "LineOrd#1", "SHIP"),
+                rowOfKind(RowKind.INSERT, "Ord#2", "LineOrd#2", NEW_ADDRESS, "LineOrd#2", "AIR"));
     }
 
     /** Asserts that nothing is stored, and that a row with a non-null key is. */

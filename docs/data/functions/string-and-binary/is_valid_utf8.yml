@@ -1,0 +1,85 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: IS_VALID_UTF8
+summary: Returns whether a binary string is well-formed UTF-8.
+
+syntax:
+  sql: IS_VALID_UTF8(binary_str)
+  java: $("binaryStr").isValidUtf8()
+  python: col("binary_str").is_valid_utf8
+
+arguments:
+  - name: binary_str
+    type: A binary string
+    required: true
+    description: The bytes to check.
+
+returns:
+  description: TRUE if `binary_str` is well-formed UTF-8, including the empty binary string. FALSE if it has a sequence that isn't.
+  nulls: Returns NULL if `binary_str` is NULL.
+  type: "`BOOLEAN`, NOT NULL if `binary_str` is NOT NULL."
+
+notes:
+  - A cast of bytes that aren't valid UTF-8 to a string fails the job. Use IS_VALID_UTF8 to find such rows before the cast, or `MAKE_VALID_UTF8` to repair them.
+
+see_also:
+  - {name: MAKE_VALID_UTF8, ref: string-and-binary/make-valid-utf8}
+  - {name: DECODE, ref: string-and-binary/decode}
+  - {name: CAST, ref: cast/cast}
+
+examples:
+  - title: Check bytes for well-formed UTF-8
+    description: A lone continuation byte, a truncated sequence, an overlong encoding, a surrogate and a code point above U+10FFFF aren't well-formed. A NULL binary string returns NULL.
+    sql: |
+      SELECT b, IS_VALID_UTF8(b) AS `IS_VALID_UTF8(b)`
+      FROM (VALUES (x'48656C6C6F'), (x'C3A9'), (x'80'), (x'E282'), (x'C0AF'), (x'EDA080'), (x'F4908080'), (CAST(NULL AS BYTES))) AS t(b);
+    result: |
+      | b             | IS_VALID_UTF8(b) |
+      |---------------|------------------|
+      | x'48656c6c6f' | TRUE             |
+      | x'c3a9'       | TRUE             |
+      | x'80'         | FALSE            |
+      | x'e282'       | FALSE            |
+      | x'c0af'       | FALSE            |
+      | x'eda080'     | FALSE            |
+      | x'f4908080'   | FALSE            |
+      | NULL          | NULL             |
+
+  - title: Select the rows with invalid UTF-8
+    description: The filter keeps the payload with the byte `x'FF'`.
+    sql: |
+      SELECT payload
+      FROM (VALUES (x'48656C6C6F'), (x'48FF6C6F'), (x'C3A9')) AS t(payload)
+      WHERE NOT IS_VALID_UTF8(payload);
+    result: |
+      | payload     |
+      |-------------|
+      | x'48ff6c6f' |
+
+  - title: Edge cases that are well-formed
+    description: The empty binary string, a NUL byte and U+10FFFF, the largest code point, are well-formed UTF-8.
+    sql: |
+      SELECT b, IS_VALID_UTF8(b) AS `IS_VALID_UTF8(b)`
+      FROM (VALUES (x''), (x'00'), (x'F48FBFBF')) AS t(b);
+    result: |
+      | b           | IS_VALID_UTF8(b) |
+      |-------------|------------------|
+      | x''         | TRUE             |
+      | x'00'       | TRUE             |
+      | x'f48fbfbf' | TRUE             |

@@ -49,9 +49,9 @@ notes:
   - If a query only reads fields, such as `CAST(TRY_PARSE_JSON(doc)['a'] AS INT)`, the 16 MiB limit applies to those fields only, so a larger document can return them. A query that uses the whole value, such as `JSON_STRING(TRY_PARSE_JSON(doc))`, returns NULL for it.
 
 see_also:
+  - {name: IS JSON, ref: json/is-json}
   - {name: PARSE_JSON, ref: variant/parse-json}
   - {name: TRY_VARIANT_GET, ref: variant/try-variant-get}
-  - {name: IS JSON, ref: json/is-json}
 
 examples:
   - title: Invalid JSON

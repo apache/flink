@@ -332,6 +332,7 @@ class NativeS3RecoverableFsDataOutputStreamTest {
         NativeS3RecoverableFsDataOutputStream asyncStream = newAsyncStream(dir, 3);
 
         asyncStream.write(bytes('A', 10), 0, 10);
+        waitUntilCondition(() -> s3.inFlightUploads.get() == 1, 300);
         asyncStream.write(bytes('B', 10), 0, 10);
         // Part 2 fails while part 1 is still in flight. Its failure is held back until the write
         // that handed it over returned, as that write would otherwise already see it.

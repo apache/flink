@@ -356,7 +356,7 @@ public final class ExternalSorterBuilder<T> {
 
             largeRecordHandler =
                     new LargeRecordHandler<>(
-                            serializer,
+                            serializer.duplicate(),
                             comparator.duplicate(),
                             ioManager,
                             memoryManager,

@@ -61,9 +61,9 @@ notes:
   - "`!=` isn't supported. Use `<>`."
 
 see_also:
-  - {name: IS DISTINCT FROM, ref: comparison/is-distinct-from}
   - {name: BETWEEN, ref: comparison/between}
   - {name: IN, ref: comparison/in}
+  - {name: IS DISTINCT FROM, ref: comparison/is-distinct-from}
 
 examples:
   - title: Compare numbers
@@ -83,7 +83,7 @@ examples:
       | 3 | 2 | FALSE | TRUE   | FALSE | TRUE   |
 
   - title: A NULL value
-    description: A NULL value returns NULL, also when both values are NULL.
+    description: A comparison returns NULL if a value is NULL, also when both values are NULL.
     sql: |
       SELECT a, b,
         a = b AS `a = b`,

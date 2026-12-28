@@ -273,6 +273,9 @@ public abstract class SourceReaderBase<E, T, SplitT extends SourceSplit, SplitSt
         LOG.trace("Getting next source data batch from queue");
         final RecordsWithSplitIds<E> recordsWithSplitId = elementsQueue.poll();
         if (recordsWithSplitId == null || !moveToNextSplit(recordsWithSplitId, output)) {
+            // A fetcher may have failed after the check above, and the empty poll() may have
+            // consumed its wake-up. Check again, so the failure is not lost.
+            splitFetcherManager.checkErrors();
             // No element available, set to available later if needed.
             return null;
         }

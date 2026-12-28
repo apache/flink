@@ -51,10 +51,25 @@ under the License.
 {{ end }}
 
 {{ with $f.arguments }}
-  {{ $lines = $lines | append "## Arguments" "" "| Argument | Type | Required | Default | Description |" "|---|---|---|---|---|" }}
+  {{/* The Description column is left out when no argument has a description, such as when the name and type say it all. */}}
+  {{ $described := false }}
+  {{ range . }}
+    {{ if .description }}
+      {{ $described = true }}
+    {{ end }}
+  {{ end }}
+  {{ if $described }}
+    {{ $lines = $lines | append "## Arguments" "" "| Argument | Type | Required | Default | Description |" "|---|---|---|---|---|" }}
+  {{ else }}
+    {{ $lines = $lines | append "## Arguments" "" "| Argument | Type | Required | Default |" "|---|---|---|---|" }}
+  {{ end }}
   {{ range . }}
     {{ $required := cond (eq .required true) "Yes" "No" }}
-    {{ $lines = $lines | append (printf "| `%v` | %v | %s | %v | %v |" .name .type $required (.default | default "") .description) }}
+    {{ $row := printf "| `%v` | %v | %s | %v |" .name .type $required (.default | default "") }}
+    {{ if $described }}
+      {{ $row = printf "%s %v |" $row (.description | default "") }}
+    {{ end }}
+    {{ $lines = $lines | append $row }}
   {{ end }}
   {{ $lines = $lines | append "" }}
 {{ end }}

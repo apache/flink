@@ -30,6 +30,8 @@ import org.apache.flink.table.types.logical.TimestampType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.Nullable;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
@@ -586,44 +588,58 @@ public class DateTimeUtils {
         return ymdToUnixDate(zdt.getYear(), zdt.getMonthValue(), zdt.getDayOfMonth());
     }
 
-    public static Integer parseDate(String s) {
-        // allow timestamp str to date, e.g. 2017-12-12 09:30:00.0
-        int ws1 = s.indexOf(" ");
-        if (ws1 > 0) {
-            s = s.substring(0, ws1);
-        }
-        int hyphen1 = s.indexOf('-');
+    /**
+     * Parses a date string into days since 1970-01-01.
+     *
+     * <p>Supports these formats, each part with or without leading zeros and whitespace around it:
+     *
+     * <ul>
+     *   <li>yyyy - year only, as January 1st (e.g., "2021")
+     *   <li>yyyy-MM - year and month, as the 1st of the month (e.g., "2021-09")
+     *   <li>yyyy-MM-dd - full date (e.g., "2021-09-27")
+     *   <li>Any of the above followed by a space and anything else, which is ignored (e.g.,
+     *       "2021-09-27 12:34:56"). A space at the start doesn't end the date.
+     * </ul>
+     *
+     * @param s the date string to parse
+     * @return days since 1970-01-01, or {@code null} if parsing fails
+     */
+    public static @Nullable Integer parseDate(String s) {
+        // a timestamp is allowed, e.g. 2017-12-12 09:30:00.0: the date ends at the first space
+        final int space = s.indexOf(' ');
+        final int dateEnd = space > 0 ? space : s.length();
+        final int hyphen1 = s.indexOf('-');
         int y;
         int m;
         int d;
-        if (hyphen1 < 0) {
-            if (!isInteger(s.trim())) {
+        if (hyphen1 < 0 || hyphen1 >= dateEnd) {
+            y = parseDateTimePart(s, 0, dateEnd);
+            if (y < 0) {
                 return null;
             }
-            y = Integer.parseInt(s.trim());
             m = 1;
             d = 1;
         } else {
-            if (!isInteger(s.substring(0, hyphen1).trim())) {
+            y = parseDateTimePart(s, 0, hyphen1);
+            if (y < 0) {
                 return null;
             }
-            y = Integer.parseInt(s.substring(0, hyphen1).trim());
             final int hyphen2 = s.indexOf('-', hyphen1 + 1);
-            if (hyphen2 < 0) {
-                if (!isInteger(s.substring(hyphen1 + 1).trim())) {
+            if (hyphen2 < 0 || hyphen2 >= dateEnd) {
+                m = parseDateTimePart(s, hyphen1 + 1, dateEnd);
+                if (m < 0) {
                     return null;
                 }
-                m = Integer.parseInt(s.substring(hyphen1 + 1).trim());
                 d = 1;
             } else {
-                if (!isInteger(s.substring(hyphen1 + 1, hyphen2).trim())) {
+                m = parseDateTimePart(s, hyphen1 + 1, hyphen2);
+                if (m < 0) {
                     return null;
                 }
-                m = Integer.parseInt(s.substring(hyphen1 + 1, hyphen2).trim());
-                if (!isInteger(s.substring(hyphen2 + 1).trim())) {
+                d = parseDateTimePart(s, hyphen2 + 1, dateEnd);
+                if (d < 0) {
                     return null;
                 }
-                d = Integer.parseInt(s.substring(hyphen2 + 1).trim());
             }
         }
         if (!isIllegalDate(y, m, d)) {
@@ -651,7 +667,7 @@ public class DateTimeUtils {
      * @return milliseconds since midnight (0-86399999), or {@code null} if parsing fails
      * @see <a href="https://www.w3.org/TR/NOTE-datetime">W3C Date and Time Formats</a>
      */
-    public static Integer parseTime(final String v) {
+    public static @Nullable Integer parseTime(final String v) {
         final int start = 0;
         final int colon1 = v.indexOf(':', start);
         // timezone hh:mm:ss[.ssssss][[+|-]hh:mm:ss]
@@ -676,61 +692,61 @@ public class DateTimeUtils {
             end = timezone;
             final int colon3 = v.indexOf(':', timezone);
             if (colon3 < 0) {
-                if (!isInteger(v.substring(timezone + 1).trim())) {
+                timezoneHour = parseDateTimePart(v, timezone + 1, v.length());
+                if (timezoneHour < 0) {
                     return null;
                 }
-                timezoneHour = Integer.parseInt(v.substring(timezone + 1).trim());
                 timezoneMinute = 0;
             } else {
-                if (!isInteger(v.substring(timezone + 1, colon3).trim())) {
+                timezoneHour = parseDateTimePart(v, timezone + 1, colon3);
+                if (timezoneHour < 0) {
                     return null;
                 }
-                timezoneHour = Integer.parseInt(v.substring(timezone + 1, colon3).trim());
-                if (!isInteger(v.substring(colon3 + 1).trim())) {
+                timezoneMinute = parseDateTimePart(v, colon3 + 1, v.length());
+                if (timezoneMinute < 0) {
                     return null;
                 }
-                timezoneMinute = Integer.parseInt(v.substring(colon3 + 1).trim());
             }
         }
         if (colon1 < 0) {
-            if (!isInteger(v.substring(start, end).trim())) {
+            hour = parseDateTimePart(v, start, end);
+            if (hour < 0) {
                 return null;
             }
-            hour = Integer.parseInt(v.substring(start, end).trim());
             minute = 0;
             second = 0;
             milli = 0;
         } else {
-            if (!isInteger(v.substring(start, colon1).trim())) {
+            hour = parseDateTimePart(v, start, colon1);
+            if (hour < 0) {
                 return null;
             }
-            hour = Integer.parseInt(v.substring(start, colon1).trim());
             final int colon2 = v.indexOf(':', colon1 + 1);
             if (colon2 < 0) {
-                if (!isInteger(v.substring(colon1 + 1, end).trim())) {
+                minute = parseDateTimePart(v, colon1 + 1, end);
+                if (minute < 0) {
                     return null;
                 }
-                minute = Integer.parseInt(v.substring(colon1 + 1, end).trim());
                 second = 0;
                 milli = 0;
             } else {
-                if (!isInteger(v.substring(colon1 + 1, colon2).trim())) {
+                minute = parseDateTimePart(v, colon1 + 1, colon2);
+                if (minute < 0) {
                     return null;
                 }
-                minute = Integer.parseInt(v.substring(colon1 + 1, colon2).trim());
                 int dot = v.indexOf('.', colon2);
                 if (dot < 0) {
-                    if (!isInteger(v.substring(colon2 + 1, end).trim())) {
+                    second = parseDateTimePart(v, colon2 + 1, end);
+                    if (second < 0) {
                         return null;
                     }
-                    second = Integer.parseInt(v.substring(colon2 + 1, end).trim());
                     milli = 0;
                 } else {
-                    if (!isInteger(v.substring(colon2 + 1, dot).trim())) {
+                    second = parseDateTimePart(v, colon2 + 1, dot);
+                    if (second < 0) {
                         return null;
                     }
-                    second = Integer.parseInt(v.substring(colon2 + 1, dot).trim());
-                    milli = parseFraction(v.substring(dot + 1, end).trim());
+                    milli = parseFraction(v, dot + 1, end);
                 }
             }
         }
@@ -765,29 +781,48 @@ public class DateTimeUtils {
     }
 
     /**
-     * Parses a fraction, multiplying the first character by {@code multiplier}, the second
-     * character by {@code multiplier / 10}, the third character by {@code multiplier / 100}, and so
-     * forth.
+     * The trimmed number in {@code v[from, to)}, or -1 if it is empty or not only digits.
      *
-     * <p>For example, {@code parseFraction("1234", 100)} yields {@code 123}.
+     * <p>For example, in "12: 30:45" the part between the colons is 30, and in "12:3x:45" it is -1.
      */
-    private static int parseFraction(String v) {
-        int multiplier = 100;
-        int r = 0;
-        for (int i = 0; i < v.length(); i++) {
-            char c = v.charAt(i);
-            int x = c < '0' || c > '9' ? 0 : (c - '0');
-            r += multiplier * x;
-            if (multiplier < 10) {
-                // We're at the last digit. Check for rounding.
-                if (i + 1 < v.length() && v.charAt(i + 1) >= '5') {
-                    ++r;
-                }
-                break;
-            }
-            multiplier /= 10;
+    private static int parseDateTimePart(String v, int from, int to) {
+        from = skipWhitespace(v, from, to);
+        while (to > from && v.charAt(to - 1) <= ' ') {
+            to--;
         }
-        return r;
+        if (from == to) {
+            return -1;
+        }
+        for (int i = from; i < to; i++) {
+            final char c = v.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+        }
+        return Integer.parseInt(v, from, to, 10);
+    }
+
+    /**
+     * The fraction in {@code v[from, to)} after leading whitespace, as milliseconds, plus 1 when
+     * the fourth character is '5' or above. A non-digit counts as 0, e.g. "1234" is 123, "1235" is
+     * 124 and "5" is 500.
+     */
+    private static int parseFraction(String v, int from, int to) {
+        from = skipWhitespace(v, from, to);
+        int millis = 0;
+        for (int i = from; i < from + 3; i++) {
+            final char c = i < to ? v.charAt(i) : '0';
+            millis = millis * 10 + (c < '0' || c > '9' ? 0 : c - '0');
+        }
+        return from + 3 < to && v.charAt(from + 3) >= '5' ? millis + 1 : millis;
+    }
+
+    /** The first index in {@code v[from, to)} that is not whitespace, or {@code to}. */
+    private static int skipWhitespace(String v, int from, int to) {
+        while (from < to && v.charAt(from) <= ' ') {
+            from++;
+        }
+        return from;
     }
 
     // --------------------------------------------------------------------------------------------
@@ -1663,17 +1698,6 @@ public class DateTimeUtils {
 
     public static TimestampData timeToTimestampWithLocalZone(int time, TimeZone tz) {
         return TimestampData.fromInstant(toLocalDateTime(time).atZone(tz.toZoneId()).toInstant());
-    }
-
-    private static boolean isInteger(String s) {
-        boolean isInt = s.length() > 0;
-        for (int i = 0; i < s.length(); i++) {
-            if (s.charAt(i) < '0' || s.charAt(i) > '9') {
-                isInt = false;
-                break;
-            }
-        }
-        return isInt;
     }
 
     private static boolean isLeapYear(int s) {

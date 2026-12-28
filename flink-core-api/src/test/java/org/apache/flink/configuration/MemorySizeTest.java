@@ -122,6 +122,18 @@ class MemorySizeTest {
     }
 
     @Test
+    void testUnitAliasesAreIndependent() {
+        final String[] units = MEGA_BYTES.getUnits();
+        final String original = units[0];
+        try {
+            units[0] = "changed";
+            assertThat(MemorySize.parseBytes("1m")).isEqualTo(MEGA_BYTES.getMultiplier());
+        } finally {
+            units[0] = original;
+        }
+    }
+
+    @Test
     void testParseMebiBytes() {
         assertThat(MemorySize.parse("7657623m").getMebiBytes()).isEqualTo(7657623);
         assertThat(MemorySize.parse("7657623 m").getMebiBytes()).isEqualTo(7657623);

@@ -88,67 +88,68 @@ public final class Utf8Utils {
      */
     public static int firstInvalidUtf8ByteIndex(
             final byte[] bytes, final int offset, final int numBytes) {
-        int sp = offset;
-        final int sl = sp + numBytes;
+        final int endIndex = offset + numBytes;
+        // ASCII fast-path, a word at a time
+        int index = offset + SwarUtils.asciiPrefix(bytes, offset, numBytes);
 
-        // ASCII fast-path
-        while (sp < sl && isAsciiByte(bytes[sp])) {
-            sp++;
-        }
+        while (index < endIndex) {
+            final int sequenceStartIndex = index;
+            final int firstByte = bytes[index++];
 
-        while (sp < sl) {
-            final int start = sp;
-            final int b1 = bytes[sp++];
-
-            if (isAsciiByte(b1)) {
+            if (isAsciiByte(firstByte)) {
                 continue;
             }
 
-            if (is2ByteLead(b1)) {
-                if (sp >= sl) {
-                    return sl;
+            if (is2ByteLead(firstByte)) {
+                if (index >= endIndex) {
+                    return endIndex;
                 }
-                if (!isContinuation(bytes[sp++])) {
-                    return start;
+                if (!isContinuation(bytes[index++])) {
+                    return sequenceStartIndex;
                 }
                 continue;
             }
 
-            if (is3ByteLead(b1)) {
-                if (sp + 1 >= sl) {
-                    return sl;
+            if (is3ByteLead(firstByte)) {
+                if (index + 1 >= endIndex) {
+                    return endIndex;
                 }
-                final int b2 = bytes[sp++];
-                final int b3 = bytes[sp++];
-                if (isOverlong3(b1, b2) || !isContinuation(b2) || !isContinuation(b3)) {
-                    return start;
+                final int secondByte = bytes[index++];
+                final int thirdByte = bytes[index++];
+                if (isOverlong3(firstByte, secondByte)
+                        || !isContinuation(secondByte)
+                        || !isContinuation(thirdByte)) {
+                    return sequenceStartIndex;
                 }
-                if (Character.isSurrogate(decode3ByteSequence(b1, b2, b3))) {
-                    return start;
+                if (Character.isSurrogate(decode3ByteSequence(firstByte, secondByte, thirdByte))) {
+                    return sequenceStartIndex;
                 }
                 continue;
             }
 
-            if (is4ByteLead(b1)) {
-                if (sp + 2 >= sl) {
-                    return sl;
+            if (is4ByteLead(firstByte)) {
+                if (index + 2 >= endIndex) {
+                    return endIndex;
                 }
-                final int b2 = bytes[sp++];
-                final int b3 = bytes[sp++];
-                final int b4 = bytes[sp++];
-                if (!isContinuation(b2) || !isContinuation(b3) || !isContinuation(b4)) {
-                    return start;
+                final int secondByte = bytes[index++];
+                final int thirdByte = bytes[index++];
+                final int fourthByte = bytes[index++];
+                if (!isContinuation(secondByte)
+                        || !isContinuation(thirdByte)
+                        || !isContinuation(fourthByte)) {
+                    return sequenceStartIndex;
                 }
                 // Shortest-form check catches both overlong 4-byte forms and code points
                 // above U+10FFFF (anything not in the supplementary plane is invalid here).
-                if (!Character.isSupplementaryCodePoint(decode4ByteSequence(b1, b2, b3, b4))) {
-                    return start;
+                if (!Character.isSupplementaryCodePoint(
+                        decode4ByteSequence(firstByte, secondByte, thirdByte, fourthByte))) {
+                    return sequenceStartIndex;
                 }
                 continue;
             }
 
             // Continuation byte without a lead, or a 5+-byte lead (RFC 3629 forbids).
-            return start;
+            return sequenceStartIndex;
         }
         return -1;
     }

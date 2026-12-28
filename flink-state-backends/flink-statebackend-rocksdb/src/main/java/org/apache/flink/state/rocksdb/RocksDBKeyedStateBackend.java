@@ -210,8 +210,13 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
     /**
      * The read options to use when creating iterators. We ensure total order seek in case user
      * misuse, see FLINK-17800 for more details.
+     *
+     * <p>They must not change after the first map state scan, see {@link #getReadOptions()}.
      */
     private final ReadOptions readOptions;
+
+    /** Creates the iterators that are bounded by a key prefix, such as the ones of map state. */
+    private final PrefixBoundedIteratorFactory prefixBoundedIteratorFactory;
 
     /** The max memory size for one batch in {@link RocksDBWriteBatchWrapper}. */
     private final long writeBatchSize;
@@ -329,6 +334,7 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
 
         this.writeOptions = optionsContainer.getWriteOptions();
         this.readOptions = optionsContainer.getReadOptions();
+        this.prefixBoundedIteratorFactory = new PrefixBoundedIteratorFactory(readOptions);
         this.writeBatchSize = writeBatchSize;
         this.db = db;
         this.rocksDBResourceGuard = rocksDBResourceGuard;
@@ -583,51 +589,47 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         // parallel.
         rocksDBResourceGuard.close();
 
-        // IMPORTANT: null reference to signal potential async checkpoint workers that the db was
-        // disposed, as
-        // working on the disposed object results in SEGFAULTS.
-        if (db != null) {
-            IOUtils.closeQuietly(writeBatchWrapper);
+        IOUtils.closeQuietly(writeBatchWrapper);
+        IOUtils.closeQuietly(prefixBoundedIteratorFactory);
 
-            // Metric collection occurs on a background thread. When this method returns
-            // it is guaranteed that thr RocksDB reference has been invalidated
-            // and no more metric collection will be attempted against the database.
-            if (nativeMetricMonitor != null) {
-                nativeMetricMonitor.close();
-            }
-
-            List<ColumnFamilyOptions> columnFamilyOptions =
-                    new ArrayList<>(kvStateInformation.values().size());
-
-            // RocksDB's native memory management requires that *all* CFs (including default) are
-            // closed before the
-            // DB is closed. See:
-            // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
-            // Start with default CF ...
-            RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
-                    columnFamilyOptions, defaultColumnFamily);
-            IOUtils.closeQuietly(defaultColumnFamily);
-
-            // ... continue with the ones created by Flink...
-            for (RocksDbKvStateInfo kvStateInfo : kvStateInformation.values()) {
-                RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
-                        columnFamilyOptions, kvStateInfo.columnFamilyHandle);
-                IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
-            }
-
-            // ... and finally close the DB instance ...
-            IOUtils.closeQuietly(db);
-
-            columnFamilyOptions.forEach(IOUtils::closeQuietly);
-
-            IOUtils.closeQuietly(optionsContainer);
-
-            ttlCompactFiltersManager.disposeAndClearRegisteredCompactionFactories();
-
-            kvStateInformation.clear();
-
-            cleanInstanceBasePath();
+        // Metric collection occurs on a background thread. When this method returns
+        // it is guaranteed that thr RocksDB reference has been invalidated
+        // and no more metric collection will be attempted against the database.
+        if (nativeMetricMonitor != null) {
+            nativeMetricMonitor.close();
         }
+
+        List<ColumnFamilyOptions> columnFamilyOptions =
+                new ArrayList<>(kvStateInformation.values().size());
+
+        // RocksDB's native memory management requires that *all* CFs (including default) are
+        // closed before the
+        // DB is closed. See:
+        // https://github.com/facebook/rocksdb/wiki/RocksJava-Basics#opening-a-database-with-column-families
+        // Start with default CF ...
+        RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
+                columnFamilyOptions, defaultColumnFamily);
+        IOUtils.closeQuietly(defaultColumnFamily);
+
+        // ... continue with the ones created by Flink...
+        for (RocksDbKvStateInfo kvStateInfo : kvStateInformation.values()) {
+            RocksDBOperationUtils.addColumnFamilyOptionsToCloseLater(
+                    columnFamilyOptions, kvStateInfo.columnFamilyHandle);
+            IOUtils.closeQuietly(kvStateInfo.columnFamilyHandle);
+        }
+
+        // ... and finally close the DB instance ...
+        IOUtils.closeQuietly(db);
+
+        columnFamilyOptions.forEach(IOUtils::closeQuietly);
+
+        IOUtils.closeQuietly(optionsContainer);
+
+        ttlCompactFiltersManager.disposeAndClearRegisteredCompactionFactories();
+
+        kvStateInformation.clear();
+
+        cleanInstanceBasePath();
         IOUtils.closeQuietly(checkpointSnapshotStrategy);
         this.disposed = true;
     }
@@ -685,8 +687,17 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         return writeOptions;
     }
 
+    /**
+     * Returns the read options to use when creating iterators. They must not change after the first
+     * map state scan, and they must not carry a snapshot. See {@link
+     * PrefixBoundedIteratorFactory#PrefixBoundedIteratorFactory(ReadOptions)} for why.
+     */
     public ReadOptions getReadOptions() {
         return readOptions;
+    }
+
+    PrefixBoundedIteratorFactory getPrefixBoundedIteratorFactory() {
+        return prefixBoundedIteratorFactory;
     }
 
     SerializedCompositeKeyBuilder<K> getSharedRocksKeyBuilder() {

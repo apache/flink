@@ -24,9 +24,7 @@ import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.util.RowDataUtil;
 import org.apache.flink.table.runtime.generated.GeneratedJoinCondition;
 import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateView;
-import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateView;
-import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.utils.JoinInputSideSpec;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
@@ -82,22 +80,9 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
     @Override
     public void open() throws Exception {
         super.open();
-
-        this.leftRecordStateView =
-                OuterJoinRecordStateViews.create(
-                        getRuntimeContext(),
-                        LEFT_RECORDS_STATE_NAME,
-                        leftInputSideSpec,
-                        leftType,
-                        leftStateRetentionTime);
-
-        this.rightRecordStateView =
-                JoinRecordStateViews.create(
-                        getRuntimeContext(),
-                        RIGHT_RECORDS_STATE_NAME,
-                        rightInputSideSpec,
-                        rightType,
-                        rightStateRetentionTime);
+        // like an outer side, the left side counts the matches of each record
+        this.leftRecordStateView = (OuterJoinRecordStateView) createRecordStateView(true, true);
+        this.rightRecordStateView = createRecordStateView(false, false);
     }
 
     /**
@@ -134,7 +119,7 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
                                     input, true, rightRecordStateView, joinCondition));
             if (isSent(numOfAssociations)) {
                 collect(input, inputRowKind);
-            } else if (needsReplacedRecord(true, false)) {
+            } else if (lookups.needsReplacedRecord(true, false)) {
                 final Tuple2<RowData, Integer> replaced =
                         leftRecordStateView.getRecordAndNumOfAssociations(input);
                 if (replaced != null && isSent(replaced.f1)) {
@@ -148,7 +133,7 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
             }
         } else {
             final RowData retractedRecord =
-                    retractedRecord(input, inputRowKind, leftRecordStateView, true);
+                    lookups.retractedRecord(input, inputRowKind, leftRecordStateView, true);
             final boolean hasMatches =
                     AbstractStreamingJoinOperator.iterator(
                                     retractedRecord, true, rightRecordStateView, joinCondition)
@@ -210,7 +195,8 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
         input.setRowKind(RowKind.INSERT); // erase RowKind for later state updating
 
         if (isAccumulateMsg) { // record is accumulate
-            final RowData replacedRecord = replacedRecord(input, rightRecordStateView, false, true);
+            final RowData replacedRecord =
+                    lookups.replacedRecord(input, rightRecordStateView, false, true);
             // do not store a record that can never match
             if (!joinCondition.currentKeyCannotMatch()) {
                 rightRecordStateView.addRecord(input);
@@ -227,7 +213,7 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
                         // send -D[other] if anti join, +I/+U[other] (using input RowKind) if semi
                         collect(other, isAntiJoin ? RowKind.DELETE : inputRowKind);
                         leftRecordStateView.updateNumOfAssociations(other, 1);
-                    } else if (!replacedRecordMatches && !joinKeyContainsUniqueKey(false)) {
+                    } else if (!replacedRecordMatches && !lookups.joinKeyContainsUniqueKey(false)) {
                         // with at most one record per join key, the existing match is the
                         // replaced record
                         leftRecordStateView.updateNumOfAssociations(other, numOfAssociations + 1);
@@ -238,7 +224,7 @@ public class StreamingSemiAntiJoinOperator extends AbstractStreamingJoinOperator
             }
         } else { // retract input
             final RowData retractedRecord =
-                    retractedRecord(input, inputRowKind, rightRecordStateView, false);
+                    lookups.retractedRecord(input, inputRowKind, rightRecordStateView, false);
             rightRecordStateView.retractRecord(retractedRecord);
             Iterator<OuterRecord> associatedRecords =
                     AbstractStreamingJoinOperator.iterator(

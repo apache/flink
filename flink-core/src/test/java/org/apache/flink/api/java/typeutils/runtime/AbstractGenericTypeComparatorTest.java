@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 
 public abstract class AbstractGenericTypeComparatorTest {
 
@@ -101,7 +102,8 @@ public abstract class AbstractGenericTypeComparatorTest {
     // ------------------------------------------------------------------------
 
     private <T> void runTests(T... sortedTestData) throws IOException {
-        ComparatorTestInstance<T> testBase = new ComparatorTestInstance<T>(sortedTestData);
+        ComparatorTestInstance<T> testBase =
+                new ComparatorTestInstance<T>(sortedTestData, this::createSerializer);
         testBase.testAll();
     }
 
@@ -112,34 +114,36 @@ public abstract class AbstractGenericTypeComparatorTest {
     // ------------------------------------------------------------------------
 
     @Disabled("Prevents this class from being considered a test class by JUnit.")
-    private class ComparatorTestInstance<T> extends ComparatorTestBase<T> {
+    private static class ComparatorTestInstance<T> extends ComparatorTestBase<T> {
 
         private final T[] testData;
 
         private final Class<T> type;
 
+        private final Function<Class<T>, TypeSerializer<T>> serializerFactory;
+
         @SuppressWarnings("unchecked")
-        public ComparatorTestInstance(T[] testData) {
+        public ComparatorTestInstance(
+                T[] testData, Function<Class<T>, TypeSerializer<T>> serializerFactory) {
             if (testData == null || testData.length == 0) {
                 throw new IllegalArgumentException();
             }
 
             this.testData = testData;
             this.type = (Class<T>) testData[0].getClass();
+            this.serializerFactory = serializerFactory;
         }
 
         @Override
         @SuppressWarnings({"unchecked", "rawtypes"})
         protected TypeComparator<T> createComparator(boolean ascending) {
             return new GenericTypeComparator(
-                    ascending,
-                    AbstractGenericTypeComparatorTest.this.createSerializer(this.type),
-                    this.type);
+                    ascending, serializerFactory.apply(this.type), this.type);
         }
 
         @Override
         protected TypeSerializer<T> createSerializer() {
-            return AbstractGenericTypeComparatorTest.this.createSerializer(this.type);
+            return serializerFactory.apply(this.type);
         }
 
         @Override

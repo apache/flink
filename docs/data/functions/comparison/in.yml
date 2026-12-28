@@ -54,8 +54,8 @@ notes:
   - In streaming mode, a sub-query runs as a join that keeps state, which can grow without bound. See [IN]({{< ref "docs/sql/reference/queries/set-ops" >}}#in). With `NOT IN`, a row that the query emits is retracted when a matching row arrives later.
 
 see_also:
-  - {name: EXISTS, ref: comparison/exists}
   - {name: Comparison operators, ref: comparison/comparison-operators}
+  - {name: EXISTS, ref: comparison/exists}
 
 examples:
   - title: Filter by a list
@@ -71,7 +71,7 @@ examples:
       | 2  | shipped |
 
   - title: NULL in the list
-    description: A NULL in the list returns NULL if no value matches.
+    description: "`IN` returns NULL for a NULL in the list if no value matches."
     sql: |
       SELECT x,
         x IN (1, 2, 3) AS `x IN (1, 2, 3)`,

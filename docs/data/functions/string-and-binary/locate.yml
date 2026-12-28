@@ -1,0 +1,97 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: LOCATE
+summary: Returns the position of the first occurrence of a string in another string, from a start position.
+
+syntax:
+  sql: LOCATE(search_str, str [, start_pos])
+  java: |
+    $("searchStr").locate(str)
+    $("searchStr").locate(str, startPos)
+  python: |
+    col("search_str").locate(str)
+    col("search_str").locate(str, start_pos)
+
+arguments:
+  - name: search_str
+    type: A character string
+    required: true
+    description: The string to look for.
+  - name: str
+    type: A character string
+    required: true
+    description: The string to search.
+  - name: start_pos
+    type: TINYINT, SMALLINT, INT
+    required: false
+    default: "`1`"
+    description: The position to start the search at, 1 for the first character. A value below 1 acts as 1.
+
+returns:
+  description: The position of the first occurrence of `search_str` in `str`, at or after `start_pos`, counted in characters from 1. `0` if there is none. An empty `search_str` returns `1`, whatever `start_pos` is.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`INT`, NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - Characters are Unicode code points, so an emoji counts as one.
+  - A `BIGINT` `start_pos` fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: POSITION, ref: string-and-binary/position}
+  - {name: INSTR, ref: string-and-binary/instr}
+  - {name: REGEXP_INSTR, ref: regular-expressions/regexp-instr}
+
+examples:
+  - title: Find a substring
+    description: The search is case-sensitive, and `0` means that `str` doesn't contain `search_str`. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        LOCATE('b', s) AS `LOCATE('b', s)`,
+        LOCATE('B', s) AS `LOCATE('B', s)`
+      FROM (VALUES ('abcb'), ('xyz'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s    | LOCATE('b', s) | LOCATE('B', s) |
+      |------|----------------|----------------|
+      | abcb | 2              | 0              |
+      | xyz  | 0              | 0              |
+      | NULL | NULL           | NULL           |
+
+  - title: Search from a position
+    description: The search includes `start_pos`. A value below 1 acts as 1, and a value past the end returns `0`.
+    sql: |
+      SELECT s, start_pos, LOCATE('a', s, start_pos) AS `LOCATE('a', s, start_pos)`
+      FROM (VALUES ('aXa', 2), ('aXa', 3), ('aXa', 4), ('aXa', 0)) AS t(s, start_pos);
+    result: |
+      | s   | start_pos | LOCATE('a', s, start_pos) |
+      |-----|-----------|---------------------------|
+      | aXa | 2         | 3                         |
+      | aXa | 3         | 3                         |
+      | aXa | 4         | 0                         |
+      | aXa | 0         | 1                         |
+
+  - title: An empty search string
+    description: An empty `search_str` returns `1`, whatever `start_pos` is.
+    sql: |
+      SELECT s, start_pos, LOCATE('', s, start_pos) AS `LOCATE('', s, start_pos)`
+      FROM (VALUES ('abc', 1), ('abc', 3), ('abc', 10)) AS t(s, start_pos);
+    result: |
+      | s   | start_pos | LOCATE('', s, start_pos) |
+      |-----|-----------|--------------------------|
+      | abc | 1         | 1                        |
+      | abc | 3         | 1                        |
+      | abc | 10        | 1                        |

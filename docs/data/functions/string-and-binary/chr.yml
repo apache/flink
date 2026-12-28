@@ -1,0 +1,81 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: CHR
+summary: Returns the character with a given code from 0 to 255.
+
+syntax:
+  sql: CHR(num)
+  java: $("num").chr()
+  python: col("num").chr
+
+arguments:
+  - name: num
+    type: An integer type
+    required: true
+    description: The code of the character.
+
+returns:
+  description: The character with the code point `num`, for a `num` from `0` to `255`. Up to `127` it is an ASCII character, above it a Latin-1 character such as `é`. A larger `num` gives the character for `num` modulo 256, and a negative `num` an empty string.
+  nulls: Returns NULL if `num` is NULL.
+  type: "`STRING`, nullable."
+
+notes:
+  - CHR can't return a character above U+00FF, such as `€` or an emoji. Decode its UTF-8 bytes instead, such as `DECODE(X'E282AC', 'UTF-8')` for `€`.
+
+see_also:
+  - {name: ASCII, ref: string-and-binary/ascii}
+  - {name: DECODE, ref: string-and-binary/decode}
+
+examples:
+  - title: Codes of ASCII characters
+    description: A NULL code returns NULL.
+    sql: |
+      SELECT num, CHR(num) AS `CHR(num)`
+      FROM (VALUES (65), (97), (48), (CAST(NULL AS INT))) AS t(num);
+    result: |
+      | num  | CHR(num) |
+      |------|----------|
+      | 65   | A        |
+      | 97   | a        |
+      | 48   | 0        |
+      | NULL | NULL     |
+
+  - title: Codes from 128 to 255
+    description: These codes give the Latin-1 characters, each one character long.
+    sql: |
+      SELECT num, CHR(num) AS `CHR(num)`, CHAR_LENGTH(CHR(num)) AS `CHAR_LENGTH(CHR(num))`
+      FROM (VALUES (233), (169), (252)) AS t(num);
+    result: |
+      | num | CHR(num) | CHAR_LENGTH(CHR(num)) |
+      |-----|----------|-----------------------|
+      | 233 | é        | 1                     |
+      | 169 | ©        | 1                     |
+      | 252 | ü        | 1                     |
+
+  - title: Codes out of range
+    description: A code above 255 wraps around, so `353` gives the character of `97`. A negative code gives an empty string.
+    sql: |
+      SELECT num, CHR(num) AS `CHR(num)`, CHAR_LENGTH(CHR(num)) AS `CHAR_LENGTH(CHR(num))`
+      FROM (VALUES (353), (511), (-1)) AS t(num);
+    result: |
+      | num | CHR(num) | CHAR_LENGTH(CHR(num)) |
+      |-----|----------|-----------------------|
+      | 353 | a        | 1                     |
+      | 511 | ÿ        | 1                     |
+      | -1  |          | 0                     |

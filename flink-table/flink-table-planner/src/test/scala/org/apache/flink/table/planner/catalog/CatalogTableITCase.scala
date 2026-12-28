@@ -1197,6 +1197,20 @@ class CatalogTableITCase(isStreamingMode: Boolean) extends TableITCaseBase {
         "SHOW CREATE VIEW is only supported for views, " +
           "but `default_catalog`.`default_database`.`source` is a table. " +
           "Please use SHOW CREATE TABLE instead.")
+
+    assertThatExceptionOfType(classOf[TableException])
+      .isThrownBy(() => tableEnv.executeSql("SHOW CREATE MATERIALIZED TABLE `source`"))
+      .withMessageContaining(
+        "SHOW CREATE MATERIALIZED TABLE is only supported for materialized tables, " +
+          "but `default_catalog`.`default_database`.`source` is a table. " +
+          "Please use SHOW CREATE TABLE instead.")
+
+    assertThatExceptionOfType(classOf[TableException])
+      .isThrownBy(() => tableEnv.executeSql("SHOW CREATE MATERIALIZED TABLE `tmp`"))
+      .withMessageContaining(
+        "SHOW CREATE MATERIALIZED TABLE is only supported for materialized tables, " +
+          "but `default_catalog`.`default_database`.`tmp` is a view. " +
+          "Please use SHOW CREATE VIEW instead.")
   }
 
   @TestTemplate

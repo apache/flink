@@ -43,6 +43,7 @@ import org.apache.flink.table.types.logical.RowType;
 
 import org.apache.calcite.plan.RelOptRule;
 import org.apache.calcite.plan.RelOptRuleCall;
+import org.apache.calcite.plan.RelOptUtil;
 import org.apache.calcite.plan.RelRule;
 import org.apache.calcite.rel.logical.LogicalProject;
 import org.apache.calcite.rel.logical.LogicalTableScan;
@@ -371,7 +372,10 @@ public class PushProjectIntoTableSourceScanRule
             // columns.
             newProjects =
                     NestedProjectionUtil.rewrite(
-                            newProjects, projectedSchema, call.builder().getRexBuilder());
+                            newProjects,
+                            projectedSchema,
+                            call.builder().getRexBuilder(),
+                            RelOptUtil.getFieldTypeList(source.getRowType()));
         } else if (supportsMetadata(source.tableSource())) {
             // supportsMetadataProjection only.
             // Note: why not reuse the NestedProjectionUtil to rewrite metadata projection? because

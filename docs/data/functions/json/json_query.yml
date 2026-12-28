@@ -79,8 +79,8 @@ notes:
   - Only the first JSON value is read, and content after it is ignored. So `JSON_QUERY('{"a":1} x', '$')` returns `{"a":1}`.
 
 see_also:
-  - {name: JSON_VALUE, ref: json/json-value}
   - {name: JSON_EXISTS, ref: json/json-exists}
+  - {name: JSON_VALUE, ref: json/json-value}
 
 examples:
   - title: Extract an object or an array

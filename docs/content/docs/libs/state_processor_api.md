@@ -327,6 +327,19 @@ DataStream<KeyedState> firstKeys = savepoint.readKeyedState(
     new UpToKeyFilter(100));
 ```
 
+##### Managed memory
+
+When the state backend uses managed memory, e.g. RocksDB, reading and writing keyed state shares the managed memory of the task slot with the other operators of the same job. All RocksDB instances of a slot share one block of managed memory, and how the reader and the writer get their part depends on where the job keeps its own state:
+
+- In a streaming job whose own state backend is of the same kind, e.g. RocksDB, the reader uses that block together with the keyed state of the job. The size of the block is set by the `STATE_BACKEND` weight of [`taskmanager.memory.managed.consumer-weights`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-managed-consumer-weights).
+- Otherwise, e.g. in a batch job, the reader and the writer get a part of their own with a fixed weight of `128mb`, the same as the default of a sort or hash operator of a batch job. Like the weights of the other operators that use managed memory, it is only a hint: it determines which part of the managed memory of the slot the reader or writer gets compared to the other operators, not the amount of memory it uses.
+
+The reader and the writer decide when they are created, so set the execution mode and the state backend of the job before creating them. Otherwise they can fail with an error saying that no managed memory is assigned to them. With the `AUTOMATIC` execution mode they get a part of their own.
+
+Reading and writing operator state or broadcast state need no managed memory, and neither does a state backend that does not use it, e.g. `hashmap`. If no other operator of the slot uses managed memory, the reader or writer gets all of it.
+
+**Note:** RocksDB reports that it uses managed memory even when it is configured not to (`state.backend.rocksdb.memory.managed: false` or `state.backend.rocksdb.memory.fixed-per-slot`). In that case a part of the managed memory of the slot is planned for the reader or writer but stays unused.
+
 #### Window State
 
 The state processor API supports reading state from a [window operator]({{< ref "docs/dev/datastream/operators/windows" >}}).

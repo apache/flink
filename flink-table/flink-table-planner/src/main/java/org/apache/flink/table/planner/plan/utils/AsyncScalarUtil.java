@@ -45,6 +45,7 @@ public class AsyncScalarUtil extends FunctionCallUtil {
                         ExecutionConfigOptions.TABLE_EXEC_ASYNC_SCALAR_MAX_CONCURRENT_OPERATIONS),
                 config.get(ExecutionConfigOptions.TABLE_EXEC_ASYNC_SCALAR_TIMEOUT).toMillis(),
                 false,
+                // Batch planning assumes that the async calc keeps the input order.
                 AsyncDataStream.OutputMode.ORDERED);
     }
 

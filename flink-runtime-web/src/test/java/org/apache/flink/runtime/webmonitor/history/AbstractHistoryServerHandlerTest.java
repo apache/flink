@@ -231,6 +231,12 @@ public class AbstractHistoryServerHandlerTest {
         assertThat(index.f0).isEqualTo(200);
         assertThat(index.f1).contains("Apache Flink Web Dashboard");
 
+        // the fetched file is cached under a dedicated subdirectory, not flat in webDir,
+        // so it doesn't get mixed up with the archive data also stored under webDir
+        assertThat(webDir.resolve(AbstractHistoryServerHandler.WEB_UI_DIR).resolve("index.html"))
+                .exists();
+        assertThat(webDir.resolve("index.html")).doesNotExist();
+
         // a trailing slash is rewritten to "/index.html"
         Tuple2<Integer, String> index2 = HttpUtils.getFromHTTP(baseUrl + "/");
         assertThat(index2).isEqualTo(index);
@@ -239,6 +245,20 @@ public class AbstractHistoryServerHandlerTest {
         Tuple2<Integer, String> missing = HttpUtils.getFromHTTP(baseUrl + "/hello.html");
         assertThat(missing.f0).isEqualTo(404);
         assertThat(missing.f1).contains("not found");
+    }
+
+    /**
+     * Tests that an explicitly ".json"-suffixed request for a file an {@link ArchiveStorage} wrote
+     * straight under {@code webDir} (as opposed to under {@code web UI dir}) still falls back to
+     * {@code webDir} instead of 404ing.
+     */
+    @TestTemplate
+    void testRespondWithFileFallsBackToWebDir() throws Exception {
+        Files.writeString(webDir.resolve("legacy.json"), "{\"legacy\":true}");
+
+        Tuple2<Integer, String> response = HttpUtils.getFromHTTP(baseUrl + "/legacy.json");
+        assertThat(response.f0).isEqualTo(200);
+        assertThat(response.f1).isEqualTo("{\"legacy\":true}");
     }
 
     /**
@@ -251,15 +271,20 @@ public class AbstractHistoryServerHandlerTest {
      */
     @TestTemplate
     void testRespondWithFile() throws Exception {
-        // requesting a directory rather than a file yields 405
-        Files.createDirectory(webDir.resolve("dir.json"));
+        // requesting a directory rather than a file yields 405; static file requests are
+        // resolved under the dedicated web UI subdirectory
+        Path webUiDir =
+                Files.createDirectories(webDir.resolve(AbstractHistoryServerHandler.WEB_UI_DIR));
+        Files.createDirectory(webUiDir.resolve("dir.json"));
         Tuple2<Integer, String> dirNotFound = HttpUtils.getFromHTTP(baseUrl + "/dir.json");
         assertThat(dirNotFound.f0).isEqualTo(405);
         assertThat(dirNotFound.f1).contains("not found");
 
-        // requesting a file outside of the webDir is rejected with 403
+        // requesting a file outside of the webDir is rejected with 403; static file
+        // requests resolve one level deeper (under the web UI subdirectory), so an
+        // extra ".." is needed to actually escape webDir
         Files.createFile(tmpDir.resolve("secret"));
-        Tuple2<Integer, String> outsideWebDir = HttpUtils.getFromHTTP(baseUrl + "/../secret");
+        Tuple2<Integer, String> outsideWebDir = HttpUtils.getFromHTTP(baseUrl + "/../../secret");
         assertThat(outsideWebDir.f0).isEqualTo(403);
         assertThat(outsideWebDir.f1).contains("Forbidden");
     }

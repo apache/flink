@@ -82,10 +82,12 @@ public abstract class SerializerTestInstance<T> extends SerializerTestBase<T> {
     // --------------------------------------------------------------------------------------------
 
     public void testAll() {
-        for (Method method : SerializerTestBase.class.getMethods()) {
+        // declared, not public: the test methods are protected or package-private
+        for (Method method : SerializerTestBase.class.getDeclaredMethods()) {
             if (method.getAnnotation(Test.class) == null) {
                 continue;
             }
+            method.setAccessible(true);
             try {
                 method.invoke(this);
             } catch (IllegalAccessException e) {

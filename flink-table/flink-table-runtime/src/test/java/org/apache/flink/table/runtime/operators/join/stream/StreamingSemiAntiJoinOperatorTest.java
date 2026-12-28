@@ -366,6 +366,58 @@ class StreamingSemiAntiJoinOperatorTest extends StreamingJoinOperatorTestBase {
                         rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS)));
     }
 
+    /**
+     * Without unique keys, every matching right row is counted, and a retraction removes its row
+     * from the state of either input.
+     */
+    @ParameterizedTest(name = "isAntiJoin = {0}")
+    @ValueSource(booleans = {false, true})
+    void testRowsWithoutUniqueKeyAreCountedAndRemovedOneByOne(boolean isAntiJoin) throws Exception {
+        final JoinInputSideSpec noUniqueKey = JoinInputSideSpec.withoutUniqueKey();
+        useSemiAntiJoinOperator(
+                isAntiJoin, noUniqueKey, noUniqueKey, knownValuesNonEquiCondition(), true, 0L, 0L);
+        testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        testHarness.getOutput().clear();
+
+        testHarness.processElement2(insertRecord("LineOrd#1", "SHIP"));
+        testHarness.processElement2(insertRecord("LineOrd#1", UNKNOWN));
+        testHarness.processElement2(deleteRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmitNothing(testHarness);
+
+        testHarness.processElement2(deleteRecord("LineOrd#1", "SHIP"));
+        assertor.shouldEmit(
+                testHarness,
+                emitted(
+                        isAntiJoin,
+                        rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS),
+                        rowOfKind(RowKind.INSERT, "Ord#1", "LineOrd#1", ADDRESS)));
+
+        testHarness.processElement1(insertRecord("Ord#2", "LineOrd#1", NEW_ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                emitted(
+                        isAntiJoin,
+                        null,
+                        rowOfKind(RowKind.INSERT, "Ord#2", "LineOrd#1", NEW_ADDRESS)));
+
+        testHarness.processElement1(deleteRecord("Ord#1", "LineOrd#1", ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                emitted(
+                        isAntiJoin,
+                        null,
+                        rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", ADDRESS)));
+
+        testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
+        assertor.shouldEmit(
+                testHarness,
+                emitted(
+                        isAntiJoin,
+                        rowOfKind(RowKind.INSERT, "Ord#2", "LineOrd#1", NEW_ADDRESS),
+                        rowOfKind(RowKind.DELETE, "Ord#2", "LineOrd#1", NEW_ADDRESS)));
+    }
+
     /** A right row replaced without UPDATE_BEFORE that no longer matches removes its match. */
     @ParameterizedTest(name = "isAntiJoin = {0}")
     @ValueSource(booleans = {false, true})
@@ -412,7 +464,7 @@ class StreamingSemiAntiJoinOperatorTest extends StreamingJoinOperatorTestBase {
 
     /**
      * A left row replaced without UPDATE_BEFORE retracts the old version if it was emitted but the
-     * new version is not.
+     * new version is not, and nothing if neither version is emitted.
      */
     @ParameterizedTest(name = "isAntiJoin = {0}")
     @ValueSource(booleans = {false, true})
@@ -442,6 +494,14 @@ class StreamingSemiAntiJoinOperatorTest extends StreamingJoinOperatorTestBase {
                         isAntiJoin,
                         rowOfKind(RowKind.UPDATE_AFTER, "Ord#1", "LineOrd#1", NEW_ADDRESS),
                         rowOfKind(RowKind.DELETE, "Ord#1", "LineOrd#1", UNKNOWN)));
+
+        testHarness.processElement1(updateAfterRecord("Ord#1", "LineOrd#1", ADDRESS));
+        assertor.shouldEmit(
+                testHarness,
+                emitted(
+                        isAntiJoin,
+                        rowOfKind(RowKind.UPDATE_AFTER, "Ord#1", "LineOrd#1", ADDRESS),
+                        null));
     }
 
     /**

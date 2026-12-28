@@ -2479,13 +2479,24 @@ class Expression(Generic[T]):
         else:
             return _ternary_op("tryVariantGet")(self, path, _to_java_data_type(return_type))
 
-    def xml_string(self) -> 'Expression[str]':
+    def xml_string(self, root_name: str = None) -> 'Expression[str]':
         """
         Converts a value of VARIANT type into an XML string. This is the inverse of
-        :func:`~Expression.parse_xml`. If the variant has no XML representation, an error is
-        thrown.
+        :func:`~Expression.parse_xml`. Returns NULL if the variant is NULL. If the variant has no
+        XML representation, an error is thrown.
+
+        With root_name, the variant is the content of a root element with that name. An error is
+        thrown if the variant is an array, or if root_name isn't a valid XML element name.
+
+        Example:
+        ::
+
+            >>> lit('{"a": "x"}').parse_json().xml_string('r')  # '<r><a>x</a></r>'
         """
-        return _unary_op("xmlString")(self)
+        if root_name is None:
+            return _unary_op("xmlString")(self)
+        else:
+            return _binary_op("xmlString")(self, root_name)
 
     def is_valid_variant(self) -> 'Expression[bool]':
         """

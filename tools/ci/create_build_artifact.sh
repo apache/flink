@@ -17,6 +17,22 @@
 # limitations under the License.
 ################################################################################
 
+if [ -n "${FLINK_ARTIFACT_FILENAME}" ]; then
+  # GitHub Actions: put the build into one archive without copying it first.
+  # The excluded files are the same ones the Azure Pipelines code below deletes.
+  echo "Archives artifacts into ${FLINK_ARTIFACT_DIR}/${FLINK_ARTIFACT_FILENAME}"
+  mkdir -p "${FLINK_ARTIFACT_DIR}"
+  tar --create --gzip --file "${FLINK_ARTIFACT_DIR}/${FLINK_ARTIFACT_FILENAME}" \
+    --exclude='*.jar' \
+    --exclude=./.git \
+    --exclude=./build-target \
+    --exclude=./target/site \
+    --exclude=./flink-runtime-web/web-dashboard/node \
+    --exclude=./flink-runtime-web/web-dashboard/node_modules \
+    .
+  exit $?
+fi
+
 echo "Copying build artifacts to directory $FLINK_ARTIFACT_DIR"
 
 cp -r . "$FLINK_ARTIFACT_DIR"
@@ -44,10 +60,3 @@ rm -rf "$FLINK_ARTIFACT_DIR/target/site"
 # Remove WebUI node directories; unnecessary because the UI is already fully built
 rm -rf "$FLINK_ARTIFACT_DIR/flink-runtime-web/web-dashboard/node"
 rm -rf "$FLINK_ARTIFACT_DIR/flink-runtime-web/web-dashboard/node_modules"
-
-if [ -n "${FLINK_ARTIFACT_FILENAME}" ]; then
-  # GitHub Actions doesn't create an archive automatically - packaging the files improves the performance of artifact uploads
-  echo "Archives artifacts into ${FLINK_ARTIFACT_DIR}/${FLINK_ARTIFACT_FILENAME}"
-  tar --create --gzip --exclude "${FLINK_ARTIFACT_DIR}/${FLINK_ARTIFACT_FILENAME}" --file "${FLINK_ARTIFACT_FILENAME}" -C "${FLINK_ARTIFACT_DIR}" .
-  mv "${FLINK_ARTIFACT_FILENAME}" "${FLINK_ARTIFACT_DIR}"
-fi

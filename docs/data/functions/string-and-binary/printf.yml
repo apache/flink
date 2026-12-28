@@ -1,0 +1,132 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: PRINTF
+summary: Returns a string built from a printf-style format string and its arguments.
+
+syntax:
+  sql: PRINTF(format [, expr1, expr2, ...])
+  java: $("format").printf(expr1, expr2, ...)
+  python: col("format").printf(expr1, expr2, ...)
+
+arguments:
+  - name: format
+    type: A character string
+    required: true
+    description: The text to return, with a format specifier such as `%s` or `%.2f` for each argument. It uses the syntax of `java.util.Formatter`.
+  - name: expr1, expr2, ...
+    type: Any type
+    required: false
+    description: The values for the format specifiers, in order. Extra values are ignored.
+
+returns:
+  description: "`format` with each format specifier replaced by its formatted value, with the conventions of the US locale, such as `,` to group digits and `.` before decimals."
+  nulls: Returns NULL if `format` is NULL or invalid, if `format` has more specifiers than there are values, or if a specifier doesn't fit the type of its value, such as `%d` for a string. A NULL value doesn't make the result NULL. `%s` prints it as `null`.
+  type: "`STRING`, nullable."
+
+notes:
+  - A `DECIMAL` value with `%f`, `%e` or `%d` returns NULL instead of the number. A literal such as `1.5` is a `DECIMAL` too. Cast the value to `DOUBLE` first, or use `%s`, which prints it with its scale.
+  - "`%s` prints a `DATE` as its number of days since 1970-01-01 and a `TIME` as its number of milliseconds since midnight, instead of the date or the time. A `TIMESTAMP` prints with a `T` between the date and the time. The `%t` conversions return NULL for all three. Cast the value to `STRING` first."
+  - The width and the precision count UTF-16 code units, so a character above U+FFFF, such as the emoji `😀`, counts as two.
+  - "`%s` prints an `ARRAY`, `MAP`, `ROW` or binary string as a Java object reference that changes between runs, instead of its content. Cast the value to `STRING` first."
+
+see_also:
+  - {name: CONCAT, ref: string-and-binary/concat}
+  - {name: CONCAT_WS, ref: string-and-binary/concat-ws}
+  - {name: LPAD, ref: string-and-binary/lpad}
+
+examples:
+  - title: Format strings and integers
+    description: "`%s` inserts a value as text, and `%05d` pads an integer with zeros to five digits."
+    sql: |
+      SELECT item, qty,
+        PRINTF('%s: %d left', item, qty) AS `PRINTF('%s: %d left', item, qty)`,
+        PRINTF('%05d', qty) AS `PRINTF('%05d', qty)`
+      FROM (VALUES ('apple', 7), ('pear', 1200)) AS t(item, qty);
+    result: |
+      | item  | qty  | PRINTF('%s: %d left', item, qty) | PRINTF('%05d', qty) |
+      |-------|------|----------------------------------|---------------------|
+      | apple | 7    | apple: 7 left                    | 00007               |
+      | pear  | 1200 | pear: 1200 left                  | 01200               |
+
+  - title: Format floating-point numbers
+    description: The digits are grouped and the decimals separated as in the US.
+    sql: |
+      SELECT x,
+        PRINTF('%.2f', x) AS `PRINTF('%.2f', x)`,
+        PRINTF('%,.1f', x) AS `PRINTF('%,.1f', x)`,
+        PRINTF('%e', x) AS `PRINTF('%e', x)`
+      FROM (VALUES (CAST(1234567.891 AS DOUBLE)), (CAST(0.5 AS DOUBLE))) AS t(x);
+    result: |
+      | x           | PRINTF('%.2f', x) | PRINTF('%,.1f', x) | PRINTF('%e', x) |
+      |-------------|-------------------|--------------------|-----------------|
+      | 1234567.891 | 1234567.89        | 1,234,567.9        | 1.234568e+06    |
+      | 0.5         | 0.50              | 0.5                | 5.000000e-01    |
+
+  - title: A DECIMAL needs a cast for %f
+    description: "`%.2f` returns NULL for a `DECIMAL`. Cast to `DOUBLE`, the value is formatted. `%s` prints the `DECIMAL` with its scale."
+    sql: |
+      SELECT amount,
+        PRINTF('%.2f', amount) AS `PRINTF('%.2f', amount)`,
+        PRINTF('%.2f', CAST(amount AS DOUBLE)) AS `PRINTF('%.2f', CAST(amount AS DOUBLE))`,
+        PRINTF('%s', amount) AS `PRINTF('%s', amount)`
+      FROM (VALUES (CAST(19.5 AS DECIMAL(10, 2))), (CAST(3 AS DECIMAL(10, 2)))) AS t(amount);
+    result: |
+      | amount | PRINTF('%.2f', amount) | PRINTF('%.2f', CAST(amount AS DOUBLE)) | PRINTF('%s', amount) |
+      |--------|------------------------|----------------------------------------|----------------------|
+      | 19.50  | NULL                   | 19.50                                  | 19.50                |
+      | 3.00   | NULL                   | 3.00                                   | 3.00                 |
+
+  - title: Dates and times print as numbers
+    description: A `DATE` prints as a number of days and a `TIME` as a number of milliseconds. Cast to `STRING`, they print as written.
+    sql: |
+      SELECT d, tm,
+        PRINTF('%s', d) AS `PRINTF('%s', d)`,
+        PRINTF('%s', tm) AS `PRINTF('%s', tm)`,
+        PRINTF('%s %s', CAST(d AS STRING), CAST(tm AS STRING)) AS `PRINTF('%s %s', CAST(d AS STRING), CAST(tm AS STRING))`
+      FROM (VALUES (DATE '2024-07-30', TIME '10:24:00'), (DATE '1970-01-02', TIME '00:00:01')) AS t(d, tm);
+    result: |
+      | d          | tm       | PRINTF('%s', d) | PRINTF('%s', tm) | PRINTF('%s %s', CAST(d AS STRING), CAST(tm AS STRING)) |
+      |------------|----------|-----------------|------------------|--------------------------------------------------------|
+      | 2024-07-30 | 10:24:00 | 19934           | 37440000         | 2024-07-30 10:24:00                                    |
+      | 1970-01-02 | 00:00:01 | 1               | 1000             | 1970-01-02 00:00:01                                    |
+
+  - title: Width counts UTF-16 code units
+    description: "`%4s` pads to a width of four. The emoji counts as two, so it gets two spaces, and `é` gets three."
+    sql: |
+      SELECT str, PRINTF('[%4s]', str) AS `PRINTF('[%4s]', str)`
+      FROM (VALUES ('é'), ('😀'), ('ab')) AS t(str);
+    result: |
+      | str | PRINTF('[%4s]', str) |
+      |-----|----------------------|
+      | é   | [   é]               |
+      | 😀  | [  😀]               |
+      | ab  | [  ab]               |
+
+  - title: NULL values and invalid calls
+    description: A NULL value prints as `null`. A NULL format, a specifier that doesn't fit its value and a missing value return NULL.
+    sql: |
+      SELECT format, arg, PRINTF(format, arg) AS `PRINTF(format, arg)`
+      FROM (VALUES ('[%s]', CAST(NULL AS STRING)), (CAST(NULL AS STRING), 'x'), ('%d', 'x'), ('%s and %s', 'x')) AS t(format, arg);
+    result: |
+      | format    | arg  | PRINTF(format, arg) |
+      |-----------|------|---------------------|
+      | [%s]      | NULL | [null]              |
+      | NULL      | x    | NULL                |
+      | %d        | x    | NULL                |
+      | %s and %s | x    | NULL                |

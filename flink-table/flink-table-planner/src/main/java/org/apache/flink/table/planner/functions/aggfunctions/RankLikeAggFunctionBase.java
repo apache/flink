@@ -18,9 +18,6 @@
 
 package org.apache.flink.table.planner.functions.aggfunctions;
 
-import org.apache.flink.api.common.typeutils.base.LocalDateSerializer;
-import org.apache.flink.api.common.typeutils.base.LocalDateTimeSerializer;
-import org.apache.flink.api.common.typeutils.base.LocalTimeSerializer;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.expressions.Expression;
@@ -30,16 +27,15 @@ import org.apache.flink.table.planner.expressions.ExpressionBuilder;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.logical.LogicalType;
 
-import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Optional;
 
 import static org.apache.flink.table.expressions.ApiExpressionUtils.unresolvedRef;
-import static org.apache.flink.table.expressions.ApiExpressionUtils.valueLiteral;
 import static org.apache.flink.table.planner.expressions.ExpressionBuilder.equalTo;
 import static org.apache.flink.table.planner.expressions.ExpressionBuilder.ifThenElse;
 import static org.apache.flink.table.planner.expressions.ExpressionBuilder.isNull;
 import static org.apache.flink.table.planner.expressions.ExpressionBuilder.literal;
+import static org.apache.flink.table.planner.expressions.ExpressionBuilder.nullOf;
 import static org.apache.flink.table.runtime.types.LogicalTypeDataTypeConverter.fromLogicalTypeToDataType;
 
 /** built-in rank like aggregate function, e.g. rank, dense_rank */
@@ -103,48 +99,7 @@ public abstract class RankLikeAggFunctionBase extends DeclarativeAggregateFuncti
     }
 
     protected Expression generateInitLiteral(LogicalType orderType) {
-        Object value;
-        switch (orderType.getTypeRoot()) {
-            case BOOLEAN:
-                value = false;
-                break;
-            case TINYINT:
-                value = (byte) 0;
-                break;
-            case SMALLINT:
-                value = (short) 0;
-                break;
-            case INTEGER:
-                value = 0;
-                break;
-            case BIGINT:
-                value = 0L;
-                break;
-            case FLOAT:
-                value = 0.0f;
-                break;
-            case DOUBLE:
-                value = 0.0d;
-                break;
-            case DECIMAL:
-                value = BigDecimal.ZERO;
-                break;
-            case CHAR:
-            case VARCHAR:
-                value = "";
-                break;
-            case DATE:
-                value = LocalDateSerializer.INSTANCE.createInstance();
-                break;
-            case TIME_WITHOUT_TIME_ZONE:
-                value = LocalTimeSerializer.INSTANCE.createInstance();
-                break;
-            case TIMESTAMP_WITHOUT_TIME_ZONE:
-                value = LocalDateTimeSerializer.INSTANCE.createInstance();
-                break;
-            default:
-                throw new TableException("Unsupported type: " + orderType);
-        }
-        return valueLiteral(value, fromLogicalTypeToDataType(orderType).notNull());
+        // never decides a rank: the first row of a partition always starts a new one
+        return nullOf(fromLogicalTypeToDataType(orderType));
     }
 }

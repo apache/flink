@@ -145,32 +145,7 @@ public abstract class AbstractHandler<
                         "File uploads not allowed.", HttpResponseStatus.BAD_REQUEST);
             }
 
-            R request;
-            if (msgContent.capacity() == 0) {
-                try {
-                    request =
-                            MAPPER.readValue("{}", untypedResponseMessageHeaders.getRequestClass());
-                } catch (JsonParseException | JsonMappingException je) {
-                    throw new RestHandlerException(
-                            "Bad request received. Request did not conform to expected format.",
-                            HttpResponseStatus.BAD_REQUEST,
-                            je);
-                }
-            } else {
-                try {
-                    InputStream in = new ByteBufInputStream(msgContent);
-                    request = MAPPER.readValue(in, untypedResponseMessageHeaders.getRequestClass());
-                } catch (JsonParseException | JsonMappingException je) {
-                    throw new RestHandlerException(
-                            String.format(
-                                    "Request did not match expected format %s.",
-                                    untypedResponseMessageHeaders
-                                            .getRequestClass()
-                                            .getSimpleName()),
-                            HttpResponseStatus.BAD_REQUEST,
-                            je);
-                }
-            }
+            final R request = parseRequest(msgContent);
 
             final HandlerRequest<R> handlerRequest;
 
@@ -223,6 +198,31 @@ public abstract class AbstractHandler<
                     .whenComplete(
                             (Void ignored, Throwable throwable) ->
                                     finalizeRequestProcessing(finalUploadedFiles));
+        }
+    }
+
+    /** Parses the request body as the type declared by the endpoint. */
+    protected R parseRequest(ByteBuf content) throws IOException, RestHandlerException {
+        if (content.capacity() == 0) {
+            try {
+                return MAPPER.readValue("{}", untypedResponseMessageHeaders.getRequestClass());
+            } catch (JsonParseException | JsonMappingException je) {
+                throw new RestHandlerException(
+                        "Bad request received. Request did not conform to expected format.",
+                        HttpResponseStatus.BAD_REQUEST,
+                        je);
+            }
+        }
+        try {
+            InputStream in = new ByteBufInputStream(content);
+            return MAPPER.readValue(in, untypedResponseMessageHeaders.getRequestClass());
+        } catch (JsonParseException | JsonMappingException je) {
+            throw new RestHandlerException(
+                    String.format(
+                            "Request did not match expected format %s.",
+                            untypedResponseMessageHeaders.getRequestClass().getSimpleName()),
+                    HttpResponseStatus.BAD_REQUEST,
+                    je);
         }
     }
 

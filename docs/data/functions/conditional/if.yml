@@ -70,7 +70,7 @@ examples:
       | 40     | small                              |
 
   - title: A NULL condition
-    description: A NULL condition returns `false_value`.
+    description: "`IF` returns `false_value` for a NULL condition."
     sql: |
       SELECT b, IF(b, 'yes', 'no') AS `IF(b, 'yes', 'no')`
       FROM (VALUES (CAST(NULL AS BOOLEAN))) AS t(b);

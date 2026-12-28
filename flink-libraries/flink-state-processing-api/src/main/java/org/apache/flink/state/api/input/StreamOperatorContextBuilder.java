@@ -32,10 +32,12 @@ import org.apache.flink.runtime.state.StateBackendLoader;
 import org.apache.flink.state.api.input.splits.PrioritizedOperatorSubtaskStateInputSplit;
 import org.apache.flink.state.api.runtime.NeverFireProcessingTimeService;
 import org.apache.flink.state.api.runtime.SavepointEnvironment;
+import org.apache.flink.state.api.runtime.StateBackendManagedMemory;
 import org.apache.flink.streaming.api.operators.KeyContext;
 import org.apache.flink.streaming.api.operators.StreamOperatorStateContext;
 import org.apache.flink.streaming.api.operators.StreamTaskStateInitializer;
 import org.apache.flink.streaming.api.operators.StreamTaskStateInitializerImpl;
+import org.apache.flink.streaming.api.operators.StreamingRuntimeContext;
 import org.apache.flink.util.DynamicCodeLoadingException;
 
 import org.slf4j.Logger;
@@ -134,12 +136,28 @@ class StreamOperatorContextBuilder {
                     keySerializer,
                     registry,
                     ctx.getMetricGroup(),
-                    1.0,
+                    getManagedMemoryFraction(stateBackend),
                     false,
                     false);
         } catch (Exception e) {
             throw new IOException("Failed to restore state backend", e);
         }
+    }
+
+    /**
+     * Returns the fraction of the slot's managed memory for the keyed state backend. Only a keyed
+     * state backend that uses managed memory is assigned any. For all others the value is not used,
+     * so they get 1.0.
+     */
+    private double getManagedMemoryFraction(StateBackend stateBackend) {
+        final boolean keyed = keySerializer != null;
+        final boolean usesManagedMemory = stateBackend.useManagedMemory();
+        if (!keyed || !usesManagedMemory) {
+            return 1.0;
+        }
+        // The cast holds, the SavepointEnvironment created in build() requires this type.
+        return StateBackendManagedMemory.getAssignedFraction(
+                (StreamingRuntimeContext) ctx, "the state reader");
     }
 
     private static class VoidKeyContext implements KeyContext {

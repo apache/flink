@@ -38,7 +38,8 @@ permissions: read-all
 jobs:
   docs-check:
     name: "Docs 404 check"
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
     steps:
       - name: "Flink Checkout"
         uses: actions/checkout@v7

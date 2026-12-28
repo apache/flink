@@ -72,6 +72,11 @@ public class DeleteFromFilterOperation extends SinkModifyOperation {
     }
 
     @Override
+    public SinkModifyOperation copy(QueryOperation child) {
+        throw new UnsupportedOperationException("This shouldn't be called");
+    }
+
+    @Override
     public <T> T accept(ModifyOperationVisitor<T> visitor) {
         throw new UnsupportedOperationException("This shouldn't be called");
     }

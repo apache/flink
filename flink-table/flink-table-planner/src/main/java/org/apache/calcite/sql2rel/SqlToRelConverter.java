@@ -264,21 +264,20 @@ import static org.apache.calcite.util.Util.transform;
  * <p>FLINK modifications are at lines
  *
  * <ol>
- *   <li>Added in FLINK-29081, FLINK-28682, FLINK-33395: Lines 711 ~ 728
- *   <li>Added in FLINK-24024: Lines 1516 ~ 1522
- *   <li>Added in FLINK-24024: Lines 1536 ~ 1575
- *   <li>Added in FLINK-37269: Lines 2340 ~ 2362
- *   <li>Added in FLINK-28682: Lines 2513 ~ 2530
- *   <li>Added in FLINK-28682: Lines 2567 ~ 2595
- *   <li>Added in FLINK-32474: Lines 2652 ~ 2654
- *   <li>Added in FLINK-32474: Lines 2658 ~ 2660
- *   <li>Added in FLINK-32474: Lines 2676 ~ 2678
- *   <li>Added in FLINK-32474: Lines 3119 ~ 3131
- *   <li>Added in FLINK-32474: Lines 3232 ~ 3266
- *   <li>Added in CALCITE-7589: Lines 3756 ~ 3781
- *   <li>Added in FLINK-39695: Lines 4880 ~ 4886, 4889 ~ 4893
- *   <li>Added in FLINK-39695: Lines 4899 ~ 4974
- *   <li>Added in FLINK-34312: Lines 6297 ~ 6308
+ *   <li>Added in FLINK-29081, FLINK-28682, FLINK-33395: Lines 710 ~ 727
+ *   <li>Added in FLINK-24024: Lines 1515 ~ 1521
+ *   <li>Added in FLINK-24024: Lines 1535 ~ 1574
+ *   <li>Added in FLINK-37269: Lines 2339 ~ 2361
+ *   <li>Added in FLINK-28682: Lines 2512 ~ 2529
+ *   <li>Added in FLINK-28682: Lines 2566 ~ 2594
+ *   <li>Added in FLINK-32474: Lines 2651 ~ 2653
+ *   <li>Added in FLINK-32474: Lines 2657 ~ 2659
+ *   <li>Added in FLINK-32474: Lines 2675 ~ 2677
+ *   <li>Added in FLINK-32474: Lines 3118 ~ 3130
+ *   <li>Added in FLINK-32474: Lines 3231 ~ 3265
+ *   <li>Added in CALCITE-7589: Lines 3755 ~ 3780
+ *   <li>Added in FLINK-42011: Lines 4863 ~ 4869
+ *   <li>Added in FLINK-34312: Lines 6216 ~ 6227
  * </ol>
  *
  * <p>In official extension point (i.e. {@link #convertExtendedExpression(SqlNode, Blackboard)}):
@@ -4861,6 +4860,13 @@ public class SqlToRelConverter {
             if (e == e0.left && e0.right != null) {
                 e = e0.right.apply(e, name);
             } else {
+                // ----- FLINK MODIFICATION BEGIN -----
+                // adjust the type to account for nulls introduced by outer joins,
+                // so that nested field access on the non-preserved side is nullable
+                if (e instanceof RexInputRef) {
+                    e = adjustInputRef(bb, (RexInputRef) e);
+                }
+                // ----- FLINK MODIFICATION END -----
                 final boolean caseSensitive = true; // name already fully-qualified
                 if (identifier.isStar() && bb.scope instanceof MatchRecognizeScope) {
                     e = rexBuilder.makeFieldAccess(e, 0);
@@ -4877,101 +4883,14 @@ public class SqlToRelConverter {
             }
         }
 
-        // ----- FLINK MODIFICATION BEGIN -----
-        // For nested field access (e.g. b.r.order_id in a LEFT JOIN), the result
-        // is a RexFieldAccess (or CAST of one) whose reference RexInputRef still
-        // has the pre-join type. Adjust the reference so that field access on a
-        // nullable ROW from the non-preserved side produces a nullable type.
-        e = adjustFieldAccessInputRef(bb, e);
-        // ----- FLINK MODIFICATION END -----
-
         if (e0.left instanceof RexCorrelVariable) {
-            // ----- FLINK MODIFICATION BEGIN -----
-            // adjust the type to account for nulls introduced by FlinkRexBuilder#makeFieldAccess
-            final RexFieldAccess rfa = adjustRexFieldAccess(e);
-            final RexNode prev = bb.mapCorrelateToRex.put(((RexCorrelVariable) e0.left).id, rfa);
-            // ----- FLINK MODIFICATION END -----
+            assert e instanceof RexFieldAccess;
+            final RexNode prev =
+                    bb.mapCorrelateToRex.put(((RexCorrelVariable) e0.left).id, (RexFieldAccess) e);
             assert prev == null;
         }
         return e;
     }
-
-    // ----- FLINK MODIFICATION BEGIN -----
-    /**
-     * Adjusts the nullability of a nested field access based on the nullability of the enclosing
-     * ROW after an outer join. For instance if there are tables
-     *
-     * <pre>{@code
-     * CREATE TABLE orders (order_id BIGINT NOT NULL, PRIMARY KEY (order_id) NOT ENFORCED);
-     * CREATE TABLE details (
-     *   r ROW<order_id BIGINT NOT NULL, name STRING NOT NULL> NOT NULL,
-     *   PRIMARY KEY (r) NOT ENFORCED
-     * );
-     * }</pre>
-     *
-     * <p>and then there is a SQL query
-     *
-     * <pre>{@code
-     * SELECT b.r.order_id
-     * FROM orders a LEFT JOIN details b ON a.order_id = b.r.order_id
-     * }</pre>
-     *
-     * <p>The field {@code r.order_id} is declared {@code NOT NULL} inside a {@code NOT NULL} ROW.
-     * However, in a LEFT JOIN when there is no match on the right side, the entire {@code b} row is
-     * null-padded — so {@code b.r} is null, and {@code b.r.order_id} must produce {@code null}.
-     *
-     * <p>Without this adjustment, the {@link RexFieldAccess} built by {@code convertIdentifier}
-     * still carries the pre-join {@link RexInputRef} type ({@code NOT NULL}), so the field access
-     * result is also typed as {@code NOT NULL}. At runtime this causes the codegen to read a
-     * default value (e.g. {@code -1} for {@code BIGINT}) from the null-padded row instead of {@code
-     * null}.
-     */
-    private RexNode adjustFieldAccessInputRef(Blackboard bb, RexNode e) {
-        final RexFieldAccess fieldAccess;
-        if (e instanceof RexFieldAccess) {
-            fieldAccess = (RexFieldAccess) e;
-        } else if (e instanceof RexCall
-                && e.getKind() == SqlKind.CAST
-                && ((RexCall) e).getOperands().get(0) instanceof RexFieldAccess) {
-            fieldAccess = (RexFieldAccess) ((RexCall) e).getOperands().get(0);
-        } else {
-            return e;
-        }
-
-        final RexNode ref = fieldAccess.getReferenceExpr();
-        if (!(ref instanceof RexInputRef)) {
-            return e;
-        }
-
-        final RexNode adjusted = adjustInputRef(bb, (RexInputRef) ref);
-        if (adjusted.getType().isNullable() == ref.getType().isNullable()) {
-            return e;
-        }
-        // Rebuild the field access with the adjusted ref and wrap in CAST to nullable type.
-        // The CAST is required for Flink codegen to emit null-checking code at runtime.
-        final RelDataType nullableFieldType =
-                typeFactory.createTypeWithNullability(fieldAccess.getField().getType(), true);
-        return rexBuilder.makeCast(
-                nullableFieldType,
-                rexBuilder.makeFieldAccess(adjusted, fieldAccess.getField().getIndex()));
-    }
-
-    private RexFieldAccess adjustRexFieldAccess(RexNode rexNode) {
-        // Either RexFieldAccess or CAST of RexFieldAccess to nullable
-        assert rexNode instanceof RexFieldAccess
-                || rexNode instanceof RexCall
-                        && rexNode.getKind() == SqlKind.CAST
-                        && ((RexCall) rexNode).getOperands().size() == 1
-                        && ((RexCall) rexNode).getOperands().get(0) instanceof RexFieldAccess;
-
-        if (rexNode instanceof RexFieldAccess) {
-            return (RexFieldAccess) rexNode;
-        } else {
-            return (RexFieldAccess) ((RexCall) rexNode).getOperands().get(0);
-        }
-    }
-
-    // ----- FLINK MODIFICATION END -----
 
     /**
      * Adjusts the type of a reference to an input field to account for nulls introduced by outer

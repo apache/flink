@@ -50,6 +50,7 @@ import org.apache.flink.table.runtime.operators.rank.{ConstantRankRange, RankTyp
 import org.apache.flink.table.types.AtomicDataType
 import org.apache.flink.table.types.logical._
 import org.apache.flink.table.types.utils.TypeConversions
+import org.apache.flink.types.RowKind
 
 import com.google.common.collect.{ImmutableList, Lists}
 import org.apache.calcite.avatica.util.TimeUnit
@@ -1025,6 +1026,14 @@ class FlinkRelMdHandlerTestBase {
       streamPhysicalTraits,
       studentStreamScan
     )
+  }
+
+  protected lazy val streamChangelogFilter = {
+    new StreamPhysicalChangelogFilter(
+      cluster,
+      streamPhysicalTraits,
+      studentStreamScan,
+      util.EnumSet.of(RowKind.INSERT, RowKind.UPDATE_AFTER))
   }
 
   // equivalent SQL is

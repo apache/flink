@@ -23,6 +23,10 @@ import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.api.config.TableConfigOptions;
 import org.apache.flink.table.api.internal.TableResultInternal;
+import org.apache.flink.table.catalog.CatalogMaterializedTable;
+import org.apache.flink.table.catalog.CatalogMaterializedTable.LogicalRefreshMode;
+import org.apache.flink.table.catalog.CatalogMaterializedTable.RefreshStatus;
+import org.apache.flink.table.catalog.ObjectPath;
 import org.apache.flink.table.planner.factories.TestValuesTableFactory;
 import org.apache.flink.table.planner.utils.JsonPlanTestBase;
 import org.apache.flink.table.planner.utils.JsonTestUtils;
@@ -42,6 +46,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -435,6 +440,49 @@ class CompiledPlanITCase extends JsonPlanTestBase {
 
         tableEnv.compilePlanSql("INSERT INTO sink SELECT * FROM src").execute().await();
         assertResult(DATA, sinkPath);
+    }
+
+    @Test
+    void testExecutePlanWithMaterializedTableSource() throws Exception {
+        tableEnv = TableEnvironment.create(EnvironmentSettings.inBatchMode());
+        final CatalogMaterializedTable materializedTable =
+                CatalogMaterializedTable.newBuilder()
+                        .schema(
+                                Schema.newBuilder()
+                                        .column("a", DataTypes.INT())
+                                        .column("b", DataTypes.BIGINT())
+                                        .build())
+                        .options(
+                                Map.of(
+                                        "connector",
+                                        "values",
+                                        "bounded",
+                                        "true",
+                                        "data-id",
+                                        TestValuesTableFactory.registerData(
+                                                List.of(Row.of(1, 10L), Row.of(2, 20L)))))
+                        .originalQuery("SELECT a, b FROM src")
+                        .expandedQuery(
+                                "SELECT `src`.`a`, `src`.`b`\n"
+                                        + "FROM `default_catalog`.`default_database`.`src`")
+                        .logicalRefreshMode(LogicalRefreshMode.AUTOMATIC)
+                        .refreshStatus(RefreshStatus.ACTIVATED)
+                        .build();
+        tableEnv.getCatalog(tableEnv.getCurrentCatalog())
+                .orElseThrow()
+                .createTable(
+                        new ObjectPath(tableEnv.getCurrentDatabase(), "mt"),
+                        materializedTable,
+                        false);
+        tableEnv.executeSql("CREATE TABLE sink_t (a INT, b BIGINT) WITH ('connector' = 'values')");
+
+        final String compiledJson =
+                tableEnv.compilePlanSql("INSERT INTO sink_t SELECT * FROM mt").asJsonString();
+        tableEnv.loadPlan(PlanReference.fromJsonString(compiledJson)).execute().await();
+
+        assertResult(
+                Arrays.asList("+I[1, 10]", "+I[2, 20]"),
+                TestValuesTableFactory.getResultsAsStrings("sink_t"));
     }
 
     @Test

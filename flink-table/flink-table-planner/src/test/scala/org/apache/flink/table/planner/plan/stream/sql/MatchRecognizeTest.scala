@@ -348,4 +348,27 @@ class MatchRecognizeTest extends TableTestBase {
         "but actual argument is not a simple field reference.")
       .isInstanceOf[ValidationException]
   }
+
+  @Test
+  def testCompilePlanRejectsOptionalAfterGreedy(): Unit = {
+    util.tableEnv.executeSql("CREATE TABLE MySink (aPrice INT) WITH ('connector' = 'values')")
+    val insert =
+      """
+        |INSERT INTO MySink
+        |SELECT aPrice
+        |FROM Ticker
+        |MATCH_RECOGNIZE (
+        |  ORDER BY ts_ltz
+        |  MEASURES A.price AS aPrice
+        |  PATTERN (A{2,} B? C)
+        |  DEFINE A AS A.price > 0
+        |)
+        |""".stripMargin
+
+    assertThatThrownBy(() => util.tableEnv.compilePlanSql(insert))
+      .hasMessageContaining(
+        "The pattern variable 'B' with the quantifier ?, ??, * or *? directly after " +
+          "the greedy pattern variable 'A' is not supported yet.")
+      .isInstanceOf[ValidationException]
+  }
 }

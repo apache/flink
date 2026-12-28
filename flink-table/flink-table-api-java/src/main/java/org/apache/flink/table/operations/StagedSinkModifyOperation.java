@@ -86,4 +86,17 @@ public class StagedSinkModifyOperation extends SinkModifyOperation {
     public DynamicTableSink getDynamicTableSink() {
         return dynamicTableSink;
     }
+
+    @Override
+    public StagedSinkModifyOperation copy(QueryOperation child) {
+        return new StagedSinkModifyOperation(
+                getContextResolvedTable(),
+                child,
+                getStaticPartitions(),
+                getTargetColumns(),
+                isOverwrite(),
+                getDynamicOptions(),
+                getModifyType(),
+                dynamicTableSink);
+    }
 }

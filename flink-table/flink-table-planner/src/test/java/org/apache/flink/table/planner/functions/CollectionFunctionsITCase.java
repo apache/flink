@@ -27,6 +27,7 @@ import org.apache.flink.types.Row;
 import org.apache.flink.util.CollectionUtil;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Stream;
 
@@ -1536,6 +1537,13 @@ class CollectionFunctionsITCase extends BuiltInFunctionTestBase {
                                 "ARRAY_SORT(f0, false, null)",
                                 null,
                                 DataTypes.ARRAY(DataTypes.INT()))
+                        // The function's Integer[] argument converts the result of ARRAY_SORT
+                        .withFunction(IntegerArrayToString.class)
+                        .testResult(
+                                call("IntegerArrayToString", call("ARRAY_SORT", $("f0"))),
+                                "IntegerArrayToString(ARRAY_SORT(f0))",
+                                "[null, 1, 2, 2]",
+                                DataTypes.STRING())
                         .testResult(
                                 call("ARRAY_SORT", $("f1"), true),
                                 "ARRAY_SORT(f1, true)",
@@ -1600,6 +1608,13 @@ class CollectionFunctionsITCase extends BuiltInFunctionTestBase {
                                     LocalDate.of(2012, 5, 16)
                                 },
                                 DataTypes.ARRAY(DataTypes.DATE())));
+    }
+
+    /** Takes the {@code Integer[]} that Flink converts an {@code ARRAY<INT>} argument to. */
+    public static class IntegerArrayToString extends ScalarFunction {
+        public String eval(Integer[] array) {
+            return Arrays.toString(array);
+        }
     }
 
     private Stream<TestSetSpec> arrayExceptTestCases() {

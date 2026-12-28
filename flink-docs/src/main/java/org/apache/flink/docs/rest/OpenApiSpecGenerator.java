@@ -35,6 +35,7 @@ import org.apache.flink.runtime.rest.messages.MessagePathParameter;
 import org.apache.flink.runtime.rest.messages.MessageQueryParameter;
 import org.apache.flink.runtime.rest.messages.TriggerId;
 import org.apache.flink.runtime.rest.messages.job.JobSubmitHeaders;
+import org.apache.flink.runtime.rest.messages.job.coordination.ExternalCoordinationBody;
 import org.apache.flink.runtime.rest.messages.json.SerializedThrowableSerializer;
 import org.apache.flink.runtime.rest.util.DocumentingRestEndpoint;
 import org.apache.flink.runtime.rest.versioning.RestAPIVersion;
@@ -151,6 +152,9 @@ public class OpenApiSpecGenerator {
 
         overrideIdSchemas(openApi);
         overrideSerializeThrowableSchema(openApi);
+        openApi.getComponents()
+                .getSchemas()
+                .replace(ExternalCoordinationBody.class.getSimpleName(), new Schema<>());
 
         sortProperties(openApi);
         sortSchemas(openApi);

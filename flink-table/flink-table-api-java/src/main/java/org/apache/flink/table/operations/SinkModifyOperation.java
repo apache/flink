@@ -151,6 +151,10 @@ public class SinkModifyOperation implements ModifyOperation {
         return modifyType == ModifyType.DELETE;
     }
 
+    public ModifyType getModifyType() {
+        return modifyType;
+    }
+
     public Map<String, String> getDynamicOptions() {
         return dynamicOptions;
     }
@@ -173,6 +177,23 @@ public class SinkModifyOperation implements ModifyOperation {
      */
     public Optional<InsertConflictStrategy> getConflictStrategy() {
         return Optional.ofNullable(conflictStrategy);
+    }
+
+    /**
+     * Returns a copy of this operation that writes the result of {@code child} instead of {@link
+     * #getChild()}. All other properties, including the {@link #getConflictStrategy() conflict
+     * strategy}, are retained. Subclasses with additional state override this method.
+     */
+    public SinkModifyOperation copy(QueryOperation child) {
+        return new SinkModifyOperation(
+                contextResolvedTable,
+                child,
+                staticPartitions,
+                targetColumns,
+                overwrite,
+                dynamicOptions,
+                modifyType,
+                conflictStrategy);
     }
 
     @Override

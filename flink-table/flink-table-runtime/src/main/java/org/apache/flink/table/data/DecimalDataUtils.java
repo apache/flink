@@ -175,6 +175,10 @@ public final class DecimalDataUtils {
     // to cast to floats, overflow will not happen, because precision<=38.
 
     public static long castToIntegral(DecimalData dec) {
+        if (dec.longBacked && dec.scale < POW10.length) {
+            // long division truncates toward zero like RoundingMode.DOWN
+            return dec.scale == 0 ? dec.longVal : dec.longVal / POW10[dec.scale];
+        }
         BigDecimal bd = dec.toBigDecimal();
         // rounding down. This is consistent with float=>int,
         // and consistent with SQLServer, Spark.
@@ -238,7 +242,7 @@ public final class DecimalDataUtils {
     }
 
     public static boolean castToBoolean(DecimalData dec) {
-        return dec.toBigDecimal().compareTo(BigDecimal.ZERO) != 0;
+        return signum(dec) != 0;
     }
 
     /**

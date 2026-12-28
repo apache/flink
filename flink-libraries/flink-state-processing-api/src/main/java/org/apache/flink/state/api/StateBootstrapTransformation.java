@@ -35,6 +35,7 @@ import org.apache.flink.state.api.output.TaggedOperatorSubtaskState;
 import org.apache.flink.state.api.output.operators.BroadcastStateBootstrapOperator;
 import org.apache.flink.state.api.output.operators.GroupReduceOperator;
 import org.apache.flink.state.api.runtime.MutableConfig;
+import org.apache.flink.state.api.runtime.StateBackendManagedMemory;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.graph.StreamConfig;
@@ -164,9 +165,10 @@ public class StateBootstrapTransformation<T> {
                 localMaxParallelism);
     }
 
-    private SingleOutputStreamOperator<TaggedOperatorSubtaskState> writeOperatorSubtaskStates(
+    @VisibleForTesting
+    SingleOutputStreamOperator<TaggedOperatorSubtaskState> writeOperatorSubtaskStates(
             OperatorIdentifier operatorIdentifier,
-            StateBackend stateBackend,
+            @Nullable StateBackend stateBackend,
             Configuration additionalConfig,
             Path savepointPath,
             int localMaxParallelism) {
@@ -181,9 +183,10 @@ public class StateBootstrapTransformation<T> {
         BootstrapStreamTaskRunner<T> operatorRunner =
                 new BootstrapStreamTaskRunner<>(config, localMaxParallelism);
 
-        // Partition by key group directly instead of stream.keyBy(...), so
-        // BootstrapStreamTaskRunner isn't marked as keyed and doesn't claim managed memory that
-        // the nested bootstrapped operator needs.
+        // Deliberately not stream.keyBy(...): a KeyedStream marks this operator as keyed, but only
+        // the nested operator owns a keyed state backend. Partitioning by key group directly gives
+        // the same physical partitioning. The runner of keyed state declares its managed memory
+        // below and hands the fraction it is assigned to the nested state backend.
         DataStream<T> input = stream;
         if (keySelector != null) {
             // keyBy() used to reject key types that cannot be hashed reliably; keep that check
@@ -205,6 +208,16 @@ public class StateBootstrapTransformation<T> {
                                 operatorRunner)
                         .setMaxParallelism(localMaxParallelism);
 
+        // The state backends of Flink keep operator and broadcast state on the heap, so only the
+        // runner of keyed state needs managed memory.
+        if (keyType != null) {
+            StateBackendManagedMemory.declare(
+                    subtaskStates.getTransformation(),
+                    stream.getExecutionEnvironment().getConfiguration(),
+                    mergeConfiguration(additionalConfig),
+                    stateBackend);
+        }
+
         if (operator instanceof SimpleUdfStreamOperatorFactory
                 && ((SimpleUdfStreamOperatorFactory<?>) operator).getOperator()
                         instanceof BroadcastStateBootstrapOperator) {
@@ -224,14 +237,7 @@ public class StateBootstrapTransformation<T> {
             StateBackend stateBackend,
             Configuration additionalConfig,
             StreamOperatorFactory<TaggedOperatorSubtaskState> operator) {
-        // Eagerly perform a deep copy of the configuration, otherwise it will result in undefined
-        // behavior when deploying with multiple bootstrap transformations.
-        Configuration deepCopy =
-                new Configuration(
-                        MutableConfig.of(stream.getExecutionEnvironment().getConfiguration()));
-        deepCopy.addAll(additionalConfig);
-
-        final StreamConfig config = new StreamConfig(deepCopy);
+        final StreamConfig config = new StreamConfig(mergeConfiguration(additionalConfig));
         config.setChainStart();
 
         if (keyType != null) {
@@ -247,9 +253,21 @@ public class StateBootstrapTransformation<T> {
         config.setOperatorName(operatorIdentifier.getOperatorId().toHexString());
         config.setOperatorID(operatorIdentifier.getOperatorId());
         config.setStateBackend(stateBackend);
+        // The fraction of the slot's managed memory the bootstrap task runner is assigned replaces
+        // this default when the runner opens, see BootstrapStreamTaskRunner#open.
         config.setManagedMemoryFractionOperatorOfUseCase(ManagedMemoryUseCase.STATE_BACKEND, 1.0);
         config.serializeAllConfigs();
         return config;
+    }
+
+    private Configuration mergeConfiguration(Configuration additionalConfig) {
+        // Eagerly perform a deep copy of the configuration, otherwise it will result in undefined
+        // behavior when deploying with multiple bootstrap transformations.
+        final Configuration deepCopy =
+                new Configuration(
+                        MutableConfig.of(stream.getExecutionEnvironment().getConfiguration()));
+        deepCopy.addAll(additionalConfig);
+        return deepCopy;
     }
 
     private static int getParallelism(

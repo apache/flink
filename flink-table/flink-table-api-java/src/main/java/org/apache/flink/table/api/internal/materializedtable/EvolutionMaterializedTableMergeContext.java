@@ -20,6 +20,7 @@ package org.apache.flink.table.api.internal.materializedtable;
 
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.table.api.Schema;
+import org.apache.flink.table.api.Schema.UnresolvedColumn;
 import org.apache.flink.table.catalog.CatalogManager;
 import org.apache.flink.table.catalog.CatalogMaterializedTable.LogicalRefreshMode;
 import org.apache.flink.table.catalog.Column;
@@ -37,6 +38,7 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.apache.flink.table.operations.materializedtable.MaterializedTableDefinitionUtils.mergeDeclaredSchema;
@@ -45,7 +47,8 @@ import static org.apache.flink.table.operations.materializedtable.MaterializedTa
 /**
  * The {@link MaterializedTableMergeContext} of {@code MaterializedTable#alter()}: the stored
  * definition with the edits of the alter, with the semantics of the equivalent {@code CREATE OR
- * ALTER MATERIALIZED TABLE} statement.
+ * ALTER MATERIALIZED TABLE} statement, except that appended columns the declared schema doesn't
+ * declare are stored as nullable.
  */
 @Internal
 final class EvolutionMaterializedTableMergeContext implements MaterializedTableMergeContext {
@@ -57,6 +60,7 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
     private final @Nullable String newSerializedQuery;
     private final Map<String, String> options;
     private final @Nullable Schema declaredSchema;
+    private final @Nullable TableDistribution distribution;
     private final DataTypeFactory dataTypeFactory;
     private final ResolvedSchema querySchema;
 
@@ -66,12 +70,14 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
             @Nullable String newSerializedQuery,
             Map<String, String> options,
             @Nullable Schema declaredSchema,
+            @Nullable TableDistribution distribution,
             CatalogManager catalogManager) {
         this.storedTable = storedTable;
         this.newQuery = newQuery;
         this.newSerializedQuery = newSerializedQuery;
         this.options = options;
         this.declaredSchema = declaredSchema;
+        this.distribution = distribution;
         this.dataTypeFactory = catalogManager.getDataTypeFactory();
         this.querySchema =
                 toPhysicalSchema(
@@ -101,7 +107,27 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
 
     @Override
     public Schema getMergedSchema() {
-        return mergeDeclaredSchema(declaredSchema, querySchema, dataTypeFactory, OPERATION_NAME);
+        return mergeDeclaredSchema(
+                declaredSchema, querySchemaToMerge(), dataTypeFactory, OPERATION_NAME);
+    }
+
+    private ResolvedSchema querySchemaToMerge() {
+        if (newQuery == null || declaredSchema == null) {
+            return querySchema;
+        }
+        final Set<String> declaredColumnNames =
+                declaredSchema.getColumns().stream()
+                        .map(UnresolvedColumn::getName)
+                        .collect(Collectors.toUnmodifiableSet());
+        final List<Column> columns =
+                querySchema.getColumns().stream()
+                        .map(
+                                column ->
+                                        declaredColumnNames.contains(column.getName())
+                                                ? column
+                                                : column.copy(column.getDataType().nullable()))
+                        .collect(Collectors.toUnmodifiableList());
+        return ResolvedSchema.of(columns);
     }
 
     @Override
@@ -121,7 +147,7 @@ final class EvolutionMaterializedTableMergeContext implements MaterializedTableM
 
     @Override
     public Optional<TableDistribution> getDistribution() {
-        return storedTable.getDistribution();
+        return Optional.ofNullable(distribution);
     }
 
     @Override

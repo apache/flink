@@ -300,6 +300,63 @@ class VariantToXmlWriterTest {
         }
     }
 
+    /** Variants written as the content of a root element with a given name. */
+    @Nested
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    class RootName {
+
+        @ParameterizedTest(name = "{0}")
+        @MethodSource("contents")
+        void testWriteContent(String json, String expectedXml) throws IOException {
+            assertThat(VariantToXmlWriter.write(parseJson(json), "order")).isEqualTo(expectedXml);
+        }
+
+        Stream<Arguments> contents() {
+            return Stream.of(
+                    arguments(
+                            "{\"@id\":\"1\",\"item\":[\"pen\",\"ink\"]}",
+                            "<order id=\"1\"><item>pen</item><item>ink</item></order>"),
+                    // An object with a single field is content, not a document.
+                    arguments("{\"item\":\"pen\"}", "<order><item>pen</item></order>"),
+                    arguments(
+                            "{\"item\":[\"pen\",\"ink\"]}",
+                            "<order><item>pen</item><item>ink</item></order>"),
+                    arguments(
+                            "{\"#\":{\"$\":1,\"b\":0},\"$\":\"x\",\"b\":\"y\"}",
+                            "<order><b>y</b>x</order>"),
+                    arguments("\"pen\"", "<order>pen</order>"),
+                    // The schema prefixes are declared on the root element.
+                    arguments("5", "<order " + XSI_AND_XS + " xsi:type=\"xs:byte\">5</order>"),
+                    arguments("null", "<order " + XSI + " xsi:nil=\"true\"/>"));
+        }
+
+        @Test
+        void testRootNameWithPrefix() throws IOException {
+            final Variant content = parseJson("{\"@xmlns:ns\":\"urn:shop\",\"ns:item\":\"pen\"}");
+            assertThat(VariantToXmlWriter.write(content, "ns:order"))
+                    .isEqualTo("<ns:order xmlns:ns=\"urn:shop\"><ns:item>pen</ns:item></ns:order>");
+        }
+
+        @Test
+        void testArrayContent() throws IOException {
+            final Variant content = parseJson("[\"pen\",\"ink\"]");
+            assertThatThrownBy(() -> VariantToXmlWriter.write(content, "order"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(
+                            "The variant can't be an array, since a document has only one root "
+                                    + "element. To write all items, pass the parent element that "
+                                    + "holds the array, with its name as root_name.");
+        }
+
+        @Test
+        void testInvalidRootName() throws IOException {
+            final Variant content = parseJson("\"pen\"");
+            assertThatThrownBy(() -> VariantToXmlWriter.write(content, "1a"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("'1a' is not a valid XML element name.");
+        }
+    }
+
     /** Variants without an XML representation. */
     @Nested
     @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -320,15 +377,23 @@ class VariantToXmlWriterTest {
                     arguments(
                             "1",
                             "The variant must be an object with a single field for the root element, "
-                                    + "but it is of type TINYINT."),
+                                    + "but it is of type TINYINT. To write the variant as the content "
+                                    + "of an element, use XML_STRING(variant_expr, root_name)."),
                     arguments(
                             "{\"a\":1,\"b\":2}",
                             "The variant must be an object with a single field for the root element, "
-                                    + "but it has 2 fields."),
+                                    + "but it has 2 fields. To write the variant as the content of an "
+                                    + "element, use XML_STRING(variant_expr, root_name)."),
                     arguments(
                             "{\"a\":[\"x\",\"y\"]}",
                             "The root element 'a' can't be an array, since a document has only one "
-                                    + "root element."),
+                                    + "root element. To write the variant as the content of an "
+                                    + "element, use XML_STRING(variant_expr, root_name)."),
+                    arguments(
+                            "[\"x\",\"y\"]",
+                            "The variant can't be an array, since a document has only one root "
+                                    + "element. To write all items, pass the parent element that "
+                                    + "holds the array, with its name as root_name."),
                     arguments(
                             "{\"r\":{\"a\":[[\"x\"]]}}",
                             "The field 'a' of the element 'r' has an array nested in an array, which "

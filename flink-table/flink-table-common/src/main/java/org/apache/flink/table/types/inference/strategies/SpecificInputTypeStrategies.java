@@ -69,6 +69,9 @@ public final class SpecificInputTypeStrategies {
     /** See {@link VariantGetInputTypeStrategy}. */
     public static final InputTypeStrategy VARIANT_GET = new VariantGetInputTypeStrategy();
 
+    /** See {@link XmlStringInputTypeStrategy}. */
+    public static final InputTypeStrategy XML_STRING = new XmlStringInputTypeStrategy();
+
     /** See {@link ObjectUpdateInputTypeStrategy}. */
     public static final InputTypeStrategy OBJECT_UPDATE = new ObjectUpdateInputTypeStrategy();
 

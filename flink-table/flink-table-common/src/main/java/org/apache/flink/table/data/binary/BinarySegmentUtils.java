@@ -32,6 +32,7 @@ import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.types.bitmap.Bitmap;
 import org.apache.flink.types.variant.BinaryVariant;
+import org.apache.flink.util.SwarUtils;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -1163,6 +1164,22 @@ public final class BinarySegmentUtils {
         if (numBytes2 == 0) { // quick way 1.
             return offset1;
         }
+        final byte[] bytes =
+                inFirstSegment(segments1, offset1, numBytes1) ? segments1[0].getHeapMemory() : null;
+        if (bytes != null) {
+            // jump from one byte equal to the first byte to the next; the needle can be in any
+            // segments
+            final byte first = getByte(segments2, offset2);
+            final int end = numBytes1 - numBytes2 + offset1;
+            int i = SwarUtils.indexOf(bytes, offset1, end + 1, first);
+            while (i >= 0) {
+                if (equals(segments1, i, segments2, offset2, numBytes2)) {
+                    return i;
+                }
+                i = SwarUtils.indexOf(bytes, i + 1, end + 1, first);
+            }
+            return -1;
+        }
         if (inFirstSegment(segments1, offset1, numBytes1)
                 && inFirstSegment(segments2, offset2, numBytes2)) {
             byte first = segments2[0].get(offset2);
@@ -1188,9 +1205,12 @@ public final class BinarySegmentUtils {
             MemorySegment[] segments2,
             int offset2,
             int numBytes2) {
+        final byte first = getByte(segments2, offset2);
         int end = numBytes1 - numBytes2 + offset1;
         for (int i = offset1; i <= end; i++) {
-            if (equalsMultiSegments(segments1, i, segments2, offset2, numBytes2)) {
+            // the whole needle is compared only where the first byte matches
+            if (getByte(segments1, i) == first
+                    && equalsMultiSegments(segments1, i, segments2, offset2, numBytes2)) {
                 return i;
             }
         }

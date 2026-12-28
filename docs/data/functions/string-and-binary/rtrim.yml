@@ -1,0 +1,92 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: RTRIM
+summary: Removes the characters of a set, spaces by default, from the end of a string.
+
+syntax:
+  sql: RTRIM(str [, trim_str])
+  java: |
+    $("str").rtrim()
+    $("str").rtrim(trimStr)
+  python: |
+    col("str").rtrim()
+    col("str").rtrim(trim_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to trim.
+  - name: trim_str
+    type: A character string
+    required: false
+    default: "`' '`, a single space"
+    description: The characters to remove. Each character of `trim_str` is removed on its own, so `'ab'` removes every `a` and `b` at the end, in any order.
+
+returns:
+  description: "`str` without the characters of `trim_str` at its end. Removing every character gives an empty string."
+  nulls: Returns NULL if `str` or `trim_str` is NULL.
+  type: "`VARCHAR(n)` for a `CHAR(n)` or `VARCHAR(n)` `str`, `STRING` for a `STRING`. NOT NULL if both arguments are NOT NULL."
+
+notes:
+  - Without `trim_str`, only the space character is removed. Tabs, line breaks and the no-break space U+00A0 stay.
+  - "`RTRIM(str, trim_str)` returns the same string as `TRIM(TRAILING trim_str FROM str)`."
+
+see_also:
+  - {name: LTRIM, ref: string-and-binary/ltrim}
+  - {name: BTRIM, ref: string-and-binary/btrim}
+  - {name: TRIM, ref: string-and-binary/trim}
+
+examples:
+  - title: Remove spaces from the end
+    description: Without `trim_str`, the spaces at the end are removed, and those at the start stay. The brackets show where each string starts and ends.
+    sql: |
+      SELECT CONCAT('[', str, ']') AS `CONCAT('[', str, ']')`,
+        CONCAT('[', RTRIM(str), ']') AS `CONCAT('[', RTRIM(str), ']')`
+      FROM (VALUES ('Flink  '), ('  SQL'), ('  a  ')) AS t(str);
+    result: |
+      | CONCAT('[', str, ']') | CONCAT('[', RTRIM(str), ']') |
+      |-----------------------|------------------------------|
+      | [Flink  ]             | [Flink]                      |
+      | [  SQL]               | [  SQL]                      |
+      | [  a  ]               | [  a]                        |
+
+  - title: Remove trailing zeros
+    description: The characters are a set, so `'0.'` also removes the decimal point, and `'0'` removes the zeros of an integer too.
+    sql: |
+      SELECT str, RTRIM(str, '0') AS `RTRIM(str, '0')`, RTRIM(str, '0.') AS `RTRIM(str, '0.')`
+      FROM (VALUES ('1.2300'), ('5.000'), ('100')) AS t(str);
+    result: |
+      | str    | RTRIM(str, '0') | RTRIM(str, '0.') |
+      |--------|-----------------|------------------|
+      | 1.2300 | 1.23            | 1.23             |
+      | 5.000  | 5.              | 5                |
+      | 100    | 1               | 1                |
+
+  - title: NULL arguments
+    description: A NULL string or a NULL `trim_str` returns NULL.
+    sql: |
+      SELECT str, trim_str, RTRIM(str, trim_str) AS `RTRIM(str, trim_str)`
+      FROM (VALUES ('ab//', '/'), (CAST(NULL AS STRING), '/'), ('ab//', CAST(NULL AS STRING))) AS t(str, trim_str);
+    result: |
+      | str  | trim_str | RTRIM(str, trim_str) |
+      |------|----------|----------------------|
+      | ab// | /        | ab                   |
+      | NULL | /        | NULL                 |
+      | ab// | NULL     | NULL                 |

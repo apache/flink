@@ -29,11 +29,11 @@ import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalT
 import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalWatermarkAssigner;
 import org.apache.flink.table.planner.plan.optimize.program.FlinkChangelogModeInferenceProgram;
 import org.apache.flink.table.planner.plan.schema.TableSourceTable;
+import org.apache.flink.table.planner.plan.trait.DeleteKind;
 import org.apache.flink.table.planner.plan.trait.UpdateKindTrait$;
 import org.apache.flink.table.planner.plan.trait.UpdateKindTraitDef$;
 import org.apache.flink.table.planner.plan.utils.FlinkRelUtil;
 import org.apache.flink.table.planner.utils.ShortcutUtils;
-import org.apache.flink.table.types.inference.StaticArgumentTrait;
 
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.SingleRel;
@@ -56,23 +56,19 @@ import java.util.stream.Collectors;
  *   <li>if there is no filter pushed into the changelog normalize
  *   <li>if we don't need to produce UPDATE_BEFORE
  *   <li>if it is not asked to deduplicate ({@code table.exec.source.cdc-events-duplicate})
- *   <li>we don't access any metadata columns
+ *   <li>if the consumer requires full deletes, we don't access any metadata columns
  * </ul>
- *
- * <p>A filter or metadata columns only affect the retractions that ChangelogNormalize produces.
- * They don't require ChangelogNormalize if the consumer ignores retractions (see {@link
- * StaticArgumentTrait#IGNORE_RETRACTIONS}).
  */
 public class ChangelogNormalizeRequirementResolver {
 
     /**
      * Returns whether ChangelogNormalize must be kept.
      *
-     * @param retractionsIgnored whether the consumer ignores UPDATE_BEFORE and DELETE rows
+     * @param requiredDeleteKind the delete kind required by the consumer of the ChangelogNormalize
      */
     public static boolean isRequired(
-            StreamPhysicalChangelogNormalize normalize, boolean retractionsIgnored) {
-        if (normalize.filterCondition() != null && !retractionsIgnored) {
+            StreamPhysicalChangelogNormalize normalize, DeleteKind requiredDeleteKind) {
+        if (normalize.filterCondition() != null) {
             return true;
         }
         if (!Objects.equals(
@@ -87,10 +83,18 @@ public class ChangelogNormalizeRequirementResolver {
             return true;
         }
 
+        // ChangelogNormalize changes the metadata of deletes only: it replaces each delete with the
+        // last stored row, which carries the metadata of the last upsert. This matters only to a
+        // consumer of full deletes. Any other consumer relies only on the key of a delete, whose
+        // metadata describes the delete itself (see DeleteKind#DELETE_BY_KEY).
+        if (requiredDeleteKind != DeleteKind.FULL_DELETE) {
+            return false;
+        }
+
         // check if metadata columns are accessed
         final RelNode input = normalize.getInput();
 
-        return !retractionsIgnored && visit(input, bitSetForAllOutputColumns(input));
+        return visit(input, bitSetForAllOutputColumns(input));
     }
 
     private static ImmutableBitSet bitSetForAllOutputColumns(RelNode input) {

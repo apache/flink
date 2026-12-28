@@ -115,7 +115,7 @@ public class WebFrontendBootstrap {
                     protected void initChannel(SocketChannel ch) throws ConfigurationException {
                         RouterHandler handler =
                                 new RouterHandler(
-                                        WebFrontendBootstrap.this.router, responseHeaders);
+                                        WebFrontendBootstrap.this.router, null, responseHeaders);
 
                         // SSL should be the first handler in the pipeline
                         if (serverSSLFactory != null) {

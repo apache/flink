@@ -1,0 +1,78 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: INET_NTOA
+summary: Returns the IPv4 address in dotted-decimal form that a number stands for.
+
+syntax:
+  sql: INET_NTOA(num)
+  java: $("num").inetNtoa()
+  python: col("num").inet_ntoa()
+
+arguments:
+  - name: num
+    type: An integer type
+    required: true
+    description: The address as a number, from `0` to `4294967295`.
+
+returns:
+  description: The address as four numbers from 0 to 255, joined by dots, without leading zeros.
+  nulls: Returns NULL if `num` is NULL, negative, or greater than `4294967295`.
+  type: "`STRING`, nullable."
+
+notes:
+  - The numbers of the addresses from `128.0.0.0` up are greater than the largest `INT`, so they need a `BIGINT`. A negative `INT` returns NULL. It isn't read as an unsigned number.
+
+see_also:
+  - {name: INET_ATON, ref: string-and-binary/inet-aton}
+
+examples:
+  - title: Convert numbers to IPv4 addresses
+    description: A NULL number returns NULL.
+    sql: |
+      SELECT num, INET_NTOA(num) AS `INET_NTOA(num)`
+      FROM (VALUES (CAST(0 AS BIGINT)), (CAST(2130706433 AS BIGINT)), (CAST(4294967295 AS BIGINT)), (CAST(NULL AS BIGINT))) AS t(num);
+    result: |
+      | num        | INET_NTOA(num)  |
+      |------------|-----------------|
+      | 0          | 0.0.0.0         |
+      | 2130706433 | 127.0.0.1       |
+      | 4294967295 | 255.255.255.255 |
+      | NULL       | NULL            |
+
+  - title: Numbers outside the IPv4 range
+    description: A negative number and a number above `4294967295` return NULL.
+    sql: |
+      SELECT num, INET_NTOA(num) AS `INET_NTOA(num)`
+      FROM (VALUES (CAST(-1 AS BIGINT)), (CAST(4294967296 AS BIGINT))) AS t(num);
+    result: |
+      | num        | INET_NTOA(num) |
+      |------------|----------------|
+      | -1         | NULL           |
+      | 4294967296 | NULL           |
+
+  - title: Normalize addresses
+    description: Together with INET_ATON, the function writes an address in its usual form.
+    sql: |
+      SELECT str, INET_NTOA(INET_ATON(str)) AS `INET_NTOA(INET_ATON(str))`
+      FROM (VALUES ('192.168.001.010'), ('10.1')) AS t(str);
+    result: |
+      | str             | INET_NTOA(INET_ATON(str)) |
+      |-----------------|---------------------------|
+      | 192.168.001.010 | 192.168.1.10              |
+      | 10.1            | 10.0.0.1                  |

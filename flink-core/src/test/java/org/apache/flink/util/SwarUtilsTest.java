@@ -18,13 +18,16 @@
 
 package org.apache.flink.util;
 
+import org.apache.commons.lang3.ArrayUtils;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -33,8 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Tests for {@link SwarUtils}. */
 class SwarUtilsTest {
 
-    // Longer than two words, with a tail, so every byte is checked by the word and the tail loop.
-    private static final int LENGTH = 19;
+    // Longer than four words, one word and a tail, so every byte is checked by each loop.
+    private static final int LENGTH = 43;
 
     @Test
     void testIsAsciiOnAsciiRange() {
@@ -94,8 +97,82 @@ class SwarUtilsTest {
                 .isFalse();
     }
 
+    // the other bytes differ from b in the lowest bit, as the byte after a match, which the word
+    // check can flag too
+    @ParameterizedTest
+    @MethodSource("searchedBytesAtEveryIndex")
+    void testIndexOf(byte b, int index) {
+        final byte[] bytes = filled((byte) (b ^ 1));
+        bytes[index] = b;
+        bytes[LENGTH - 1] = b;
+        assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, b)).isEqualTo(index);
+        assertThat(SwarUtils.indexOf(bytes, index + 1, LENGTH, b))
+                .isEqualTo(index == LENGTH - 1 ? -1 : LENGTH - 1);
+        assertThat(SwarUtils.indexOf(bytes, 0, index, b)).isEqualTo(-1);
+        assertThat(SwarUtils.indexOf(bytes, 0, LENGTH, (byte) (b ^ 2))).isEqualTo(-1);
+    }
+
+    @Test
+    void testFlipCaseAscii() {
+        final int offset = 3;
+        final byte[] src = new byte[offset + 131];
+        for (int i = offset; i < src.length; i++) {
+            src[i] = (byte) (i % 128);
+        }
+        final String ascii = new String(src, offset, 131, StandardCharsets.US_ASCII);
+        final byte[] upper = new byte[131];
+        final byte[] lower = new byte[131];
+
+        assertThat(SwarUtils.toUpperCaseAscii(src, offset, upper)).isTrue();
+        assertThat(new String(upper, StandardCharsets.US_ASCII))
+                .isEqualTo(ascii.toUpperCase(Locale.ROOT));
+        assertThat(SwarUtils.toLowerCaseAscii(src, offset, lower)).isTrue();
+        assertThat(new String(lower, StandardCharsets.US_ASCII))
+                .isEqualTo(ascii.toLowerCase(Locale.ROOT));
+        // in place
+        assertThat(SwarUtils.toUpperCaseAscii(lower, 0, lower)).isTrue();
+        assertThat(lower).isEqualTo(upper);
+    }
+
+    @ParameterizedTest
+    @MethodSource("indices")
+    void testFlipCaseAsciiOnNonAscii(int index) {
+        final byte[] bytes = filled((byte) 'x');
+        bytes[index] = (byte) 0xC3;
+        assertThat(SwarUtils.toUpperCaseAscii(bytes, 0, new byte[LENGTH])).isFalse();
+    }
+
+    // the non-ASCII byte is at asciiLength, just past the range when it is LENGTH
+    @ParameterizedTest
+    @MethodSource("indicesAndLength")
+    void testReverseAsciiPrefix(int asciiLength) {
+        final int offset = 3;
+        final byte[] src = new byte[offset + LENGTH + 1];
+        for (int i = 0; i < LENGTH; i++) {
+            src[offset + i] = (byte) ('a' + i % 26);
+        }
+        src[offset + asciiLength] = (byte) 0xC3;
+        final byte[] dst = new byte[LENGTH];
+        // whole words only, up to the word with the non-ASCII byte
+        final int copied = asciiLength - asciiLength % Long.BYTES;
+        assertThat(SwarUtils.reverseAsciiPrefix(src, offset, dst)).isEqualTo(copied);
+        final byte[] expected = Arrays.copyOfRange(src, offset, offset + copied);
+        ArrayUtils.reverse(expected);
+        assertThat(Arrays.copyOfRange(dst, LENGTH - copied, LENGTH)).isEqualTo(expected);
+    }
+
     static IntStream indices() {
         return IntStream.range(0, LENGTH);
+    }
+
+    static IntStream indicesAndLength() {
+        return IntStream.rangeClosed(0, LENGTH);
+    }
+
+    // bytes of 0x80 and above are negative as Java bytes
+    static Stream<Arguments> searchedBytesAtEveryIndex() {
+        return atEveryIndex(
+                (byte) 0x00, (byte) 'x', (byte) 0x7F, (byte) 0x80, (byte) 0xA4, (byte) 0xFF);
     }
 
     static Stream<Arguments> escapesAtEveryIndex() {

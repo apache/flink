@@ -1,0 +1,106 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: POSITION
+summary: Returns the position of the first occurrence of a string in another string.
+
+syntax:
+  sql: POSITION(search_str IN str [FROM start_pos])
+  java: $("searchStr").position(str)
+  python: col("search_str").position(str)
+
+arguments:
+  - name: search_str
+    type: A character string
+    required: true
+    description: The string to look for.
+  - name: str
+    type: A character string
+    required: true
+    description: The string to search.
+  - name: start_pos
+    type: TINYINT, SMALLINT, INT
+    required: false
+    default: "`1`"
+    description: The position to start the search at, 1 for the first character. A value below 1 acts as 1. Not available in the Table API.
+
+returns:
+  description: The position of the first occurrence of `search_str` in `str`, at or after `start_pos`, counted in characters from 1. `0` if there is none. An empty `search_str` returns `1`, whatever `start_pos` is.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`INT`, NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - Characters are Unicode code points, so an emoji counts as one.
+  - A `BIGINT` `start_pos` fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: LOCATE, ref: string-and-binary/locate}
+  - {name: INSTR, ref: string-and-binary/instr}
+  - {name: REGEXP_INSTR, ref: regular-expressions/regexp-instr}
+
+examples:
+  - title: Find a substring
+    description: The search is case-sensitive, and `0` means that `str` doesn't contain `search_str`. A NULL string returns NULL.
+    sql: |
+      SELECT s,
+        POSITION('b' IN s) AS `POSITION('b' IN s)`,
+        POSITION('B' IN s) AS `POSITION('B' IN s)`
+      FROM (VALUES ('abcb'), ('xyz'), (CAST(NULL AS STRING))) AS t(s);
+    result: |
+      | s    | POSITION('b' IN s) | POSITION('B' IN s) |
+      |------|--------------------|--------------------|
+      | abcb | 2                  | 0                  |
+      | xyz  | 0                  | 0                  |
+      | NULL | NULL               | NULL               |
+
+  - title: Positions count characters
+    description: An emoji such as `😀` counts as one character.
+    sql: |
+      SELECT s, POSITION('b' IN s) AS `POSITION('b' IN s)`
+      FROM (VALUES ('ab'), ('éb'), ('😀b')) AS t(s);
+    result: |
+      | s   | POSITION('b' IN s) |
+      |-----|--------------------|
+      | ab  | 2                  |
+      | éb  | 2                  |
+      | 😀b | 2                  |
+
+  - title: Search from a position
+    description: The search includes `start_pos`. A value below 1 acts as 1, and a value past the end returns `0`.
+    sql: |
+      SELECT s, start_pos, POSITION('a' IN s FROM start_pos) AS `POSITION('a' IN s FROM start_pos)`
+      FROM (VALUES ('aXa', 2), ('aXa', 3), ('aXa', 4), ('aXa', 0)) AS t(s, start_pos);
+    result: |
+      | s   | start_pos | POSITION('a' IN s FROM start_pos) |
+      |-----|-----------|-----------------------------------|
+      | aXa | 2         | 3                                 |
+      | aXa | 3         | 3                                 |
+      | aXa | 4         | 0                                 |
+      | aXa | 0         | 1                                 |
+
+  - title: An empty search string
+    description: An empty `search_str` returns `1`, also with a `start_pos` past the first character.
+    sql: |
+      SELECT s,
+        POSITION('' IN s) AS `POSITION('' IN s)`,
+        POSITION('' IN s FROM 3) AS `POSITION('' IN s FROM 3)`
+      FROM (VALUES ('abc'), ('')) AS t(s);
+    result: |
+      | s   | POSITION('' IN s) | POSITION('' IN s FROM 3) |
+      |-----|-------------------|--------------------------|
+      | abc | 1                 | 1                        |
+      |     | 1                 | 1                        |

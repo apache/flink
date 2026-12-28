@@ -63,6 +63,15 @@ jobs:
     # do not use cache on the "Default" queue
     condition: not(eq('${{parameters.test_pool_definition.name}}', 'Default'))
     displayName: Cache Maven local repo
+  # Persist npm's download cache so 'npm ci' doesn't re-download packages on every compile.
+  - task: Cache@2
+    inputs:
+      key: 'npm | $(PIPELINE_START_YEAR) | flink-runtime-web/web-dashboard/package-lock.json'
+      restoreKeys: 'npm | $(PIPELINE_START_YEAR)'
+      path: $(Pipeline.Workspace)/.npm
+    continueOnError: true
+    condition: not(eq('${{parameters.test_pool_definition.name}}', 'Default'))
+    displayName: Cache npm download cache
   - script: |
       echo "##vso[task.setvariable variable=JAVA_HOME]$JAVA_HOME_${{parameters.jdk}}_X64"
       echo "##vso[task.setvariable variable=PATH]$JAVA_HOME_${{parameters.jdk}}_X64/bin:$PATH"
@@ -70,12 +79,21 @@ jobs:
   # Compile
   # Fast multi-threaded build that only produces the test artifact; all QA (structural + convergence + license) runs single-threaded in the license_check job (MVN_LICENSE_CHECK_ARGS="" disables it here).
   - script: |
+      source ./tools/azure-pipelines/build_properties.sh
+      if is_ignored_pattern_pullrequest ; then
+        echo "##vso[task.setvariable variable=skip;isOutput=true]1"
+        exit 0
+      fi
       MVN_LICENSE_CHECK_ARGS="" ${{parameters.environment}} ./tools/ci/compile_ci.sh -Dfast -Dmaven.source.skip=true || exit $?
       ./tools/ci/create_build_artifact.sh
+    name: compile
     displayName: Compile
+    env:
+      npm_config_cache: $(Pipeline.Workspace)/.npm
 
   # upload artifacts for next stage
   - task: PublishPipelineArtifact@1
+    condition: and(succeeded(), ne(variables['compile.skip'], '1'))
     inputs:
       targetPath: $(FLINK_ARTIFACT_DIR)
       artifact: FlinkCompileArtifact-${{parameters.stage_name}}
@@ -115,7 +133,7 @@ jobs:
 
 - job: test_${{parameters.stage_name}}
   dependsOn: compile_${{parameters.stage_name}}
-  condition: and(succeeded(), not(eq(variables['MODE'], 'e2e')))
+  condition: and(succeeded(), not(eq(variables['MODE'], 'e2e')), ne(dependencies.compile_${{parameters.stage_name}}.outputs['compile.skip'], '1'))
   pool: ${{parameters.test_pool_definition}}
   container: ${{parameters.container}}
   timeoutInMinutes: 240

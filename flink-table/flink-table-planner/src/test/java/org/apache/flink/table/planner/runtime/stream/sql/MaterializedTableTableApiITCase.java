@@ -469,8 +469,20 @@ class MaterializedTableTableApiITCase {
                 .containsExactly(
                         "Could not execute CreateTable in path `test_catalog`.`test_db`.`existing_view`",
                         "Table (or view) test_db.existing_view already exists in Catalog test_catalog.");
-        // A view under createOrAlter() is rejected by the factory. The regular-table case is
-        // rejected before planning and covered in MaterializedPipelineImplTest.
+        assertThatThrownBy(
+                        () ->
+                                usersShopsQuery()
+                                        .materializeInto("existing_table")
+                                        .execute(CreateMode.createOrAlter()))
+                .isInstanceOf(ValidationException.class)
+                .extracting(FlinkAssertions::chainOfCauses, FlinkAssertions.STREAM_THROWABLE)
+                .extracting(Throwable::getMessage)
+                .containsExactly(
+                        "The table 'test_catalog.test_db.existing_table' is a regular table. To"
+                                + " convert it into a materialized table, set"
+                                + " 'table.materialized-table.conversion-from-table.enabled' to"
+                                + " true in config.yaml or in the configuration the session is"
+                                + " created with. Setting it in a running session has no effect.");
         assertThatThrownBy(
                         () ->
                                 usersShopsQuery()
@@ -761,7 +773,7 @@ class MaterializedTableTableApiITCase {
 
         setupSavepointDir(temporaryPath);
 
-        tEnv.executeSql("ALTER MATERIALIZED TABLE users_shops SUSPEND");
+        materializedTable.suspend();
 
         assertThat(materializedTable.getRefreshStatus()).isSameAs(RefreshStatus.SUSPENDED);
         final ContinuousRefreshHandler suspendRefreshHandler = getRefreshHandler();
@@ -770,8 +782,7 @@ class MaterializedTableTableApiITCase {
         assertThat(suspendRefreshHandler.getRestorePath()).isNotEmpty();
         final String actualSavepointPath = suspendRefreshHandler.getRestorePath().get();
 
-        tEnv.executeSql(
-                "ALTER MATERIALIZED TABLE users_shops RESUME WITH ('sink.drop-late-event' = 'false')");
+        materializedTable.resume(Map.of("sink.drop-late-event", "false"));
 
         final ResolvedCatalogMaterializedTable resumedMaterializedTable = getUsersShops();
         assertThat(resumedMaterializedTable.getOptions()).doesNotContainKey("sink.drop-late-event");
@@ -830,7 +841,8 @@ class MaterializedTableTableApiITCase {
 
     @Test
     void testDropMaterializedTableInContinuousMode() throws Exception {
-        usersShopsQuery().materializeInto("users_shops", Duration.ofSeconds(30)).execute();
+        final MaterializedTable materializedTable =
+                usersShopsQuery().materializeInto("users_shops", Duration.ofSeconds(30)).execute();
 
         assertThat(catalog.getTable(USERS_SHOPS.toObjectPath()).getTableKind())
                 .isEqualTo(TableKind.MATERIALIZED_TABLE);
@@ -838,7 +850,7 @@ class MaterializedTableTableApiITCase {
         waitUntilAllTasksAreRunning(clusterClient, refreshJobId);
         assertThat(getJobStatus(refreshJobId)).isEqualTo(JobStatus.RUNNING);
 
-        assertThat(tEnv.dropMaterializedTable("users_shops")).isTrue();
+        assertThat(materializedTable.drop()).isTrue();
 
         assertThat(catalog.tableExists(USERS_SHOPS.toObjectPath())).isFalse();
         awaitJobStatus(refreshJobId, JobStatus.CANCELED);

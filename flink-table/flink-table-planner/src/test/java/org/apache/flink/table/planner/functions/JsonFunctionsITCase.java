@@ -407,6 +407,10 @@ class JsonFunctionsITCase extends BuiltInFunctionTestBase {
                         "JSON_EXISTS(f0, 'lax $.type')",
                         true,
                         BOOLEAN())
+                .testSqlResult(
+                        "JSON_EXISTS(f0, IF(f0 IS NULL, 'lax $.miss', 'lax $.type'))",
+                        true,
+                        BOOLEAN())
                 .testResult(
                         $("f0").jsonExists("lax $.author.address.city"),
                         "JSON_EXISTS(f0, 'lax $.author.address.city')",
@@ -504,6 +508,9 @@ class JsonFunctionsITCase extends BuiltInFunctionTestBase {
                         "account",
                         STRING(),
                         STRING())
+                // a path that isn't a literal
+                .testSqlResult(
+                        "JSON_VALUE(f0, IF(f0 IS NULL, '$.age', '$.type'))", "account", STRING())
                 .testResult(
                         $("f0").jsonValue("$.activated", BOOLEAN()),
                         "JSON_VALUE(f0, '$.activated' RETURNING BOOLEAN)",
@@ -914,6 +921,11 @@ class JsonFunctionsITCase extends BuiltInFunctionTestBase {
                         .testResult(
                                 $("f0").jsonQuery("$.b"),
                                 "JSON_QUERY(f0, '$.b')",
+                                "[1,2]",
+                                DataTypes.STRING())
+                        // a path that isn't a literal
+                        .testSqlResult(
+                                "JSON_QUERY(f0, IF(f0 IS NULL, '$.a', '$.b'))",
                                 "[1,2]",
                                 DataTypes.STRING())
                         .testResult(

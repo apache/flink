@@ -257,6 +257,69 @@ abstract class MemorySegmentTestBase {
     }
 
     @Test
+    void testEqualToLengths() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+
+        byte[] bytes = new byte[pageSize];
+        random.nextBytes(bytes);
+        seg1.put(0, bytes);
+        seg2.put(0, bytes);
+
+        // nothing to compare
+        assertThat(seg1.equalTo(seg2, 0, 0, 0)).isTrue();
+        assertThat(seg1.equalTo(seg2, 0, 0, -1)).isTrue();
+
+        assertThat(seg1.equalTo(seg2, 0, 0, 1)).isTrue();
+        assertThat(seg1.equalTo(seg2, 0, 0, 7)).isTrue();
+        assertThat(seg1.equalTo(seg2, 0, 0, 8)).isTrue();
+        assertThat(seg1.equalTo(seg2, 0, 0, pageSize)).isTrue();
+
+        // a difference in the last byte of a short range
+        seg2.put(6, (byte) ~bytes[6]);
+        assertThat(seg1.equalTo(seg2, 0, 0, 7)).isFalse();
+        assertThat(seg1.equalTo(seg2, 0, 0, 8)).isFalse();
+        assertThat(seg1.equalTo(seg2, 0, 0, 6)).isTrue();
+
+        // a difference in the last byte of a long range
+        seg2.put(pageSize - 1, (byte) ~bytes[pageSize - 1]);
+        assertThat(seg1.equalTo(seg2, 7, 7, pageSize - 7)).isFalse();
+        assertThat(seg1.equalTo(seg2, 7, 7, pageSize - 8)).isTrue();
+    }
+
+    @Test
+    void testEqualToDifferentOffsets() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+
+        byte[] bytes = new byte[100];
+        random.nextBytes(bytes);
+        seg1.put(3, bytes);
+        seg2.put(17, bytes);
+
+        assertThat(seg1.equalTo(seg2, 3, 17, 5)).isTrue();
+        assertThat(seg1.equalTo(seg2, 3, 17, 100)).isTrue();
+
+        seg2.put(17 + 99, (byte) ~bytes[99]);
+        assertThat(seg1.equalTo(seg2, 3, 17, 100)).isFalse();
+        assertThat(seg1.equalTo(seg2, 3, 17, 99)).isTrue();
+    }
+
+    @Test
+    void testEqualToOnFreedSegment() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+        seg1.free();
+
+        assertThatThrownBy(() -> seg1.equalTo(seg2, 0, 0, 4))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> seg1.equalTo(seg2, 0, 0, 16))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> seg2.equalTo(seg1, 0, 0, 16))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void testCharAccess() {
         final MemorySegment segment = createSegment(pageSize);
 

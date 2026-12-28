@@ -57,7 +57,7 @@ examples:
       | -1    | NULL              |
 
   - title: NULL arguments
-    description: A NULL `expr2` returns `expr1`. A NULL `expr1` returns NULL.
+    description: "`NULLIF` returns `expr1` for a NULL `expr2`, and NULL for a NULL `expr1`."
     sql: |
       SELECT x, y, NULLIF(x, y) AS `NULLIF(x, y)`
       FROM (VALUES (5, CAST(NULL AS INT)), (CAST(NULL AS INT), 5)) AS t(x, y);

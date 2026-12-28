@@ -25,8 +25,9 @@ public enum DeleteKind {
     NONE,
 
     /**
-     * This kind indicates that operators can emit deletes with the key only. The rest of the row
-     * may be not present.
+     * This kind indicates that operators can emit deletes with the key only. All other columns may
+     * be null, and metadata columns describe the delete itself rather than the deleted row.
+     * Consumers must only rely on the key.
      */
     DELETE_BY_KEY,
 

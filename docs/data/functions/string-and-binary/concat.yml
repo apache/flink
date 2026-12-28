@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CONCAT
+summary: Returns strings joined into one, or NULL if any of them is NULL.
+
+syntax:
+  sql: CONCAT(str1 [, str2]*)
+  java: |
+    concat($("str1"), $("str2"))
+    $("str1").concat($("str2"))
+  python: |
+    concat(col("str1"), col("str2"))
+    col("str1").concat(col("str2"))
+
+arguments:
+  - name: str1, str2, ...
+    type: A character string
+    required: true
+    description: The strings to join, in order.
+
+returns:
+  description: The strings joined in order, without a separator.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`STRING`, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - To skip NULL strings instead, use CONCAT_WS with an empty separator, such as `CONCAT_WS('', a, b)`.
+
+see_also:
+  - {name: CONCAT_WS, ref: string-and-binary/concat-ws}
+  - {name: Concatenation operator, ref: string-and-binary/concatenation-operator}
+
+examples:
+  - title: Join strings
+    description: Join a city and a country with a separator in between.
+    sql: |
+      SELECT city, country, CONCAT(city, ', ', country) AS `CONCAT(city, ', ', country)`
+      FROM (VALUES ('Berlin', 'Germany'), ('Lyon', 'France')) AS t(city, country);
+    result: |
+      | city   | country | CONCAT(city, ', ', country) |
+      |--------|---------|-----------------------------|
+      | Berlin | Germany | Berlin, Germany             |
+      | Lyon   | France  | Lyon, France                |
+
+  - title: A NULL argument
+    description: A NULL argument makes the result NULL.
+    sql: |
+      SELECT city, country, CONCAT(city, ', ', country) AS `CONCAT(city, ', ', country)`
+      FROM (VALUES ('Berlin', 'Germany'), ('Lyon', CAST(NULL AS STRING))) AS t(city, country);
+    result: |
+      | city   | country | CONCAT(city, ', ', country) |
+      |--------|---------|-----------------------------|
+      | Berlin | Germany | Berlin, Germany             |
+      | Lyon   | NULL    | NULL                        |
+
+  - title: Skip NULL strings
+    description: CONCAT_WS with an empty separator joins the same strings but skips NULL.
+    sql: |
+      SELECT a, b,
+        CONCAT(a, b, '!') AS `CONCAT(a, b, '!')`,
+        CONCAT_WS('', a, b, '!') AS `CONCAT_WS('', a, b, '!')`
+      FROM (VALUES ('x', 'y'), ('x', CAST(NULL AS STRING))) AS t(a, b);
+    result: |
+      | a | b    | CONCAT(a, b, '!') | CONCAT_WS('', a, b, '!') |
+      |---|------|-------------------|--------------------------|
+      | x | y    | xy!               | xy!                      |
+      | x | NULL | NULL              | x!                       |

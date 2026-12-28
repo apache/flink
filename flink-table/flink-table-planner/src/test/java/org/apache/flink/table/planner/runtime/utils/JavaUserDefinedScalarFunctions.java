@@ -34,6 +34,9 @@ import java.time.LocalDateTime;
 import java.util.Random;
 import java.util.TimeZone;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.fail;
 
@@ -469,6 +472,54 @@ public class JavaUserDefinedScalarFunctions {
         @Override
         public PythonEnv getPythonEnv() {
             return new PythonEnv(PythonEnv.ExecType.PROCESS);
+        }
+    }
+
+    /** Increment input after a delay, so that calls are still in flight when the input ends. */
+    public static class AsyncDelayedFuncAdd10 extends AsyncScalarFunction {
+
+        private transient ScheduledExecutorService executor;
+
+        @Override
+        public void open(FunctionContext context) {
+            executor = Executors.newSingleThreadScheduledExecutor();
+        }
+
+        public void eval(CompletableFuture<Integer> future, Integer param) {
+            executor.schedule(() -> future.complete(param + 10), 10, TimeUnit.MILLISECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (executor != null) {
+                executor.shutdownNow();
+            }
+        }
+    }
+
+    /**
+     * Returns the input, completing odd values later than even ones, so that calls complete out of
+     * input order.
+     */
+    public static class AsyncOutOfOrderFunc extends AsyncScalarFunction {
+
+        private transient ScheduledExecutorService executor;
+
+        @Override
+        public void open(FunctionContext context) {
+            executor = Executors.newScheduledThreadPool(4);
+        }
+
+        public void eval(CompletableFuture<Integer> future, Integer param) {
+            long delayMs = param % 2 == 0 ? 5 : 50;
+            executor.schedule(() -> future.complete(param), delayMs, TimeUnit.MILLISECONDS);
+        }
+
+        @Override
+        public void close() {
+            if (executor != null) {
+                executor.shutdownNow();
+            }
         }
     }
 }

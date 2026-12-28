@@ -74,8 +74,8 @@ notes:
   - Only the first JSON value is read, and content after it is ignored. So `JSON_VALUE('{"a":1} x', '$.a')` returns `1`.
 
 see_also:
-  - {name: JSON_QUERY, ref: json/json-query}
   - {name: JSON_EXISTS, ref: json/json-exists}
+  - {name: JSON_QUERY, ref: json/json-query}
   - {name: VARIANT_GET, ref: variant/variant-get}
 
 examples:

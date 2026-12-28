@@ -280,6 +280,7 @@ class PyFlinkBatchExpressionTests(PyFlinkTestCase):
         self.assertEqual("PARSE_XML(a, b)", str(expr1.parse_xml(expr2)))
         self.assertEqual("TRY_PARSE_XML(a, b)", str(expr1.try_parse_xml(expr2)))
         self.assertEqual("XML_STRING(a)", str(expr1.xml_string()))
+        self.assertEqual("XML_STRING(a, 'order')", str(expr1.xml_string('order')))
 
         # variant functions
         self.assertEqual("IS_VALID_VARIANT(a)", str(expr1.is_valid_variant()))

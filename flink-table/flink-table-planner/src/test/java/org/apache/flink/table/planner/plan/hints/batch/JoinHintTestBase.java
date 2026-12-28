@@ -99,6 +99,16 @@ public abstract class JoinHintTestBase extends TableTestBase {
                                 + " 'bounded' = 'true'\n"
                                 + ")");
 
+        util.tableEnv()
+                .executeSql(
+                        "CREATE TABLE T4 (\n"
+                                + "  a4 BIGINT,\n"
+                                + "  b4 VARCHAR\n"
+                                + ") WITH (\n"
+                                + " 'connector' = 'values',\n"
+                                + " 'bounded' = 'true'\n"
+                                + ")");
+
         util.tableEnv().executeSql("CREATE View V4 as select a3 as a4, b3 as b4 from T3");
 
         util.tableEnv()

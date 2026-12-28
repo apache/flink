@@ -45,8 +45,8 @@ returns:
 
 see_also:
   - {name: PARSE_XML, ref: variant/parse-xml}
-  - {name: XML_STRING, ref: variant/xml-string}
   - {name: TRY_PARSE_JSON, ref: variant/try-parse-json}
+  - {name: XML_STRING, ref: variant/xml-string}
 
 examples:
   - title: Invalid XML

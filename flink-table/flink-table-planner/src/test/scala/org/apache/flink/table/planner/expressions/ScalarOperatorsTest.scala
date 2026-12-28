@@ -112,7 +112,14 @@ class ScalarOperatorsTest extends ScalarOperatorsTestBase {
 
     testSqlApi("x'68656C6C6F20636F6465' < x'68656C6C6F2063617374'", "FALSE")
     testSqlApi("x'68656C6C6F20636F6465' > x'68656C6C6F2063617374'", "TRUE")
+    testSqlApi("x'7F' < x'80'", "TRUE")
+    testSqlApi("x'0102' < x'010203'", "TRUE")
 
+    // bytes are compared unsigned, and a prefix is smaller
+    testSqlApi("f19 < x'80'", "TRUE")
+    testSqlApi("f19 > x'68656C6C6F'", "TRUE")
+    testSqlApi("f19 = f20", "FALSE")
+    testSqlApi("f19 <> f20", "TRUE")
   }
 
   @Test

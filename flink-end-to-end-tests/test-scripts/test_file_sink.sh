@@ -184,7 +184,7 @@ function run_file_sink_test {
 # Arguments:
 #   $1: OpenSSL linkage, 'dynamic' or 'static'
 # Returns:
-#   None
+#   The exit code of the test run
 ###################################
 function run_file_sink_test_with_linkage {
   local openssl_linkage=$1
@@ -210,7 +210,8 @@ function run_file_sink_test_with_linkage {
 
   set_conf_ssl "mutual" "OPENSSL" "${openssl_linkage}"
 
-  run_test_with_timeout 900 run_file_sink_test
+  local test_exit_code=0
+  run_test_with_timeout 900 run_file_sink_test || test_exit_code=$?
 
   # may leave TMs started via taskmanager.sh running
   stop_cluster
@@ -223,9 +224,14 @@ function run_file_sink_test_with_linkage {
   if [ "${OUT_TYPE}" == "s3" ]; then
     out_cleanup
   fi
+
+  if [ "${test_exit_code}" != "0" ]; then
+    echo "File Sink test with ${openssl_linkage} openSSL linkage failed with exit code ${test_exit_code}"
+  fi
+  return "${test_exit_code}"
 }
 
 # usual runtime is ~6 minutes per linkage
 for openssl_linkage in dynamic static; do
-  run_file_sink_test_with_linkage "${openssl_linkage}"
+  run_file_sink_test_with_linkage "${openssl_linkage}" || exit $?
 done

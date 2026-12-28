@@ -223,7 +223,7 @@ class RowSerializerTest {
         return row;
     }
 
-    private class RowSerializerTestInstance extends SerializerTestInstance<Row> {
+    private static class RowSerializerTestInstance extends SerializerTestInstance<Row> {
 
         RowSerializerTestInstance(TypeSerializer<Row> serializer, Row... testData) {
             super(serializer, Row.class, -1, testData);

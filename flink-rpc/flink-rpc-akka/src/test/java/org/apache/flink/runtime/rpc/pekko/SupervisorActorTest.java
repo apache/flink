@@ -18,6 +18,10 @@
 
 package org.apache.flink.runtime.rpc.pekko;
 
+import org.apache.flink.core.testutils.CommonPoolTestUtils;
+import org.apache.flink.core.testutils.OneShotLatch;
+import org.apache.flink.testutils.TestingUtils;
+import org.apache.flink.testutils.executor.TestExecutorExtension;
 import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.FlinkException;
 
@@ -32,14 +36,20 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import javax.annotation.Nullable;
 
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /** Tests for the {@link SupervisorActor}. */
 class SupervisorActorTest {
+
+    @RegisterExtension
+    private static final TestExecutorExtension<ScheduledExecutorService> EXECUTOR_EXTENSION =
+            TestingUtils.defaultExecutorExtension();
 
     @RegisterExtension
     private final ActorSystemExtension actorSystemExtension =
@@ -168,6 +178,24 @@ class SupervisorActorTest {
             terminationFuture.get();
             fail("Expected the termination future being completed exceptionally");
         } catch (ExecutionException expected) {
+        }
+    }
+
+    @Test
+    void startsRpcActorWhileCommonPoolIsBlocked() throws Exception {
+        final ActorSystem actorSystem = actorSystemExtension.getActorSystem();
+        final ActorRef supervisor =
+                SupervisorActor.startSupervisorActor(actorSystem, actorSystem.getDispatcher());
+
+        final OneShotLatch releaseWorkers = CommonPoolTestUtils.blockCommonPool();
+        try {
+            assertThat(
+                            CompletableFuture.supplyAsync(
+                                    () -> startRpcActor(supervisor, "foobar"),
+                                    EXECUTOR_EXTENSION.getExecutor()))
+                    .succeedsWithin(Duration.ofSeconds(10));
+        } finally {
+            releaseWorkers.trigger();
         }
     }
 

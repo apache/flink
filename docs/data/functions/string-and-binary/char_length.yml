@@ -1,0 +1,70 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CHAR_LENGTH
+summary: Returns the number of characters in a string.
+
+syntax:
+  sql: |
+    CHAR_LENGTH(str)
+    CHARACTER_LENGTH(str)
+  java: $("str").charLength()
+  python: col("str").char_length
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to measure.
+
+returns:
+  description: The number of characters in `str`. `CHARACTER_LENGTH` is the same function.
+  nulls: Returns NULL if `str` is NULL.
+  type: "`INT`, NOT NULL if `str` is NOT NULL."
+
+notes:
+  - Characters are Unicode code points. An emoji counts as one, and an accent stored as a separate combining character counts as one more.
+
+see_also:
+  - {name: LEFT, ref: string-and-binary/left}
+  - {name: SUBSTRING, ref: string-and-binary/substring}
+
+examples:
+  - title: Count the characters
+    description: An emoji counts as one character. An empty string has a length of `0`, and a NULL string returns NULL.
+    sql: |
+      SELECT str, CHAR_LENGTH(str) AS `CHAR_LENGTH(str)`
+      FROM (VALUES ('Flink'), ('café'), ('😀!'), (''), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str   | CHAR_LENGTH(str) |
+      |-------|------------------|
+      | Flink | 5                |
+      | café  | 4                |
+      | 😀!   | 2                |
+      |       | 0                |
+      | NULL  | NULL             |
+
+  - title: A combining accent
+    description: Both rows show `é`, but in the second row it is `e` followed by the combining accent U+0301, which counts as a character of its own.
+    sql: |
+      SELECT str, CHAR_LENGTH(str) AS `CHAR_LENGTH(str)`
+      FROM (VALUES ('é'), ('e' || U&'\0301')) AS t(str);
+    result: |
+      | str | CHAR_LENGTH(str) |
+      |-----|------------------|
+      | é   | 1                |
+      | é  | 2                |

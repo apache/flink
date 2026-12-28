@@ -47,4 +47,14 @@ public interface RestHandlerSpecification {
      * @return Collection of supported API versions
      */
     Collection<? extends RestAPIVersion<?>> getSupportedAPIVersions();
+
+    /** Returns whether path segments are split before percent decoding. */
+    default boolean requiresRawPath() {
+        return false;
+    }
+
+    /** Returns whether the endpoint accepts multipart POST bodies. */
+    default boolean acceptsMultipartRequests() {
+        return true;
+    }
 }

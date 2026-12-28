@@ -23,6 +23,7 @@ import org.apache.flink.table.api.Schema;
 import org.apache.flink.table.api.Schema.UnresolvedColumn;
 import org.apache.flink.table.api.Schema.UnresolvedMetadataColumn;
 import org.apache.flink.table.api.Schema.UnresolvedPhysicalColumn;
+import org.apache.flink.table.api.Schema.UnresolvedPrimaryKey;
 import org.apache.flink.table.api.Schema.UnresolvedWatermarkSpec;
 import org.apache.flink.table.api.TableException;
 import org.apache.flink.table.api.ValidationException;
@@ -144,19 +145,23 @@ public final class MaterializedTableDefinitionUtils {
             merger.addDeclaredColumn(withDefaultConversionClass(column, dataTypeFactory), position);
         }
 
-        final Schema.Builder mergedSchema =
-                Schema.newBuilder().fromColumns(merger.getMergedColumns());
-        for (UnresolvedWatermarkSpec watermark : declaredSchema.getWatermarkSpecs()) {
-            mergedSchema.watermark(watermark.getColumnName(), watermark.getWatermarkExpression());
+        return buildSchema(
+                Schema.newBuilder().fromColumns(merger.getMergedColumns()),
+                declaredSchema.getWatermarkSpecs(),
+                declaredSchema.getPrimaryKey().orElse(null));
+    }
+
+    public static Schema buildSchema(
+            Schema.Builder builder,
+            List<UnresolvedWatermarkSpec> watermarks,
+            @Nullable UnresolvedPrimaryKey primaryKey) {
+        for (UnresolvedWatermarkSpec watermark : watermarks) {
+            builder.watermark(watermark.getColumnName(), watermark.getWatermarkExpression());
         }
-        declaredSchema
-                .getPrimaryKey()
-                .ifPresent(
-                        primaryKey ->
-                                mergedSchema.primaryKeyNamed(
-                                        primaryKey.getConstraintName(),
-                                        primaryKey.getColumnNames()));
-        return mergedSchema.build();
+        if (primaryKey != null) {
+            builder.primaryKeyNamed(primaryKey.getConstraintName(), primaryKey.getColumnNames());
+        }
+        return builder.build();
     }
 
     private static UnresolvedColumn withDefaultConversionClass(
@@ -186,7 +191,7 @@ public final class MaterializedTableDefinitionUtils {
         return fromLogicalToDataType(dataTypeFactory.createDataType(dataType).getLogicalType());
     }
 
-    private static void rejectUnsupportedSchemaParts(Schema declaredSchema) {
+    public static void rejectUnsupportedSchemaParts(Schema declaredSchema) {
         if (!declaredSchema.getIndexes().isEmpty()) {
             throw new ValidationException("Indexes are not supported for materialized tables.");
         }

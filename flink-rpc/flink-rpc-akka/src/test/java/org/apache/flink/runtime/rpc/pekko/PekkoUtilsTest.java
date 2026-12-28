@@ -172,6 +172,10 @@ class PekkoUtilsTest {
 
         assertThat(config.getString("pekko.actor.default-dispatcher.executor"))
                 .isEqualTo("fork-join-executor");
+        assertThat(
+                        config.getInt(
+                                "pekko.actor.default-dispatcher.fork-join-executor.minimum-runnable"))
+                .isEqualTo(-1);
     }
 
     @Test
@@ -181,6 +185,10 @@ class PekkoUtilsTest {
 
         assertThat(config.getString("pekko.remote.default-remote-dispatcher.executor"))
                 .isEqualTo("fork-join-executor");
+        assertThat(
+                        config.getInt(
+                                "pekko.remote.default-remote-dispatcher.fork-join-executor.minimum-runnable"))
+                .isEqualTo(-1);
     }
 
     @Test

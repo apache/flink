@@ -1,0 +1,104 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: RPAD
+summary: Returns a string padded on the right to a given length.
+
+syntax:
+  sql: RPAD(str, len, pad_str)
+  java: $("str").rpad(len, padStr)
+  python: col("str").rpad(len, pad_str)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The string to pad.
+  - name: len
+    type: TINYINT, SMALLINT, INT
+    required: true
+    description: The length of the result, in characters.
+  - name: pad_str
+    type: A character string
+    required: true
+    description: The string to pad with. It is repeated as often as needed, and its last copy is cut to fit.
+
+returns:
+  description: "`str` with `pad_str` added on the right until the result has `len` characters. If `str` is longer than `len`, its first `len` characters."
+  nulls: Returns NULL if any argument is NULL, if `len` is negative, or if `pad_str` is an empty string.
+  type: "`STRING`, NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - With NOT NULL arguments, a negative `len` or an empty `pad_str` returns NULL although the type is NOT NULL, so selecting the result can fail the job, and `IS NULL`, `COALESCE` or `CHAR_LENGTH` on it can be wrong. Check the arguments instead, as in `CASE WHEN len < 0 OR pad_str = '' THEN NULL ELSE RPAD(str, len, pad_str) END`.
+  - Characters are Unicode code points, in `str` and in `pad_str`, so an emoji counts as one.
+  - A `BIGINT` `len` fails the query. Cast it to `INT` first.
+
+see_also:
+  - {name: LPAD, ref: string-and-binary/lpad}
+  - {name: REPEAT, ref: string-and-binary/repeat}
+  - {name: RIGHT, ref: string-and-binary/right}
+
+examples:
+  - title: Pad on the right
+    description: A `pad_str` of several characters is repeated and cut to fit. An emoji counts as one character.
+    sql: |
+      SELECT str, len, pad_str, RPAD(str, len, pad_str) AS `RPAD(str, len, pad_str)`
+      FROM (VALUES ('hi', 4, '??'), ('7', 3, '0'), ('hi', 7, 'abc'), ('😀', 3, '-')) AS t(str, len, pad_str);
+    result: |
+      | str | len | pad_str | RPAD(str, len, pad_str) |
+      |-----|-----|---------|-------------------------|
+      | hi  | 4   | ??      | hi??                    |
+      | 7   | 3   | 0       | 700                     |
+      | hi  | 7   | abc     | hiabcab                 |
+      | 😀  | 3   | -       | 😀--                    |
+
+  - title: A string longer than len
+    description: A longer string is cut to its first `len` characters.
+    sql: |
+      SELECT str, len, RPAD(str, len, '*') AS `RPAD(str, len, '*')`
+      FROM (VALUES ('hello', 3), ('hello', 5), ('hello', 0)) AS t(str, len);
+    result: |
+      | str   | len | RPAD(str, len, '*') |
+      |-------|-----|---------------------|
+      | hello | 3   | hel                 |
+      | hello | 5   | hello               |
+      | hello | 0   |                     |
+
+  - title: NULL results
+    description: A negative `len`, an empty `pad_str` or a NULL argument returns NULL.
+    sql: |
+      SELECT str, len, pad_str, RPAD(str, len, pad_str) AS `RPAD(str, len, pad_str)`
+      FROM (VALUES ('hi', -1, 'x'), ('hi', 4, ''), ('hi', CAST(NULL AS INT), 'x')) AS t(str, len, pad_str);
+    result: |
+      | str | len  | pad_str | RPAD(str, len, pad_str) |
+      |-----|------|---------|-------------------------|
+      | hi  | -1   | x       | NULL                    |
+      | hi  | 4    |         | NULL                    |
+      | hi  | NULL | x       | NULL                    |
+
+  - title: NOT NULL arguments
+    description: Here all arguments are NOT NULL. For the empty `pad_str`, `IS NULL` selected on its own returns TRUE, but `CHAR_LENGTH` returns `-1` instead of NULL.
+    sql: |
+      SELECT str, pad_str,
+        RPAD(str, 4, pad_str) IS NULL AS `RPAD(str, 4, pad_str) IS NULL`,
+        CHAR_LENGTH(RPAD(str, 4, pad_str)) AS `CHAR_LENGTH(RPAD(str, 4, pad_str))`
+      FROM (VALUES ('ab', ''), ('cd', 'x')) AS t(str, pad_str);
+    result: |
+      | str | pad_str | RPAD(str, 4, pad_str) IS NULL | CHAR_LENGTH(RPAD(str, 4, pad_str)) |
+      |-----|---------|-------------------------------|------------------------------------|
+      | ab  |         | TRUE                          | -1                                 |
+      | cd  | x       | FALSE                         | 4                                  |

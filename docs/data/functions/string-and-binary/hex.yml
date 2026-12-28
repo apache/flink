@@ -1,0 +1,85 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: HEX
+summary: Returns the hexadecimal digits of an integer, or of the UTF-8 bytes of a string.
+
+syntax:
+  sql: HEX(expr)
+  java: $("expr").hex()
+  python: col("expr").hex
+
+arguments:
+  - name: expr
+    type: An integer type or a character string
+    required: true
+    description: The value to convert.
+
+returns:
+  description: For an integer, its digits in base 16, without leading zeros. A negative integer returns 16 digits, its two's complement as a `BIGINT`, whatever its type. For a character string, two digits for each of its UTF-8 bytes. The digits `A` to `F` are upper case.
+  nulls: Returns NULL if `expr` is NULL.
+  type: "`STRING`, NOT NULL if `expr` is NOT NULL."
+
+notes:
+  - Binary strings aren't accepted. `TO_BASE64` encodes them as text.
+  - For an integer, the result can have an odd number of digits, such as `100` for `256`. `UNHEX` drops the first digit of such a string, so add a leading `0` before you pass it to `UNHEX`.
+
+see_also:
+  - {name: UNHEX, ref: string-and-binary/unhex}
+  - {name: BIN, ref: string-and-binary/bin}
+  - {name: TO_BASE64, ref: string-and-binary/to-base64}
+
+examples:
+  - title: Hexadecimal digits of integers
+    description: A negative number returns its two's complement as a `BIGINT`. A NULL number returns NULL.
+    sql: |
+      SELECT n, HEX(n) AS `HEX(n)`
+      FROM (VALUES (20), (255), (256), (-1), (CAST(NULL AS INT))) AS t(n);
+    result: |
+      | n    | HEX(n)           |
+      |------|------------------|
+      | 20   | 14               |
+      | 255  | FF               |
+      | 256  | 100              |
+      | -1   | FFFFFFFFFFFFFFFF |
+      | NULL | NULL             |
+
+  - title: The UTF-8 bytes of strings
+    description: Each character takes as many pairs of digits as it has UTF-8 bytes. A string of digits is converted as a string.
+    sql: |
+      SELECT str, HEX(str) AS `HEX(str)`
+      FROM (VALUES ('hello,world'), ('é'), ('20'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str         | HEX(str)               |
+      |-------------|------------------------|
+      | hello,world | 68656C6C6F2C776F726C64 |
+      | é           | C3A9                   |
+      | 20          | 3230                   |
+      | NULL        | NULL                   |
+
+  - title: Convert back with UNHEX
+    description: UNHEX drops the first digit of an odd-length string, so `256` comes back as `x'0000'`.
+    sql: |
+      SELECT n, HEX(n) AS `HEX(n)`, UNHEX(HEX(n)) AS `UNHEX(HEX(n))`
+      FROM (VALUES (255), (256), (4095)) AS t(n);
+    result: |
+      | n    | HEX(n) | UNHEX(HEX(n)) |
+      |------|--------|---------------|
+      | 255  | FF     | x'ff'         |
+      | 256  | 100    | x'0000'       |
+      | 4095 | FFF    | x'00ff'       |

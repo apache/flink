@@ -19,7 +19,7 @@ package org.apache.flink.table.planner.`match`
 
 import org.apache.flink.cep.nfa.aftermatch.AfterMatchSkipStrategy._
 import org.apache.flink.cep.pattern.Pattern
-import org.apache.flink.table.api.TableException
+import org.apache.flink.table.api.{TableException, ValidationException}
 
 import org.assertj.core.api.Assertions.{assertThatExceptionOfType, assertThatThrownBy}
 import org.junit.jupiter.api.Test
@@ -200,6 +200,18 @@ class PatternTranslatorTest extends PatternTranslatorTestBase {
         |     A as A.f0 = 1
         |)""".stripMargin,
       Pattern.begin("A", skipToNext()).oneOrMore().consecutive().next("B")
+    )
+
+    verifyPattern(
+      """MATCH_RECOGNIZE (
+        |   ORDER BY proctime
+        |   MEASURES
+        |     A.f0 as aF0
+        |   PATTERN (A+? B? C)
+        |   DEFINE
+        |     A as A.f0 = 1
+        |)""".stripMargin,
+      Pattern.begin("A", skipToNext()).oneOrMore().consecutive().next("B").optional().next("C")
     )
 
     verifyPattern(
@@ -439,5 +451,48 @@ class PatternTranslatorTest extends PatternTranslatorTestBase {
             null /* don't care */
           ))
       .withMessageContaining("Pattern variables must be unique. That might change in the future.")
+  }
+
+  @Test
+  def testOptionalAfterGreedyIsRejected(): Unit = {
+    Seq("B?", "B??", "B*", "B*?").foreach {
+      optional =>
+        assertThatExceptionOfType(classOf[ValidationException])
+          .isThrownBy(
+            () =>
+              verifyPattern(
+                s"""MATCH_RECOGNIZE (
+                   |   ORDER BY proctime
+                   |   MEASURES
+                   |     A.f0 AS aF0
+                   |   PATTERN (A{2,} $optional C)
+                   |   DEFINE
+                   |     A AS A.f0 = 1
+                   |)""".stripMargin,
+                null /* don't care */
+              ))
+          .withMessageContaining(
+            "The pattern variable 'B' with the quantifier ?, ??, * or *? directly after " +
+              "the greedy pattern variable 'A' is not supported yet.")
+    }
+  }
+
+  @Test
+  def testOptionalGroupAfterGreedyIsRejected(): Unit = {
+    assertThatExceptionOfType(classOf[TableException])
+      .isThrownBy(
+        () =>
+          verifyPattern(
+            """MATCH_RECOGNIZE (
+              |   ORDER BY proctime
+              |   MEASURES
+              |     A.f0 AS aF0
+              |   PATTERN (A+ (B C)?)
+              |   DEFINE
+              |     A AS A.f0 = 1
+              |)""".stripMargin,
+            null /* don't care */
+          ))
+      .withMessageContaining("Group patterns are not supported yet.")
   }
 }

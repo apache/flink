@@ -19,18 +19,25 @@
 package org.apache.flink.kubernetes.highavailability;
 
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.kubernetes.KubernetesExtension;
+import org.apache.flink.kubernetes.configuration.KubernetesConfigOptions;
 import org.apache.flink.kubernetes.configuration.KubernetesLeaderElectionConfiguration;
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClient;
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClientFactory;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesLeaderElector;
 import org.apache.flink.kubernetes.kubeclient.resources.TestingLeaderCallbackHandler;
+import org.apache.flink.kubernetes.utils.KubernetesUtils;
 import org.apache.flink.runtime.persistence.TestingLongStateHandleHelper;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -121,6 +128,67 @@ class KubernetesStateHandleStoreITCase {
                 }
             }
             kubernetesExtension.getFlinkKubeClient().deleteConfigMap(leaderConfigMapName).get();
+        }
+    }
+
+    /**
+     * A write that has read the ConfigMap but is only sent after {@link
+     * KubernetesStateHandleStore#existsConsistently(String)} must be rejected by Kubernetes.
+     */
+    @Test
+    void testExistsConsistentlyRejectsPendingWrite() throws Exception {
+        final Configuration configuration = kubernetesExtension.getConfiguration();
+        final String configMapName = LEADER_CONFIGMAP_NAME + System.currentTimeMillis();
+        final FlinkKubeClient kubeClient =
+                kubeClientFactory.fromConfiguration(configuration, "testing");
+
+        try {
+            KubernetesUtils.createConfigMapIfItDoesNotExist(
+                    kubeClient,
+                    configMapName,
+                    configuration.get(KubernetesConfigOptions.CLUSTER_ID));
+            final KubernetesStateHandleStore<TestingLongStateHandleHelper.LongStateHandle> store =
+                    new KubernetesStateHandleStore<>(
+                            kubeClient,
+                            configMapName,
+                            new TestingLongStateHandleHelper(),
+                            (ignore) -> true,
+                            null);
+
+            final OneShotLatch writeHasReadConfigMap = new OneShotLatch();
+            final OneShotLatch sendWrite = new OneShotLatch();
+            final AtomicBoolean firstAttempt = new AtomicBoolean(true);
+            final CompletableFuture<Boolean> pendingWrite =
+                    kubeClient.checkAndUpdateConfigMap(
+                            configMapName,
+                            configMap -> {
+                                if (!firstAttempt.getAndSet(false)) {
+                                    // only the attempt that has read the old version is of interest
+                                    return Optional.empty();
+                                }
+                                configMap.getData().put(KEY, "written-late");
+                                writeHasReadConfigMap.trigger();
+                                try {
+                                    sendWrite.await();
+                                } catch (InterruptedException e) {
+                                    Thread.currentThread().interrupt();
+                                    throw new CompletionException(e);
+                                }
+                                return Optional.of(configMap);
+                            });
+
+            writeHasReadConfigMap.await();
+            assertThat(store.existsConsistently(KEY)).isFalse();
+
+            sendWrite.trigger();
+            assertThat(pendingWrite.get()).isFalse();
+            assertThat(kubeClient.getConfigMap(configMapName))
+                    .hasValueSatisfying(
+                            configMap -> assertThat(configMap.getData()).doesNotContainKey(KEY));
+        } finally {
+            TestingLongStateHandleHelper.clearGlobalState();
+            kubeClient.deleteConfigMap(configMapName).get();
+            kubeClient.close();
         }
     }
 }

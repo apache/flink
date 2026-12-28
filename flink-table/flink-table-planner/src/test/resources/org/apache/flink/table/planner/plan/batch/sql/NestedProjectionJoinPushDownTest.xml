@@ -1,0 +1,201 @@
+<?xml version="1.0" ?>
+<!--
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements.  See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to you under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License.  You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<Root>
+  <TestCase name="testAntiJoinNestedCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE NOT EXISTS (SELECT 1 FROM R WHERE R.id = L.id AND R.info.city = L.nested.name)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name])
++- LogicalFilter(condition=[NOT(EXISTS({
+LogicalFilter(condition=[AND(=($0, $cor0.id), =($2.city, $cor0.nested.name))])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+}))], variablesSet=[[$cor0]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f2 AS name])
++- HashJoin(joinType=[LeftAntiJoin], where=[((id0 = id) AND ($f20 = $f3))], select=[id, $f2, $f3], build=[right])
+   :- Exchange(distribution=[hash[id, $f3]])
+   :  +- Calc(select=[id, nested.name AS $f2, nested.name AS $f3])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, L, project=[id, nested]]], fields=[id, nested])
+   +- Exchange(distribution=[hash[id, $f2]])
+      +- Calc(select=[id, info.city AS $f2])
+         +- TableSourceScan(table=[[default_catalog, default_database, R, project=[id, info]]], fields=[id, info])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testFullOuterJoinNestedCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name, RNN.info.city FROM L FULL JOIN RNN ON L.nested.name = RNN.info.city]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name], city=[$4.city])
++- LogicalProject(id=[$0], a=[$1], nested=[$2], id0=[$4], info=[$5])
+   +- LogicalJoin(condition=[=($3, $6)], joinType=[full])
+      :- LogicalProject(id=[$0], a=[$1], nested=[$2], $f3=[$2.name])
+      :  +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+      +- LogicalProject(id=[$0], info=[$1], $f2=[$1.city])
+         +- LogicalTableScan(table=[[default_catalog, default_database, RNN]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f0 AS name, $f00 AS city])
++- HashJoin(joinType=[FullOuterJoin], where=[($f3 = $f2)], select=[$f0, $f3, $f00, $f2], build=[left])
+   :- Exchange(distribution=[hash[$f3]])
+   :  +- Calc(select=[nested.name AS $f0, nested.name AS $f3])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, L, project=[nested]]], fields=[nested])
+   +- Exchange(distribution=[hash[$f2]])
+      +- Calc(select=[info.city AS $f0, info.city AS $f2])
+         +- TableSourceScan(table=[[default_catalog, default_database, RNN, project=[info]]], fields=[info])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testInnerJoin">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name, R.info.city FROM L JOIN R ON L.id = R.id]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name], city=[$5.city])
++- LogicalJoin(condition=[=($0, $3)], joinType=[inner])
+   :- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f1 AS name, $f10 AS city])
++- HashJoin(joinType=[InnerJoin], where=[(id = id0)], select=[id, $f1, id0, $f10], build=[left])
+   :- Exchange(distribution=[hash[id]])
+   :  +- Calc(select=[id, nested.name AS $f1])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, L, project=[id, nested]]], fields=[id, nested])
+   +- Exchange(distribution=[hash[id]])
+      +- Calc(select=[id, info.city AS $f1])
+         +- TableSourceScan(table=[[default_catalog, default_database, R, project=[id, info]]], fields=[id, info])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testInnerJoinNonEquiNestedCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L JOIN R ON L.id = R.id AND L.nested.`value` > R.info.zip]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name])
++- LogicalJoin(condition=[AND(=($0, $3), >($2.value, $5.zip))], joinType=[inner])
+   :- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, R]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f1 AS name])
++- HashJoin(joinType=[InnerJoin], where=[((id = id0) AND ($f2 > $f10))], select=[id, $f1, $f2, id0, $f10], build=[right])
+   :- Exchange(distribution=[hash[id]])
+   :  +- Calc(select=[id, nested.name AS $f1, nested.value AS $f2])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, L, project=[id, nested]]], fields=[id, nested])
+   +- Exchange(distribution=[hash[id]])
+      +- Calc(select=[id, info.zip AS $f1])
+         +- TableSourceScan(table=[[default_catalog, default_database, R, project=[id, info]]], fields=[id, info])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testLeftOuterJoinNotNullLeaf">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name, RNN.info.city FROM L LEFT JOIN RNN ON L.nested.`value` > RNN.info.zip]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name], city=[$4.city])
++- LogicalJoin(condition=[>($2.value, $4.zip)], joinType=[left])
+   :- LogicalTableScan(table=[[default_catalog, default_database, L]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, RNN]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f0 AS name, $f00 AS city])
++- NestedLoopJoin(joinType=[LeftOuterJoin], where=[($f1 > $f10)], select=[$f0, $f1, $f00, $f10], build=[right])
+   :- Calc(select=[nested.name AS $f0, nested.value AS $f1])
+   :  +- TableSourceScan(table=[[default_catalog, default_database, L, project=[nested]]], fields=[nested])
+   +- Exchange(distribution=[broadcast])
+      +- Calc(select=[info.city AS $f0, info.zip AS $f1])
+         +- TableSourceScan(table=[[default_catalog, default_database, RNN, project=[info]]], fields=[info])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testSemiJoin">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE L.id IN (SELECT R.id FROM R)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name])
++- LogicalFilter(condition=[IN($0, {
+LogicalProject(id=[$0])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+})])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f2 AS name])
++- HashJoin(joinType=[LeftSemiJoin], where=[(id = id0)], select=[id, $f2], build=[right])
+   :- Exchange(distribution=[hash[id]])
+   :  +- Calc(select=[id, nested.name AS $f2])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, L, project=[id, nested]]], fields=[id, nested])
+   +- Exchange(distribution=[hash[id]])
+      +- TableSourceScan(table=[[default_catalog, default_database, R, project=[id]]], fields=[id])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testSemiJoinNestedCondition">
+    <Resource name="sql">
+      <![CDATA[SELECT L.nested.name FROM L WHERE EXISTS (SELECT 1 FROM R WHERE R.id = L.id AND R.info.zip > L.nested.`value`)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(name=[$2.name])
++- LogicalFilter(condition=[EXISTS({
+LogicalFilter(condition=[AND(=($0, $cor0.id), >($2.zip, $cor0.nested.value))])
+  LogicalTableScan(table=[[default_catalog, default_database, R]])
+})], variablesSet=[[$cor0]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, L]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[$f2 AS name])
++- HashJoin(joinType=[LeftSemiJoin], where=[((id0 = id) AND ($f1 > $f3))], select=[id, $f2, $f3], build=[right])
+   :- Exchange(distribution=[hash[id]])
+   :  +- Calc(select=[id, nested.name AS $f2, nested.value AS $f3])
+   :     +- TableSourceScan(table=[[default_catalog, default_database, L, project=[id, nested]]], fields=[id, nested])
+   +- Exchange(distribution=[hash[id]])
+      +- Calc(select=[id, info.zip AS $f1])
+         +- TableSourceScan(table=[[default_catalog, default_database, R, project=[id, info]]], fields=[id, info])
+]]>
+    </Resource>
+  </TestCase>
+</Root>

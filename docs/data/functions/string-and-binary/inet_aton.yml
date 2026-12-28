@@ -1,0 +1,84 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+
+name: INET_ATON
+summary: Returns the number of an IPv4 address given in dotted-decimal form.
+
+syntax:
+  sql: INET_ATON(str)
+  java: $("str").inetAton()
+  python: col("str").inet_aton()
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: An IPv4 address, such as `'127.0.0.1'`.
+
+returns:
+  description: The address `a.b.c.d` as the number `a * 256^3 + b * 256^2 + c * 256 + d`, from `0` to `4294967295`.
+  nulls: Returns NULL if `str` is NULL, or if it isn't an IPv4 address, such as with a part above 255, with five parts, with a space, or for an IPv6 address.
+  type: "`BIGINT`, nullable."
+
+notes:
+  - An address can have fewer than four parts. `a.b` stands for `a.0.0.b`, `a.b.c` for `a.b.0.c`, and a single number `a` from 0 to 255 for `0.0.0.a`.
+  - Leading zeros are allowed, and the parts are read as decimal numbers, so `010` is 10, not 8.
+
+see_also:
+  - {name: INET_NTOA, ref: string-and-binary/inet-ntoa}
+
+examples:
+  - title: Convert IPv4 addresses to numbers
+    description: A NULL string returns NULL.
+    sql: |
+      SELECT str, INET_ATON(str) AS `INET_ATON(str)`
+      FROM (VALUES ('127.0.0.1'), ('10.0.0.1'), ('255.255.255.255'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str             | INET_ATON(str) |
+      |-----------------|----------------|
+      | 127.0.0.1       | 2130706433     |
+      | 10.0.0.1        | 167772161      |
+      | 255.255.255.255 | 4294967295     |
+      | NULL            | NULL           |
+
+  - title: Short forms and leading zeros
+    description: "`127.1` and `127.0.1` both stand for `127.0.0.1`. A leading zero doesn't make a part octal."
+    sql: |
+      SELECT str, INET_ATON(str) AS `INET_ATON(str)`
+      FROM (VALUES ('127.1'), ('127.0.1'), ('1'), ('010.000.000.001')) AS t(str);
+    result: |
+      | str             | INET_ATON(str) |
+      |-----------------|----------------|
+      | 127.1           | 2130706433     |
+      | 127.0.1         | 2130706433     |
+      | 1               | 1              |
+      | 010.000.000.001 | 167772161      |
+
+  - title: Strings that aren't IPv4 addresses
+    description: A part above 255, a fifth part, a prefix length, an IPv6 address and an empty string return NULL.
+    sql: |
+      SELECT str, INET_ATON(str) AS `INET_ATON(str)`
+      FROM (VALUES ('256.0.0.1'), ('1.2.3.4.5'), ('1.2.3.4/24'), ('::1'), ('')) AS t(str);
+    result: |
+      | str        | INET_ATON(str) |
+      |------------|----------------|
+      | 256.0.0.1  | NULL           |
+      | 1.2.3.4.5  | NULL           |
+      | 1.2.3.4/24 | NULL           |
+      | ::1        | NULL           |
+      |            | NULL           |

@@ -58,8 +58,8 @@ notes:
   - "`WHERE NOT active` drops the rows where `active` is NULL, as `WHERE active` does. To keep them, use `WHERE active IS NOT TRUE`."
 
 see_also:
-  - {name: IS TRUE, ref: boolean/is-true}
   - {name: IS FALSE, ref: boolean/is-false}
+  - {name: IS TRUE, ref: boolean/is-true}
   - {name: IS UNKNOWN, ref: boolean/is-unknown}
 
 examples:

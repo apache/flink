@@ -279,6 +279,38 @@ LogicalProject(EXPR$0=[ITEM($0.result, 1).meta.symbol])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testNestedProjectNotNullFieldBelowNullableRow">
+    <Resource name="sql">
+      <![CDATA[SELECT id, deep.mid.v, deep.mid.w FROM NullableNestedTable]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], v=[$2.mid.v], w=[$2.mid.w]), rowType=[RecordType(INTEGER id, INTEGER v, VARCHAR(2147483647) w)]
++- LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable]]), rowType=[RecordType(INTEGER id, RecordType:peek_no_expand(INTEGER v, VARCHAR(2147483647) w, INTEGER u) ns, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER v, VARCHAR(2147483647) w) mid, INTEGER x) deep)]
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable, project=[id, deep_mid_v, deep_mid_w]]]), rowType=[RecordType(INTEGER id, INTEGER deep_mid_v, VARCHAR(2147483647) deep_mid_w)]
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testNestedProjectNotNullFieldOfNullableRow">
+    <Resource name="sql">
+      <![CDATA[SELECT id, ns.v, ns.w FROM NullableNestedTable]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(id=[$0], v=[$1.v], w=[$1.w]), rowType=[RecordType(INTEGER id, INTEGER v, VARCHAR(2147483647) w)]
++- LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable]]), rowType=[RecordType(INTEGER id, RecordType:peek_no_expand(INTEGER v, VARCHAR(2147483647) w, INTEGER u) ns, RecordType:peek_no_expand(RecordType:peek_no_expand(INTEGER v, VARCHAR(2147483647) w) mid, INTEGER x) deep)]
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalTableScan(table=[[default_catalog, default_database, NullableNestedTable, project=[id, ns_v, ns_w]]]), rowType=[RecordType(INTEGER id, INTEGER ns_v, VARCHAR(2147483647) ns_w)]
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testProjectFieldAccessWithITEM">
     <Resource name="sql">
       <![CDATA[SELECT `Result`.data_arr[ID].`value`, `Result`.data_map['item'].`value`, `outer_array`[1], `outer_array`[ID], `outer_map`['item'] FROM ItemTable]]>

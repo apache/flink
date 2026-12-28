@@ -22,17 +22,17 @@ import org.apache.flink.api.common.functions.DefaultOpenContext;
 import org.apache.flink.streaming.api.operators.AbstractStreamOperator;
 import org.apache.flink.streaming.api.operators.TimestampedCollector;
 import org.apache.flink.streaming.api.operators.TwoInputStreamOperator;
-import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.runtime.generated.GeneratedJoinCondition;
 import org.apache.flink.table.runtime.generated.JoinCondition;
 import org.apache.flink.table.runtime.operators.join.JoinConditionWithNullFilters;
 import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateView;
+import org.apache.flink.table.runtime.operators.join.stream.state.JoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateView;
+import org.apache.flink.table.runtime.operators.join.stream.state.OuterJoinRecordStateViews;
 import org.apache.flink.table.runtime.operators.join.stream.utils.JoinInputSideSpec;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
-import org.apache.flink.types.RowKind;
 
 import javax.annotation.Nullable;
 
@@ -60,16 +60,8 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
     protected final JoinInputSideSpec leftInputSideSpec;
     protected final JoinInputSideSpec rightInputSideSpec;
 
-    // whether the input may update a record without retracting it first (upsert), so that the
-    // record it replaces has to be looked up in state
-    private final boolean leftIsUpsertOrUnknown;
-    private final boolean rightIsUpsertOrUnknown;
-    // whether a DELETE of the input may contain only the unique key, so that the full record has
-    // to be looked up in state to evaluate a non-equi condition
-    private final boolean leftHasKeyOnlyDeletesOrUnknown;
-    private final boolean rightHasKeyOnlyDeletesOrUnknown;
-    // whether the join condition has a non-equi part, e.g. A JOIN B ON A.k = B.k AND A.v > B.v
-    protected final boolean hasNonEquiCondition;
+    // the lookups of stored records of the input a record comes from
+    protected final JoinInputLookups lookups;
 
     private final boolean[] filterNullKeys;
 
@@ -96,11 +88,13 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
         this.generatedJoinCondition = generatedJoinCondition;
         this.leftInputSideSpec = leftInputSideSpec;
         this.rightInputSideSpec = rightInputSideSpec;
-        this.leftIsUpsertOrUnknown = isUpsertOrUnknown(leftInputChangelogMode);
-        this.rightIsUpsertOrUnknown = isUpsertOrUnknown(rightInputChangelogMode);
-        this.leftHasKeyOnlyDeletesOrUnknown = hasKeyOnlyDeletesOrUnknown(leftInputChangelogMode);
-        this.rightHasKeyOnlyDeletesOrUnknown = hasKeyOnlyDeletesOrUnknown(rightInputChangelogMode);
-        this.hasNonEquiCondition = hasNonEquiCondition;
+        this.lookups =
+                new JoinInputLookups(
+                        leftInputSideSpec,
+                        rightInputSideSpec,
+                        leftInputChangelogMode,
+                        rightInputChangelogMode,
+                        hasNonEquiCondition);
         this.leftStateRetentionTime = leftStateRetentionTime;
         this.rightStateRetentionTime = rightStateRetentionTime;
         this.filterNullKeys = filterNullKeys;
@@ -126,88 +120,38 @@ public abstract class AbstractStreamingJoinOperator extends AbstractStreamOperat
         }
     }
 
-    /**
-     * Returns the stored record that the given record replaces, or null if there is none. An upsert
-     * input updates a record by sending only the new version, without retracting the old one.
-     *
-     * <p>The lookup only happens if it can change the result.
-     */
-    protected @Nullable RowData replacedRecord(
-            RowData record, JoinRecordStateView stateView, boolean isLeft, boolean otherIsOuter)
-            throws Exception {
-        return needsReplacedRecord(isLeft, otherIsOuter) ? stateView.getRecord(record) : null;
+    /** Creates the state view of the records of one input, with a count of matches if outer. */
+    protected JoinRecordStateView createRecordStateView(boolean isLeft, boolean isOuter) {
+        final String stateName = isLeft ? LEFT_RECORDS_STATE_NAME : RIGHT_RECORDS_STATE_NAME;
+        final JoinInputSideSpec inputSideSpec = isLeft ? leftInputSideSpec : rightInputSideSpec;
+        final InternalTypeInfo<RowData> recordType = isLeft ? leftType : rightType;
+        final long retentionTime = isLeft ? leftStateRetentionTime : rightStateRetentionTime;
+        return isOuter
+                ? OuterJoinRecordStateViews.create(
+                        getRuntimeContext(), stateName, inputSideSpec, recordType, retentionTime)
+                : JoinRecordStateViews.create(
+                        getRuntimeContext(), stateName, inputSideSpec, recordType, retentionTime);
     }
 
-    /**
-     * Returns whether looking up the record that an input record replaces can change the result.
-     */
-    protected boolean needsReplacedRecord(boolean isLeft, boolean otherIsOuter) {
-        final boolean inputIsUpsertOrUnknown =
-                isLeft ? leftIsUpsertOrUnknown : rightIsUpsertOrUnknown;
-        // with at most one record per join key, the count of the other side is right without it
-        final boolean mayCountTwice = otherIsOuter && !joinKeyContainsUniqueKey(isLeft);
-        final boolean mayMatchDifferently = hasNonEquiCondition;
-        return inputIsUpsertOrUnknown && (mayCountTwice || mayMatchDifferently);
-    }
-
-    /**
-     * Returns the full record to retract.
-     *
-     * <p>A DELETE may contain only the unique key, e.g. from an upsert source, but a non-equi
-     * condition needs all fields. In that case, the stored record with the same unique key is
-     * returned, or the given retraction if nothing is stored.
-     */
-    protected RowData retractedRecord(
-            RowData retraction,
-            RowKind retractionKind,
-            JoinRecordStateView stateView,
-            boolean isLeft)
-            throws Exception {
-        final boolean inputHasKeyOnlyDeletesOrUnknown =
-                isLeft ? leftHasKeyOnlyDeletesOrUnknown : rightHasKeyOnlyDeletesOrUnknown;
-        final boolean mayBeKeyOnlyDelete =
-                retractionKind == RowKind.DELETE
-                        && inputHasKeyOnlyDeletesOrUnknown
-                        && hasUniqueKey(isLeft);
-        if (!mayBeKeyOnlyDelete || !hasNonEquiCondition) {
-            return retraction;
-        }
-        final RowData storedRecord = stateView.getRecord(retraction);
-        return storedRecord != null ? storedRecord : retraction;
+    /** Creates the join logic of a regular join over the opened join condition and collector. */
+    protected StreamingJoinLogic createJoinLogic(boolean leftIsOuter, boolean rightIsOuter) {
+        return new StreamingJoinLogic(
+                joinCondition, collector, lookups, leftType, rightType, leftIsOuter, rightIsOuter);
     }
 
     protected boolean matches(RowData inputRecord, RowData otherRecord, boolean inputIsLeft) {
+        return matches(joinCondition, inputRecord, otherRecord, inputIsLeft);
+    }
+
+    /** Returns whether a record of the input side matches a record of the other side. */
+    static boolean matches(
+            JoinCondition condition,
+            RowData inputRecord,
+            RowData otherRecord,
+            boolean inputIsLeft) {
         return inputIsLeft
-                ? joinCondition.apply(inputRecord, otherRecord)
-                : joinCondition.apply(otherRecord, inputRecord);
-    }
-
-    protected boolean joinKeyContainsUniqueKey(boolean isLeft) {
-        return (isLeft ? leftInputSideSpec : rightInputSideSpec).joinKeyContainsUniqueKey();
-    }
-
-    private boolean hasUniqueKey(boolean isLeft) {
-        return (isLeft ? leftInputSideSpec : rightInputSideSpec).hasUniqueKey();
-    }
-
-    /** Returns whether the input may update a record without retracting it first. */
-    private static boolean isUpsertOrUnknown(@Nullable RuntimeChangelogMode inputChangelogMode) {
-        // compiled plans before Flink 2.4 do not contain the changelog mode, and handling
-        // their inputs as upsert is always correct
-        if (inputChangelogMode == null) {
-            return true;
-        }
-        final ChangelogMode changelogMode = inputChangelogMode.deserialize();
-        return changelogMode.contains(RowKind.UPDATE_AFTER)
-                && !changelogMode.contains(RowKind.UPDATE_BEFORE);
-    }
-
-    /** Returns whether a DELETE of the input may contain only the unique key. */
-    private static boolean hasKeyOnlyDeletesOrUnknown(
-            @Nullable RuntimeChangelogMode inputChangelogMode) {
-        // compiled plans before Flink 2.4 do not contain the changelog mode, and handling
-        // their deletes as key-only is always correct
-        return inputChangelogMode == null || inputChangelogMode.deserialize().keyOnlyDeletes();
+                ? condition.apply(inputRecord, otherRecord)
+                : condition.apply(otherRecord, inputRecord);
     }
 
     /** Wrap the passed iterator with filter and mapper. */

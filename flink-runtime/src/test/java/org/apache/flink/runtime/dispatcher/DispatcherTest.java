@@ -31,6 +31,7 @@ import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.failure.FailureEnricher;
 import org.apache.flink.core.testutils.FlinkAssertions;
 import org.apache.flink.core.testutils.OneShotLatch;
+import org.apache.flink.runtime.application.ArchivedApplication;
 import org.apache.flink.runtime.blob.BlobServer;
 import org.apache.flink.runtime.blob.PermanentBlobKey;
 import org.apache.flink.runtime.checkpoint.CheckpointStatsSnapshot;
@@ -1094,6 +1095,76 @@ class DispatcherTest extends AbstractDispatcherTest {
                 .as("The CleanupJobManagerRunner has the wrong job ID attached.")
                 .isEqualTo(jobIdOfRecoveredDirtyJobs);
 
+        assertThat(jobManagerRunnerFactory.getQueueSize())
+                .as("No JobMaster should have been started.")
+                .isZero();
+    }
+
+    /**
+     * The JobManager failed after the dirty write of the job and before the dirty write of its
+     * single-job application, which is not persisted. The Dispatcher archives the application to
+     * the history server, completes the application from the job result and cleans the job up. The
+     * archive may already exist, so a failed archiving does not stop the recovery.
+     */
+    @Test
+    public void testJobCleanupWithoutRecoveredJobGraphAndApplicationResult() throws Exception {
+        final TestingJobMasterServiceLeadershipRunnerFactory jobManagerRunnerFactory =
+                new TestingJobMasterServiceLeadershipRunnerFactory();
+        final TestingCleanupRunnerFactory cleanupRunnerFactory = new TestingCleanupRunnerFactory();
+        final CompletableFuture<ApplicationResultEntry> createdDirtyResult =
+                new CompletableFuture<>();
+        haServices.setApplicationResultStore(
+                TestingApplicationResultStore.builder()
+                        .withCreateDirtyResultConsumer(
+                                entry -> {
+                                    createdDirtyResult.complete(entry);
+                                    return FutureUtils.completedVoidFuture();
+                                })
+                        .build());
+        final CompletableFuture<ArchivedApplication> archivedApplication =
+                new CompletableFuture<>();
+        final CompletableFuture<Acknowledge> archivingFuture = new CompletableFuture<>();
+        dispatcher =
+                createTestingDispatcherBuilder()
+                        .setJobManagerRunnerFactory(jobManagerRunnerFactory)
+                        .setCleanupRunnerFactory(cleanupRunnerFactory)
+                        .setHistoryServerArchivist(
+                                TestingHistoryServerArchivist.builder()
+                                        .setArchiveApplicationFunction(
+                                                application -> {
+                                                    archivedApplication.complete(application);
+                                                    return archivingFuture;
+                                                })
+                                        .build())
+                        .setRecoveredDirtyJobs(
+                                Collections.singleton(
+                                        new JobResult.Builder()
+                                                .jobId(jobId)
+                                                .jobStatus(JobStatus.CANCELED)
+                                                .netRuntime(1)
+                                                .applicationId(applicationId)
+                                                .build()))
+                        .build(rpcService);
+
+        dispatcher.start();
+
+        final ArchivedApplication archive =
+                archivedApplication.get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+        assertThat(archive.getApplicationId()).isEqualTo(applicationId);
+        assertThat(archive.getJobs()).containsOnlyKeys(jobId);
+        assertThat(createdDirtyResult)
+                .as("The application is archived before its dirty result is written.")
+                .isNotDone();
+        archivingFuture.completeExceptionally(new FlinkException("The archive exists already."));
+        dispatcher.waitUntilStarted();
+
+        final ApplicationResult applicationResult =
+                createdDirtyResult
+                        .get(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                        .getApplicationResult();
+        assertThat(applicationResult.getApplicationId()).isEqualTo(applicationId);
+        assertThat(applicationResult.getApplicationState()).isEqualTo(ApplicationState.CANCELED);
+        assertThat(cleanupRunnerFactory.takeCreatedJobManagerRunner().getJobID()).isEqualTo(jobId);
         assertThat(jobManagerRunnerFactory.getQueueSize())
                 .as("No JobMaster should have been started.")
                 .isZero();

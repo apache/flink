@@ -72,6 +72,28 @@ class ProjectionTest {
     }
 
     @Test
+    void testNestedProjectNotNullFieldOfNullableRow() {
+        final DataType innerRow = ROW(FIELD("c0", INT().notNull()), FIELD("c1", INT().notNull()));
+        final DataType topLevelRow =
+                ROW(
+                        FIELD("a0", INT().notNull()),
+                        FIELD("a1", ROW(FIELD("b0", innerRow.notNull())).nullable()),
+                        FIELD("a2", ROW(FIELD("b0", innerRow.notNull())).notNull()));
+
+        // a field read through a nullable ROW is nullable
+        assertThat(
+                        Projection.of(new int[][] {{0}, {1, 0, 1}, {1, 0}, {2, 0, 0}, {2, 0}})
+                                .project(topLevelRow))
+                .isEqualTo(
+                        ROW(
+                                FIELD("a0", INT().notNull()),
+                                FIELD("a1_b0_c1", INT().nullable()),
+                                FIELD("a1_b0", innerRow.nullable()),
+                                FIELD("a2_b0_c0", INT().notNull()),
+                                FIELD("a2_b0", innerRow.notNull())));
+    }
+
+    @Test
     void testIsNested() {
         assertThat(Projection.of(new int[] {2, 1}).isNested()).isFalse();
         assertThat(Projection.of(new int[][] {new int[] {1}, new int[] {3}}).isNested()).isFalse();

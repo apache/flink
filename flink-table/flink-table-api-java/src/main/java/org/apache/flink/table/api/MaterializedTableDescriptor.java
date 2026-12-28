@@ -362,7 +362,8 @@ public class MaterializedTableDescriptor {
 
         /**
          * Adds the given partition keys. They are only applied when the materialized table is
-         * created, not when an existing one is altered.
+         * created, not when an existing one is altered. When a partitioned regular table is
+         * converted, they must equal its partition keys in the same order.
          */
         public Builder partitionedBy(String... partitionKeys) {
             this.partitionKeys.addAll(Arrays.asList(partitionKeys));

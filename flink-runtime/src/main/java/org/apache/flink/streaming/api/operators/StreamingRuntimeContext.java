@@ -37,6 +37,7 @@ import org.apache.flink.api.common.state.StateDescriptor;
 import org.apache.flink.api.common.state.ValueState;
 import org.apache.flink.api.common.state.ValueStateDescriptor;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.core.memory.ManagedMemoryUseCase;
 import org.apache.flink.metrics.groups.OperatorMetricGroup;
 import org.apache.flink.runtime.execution.Environment;
 import org.apache.flink.runtime.externalresource.ExternalResourceInfoProvider;
@@ -90,8 +91,41 @@ public class StreamingRuntimeContext extends AbstractRuntimeUDFContext {
                 env.getExternalResourceInfoProvider());
     }
 
+    /**
+     * Creates the context of an operator with the task configuration, which is the configuration of
+     * the head of the operator chain.
+     *
+     * @see #StreamingRuntimeContext(Environment, StreamConfig, Map, OperatorMetricGroup,
+     *     OperatorID, ProcessingTimeService, KeyedStateStore, ExternalResourceInfoProvider)
+     */
     public StreamingRuntimeContext(
             Environment env,
+            Map<String, Accumulator<?, ?>> accumulators,
+            OperatorMetricGroup operatorMetricGroup,
+            OperatorID operatorID,
+            ProcessingTimeService processingTimeService,
+            @Nullable org.apache.flink.api.common.state.KeyedStateStore keyedStateStore,
+            ExternalResourceInfoProvider externalResourceInfoProvider) {
+        this(
+                env,
+                new StreamConfig(env.getTaskConfiguration()),
+                accumulators,
+                operatorMetricGroup,
+                operatorID,
+                processingTimeService,
+                keyedStateStore,
+                externalResourceInfoProvider);
+    }
+
+    /**
+     * Creates the context of an operator with the configuration of that operator.
+     *
+     * <p>The task configuration of the environment is the configuration of the head of the operator
+     * chain, which is the configuration of this operator only if it is the head itself.
+     */
+    public StreamingRuntimeContext(
+            Environment env,
+            StreamConfig operatorConfig,
             Map<String, Accumulator<?, ?>> accumulators,
             OperatorMetricGroup operatorMetricGroup,
             OperatorID operatorID,
@@ -107,7 +141,7 @@ public class StreamingRuntimeContext extends AbstractRuntimeUDFContext {
                 env.getDistributedCacheEntries(),
                 operatorMetricGroup);
         this.taskEnvironment = env;
-        this.streamConfig = new StreamConfig(env.getTaskConfiguration());
+        this.streamConfig = checkNotNull(operatorConfig);
         this.operatorUniqueID = checkNotNull(operatorID).toString();
         this.processingTimeService = processingTimeService;
         this.keyedStateStore = keyedStateStore;
@@ -173,6 +207,22 @@ public class StreamingRuntimeContext extends AbstractRuntimeUDFContext {
 
     public SharedResources getSharedResources() {
         return taskEnvironment.getSharedResources();
+    }
+
+    /**
+     * Returns the fraction of the slot's managed memory that is assigned to this operator for the
+     * given use case.
+     *
+     * <p>Operators declare their need for managed memory when the job graph is generated. The
+     * generator then splits the managed memory of a slot between all operators of the slot and
+     * records the resulting fraction in the configuration of each operator.
+     */
+    public double getManagedMemoryFractionOfSlot(ManagedMemoryUseCase useCase) {
+        return streamConfig.getManagedMemoryFractionOperatorUseCaseOfSlot(
+                useCase,
+                taskEnvironment.getJobConfiguration(),
+                taskEnvironment.getTaskManagerInfo().getConfiguration(),
+                taskEnvironment.getUserCodeClassLoader().asClassLoader());
     }
 
     public Configuration getJobConfiguration() {
