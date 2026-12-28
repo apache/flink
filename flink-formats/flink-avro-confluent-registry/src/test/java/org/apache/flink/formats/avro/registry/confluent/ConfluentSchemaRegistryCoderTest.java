@@ -77,7 +77,7 @@ class ConfluentSchemaRegistryCoderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"false", "FALSE"})
+    @ValueSource(strings = {"false", " false ", "FALSE"})
     void testWriteSchemaWithAutoRegisterDisabledLooksUpExistingId(String configValue)
             throws Exception {
         MockSchemaRegistryClient client = new MockSchemaRegistryClient();

@@ -94,7 +94,7 @@ public class ConfluentSchemaRegistryCoder implements SchemaCoder {
         if (value instanceof Boolean) {
             return (Boolean) value;
         }
-        String stringValue = value.toString();
+        String stringValue = value.toString().trim();
         if ("true".equalsIgnoreCase(stringValue)) {
             return true;
         }
