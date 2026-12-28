@@ -19,8 +19,9 @@
 package org.apache.flink.table.runtime.operators.over;
 
 import org.apache.flink.api.java.tuple.Tuple2;
-import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.data.binary.BinaryRowData;
+import org.apache.flink.table.data.writer.BinaryRowWriter;
 import org.apache.flink.table.runtime.generated.GeneratedAggsHandleFunction;
 import org.apache.flink.table.runtime.generated.GeneratedRecordComparator;
 import org.apache.flink.table.runtime.generated.GeneratedRecordEqualiser;
@@ -107,6 +108,15 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
                 InternalTypeInfo.ofFields(new BigIntType()));
     }
 
+    private static BinaryRowData accumulatorKey(long id) {
+        // Heap state compares keys as objects. Match the binary rows produced on restore.
+        final BinaryRowData key = new BinaryRowData(1);
+        final BinaryRowWriter writer = new BinaryRowWriter(key);
+        writer.writeLong(0, id);
+        writer.complete();
+        return key;
+    }
+
     /**
      * Adds a new element(insRow) to a sortedList. The sortedList contains a list of Tuple(SortKey,
      * List[Long Ids]>). Extracts the inputSortKey from the insRow and compares it with every
@@ -156,7 +166,7 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
             emitUpdatesForIds(
                     ids,
                     ids.size() - 1,
-                    accMapState.get(GenericRowData.of(ids.get(ids.size() - 2))), // prevAcc
+                    accMapState.get(accumulatorKey(ids.get(ids.size() - 2))), // prevAcc
                     aggFuncs.getAccumulators(), // currAcc
                     origRowKind,
                     insRow,
@@ -165,7 +175,7 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
 
         // Add/Update state
         valueMapState.put(id, insRow);
-        accMapState.put(GenericRowData.of(id), aggFuncs.getAccumulators());
+        accMapState.put(accumulatorKey(id), aggFuncs.getAccumulators());
         sortedListState.update(sortedList);
         idState.update(++id);
 
@@ -188,7 +198,7 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
             prevAcc = aggFuncs.createAccumulators();
         } else {
             int jIndex = idIndex == -1 ? sortedList.get(prevIndex).f1.size() - 1 : idIndex;
-            prevAcc = accMapState.get(GenericRowData.of(sortedList.get(prevIndex).f1.get(jIndex)));
+            prevAcc = accMapState.get(accumulatorKey(sortedList.get(prevIndex).f1.get(jIndex)));
             if (prevAcc == null) {
                 prevAcc = aggFuncs.createAccumulators();
             }
@@ -273,7 +283,8 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
             // to comply with the sql rows syntax
             for (int j = 0; j < ids.size(); j++) {
                 RowData value = valueMapState.get(ids.get(j));
-                RowData prevAcc = accMapState.get(GenericRowData.of(ids.get(j)));
+                final RowData key = accumulatorKey(ids.get(j));
+                RowData prevAcc = accMapState.get(key);
                 aggFuncs.accumulate(value);
                 RowData newAcc = aggFuncs.getAccumulators();
                 // Logic to early out
@@ -291,7 +302,7 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
                 aggFuncs.setAccumulators(newAcc);
                 collectUpdateBefore(out, value, prevValue);
                 collectUpdateAfter(out, value, newValue);
-                accMapState.put(GenericRowData.of(ids.get(j)), newAcc);
+                accMapState.put(key, newAcc);
             }
         }
     }
@@ -347,7 +358,7 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
 
         // Update state
         valueMapState.remove(deletedId);
-        accMapState.remove(GenericRowData.of(deletedId));
+        accMapState.remove(accumulatorKey(deletedId));
         sortedListState.update(sortedList);
 
         if (isEarlyOut) {
@@ -391,10 +402,10 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
                 return null;
             } else {
                 Long prevId = sortedList.get(i - 1).f1.get(sortedList.get(i - 1).f1.size() - 1);
-                return accMapState.get(GenericRowData.of(prevId));
+                return accMapState.get(accumulatorKey(prevId));
             }
         } else {
-            return accMapState.get(GenericRowData.of(sortedList.get(i).f1.get(j - 1)));
+            return accMapState.get(accumulatorKey(sortedList.get(i).f1.get(j - 1)));
         }
     }
 
@@ -413,12 +424,12 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
         RowData baseAcc = aggFuncs.getAccumulators();
         for (int j = removeIndex; j < ids.size(); j++) {
             RowData value = valueMapState.get(ids.get(j));
+            final RowData key = accumulatorKey(ids.get(j));
+            final RowData prevAcc = accMapState.get(key);
             if (j == removeIndex) {
-                RowData deletedAcc = accMapState.get(GenericRowData.of(ids.get(j)));
-                collectDelete(out, value, setAccumulatorAndGetValue(deletedAcc));
+                collectDelete(out, value, setAccumulatorAndGetValue(prevAcc));
                 aggFuncs.setAccumulators(baseAcc);
             } else {
-                RowData prevAcc = accMapState.get(GenericRowData.of(ids.get(j)));
                 aggFuncs.accumulate(value);
                 RowData newAcc = aggFuncs.getAccumulators();
                 // Logic to early out
@@ -430,7 +441,7 @@ public class NonTimeRowsUnboundedPrecedingFunction<K>
                 aggFuncs.setAccumulators(newAcc);
                 collectUpdateBefore(out, value, prevValue);
                 collectUpdateAfter(out, value, newValue);
-                accMapState.put(GenericRowData.of(ids.get(j)), newAcc);
+                accMapState.put(key, newAcc);
             }
         }
         return false;

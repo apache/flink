@@ -20,7 +20,9 @@ package org.apache.flink.table.runtime.operators.over;
 
 import org.apache.flink.api.common.state.MapState;
 import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.runtime.checkpoint.OperatorSubtaskState;
 import org.apache.flink.streaming.api.operators.KeyedProcessOperator;
+import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
 import org.apache.flink.streaming.util.OneInputStreamOperatorTestHarness;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
@@ -36,6 +38,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.apache.flink.table.runtime.util.StreamRecordUtils.binaryrow;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.deleteRecord;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.insertRecord;
 import static org.apache.flink.table.runtime.util.StreamRecordUtils.updateAfterRecord;
@@ -57,6 +60,67 @@ class NonTimeRowsUnboundedPrecedingFunctionTest extends NonTimeOverWindowTestBas
                 inputFieldTypes,
                 SORT_KEY_TYPES,
                 SORT_KEY_SELECTOR) {};
+    }
+
+    @TestTemplate
+    void testAppendAfterRestore() throws Exception {
+        validateRows(
+                processAfterRestore(
+                        GENERATED_SORT_KEY_COMPARATOR_ASC, insertRecord("key1", 2L, 200L)),
+                List.of(outputRecord(RowKind.INSERT, "key1", 2L, 200L, 3L)));
+    }
+
+    @TestTemplate
+    void testInsertWithSameSortKeyAfterRestore() throws Exception {
+        validateRows(
+                processAfterRestore(
+                        GENERATED_SORT_KEY_COMPARATOR_ASC, insertRecord("key1", 1L, 101L)),
+                List.of(outputRecord(RowKind.INSERT, "key1", 1L, 101L, 2L)));
+    }
+
+    @TestTemplate
+    void testPrependAfterRestore() throws Exception {
+        validateRows(
+                processAfterRestore(
+                        GENERATED_SORT_KEY_COMPARATOR_DESC, insertRecord("key1", 2L, 200L)),
+                List.of(
+                        outputRecord(RowKind.INSERT, "key1", 2L, 200L, 2L),
+                        outputRecord(RowKind.UPDATE_BEFORE, "key1", 1L, 100L, 1L),
+                        outputRecord(RowKind.UPDATE_AFTER, "key1", 1L, 100L, 3L)));
+    }
+
+    @TestTemplate
+    void testDeleteAfterRestore() throws Exception {
+        validateRows(
+                processAfterRestore(
+                        GENERATED_SORT_KEY_COMPARATOR_ASC, deleteRecord("key1", 1L, 100L)),
+                List.of(outputRecord(RowKind.DELETE, "key1", 1L, 100L, 1L)));
+    }
+
+    private OneInputStreamOperatorTestHarness<RowData, RowData> createRowsHarness(
+            GeneratedRecordComparator comparator) throws Exception {
+        return createTestHarness(
+                new KeyedProcessOperator<>(
+                        getNonTimeRowsUnboundedPrecedingFunction(0L, comparator)));
+    }
+
+    private List<RowData> processAfterRestore(
+            GeneratedRecordComparator comparator, StreamRecord<RowData> record) throws Exception {
+        OperatorSubtaskState snapshot;
+        try (OneInputStreamOperatorTestHarness<RowData, RowData> harness =
+                createRowsHarness(comparator)) {
+            harness.open();
+            harness.processElement(insertRecord("key1", 1L, 100L));
+            snapshot = harness.snapshot(1L, 1L);
+        }
+
+        try (OneInputStreamOperatorTestHarness<RowData, RowData> restored =
+                createRowsHarness(comparator)) {
+            restored.initializeState(snapshot);
+            restored.open();
+            restored.processElement(record);
+            return restored.extractOutputValues();
+        }
     }
 
     @TestTemplate
@@ -800,7 +864,7 @@ class NonTimeRowsUnboundedPrecedingFunctionTest extends NonTimeOverWindowTestBas
         assertThat(
                         function.getRuntimeContext()
                                 .getMapState(function.accStateDescriptor)
-                                .get(GenericRowData.of(Long.MIN_VALUE + idOffset)))
+                                .get(binaryrow(Long.MIN_VALUE + idOffset)))
                 .isNotNull();
     }
 }
