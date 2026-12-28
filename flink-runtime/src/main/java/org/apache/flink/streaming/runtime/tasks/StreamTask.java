@@ -71,6 +71,7 @@ import org.apache.flink.runtime.io.network.partition.consumer.IndexedInputGate;
 import org.apache.flink.runtime.io.network.partition.consumer.InputChannel;
 import org.apache.flink.runtime.io.network.partition.consumer.InputGate;
 import org.apache.flink.runtime.io.network.partition.consumer.RecoverableInputChannel;
+import org.apache.flink.runtime.jobgraph.JobType;
 import org.apache.flink.runtime.jobgraph.OperatorID;
 import org.apache.flink.runtime.jobgraph.tasks.CheckpointableTask;
 import org.apache.flink.runtime.jobgraph.tasks.CoordinatedTask;
@@ -142,11 +143,9 @@ import javax.annotation.concurrent.GuardedBy;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
@@ -1254,29 +1253,28 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         LOG.debug("Finished task {}", getName());
         getCompletionFuture().exceptionally(unused -> null).join();
 
-        Set<CompletableFuture<Void>> terminationConditions = new HashSet<>();
-        // If checkpoints are enabled, waits for all the records get processed by the downstream
-        // tasks. During this process, this task could coordinate with its downstream tasks to
-        // continue perform checkpoints.
+        // A savepoint can be triggered even without periodic checkpoints. Keep participating
+        // until downstream tasks have consumed all records preceding EndOfData.
         if (endOfDataReceived && areCheckpointsWithFinishedTasksEnabled()) {
-            LOG.debug("Waiting for all the records processed by the downstream tasks.");
-
-            for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {
-                terminationConditions.add(partitionWriter.getAllDataProcessedFuture());
+            List<CompletableFuture<Void>> acknowledgements = new ArrayList<>();
+            for (ResultPartitionWriter writer : getEnvironment().getAllWriters()) {
+                acknowledgements.add(writer.getAllDataProcessedFuture());
             }
-
-            terminationConditions.add(finalCheckpointCompleted);
+            FutureUtils.waitForAll(acknowledgements)
+                    .whenComplete(
+                            (ignored, error) -> {
+                                if (error != null) {
+                                    mailboxProcessor.reportThrowable(error);
+                                } else {
+                                    // Process any queued stop-with-savepoint requests first.
+                                    mainMailboxExecutor.execute(
+                                            this::finishAfterFinalCheckpoint,
+                                            "Downstream tasks acknowledged end of data");
+                                }
+                            });
+        } else {
+            finishAfterFinalCheckpoint();
         }
-
-        if (syncSavepoint != null) {
-            terminationConditions.add(finalCheckpointCompleted);
-        }
-
-        FutureUtils.waitForAll(terminationConditions)
-                .thenRun(mailboxProcessor::allActionsCompleted);
-
-        // Resumes the mailbox processor. The mailbox processor would be completed
-        // after all records are processed by the downstream tasks.
         mailboxProcessor.runMailboxLoop();
 
         // make sure no further checkpoint and notification actions happen.
@@ -1309,7 +1307,9 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         // make sure all buffered data is flushed
         operatorChain.flushOutputs();
 
-        if (areCheckpointsWithFinishedTasksEnabled()) {
+        if (areCheckpointsWithFinishedTasksEnabled()
+                && (endOfDataReceived
+                        || CheckpointingOptions.isCheckpointingEnabled(getJobConfiguration()))) {
             // No new checkpoints could be triggered since mailbox has been drained.
             subtaskCheckpointCoordinator.waitForPendingCheckpoints();
             LOG.debug("All pending checkpoints are finished");
@@ -1322,10 +1322,26 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         closeAllOperators();
     }
 
+    private void finishAfterFinalCheckpoint() {
+        // Without periodic checkpoints only a stop-with-savepoint provides a final checkpoint.
+        if (syncSavepoint != null || isFinalCheckpointRequired()) {
+            finalCheckpointCompleted.thenRun(mailboxProcessor::allActionsCompleted);
+        } else {
+            mailboxProcessor.allActionsCompleted();
+        }
+    }
+
     private boolean areCheckpointsWithFinishedTasksEnabled() {
-        return configuration
+        // Batch consumers may only be scheduled once the producer has finished.
+        return getEnvironment().getJobType() == JobType.STREAMING
+                && configuration
                         .getConfiguration()
-                        .get(CheckpointingOptions.ENABLE_CHECKPOINTS_AFTER_TASKS_FINISH)
+                        .get(CheckpointingOptions.ENABLE_CHECKPOINTS_AFTER_TASKS_FINISH);
+    }
+
+    private boolean isFinalCheckpointRequired() {
+        return endOfDataReceived
+                && areCheckpointsWithFinishedTasksEnabled()
                 && CheckpointingOptions.isCheckpointingEnabled(getJobConfiguration());
     }
 
@@ -1717,9 +1733,7 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
                             setSynchronousSavepoint(checkpointMetaData.getCheckpointId());
                         }
 
-                        if (areCheckpointsWithFinishedTasksEnabled()
-                                && endOfDataReceived
-                                && this.finalCheckpointMinId == null) {
+                        if (isFinalCheckpointRequired() && this.finalCheckpointMinId == null) {
                             this.finalCheckpointMinId = checkpointMetaData.getCheckpointId();
                         }
 

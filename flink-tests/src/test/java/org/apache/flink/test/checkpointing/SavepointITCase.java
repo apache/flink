@@ -20,6 +20,7 @@ package org.apache.flink.test.checkpointing;
 
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
+import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.OpenContext;
 import org.apache.flink.api.common.functions.RichFlatMapFunction;
 import org.apache.flink.api.common.functions.RichMapFunction;
@@ -81,6 +82,7 @@ import org.apache.flink.streaming.util.CheckpointStorageUtils;
 import org.apache.flink.streaming.util.RestartStrategyUtils;
 import org.apache.flink.streaming.util.StateBackendUtils;
 import org.apache.flink.test.util.MiniClusterWithClientResource;
+import org.apache.flink.test.util.NumberSequenceSourceWithWaitForCheckpoint;
 import org.apache.flink.testutils.EntropyInjectingTestFileSystem;
 import org.apache.flink.testutils.TestingUtils;
 import org.apache.flink.testutils.executor.TestExecutorExtension;
@@ -98,9 +100,12 @@ import org.assertj.core.api.Condition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -127,6 +132,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -215,11 +221,90 @@ class SavepointITCase {
             client.stopWithSavepoint(jobId, drain, null, SavepointFormatType.CANONICAL).get();
 
             if (drain) {
-                assertThat(BoundedPassThroughOperator.inputEnded).isTrue();
+                assertThat(BoundedPassThroughOperator.inputEnded.isTriggered()).isTrue();
             } else {
-                assertThat(BoundedPassThroughOperator.inputEnded).isFalse();
+                assertThat(BoundedPassThroughOperator.inputEnded.isTriggered()).isFalse();
             }
         } finally {
+            cluster.after();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @Timeout(value = 2, unit = TimeUnit.MINUTES)
+    void testSavepointWithInFlightRecords(boolean periodicCheckpointing) throws Exception {
+        final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
+        env.setParallelism(1);
+        env.setBufferTimeout(-1);
+        if (periodicCheckpointing) {
+            // Restarting the checkpoint scheduler uses the minimum pause as the initial delay.
+            long interval = Duration.ofMinutes(10).toMillis();
+            env.enableCheckpointing(interval);
+            env.getCheckpointConfig().setMinPauseBetweenCheckpoints(interval);
+        }
+
+        // Keep the bounded input in flight until one of the sources snapshots its state.
+        // The input fits in a single network buffer so the producer can reach end of data.
+        final int records = 100;
+        BoundedPassThroughOperator.resetForTest(1, true);
+        DataStream<Long> buffered =
+                env.fromSequence(1, records)
+                        .transform(
+                                "bounded input",
+                                BasicTypeInfo.LONG_TYPE_INFO,
+                                new BoundedPassThroughOperator<>())
+                        .rebalance()
+                        .map(
+                                value -> {
+                                    BoundedPassThroughOperator.awaitSnapshotStarted();
+                                    return value;
+                                });
+
+        // The second input keeps the count live and supplies one more record after restore.
+        DataStream<Long> delayed =
+                env.fromSource(
+                                new NumberSequenceSourceWithWaitForCheckpoint(1, 1, 1, 0),
+                                WatermarkStrategy.noWatermarks(),
+                                "delayed input")
+                        .transform(
+                                "savepoint trigger",
+                                BasicTypeInfo.LONG_TYPE_INFO,
+                                new BoundedPassThroughOperator<>());
+        SharedReference<AtomicLong> count = sharedObjects.add(new AtomicLong());
+        buffered.union(delayed)
+                .map(value -> 1L)
+                .keyBy(value -> 0)
+                .reduce(Long::sum)
+                .map(
+                        total -> {
+                            count.get().set(total);
+                            return total;
+                        })
+                .sinkTo(new DiscardingSink<>());
+
+        MiniClusterWithClientResource cluster =
+                new MiniClusterResourceFactory(1, 1, getFileBasedCheckpointsConfig()).get();
+        cluster.before();
+        try {
+            ClusterClient<?> client = cluster.getClusterClient();
+            JobGraph job = env.getStreamGraph(false).getJobGraph();
+            client.submitJob(job).get();
+            BoundedPassThroughOperator.inputEnded.await(15, TimeUnit.SECONDS);
+            waitForAllTaskRunning(cluster.getMiniCluster(), job.getJobID(), true);
+
+            String savepoint =
+                    client.stopWithSavepoint(
+                                    job.getJobID(), false, null, SavepointFormatType.CANONICAL)
+                            .get();
+
+            count.get().set(0);
+            JobGraph restored = env.getStreamGraph().getJobGraph();
+            restored.setSavepointRestoreSettings(SavepointRestoreSettings.forPath(savepoint));
+            submitJobAndWaitForResult(client, restored, getClass().getClassLoader());
+            assertThat(count.get()).hasValue(records + 1);
+        } finally {
+            BoundedPassThroughOperator.snapshotStartedLatch.countDown();
             cluster.after();
         }
     }
@@ -850,7 +935,7 @@ class SavepointITCase {
         static volatile CountDownLatch progressLatch;
         static volatile CountDownLatch snapshotAllowedLatch;
         static volatile CountDownLatch snapshotStartedLatch;
-        static volatile boolean inputEnded;
+        static volatile OneShotLatch inputEnded;
 
         private transient boolean processed;
 
@@ -866,7 +951,7 @@ class SavepointITCase {
 
         @Override
         public void endInput() throws Exception {
-            inputEnded = true;
+            inputEnded.trigger();
         }
 
         @Override
@@ -895,7 +980,7 @@ class SavepointITCase {
             progressLatch = new CountDownLatch(parallelism);
             snapshotAllowedLatch = new CountDownLatch(allowSnapshots ? 0 : 1);
             snapshotStartedLatch = new CountDownLatch(parallelism);
-            inputEnded = false;
+            inputEnded = new OneShotLatch();
         }
     }
 
@@ -938,7 +1023,7 @@ class SavepointITCase {
 
                 client.stopWithSavepoint(jobId, false, null, SavepointFormatType.CANONICAL).get();
 
-                assertThat(BoundedPassThroughOperator.inputEnded)
+                assertThat(BoundedPassThroughOperator.inputEnded.isTriggered())
                         .as("input ended with chainingStrategy " + chainingStrategy)
                         .isFalse();
             } finally {
