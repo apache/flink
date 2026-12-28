@@ -25,6 +25,7 @@ cimport cython
 
 import datetime
 import decimal
+import operator
 import pickle
 from typing import List, Union
 
@@ -555,6 +556,35 @@ cdef class BigIntCoderImpl(FieldCoderImpl):
     cpdef decode_from_stream(self, InputStream in_stream, size_t size):
         return in_stream.read_int64()
 
+cdef class BigIntegerCoderImpl(FieldCoderImpl):
+    """Matches BigIntSerializer's special markers and signed big-endian representation."""
+
+    cpdef encode_to_stream(self, value, OutputStream out_stream):
+        if value is None:
+            out_stream.write_int32(0)
+            return
+        value = operator.index(value)
+        if value == 0:
+            out_stream.write_int32(1)
+        elif value == 1:
+            out_stream.write_int32(2)
+        elif value == 10:
+            out_stream.write_int32(3)
+        else:
+            # BigInteger.toByteArray() includes one sign bit, excluding redundant sign bits.
+            bits = (value if value >= 0 else ~value).bit_length()
+            data = value.to_bytes(bits // 8 + 1, 'big', signed=True)
+            out_stream.write_int32(len(data) + 4)
+            out_stream.write(data)
+
+    cpdef decode_from_stream(self, InputStream in_stream, size_t size):
+        cdef int32_t header = in_stream.read_int32()
+        if 0 <= header < 4:
+            return (None, 0, 1, 10)[header]
+        if header <= 4 or (size and header > size):
+            raise ValueError("Invalid BIG_INT length: %d" % header)
+        return int.from_bytes(in_stream.read(header - 4), 'big', signed=True)
+
 cdef class BooleanCoderImpl(FieldCoderImpl):
     """
     A coder for a boolean value.
@@ -610,6 +640,17 @@ cdef class CharCoderImpl(FieldCoderImpl):
 
     cpdef decode_from_stream(self, InputStream in_stream, size_t size):
         return in_stream.read_bytes().decode("utf-8")
+
+cdef class CharacterCoderImpl(FieldCoderImpl):
+    """Matches CharSerializer, including unpaired UTF-16 surrogates."""
+
+    cpdef encode_to_stream(self, value, OutputStream out_stream):
+        if not isinstance(value, str) or len(value) != 1 or ord(value) > 0xffff:
+            raise ValueError("CHAR requires exactly one UTF-16 code unit")
+        out_stream.write(value.encode('utf-16-be', 'surrogatepass'))
+
+    cpdef decode_from_stream(self, InputStream in_stream, size_t size):
+        return chr(in_stream.read_int16() & 0xffff)
 
 cdef class BigDecimalCoderImpl(FieldCoderImpl):
     """

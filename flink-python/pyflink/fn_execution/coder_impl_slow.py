@@ -17,6 +17,7 @@
 ################################################################################
 import datetime
 import decimal
+import operator
 import pickle
 from abc import ABC, abstractmethod
 from typing import List
@@ -406,6 +407,36 @@ class BigIntCoderImpl(FieldCoderImpl):
         return in_stream.read_int64()
 
 
+class BigIntegerCoderImpl(FieldCoderImpl):
+    """Matches BigIntSerializer's special markers and signed big-endian representation."""
+
+    def encode_to_stream(self, value, out_stream: OutputStream):
+        if value is None:
+            out_stream.write_int32(0)
+            return
+        value = operator.index(value)
+        if value == 0:
+            out_stream.write_int32(1)
+        elif value == 1:
+            out_stream.write_int32(2)
+        elif value == 10:
+            out_stream.write_int32(3)
+        else:
+            # BigInteger.toByteArray() includes one sign bit, excluding redundant sign bits.
+            bits = (value if value >= 0 else ~value).bit_length()
+            data = value.to_bytes(bits // 8 + 1, 'big', signed=True)
+            out_stream.write_int32(len(data) + 4)
+            out_stream.write(data)
+
+    def decode_from_stream(self, in_stream: InputStream, length=0):
+        header = in_stream.read_int32()
+        if 0 <= header < 4:
+            return (None, 0, 1, 10)[header]
+        if header <= 4 or (length and header > length):
+            raise ValueError("Invalid BIG_INT length: %d" % header)
+        return int.from_bytes(in_stream.read(header - 4), 'big', signed=True)
+
+
 class BooleanCoderImpl(FieldCoderImpl):
     """
     A coder for a boolean value.
@@ -465,6 +496,18 @@ class CharCoderImpl(FieldCoderImpl):
 
     def decode_from_stream(self, in_stream: InputStream, length=0):
         return in_stream.read_bytes().decode("utf-8")
+
+
+class CharacterCoderImpl(FieldCoderImpl):
+    """Matches CharSerializer, including unpaired UTF-16 surrogates."""
+
+    def encode_to_stream(self, value, out_stream: OutputStream):
+        if not isinstance(value, str) or len(value) != 1 or ord(value) > 0xffff:
+            raise ValueError("CHAR requires exactly one UTF-16 code unit")
+        out_stream.write(value.encode('utf-16-be', 'surrogatepass'))
+
+    def decode_from_stream(self, in_stream: InputStream, length=0):
+        return chr(in_stream.read_int16() & 0xffff)
 
 
 class DecimalCoderImpl(FieldCoderImpl):

@@ -87,6 +87,9 @@ class PythonTypeUtilsTest {
         typeInformationTypeNameMap.put(
                 BasicTypeInfo.LONG_TYPE_INFO, FlinkFnApi.TypeInfo.TypeName.LONG);
         typeInformationTypeNameMap.put(
+                InternalTypeInfo.of(DataTypes.BIGINT().getLogicalType()),
+                FlinkFnApi.TypeInfo.TypeName.LONG);
+        typeInformationTypeNameMap.put(
                 BasicTypeInfo.STRING_TYPE_INFO, FlinkFnApi.TypeInfo.TypeName.STRING);
         typeInformationTypeNameMap.put(
                 BasicTypeInfo.BYTE_TYPE_INFO, FlinkFnApi.TypeInfo.TypeName.BYTE);
@@ -175,6 +178,8 @@ class PythonTypeUtilsTest {
         typeInformationTypeSerializerMap.put(
                 BasicTypeInfo.SHORT_TYPE_INFO, ShortSerializer.INSTANCE);
         typeInformationTypeSerializerMap.put(BasicTypeInfo.LONG_TYPE_INFO, LongSerializer.INSTANCE);
+        typeInformationTypeSerializerMap.put(
+                InternalTypeInfo.of(DataTypes.BIGINT().getLogicalType()), LongSerializer.INSTANCE);
         typeInformationTypeSerializerMap.put(
                 BasicTypeInfo.STRING_TYPE_INFO, StringSerializer.INSTANCE);
         typeInformationTypeSerializerMap.put(BasicTypeInfo.BYTE_TYPE_INFO, ByteSerializer.INSTANCE);
