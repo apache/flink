@@ -1443,6 +1443,13 @@ public class CheckpointCoordinator {
                     checkpointId,
                     completedCheckpoint.getTimestamp(),
                     extractIdIfDiscardedOnSubsumed(lastSubsumed));
+        } else {
+            // no "notify complete" call is sent for this savepoint, so the coordinators would
+            // keep holding back the events for tasks that did not confirm it
+            for (OperatorCoordinatorCheckpointContext coordinatorContext :
+                    coordinatorsToCheckpoint) {
+                coordinatorContext.releaseSavepointEvents(checkpointId);
+            }
         }
     }
 

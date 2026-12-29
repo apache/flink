@@ -3932,6 +3932,59 @@ class CheckpointCoordinatorTest {
     }
 
     @Test
+    void testCompletedSavepointReleasesOperatorCoordinatorEvents() throws Exception {
+        JobVertexID jobVertexID = new JobVertexID();
+        ExecutionGraph graph =
+                new CheckpointCoordinatorTestingUtils.CheckpointExecutionGraphBuilder()
+                        .addJobVertex(jobVertexID)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+        ExecutionAttemptID attemptID =
+                graph.getJobVertex(jobVertexID)
+                        .getTaskVertices()[0]
+                        .getCurrentExecutionAttempt()
+                        .getAttemptId();
+
+        CheckpointCoordinatorTestingUtils.MockOperatorCoordinatorCheckpointContext context =
+                new CheckpointCoordinatorTestingUtils
+                                .MockOperatorCheckpointCoordinatorContextBuilder()
+                        .setOperatorID(new OperatorID())
+                        .setOnCallingCheckpointCoordinator(
+                                (ignored, future) -> future.complete(new byte[0]))
+                        .build();
+        CheckpointCoordinator checkpointCoordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setTimer(manuallyTriggeredScheduledExecutor)
+                        .setCoordinatorsToCheckpoint(Collections.singleton(context))
+                        .build(graph);
+        try {
+            String savepointDir = TempDirUtils.newFolder(tmpFolder).getAbsolutePath();
+            CompletableFuture<CompletedCheckpoint> savepoint =
+                    checkpointCoordinator.triggerSavepoint(
+                            savepointDir, SavepointFormatType.CANONICAL);
+            manuallyTriggeredScheduledExecutor.triggerAll();
+            long savepointId =
+                    Collections.max(checkpointCoordinator.getPendingCheckpoints().keySet());
+
+            checkpointCoordinator.receiveAcknowledgeMessage(
+                    new AcknowledgeCheckpoint(
+                            graph.getJobID(),
+                            attemptID,
+                            savepointId,
+                            new CheckpointMetrics(),
+                            null),
+                    "");
+
+            assertThat(savepoint).isCompleted();
+            // a savepoint sends no "notify complete" call, but the coordinator must still
+            // release its events
+            assertThat(context.getCompletedCheckpoints()).isEmpty();
+            assertThat(context.getReleasedSavepoints()).containsExactly(savepointId);
+        } finally {
+            checkpointCoordinator.shutdown();
+        }
+    }
+
+    @Test
     void testAbortingBeforeTriggeringCheckpointOperatorCoordinator() throws Exception {
         // Warn: The case is fragile since a specific order of executing the tasks is required to
         // reproduce the issue.

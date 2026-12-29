@@ -22,6 +22,7 @@ import org.apache.flink.core.testutils.CommonTestUtils;
 import org.apache.flink.runtime.OperatorIDPair;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.checkpoint.Checkpoints;
+import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.runtime.checkpoint.CompletedCheckpoint;
 import org.apache.flink.runtime.checkpoint.OperatorState;
 import org.apache.flink.runtime.checkpoint.metadata.CheckpointMetadata;
@@ -69,10 +70,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.annotation.Nullable;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.Optional;
@@ -473,6 +476,52 @@ class OperatorCoordinatorSchedulerTest {
         executor.triggerAll();
 
         assertThat(checkpointFuture).isCompleted();
+    }
+
+    @Test
+    void testCheckpointCompletesAfterSavepointWithFinishedSubtask(@TempDir File savepointDir)
+            throws Exception {
+        final DefaultScheduler scheduler =
+                setupTestJobAndScheduler(
+                        new TestingOperatorCoordinator.Provider(testOperatorId),
+                        null,
+                        jobGraph ->
+                                SchedulerTestingUtils.enableCheckpointing(
+                                        jobGraph, null, null, Long.MAX_VALUE, true),
+                        false);
+        scheduleAllTasksToRunning(scheduler);
+        final TestingOperatorCoordinator coordinator = getCoordinator(scheduler);
+
+        SchedulerTestingUtils.setExecutionToState(
+                ExecutionState.FINISHED, scheduler, testVertexId, 0);
+        executor.triggerAll();
+
+        // The finished subtask 0 does not confirm the savepoint.
+        final CompletableFuture<CompletedCheckpoint> savepoint =
+                SchedulerTestingUtils.getCheckpointCoordinator(scheduler)
+                        .triggerSavepoint(
+                                savepointDir.getAbsolutePath(), SavepointFormatType.CANONICAL);
+        while (!coordinator.hasTriggeredCheckpoint()) {
+            executor.triggerAll();
+            Thread.sleep(1);
+        }
+        coordinator.getLastTriggeredCheckpoint().complete(new byte[0]);
+        executor.triggerAll();
+        final long savepointId = coordinator.getLastTriggeredCheckpointId();
+        getCoordinatorHolder(scheduler)
+                .handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(savepointId));
+        acknowledgeCurrentCheckpoint(scheduler);
+        savepoint.get();
+
+        // The coordinator keeps sending events to the finished subtask, for example for
+        // watermark alignment. They must not stay held back behind the savepoint.
+        final CompletableFuture<Acknowledge> eventResult =
+                coordinator.getSubtaskGateway(0).sendEvent(new TestOperatorEvent(0, true));
+        waitForCompletionToPropagate(eventResult);
+
+        final long checkpointId = takeCompleteCheckpoint(scheduler, coordinator, new byte[0]);
+
+        assertThat(coordinator.getLastCheckpointComplete()).isEqualTo(checkpointId);
     }
 
     // ------------------------------------------------------------------------

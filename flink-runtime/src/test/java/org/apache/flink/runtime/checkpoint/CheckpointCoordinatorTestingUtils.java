@@ -982,6 +982,7 @@ public class CheckpointCoordinatorTestingUtils {
         private final OperatorID operatorID;
         private final List<Long> completedCheckpoints;
         private final List<Long> abortedCheckpoints;
+        private final List<Long> releasedSavepoints;
 
         private MockOperatorCoordinatorCheckpointContext(
                 BiConsumer<Long, CompletableFuture<byte[]>> onCallingCheckpointCoordinator,
@@ -992,6 +993,7 @@ public class CheckpointCoordinatorTestingUtils {
             this.operatorID = operatorID;
             this.completedCheckpoints = new ArrayList<>();
             this.abortedCheckpoints = new ArrayList<>();
+            this.releasedSavepoints = new ArrayList<>();
         }
 
         @Override
@@ -1017,6 +1019,11 @@ public class CheckpointCoordinatorTestingUtils {
         @Override
         public void notifyCheckpointAborted(long checkpointId) {
             abortedCheckpoints.add(checkpointId);
+        }
+
+        @Override
+        public void releaseSavepointEvents(long checkpointId) {
+            releasedSavepoints.add(checkpointId);
         }
 
         @Override
@@ -1047,6 +1054,10 @@ public class CheckpointCoordinatorTestingUtils {
 
         public List<Long> getAbortedCheckpoints() {
             return abortedCheckpoints;
+        }
+
+        public List<Long> getReleasedSavepoints() {
+            return releasedSavepoints;
         }
     }
 }

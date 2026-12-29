@@ -62,6 +62,16 @@ public interface OperatorCoordinatorCheckpointContext extends OperatorInfo, Chec
     default void notifyCheckpointAborted(long checkpointId) {}
 
     /**
+     * Called when a savepoint completed for which {@link #notifyCheckpointComplete(long)} is not
+     * called. Releases what {@link #checkpointCoordinator(long, CompletableFuture)} still holds
+     * back for this savepoint.
+     *
+     * <p>A task that has finished does not confirm the savepoint, so without this call the events
+     * sent to it would be held back for good.
+     */
+    default void releaseSavepointEvents(long checkpointId) {}
+
+    /**
      * Resets the coordinator to the checkpoint with the given state.
      *
      * <p>This method is called with a null state argument in the following situations:

@@ -209,6 +209,28 @@ class OperatorCoordinatorHolderTest {
     }
 
     @Test
+    void completedSavepointReleasesEventsOfSubtaskThatDidNotAcknowledge() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        // subtask 0 has finished: it does not acknowledge the savepoint
+        holder.handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(123L));
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.releaseSavepointEvents(123L);
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+        // the coordinator is not notified of the completed savepoint
+        assertThat(getCoordinator(holder).hasCompleteCheckpoint()).isFalse();
+        // the next checkpoint does not wait for the event
+        assertThat(triggerAndCompleteCheckpoint(holder, 124L)).isCompleted();
+    }
+
+    @Test
     void acknowledgeCheckpointEventReleasesBlockedEvents() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
         final OperatorCoordinatorHolder holder =
