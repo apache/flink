@@ -139,7 +139,7 @@ class SubtaskGatewayImplTest {
         assertThatFuture(future)
                 .eventuallyFailsWith(ExecutionException.class)
                 .withCauseInstanceOf(TaskNotRunningException.class);
-        assertThat(tracker.getCurrentIncompleteAndReset()).isEmpty();
+        assertThat(tracker.getCurrentIncomplete()).isEmpty();
     }
 
     @Test

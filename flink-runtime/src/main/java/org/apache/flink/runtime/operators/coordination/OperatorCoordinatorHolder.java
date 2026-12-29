@@ -386,7 +386,7 @@ public class OperatorCoordinatorHolder
             final byte[] checkpointResult) {
 
         final Collection<CompletableFuture<?>> pendingEvents =
-                unconfirmedEvents.getCurrentIncompleteAndReset();
+                unconfirmedEvents.getCurrentIncomplete();
         if (pendingEvents.isEmpty()) {
             checkpointFuture.complete(checkpointResult);
             return;

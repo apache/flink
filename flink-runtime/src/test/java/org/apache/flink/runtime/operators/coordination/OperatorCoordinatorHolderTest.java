@@ -269,6 +269,68 @@ class OperatorCoordinatorHolderTest {
         assertThat(triggerAndCompleteCheckpoint(holder, 124L)).isCompleted();
     }
 
+    /**
+     * Two snapshots overlap, for example a savepoint taken while a checkpoint is still running. An
+     * event held back by the earlier snapshot was sent before the coordinator took the later
+     * snapshot, so the later coordinator state already accounts for it. The later snapshot must
+     * therefore not be handed to the tasks before that event has reached them; otherwise the
+     * coordinator state would record something the task state lacks.
+     */
+    @Test
+    void overlappingCheckpointWaitsForEventHeldBackByEarlierCheckpoint() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        final CompletableFuture<byte[]> earlier = triggerAndCompleteCheckpoint(holder, 1L);
+        assertThat(earlier).isDone();
+
+        // sent after the earlier snapshot of the coordinator and before the later one
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1));
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        final CompletableFuture<byte[]> later = triggerAndCompleteCheckpoint(holder, 2L);
+        assertThat(later).as("tasks must not be triggered before the event is out").isNotDone();
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(2, 0, new AcknowledgeCheckpointEvent(1L));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1));
+        assertThatFuture(later).eventuallySucceeds();
+    }
+
+    @Test
+    void checkpointAfterAbortedTriggeringStillWaitsForBlockedEvent() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        // checkpoint 1 is pending at the tasks, the event is blocked behind it
+        triggerAndCompleteCheckpoint(holder, 1L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+
+        // checkpoint 2 reaches this coordinator, waits for the event, then fails elsewhere
+        final CompletableFuture<byte[]> second = triggerAndCompleteCheckpoint(holder, 2L);
+        assertThat(second).isNotDone();
+        holder.abortCurrentTriggering(2L);
+
+        // checkpoint 3 is triggered while checkpoint 1 is still pending
+        final CompletableFuture<byte[]> third = triggerAndCompleteCheckpoint(holder, 3L);
+
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+        assertThat(third).isNotDone();
+
+        // the tasks acknowledge checkpoint 1, which releases the event and lets checkpoint 3 go on
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(2, 0, new AcknowledgeCheckpointEvent(1L));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+        assertThatFuture(third).eventuallySucceeds();
+    }
+
     @Test
     void acknowledgeCheckpointEventReleasesBlockedEvents() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
