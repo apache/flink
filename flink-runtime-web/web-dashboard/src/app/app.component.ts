@@ -63,13 +63,11 @@ export class AppComponent {
   historyServerEnv = this.statusService.configuration.features['web-history'];
   webSubmitEnabled = this.statusService.configuration.features['web-submit'];
 
-  get isDarkTheme(): boolean {
-    return this.themeService.theme === 'dark';
-  }
+  // Through AsyncPipe so the OnPush switch also follows theme changes it didn't trigger, e.g. the OS preference.
+  theme$ = this.themeService.themeChanges();
 
   toggleTheme(): void {
     this.themeService.toggle();
-    this.cdr.markForCheck();
   }
 
   showMessage(): void {

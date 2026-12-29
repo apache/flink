@@ -176,6 +176,13 @@ nz-content {
     color: @white;
   }
 
+  // base.less removes outlines globally; keep the switch visibly focused for keyboard users.
+  &:focus-visible {
+    outline: 2px solid var(--flink-primary);
+    outline-offset: -2px;
+    color: @white;
+  }
+
   &.collapsed {
     justify-content: center;
     width: 80px;

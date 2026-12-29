@@ -110,6 +110,32 @@ describe('ThemeService', () => {
     expect(darkLink()).toBeNull();
   });
 
+  it('falls back to light when the dark stylesheet fails to load', async () => {
+    systemDark = true;
+    const service = create();
+    const booted = service.boot();
+    darkLink()!.dispatchEvent(new Event('error'));
+    await booted;
+
+    expect(service.theme).toBe('light');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(darkLink()).toBeNull();
+    expect(set).toHaveBeenLastCalledWith('codeEditor', { defaultEditorOption: { theme: 'vs' } });
+  });
+
+  it('ignores a load failure of a stylesheet that was already removed', () => {
+    const service = create();
+    service.setTheme('dark');
+    const stale = darkLink()!;
+    service.setTheme('light');
+    service.setTheme('dark');
+
+    stale.dispatchEvent(new Event('error'));
+
+    expect(service.theme).toBe('dark');
+    expect(darkLink()).not.toBeNull();
+  });
+
   it('attaches the dark stylesheet only once', () => {
     const service = create();
     service.setTheme('dark');

@@ -101,10 +101,17 @@ export class ThemeService {
     link.id = DARK_STYLESHEET_ID;
     link.rel = 'stylesheet';
     link.href = DARK_STYLESHEET_HREF;
-    // A missing stylesheet leaves the light theme in place rather than blocking startup.
     const loaded = new Promise<void>(resolve => {
       link.onload = () => resolve();
-      link.onerror = () => resolve();
+      link.onerror = () => {
+        // Fall back to light rather than leaving light styles behind dark charts and editors. A link that was
+        // already removed belongs to a theme that is no longer active, so its failure changes nothing.
+        if (link.isConnected) {
+          link.remove();
+          this.apply('light');
+        }
+        resolve();
+      };
     });
     this.document.head.appendChild(link);
     return loaded;
