@@ -165,19 +165,13 @@ class RowDataStateSchemaEvolutionArmingTest {
                                         InternalTypeInfo.ofFields(
                                                 new IntType(), new IntType(), new IntType()))
                                 .snapshotConfiguration();
-        RowDataSerializerSnapshot namedOldSnapshot =
+        RowDataSerializerSnapshot oldSnapshot =
                 (RowDataSerializerSnapshot)
                         InternalTypeInfo.ofFields(new IntType(), new IntType())
                                 .toSerializer()
                                 .snapshotConfiguration();
-        RowDataSerializerSnapshot nameLessOldSnapshot =
-                (RowDataSerializerSnapshot)
-                        new RowDataSerializer(new IntType(), new IntType()).snapshotConfiguration();
 
-        assertThat(newSnapshot.resolveSchemaCompatibility(namedOldSnapshot).isIncompatible())
-                .isTrue();
-        assertThat(newSnapshot.resolveSchemaCompatibility(nameLessOldSnapshot).isIncompatible())
-                .isTrue();
+        assertThat(newSnapshot.resolveSchemaCompatibility(oldSnapshot).isIncompatible()).isTrue();
     }
 
     @Test

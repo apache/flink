@@ -66,9 +66,11 @@ public class ExecutionConfigOptions {
                                     + "types of fields fails it, but a reorder or rename among "
                                     + "fields of the same type is not detected and each value "
                                     + "stays at its old position. State written by Flink 2.3 or "
-                                    + "earlier carries no field names and is matched by position "
-                                    + "as well, except that nullable fields appended at the end "
-                                    + "are migrated. Disabled by default.");
+                                    + "earlier carries no field names, so it cannot be migrated "
+                                    + "and is matched by position as well. To change its schema, "
+                                    + "first restore it with the unchanged schema and take a new "
+                                    + "savepoint, then restore from that savepoint with the "
+                                    + "changed schema. Disabled by default.");
 
     @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
     public static final ConfigOption<Duration> IDLE_STATE_RETENTION =

@@ -22,7 +22,6 @@ import org.apache.flink.api.common.serialization.SerializerConfig;
 import org.apache.flink.api.common.serialization.SerializerConfigImpl;
 import org.apache.flink.api.common.typeutils.StateSchemaEvolvingSerializer;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
-import org.apache.flink.api.common.typeutils.TypeSerializerSchemaCompatibility;
 import org.apache.flink.api.common.typeutils.TypeSerializerSnapshot;
 import org.apache.flink.api.java.typeutils.runtime.kryo.KryoSerializer;
 import org.apache.flink.configuration.ConfigOption;
@@ -352,16 +351,6 @@ class RowDataSerializerSchemaEvolutionTest {
     }
 
     @Test
-    void namelessNestedRowNarrowedToNotNullIsIncompatible() {
-        RowType nested = row(new String[] {"a"}, new IntType());
-        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), nested);
-        RowDataSerializerSnapshot newSnap =
-                newSnapshot(row(new String[] {"id", "nested"}, new IntType(), nested.copy(false)));
-
-        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
-    }
-
-    @Test
     void incompatibleNestedRowChangeIsIncompatible() throws IOException {
         RowDataSerializerSnapshot oldSnap =
                 oldSnapshot(
@@ -475,22 +464,6 @@ class RowDataSerializerSchemaEvolutionTest {
         assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
     }
 
-    /** The positional remap copies RAW payloads exactly as the name-based one does. */
-    @Test
-    void positionalReconfiguredRawLeafIsIncompatible() {
-        RowDataSerializerSnapshot oldSnap =
-                nameLessSnapshot(new IntType(), kryoRaw(Integer.class, Long.class));
-        RowDataSerializerSnapshot newSnap =
-                newSnapshot(
-                        row(
-                                new String[] {"id", "r", "added"},
-                                new IntType(),
-                                kryoRaw(Long.class, Integer.class),
-                                new IntType()));
-
-        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
-    }
-
     // ------------------------------------------------------------------------
     //  Opt-in semantics
     // ------------------------------------------------------------------------
@@ -575,52 +548,20 @@ class RowDataSerializerSchemaEvolutionTest {
     }
 
     // ------------------------------------------------------------------------
-    //  Positional fallback for a prior snapshot written without field names
+    //  Prior snapshot written without field names
     // ------------------------------------------------------------------------
 
+    /**
+     * With the same type at every position the insertion has the types of an append, so matching by
+     * position would store the value of {@code b} under {@code new}.
+     */
     @Test
-    void positionalAppendedNullableFieldIsMigrated() {
-        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new BigIntType());
+    void insertedFieldIsIncompatibleWithNameLessOldSnapshot() {
+        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new IntType());
         RowDataSerializerSnapshot newSnap =
                 newSnapshot(
                         row(
-                                new String[] {"a", "b", "c"},
-                                new IntType(),
-                                new BigIntType(),
-                                new IntType()));
-
-        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isCompatibleAfterMigration())
-                .isTrue();
-
-        RowData migrated = newSnap.migrate(oldSnap, GenericRowData.of(1, 2L));
-
-        assertThat(migrated.getArity()).isEqualTo(3);
-        assertThat(migrated.getInt(0)).isEqualTo(1);
-        assertThat(migrated.getLong(1)).isEqualTo(2L);
-        assertThat(migrated.isNullAt(2)).isTrue();
-    }
-
-    @Test
-    void positionalAppendedNotNullFieldIsIncompatible() {
-        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new BigIntType());
-        RowDataSerializerSnapshot newSnap =
-                newSnapshot(
-                        row(
-                                new String[] {"a", "b", "c"},
-                                new IntType(),
-                                new BigIntType(),
-                                new IntType(false)));
-
-        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
-    }
-
-    @Test
-    void positionalRetypedFieldIsIncompatible() {
-        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new BigIntType());
-        RowDataSerializerSnapshot newSnap =
-                newSnapshot(
-                        row(
-                                new String[] {"a", "b", "c"},
+                                new String[] {"a", "new", "b"},
                                 new IntType(),
                                 new IntType(),
                                 new IntType()));
@@ -629,11 +570,29 @@ class RowDataSerializerSchemaEvolutionTest {
     }
 
     /**
-     * The rows nested in a name-less snapshot are name-less as well, but their logical type still
-     * tells the names. A nested change that moves a field must not be matched by position.
+     * The types suggest an append, but moving the first field to the end and adding a new one in
+     * its place gives the same types.
      */
     @Test
-    void positionalNestedRowIsOnlyCompatibleWhenFieldsAreAppended() {
+    void appendedFieldIsIncompatibleWithNameLessOldSnapshot() {
+        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new BigIntType());
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(
+                        row(
+                                new String[] {"a", "b", "c"},
+                                new IntType(),
+                                new BigIntType(),
+                                new IntType()));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    /**
+     * In a snapshot written before field names were stored, nested rows carry no names either, so
+     * only the logical type tells that the nested fields moved.
+     */
+    @Test
+    void reorderedNestedRowIsIncompatibleWithNameLessOldSnapshot() {
         RowType oldNested = row(new String[] {"a", "b"}, new IntType(), new IntType());
         RowDataSerializerSnapshot oldSnap =
                 (RowDataSerializerSnapshot)
@@ -643,30 +602,33 @@ class RowDataSerializerSchemaEvolutionTest {
                                             new RowDataSerializer(new IntType(), new IntType())
                                         })
                                 .snapshotConfiguration();
-        RowType reordered = row(new String[] {"b", "a"}, new IntType(), new IntType());
-        RowType inserted =
-                row(new String[] {"a", "c", "b"}, new IntType(), new IntType(), new IntType());
-        RowType appended =
-                row(new String[] {"a", "b", "c"}, new IntType(), new IntType(), new IntType());
-
-        assertThat(resolveNested(reordered, oldSnap).isIncompatible()).isTrue();
-        assertThat(resolveNested(inserted, oldSnap).isIncompatible()).isTrue();
-        assertThat(resolveNested(appended, oldSnap).isCompatibleAfterMigration()).isTrue();
-    }
-
-    private static TypeSerializerSchemaCompatibility<RowData> resolveNested(
-            RowType newNested, RowDataSerializerSnapshot oldSnapshot) {
-        return newSnapshot(row(new String[] {"r"}, newNested))
-                .resolveSchemaCompatibility(oldSnapshot);
-    }
-
-    @Test
-    void positionalDroppedFieldIsIncompatible() {
-        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new BigIntType());
-        RowDataSerializerSnapshot newSnap = newSnapshot(row(new String[] {"a"}, new IntType()));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(
+                        row(
+                                new String[] {"r"},
+                                row(new String[] {"b", "a"}, new IntType(), new IntType())));
 
         assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
     }
+
+    /**
+     * Enabling or disabling TTL on restore migrates every value even though the layout is
+     * unchanged, so the remap has to work without names to match by.
+     */
+    @Test
+    void migrateReproducesAnUnchangedNameLessLayout() {
+        RowDataSerializerSnapshot oldSnap = nameLessSnapshot(new IntType(), new IntType());
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(new String[] {"a", "b"}, new IntType(), new IntType()));
+
+        RowData migrated = newSnap.migrate(oldSnap, GenericRowData.of(11, 22));
+
+        assertThat(migrated).isEqualTo(GenericRowData.of(11, 22));
+    }
+
+    // ------------------------------------------------------------------------
+    //  New serializer without field names
+    // ------------------------------------------------------------------------
 
     @Test
     void nameLessNewSnapshotIsIncompatible() throws IOException {

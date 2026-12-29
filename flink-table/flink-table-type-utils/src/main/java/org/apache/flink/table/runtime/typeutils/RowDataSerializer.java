@@ -49,7 +49,6 @@ import javax.annotation.Nullable;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
@@ -531,16 +530,13 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                 return TypeSerializerSchemaCompatibility.incompatible();
             }
 
-            // The new side must carry field names. A name-less new serializer is reachable -- a
-            // structured type resolves to one -- and admitting it would open a permanent name-less
-            // evolution channel rather than a ramp for savepoints taken before names were stored.
-            if (fieldNames == null) {
+            // Fields can only be matched by name. Types alone cannot tell an inserted field from an
+            // appended one, and a wrong guess would silently store values under another field.
+            if (fieldNames == null || oldSnapshot.fieldNames == null) {
                 return TypeSerializerSchemaCompatibility.incompatible();
             }
 
-            return oldSnapshot.fieldNames != null
-                    ? checkNameBasedEvolution(oldSnapshot)
-                    : checkPositionalEvolution(oldSnapshot);
+            return checkNameBasedEvolution(oldSnapshot);
         }
 
         private TypeSerializerSchemaCompatibility<RowData> checkNameBasedEvolution(
@@ -579,60 +575,6 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
             return canRemapAligned(alignedNewNested, oldSnapshot)
                     ? TypeSerializerSchemaCompatibility.compatibleAfterMigration()
                     : TypeSerializerSchemaCompatibility.incompatible();
-        }
-
-        /**
-         * Resolves against a prior snapshot that carries no field names, matching fields by
-         * position.
-         *
-         * <p>Position is a stable identity only for an append. An insertion in the middle is
-         * indistinguishable from a retype plus an append, and the two demand opposite migrations,
-         * so the old layout has to be a prefix of the new one.
-         */
-        private TypeSerializerSchemaCompatibility<RowData> checkPositionalEvolution(
-                RowDataSerializerSnapshot oldSnapshot) {
-            if (types.length < oldSnapshot.types.length) {
-                return TypeSerializerSchemaCompatibility.incompatible();
-            }
-            for (int i = 0; i < oldSnapshot.types.length; i++) {
-                LogicalType oldType = oldSnapshot.types[i];
-                LogicalType newType = types[i];
-                if (!bothRowWithSameNullability(oldType, newType) && !oldType.equals(newType)) {
-                    return TypeSerializerSchemaCompatibility.incompatible();
-                }
-                if (oldType instanceof RowType
-                        && !keepsFieldPositions((RowType) oldType, (RowType) newType)) {
-                    return TypeSerializerSchemaCompatibility.incompatible();
-                }
-            }
-            for (int i = oldSnapshot.types.length; i < types.length; i++) {
-                if (!types[i].isNullable()) {
-                    return TypeSerializerSchemaCompatibility.incompatible();
-                }
-            }
-
-            // constructIntermediateCompatibilityResult requires both arrays to have the same
-            // length, so only the prefix the old layout covers is handed to it.
-            TypeSerializerSnapshot<?>[] alignedNewNested =
-                    Arrays.copyOf(
-                            nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots(),
-                            oldSnapshot.types.length);
-            return canRemapAligned(alignedNewNested, oldSnapshot)
-                    ? TypeSerializerSchemaCompatibility.compatibleAfterMigration()
-                    : TypeSerializerSchemaCompatibility.incompatible();
-        }
-
-        /**
-         * Whether every field of the old nested row stays at its position in the new one. The
-         * snapshot of a row nested in a name-less one carries no names either, so its values are
-         * matched by position as well, but its logical type does name the fields and shows when
-         * that would assign a value to another field.
-         */
-        private static boolean keepsFieldPositions(RowType oldType, RowType newType) {
-            List<String> oldNames = oldType.getFieldNames();
-            List<String> newNames = newType.getFieldNames();
-            return newNames.size() >= oldNames.size()
-                    && newNames.subList(0, oldNames.size()).equals(oldNames);
         }
 
         /**
@@ -714,8 +656,8 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
         }
 
         // Remaps oldData into the new layout. Name-based when both serializers carry field names;
-        // otherwise positions map 1:1 up to the common field count. RowKind preserved; added
-        // fields and null sources become null; nested ROW values are remapped recursively.
+        // otherwise every field keeps its position. RowKind preserved; added fields and null
+        // sources become null; nested ROW values are remapped recursively.
         private static GenericRowData getNewRowData(
                 RowData oldData, RowDataSerializer oldSerializer, RowDataSerializer newSerializer) {
             GenericRowData newData = new GenericRowData(newSerializer.getArity());
@@ -748,16 +690,11 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                 return buildNameMapping(
                         newSerializer.getFieldNames(), oldSerializer.getFieldNames());
             }
-            // The old arity comes from the serializer, not from the record: the compatibility rule
-            // is a statement about the snapshot's layout, and reading it off the record would make
-            // the remap follow whatever turned up instead. Under the prefix bound the two agree,
-            // which is exactly what would make a divergence invisible.
-            int[] positions = new int[newSerializer.getArity()];
-            int commonFields = Math.min(oldSerializer.getArity(), newSerializer.getArity());
-            for (int i = 0; i < newSerializer.getArity(); i++) {
-                positions[i] = i < commonFields ? i : -1;
-            }
-            return positions;
+            // If either side has no names, only an unchanged layout is compatible, so both arities
+            // are equal. Such a row is still remapped when enabling or disabling TTL on restore
+            // turns compatibleAsIs into a migration, or when it is a structured type in an evolved
+            // row.
+            return IntStream.range(0, newSerializer.getArity()).toArray();
         }
 
         // mapping[i] = index in toNames of the field named fromNames[i], or -1 if absent.
