@@ -34,6 +34,7 @@ import org.apache.flink.table.runtime.operators.join.stream.utils.OuterRecord;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
@@ -73,7 +74,6 @@ public final class JoinRecordAsyncStateViews {
     private static final class JoinKeyContainsUniqueKey implements JoinRecordAsyncStateView {
 
         private final ValueState<RowData> recordState;
-        private final List<OuterRecord> reusedList;
 
         private JoinKeyContainsUniqueKey(
                 StreamingRuntimeContext ctx,
@@ -86,8 +86,6 @@ public final class JoinRecordAsyncStateViews {
                 recordStateDesc.enableTimeToLive(ttlConfig);
             }
             this.recordState = ctx.getValueState(recordStateDesc);
-            // the result records always not more than 1
-            this.reusedList = new ArrayList<>(1);
         }
 
         @Override
@@ -107,13 +105,11 @@ public final class JoinRecordAsyncStateViews {
                     .asyncValue()
                     .thenApply(
                             v -> {
-                                reusedList.clear();
-                                if (v != null) {
-                                    if (condition.apply(v)) {
-                                        reusedList.add(new OuterRecord(v));
-                                    }
+                                if (v == null || !condition.apply(v)) {
+                                    return Collections.emptyList();
                                 }
-                                return reusedList;
+                                // the result records always not more than 1
+                                return Collections.singletonList(new OuterRecord(v));
                             });
         }
     }
