@@ -26,6 +26,7 @@ import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
 import org.apache.flink.types.RowKind;
 
+import java.time.LocalDateTime;
 import java.util.stream.IntStream;
 
 /** {@link TableTestProgram} definitions for semantic testing {@link StreamExecJoin}. */
@@ -519,5 +520,82 @@ public class JoinSemanticTestPrograms {
                     .runSql(
                             "INSERT INTO sink_t SELECT a1, a2, a3 FROM t1 "
                                     + "LEFT JOIN (SELECT * FROM t2 WHERE a2 > 1) t ON TRUE, t3")
+                    .build();
+
+    private static final SourceTestStep WINDOW_JOIN_PROBE_SOURCE =
+            SourceTestStep.newBuilder("t")
+                    .addSchema("name STRING", "max_id INT")
+                    .producedValues(Row.of("a", 0), Row.of("b", 9))
+                    .build();
+
+    private static final SourceTestStep WINDOW_JOIN_ORDERS_SOURCE =
+            SourceTestStep.newBuilder("orders")
+                    .addSchema("id INT", "ts TIMESTAMP(3)")
+                    .producedValues(
+                            Row.of(1, LocalDateTime.of(2026, 1, 1, 0, 0, 1)),
+                            Row.of(2, LocalDateTime.of(2026, 1, 1, 0, 0, 2)),
+                            Row.of(4, LocalDateTime.of(2026, 1, 1, 0, 0, 4)),
+                            Row.of(5, LocalDateTime.of(2026, 1, 1, 0, 0, 5)),
+                            Row.of(9, LocalDateTime.of(2026, 1, 1, 0, 0, 9)))
+                    .build();
+
+    public static final TableTestProgram CROSS_JOIN_WITH_GROUP_WINDOW_AGGREGATE =
+            TableTestProgram.of(
+                            "cross-join-with-group-window-aggregate",
+                            "a group window aggregate without grouping keys emits one row per window")
+                    .setupTableSource(WINDOW_JOIN_PROBE_SOURCE)
+                    .setupTableSource(WINDOW_JOIN_ORDERS_SOURCE)
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("name STRING", "min_id INT")
+                                    .consumedValues(
+                                            Row.of("a", 1),
+                                            Row.of("a", 4),
+                                            Row.of("a", 9),
+                                            Row.of("b", 1),
+                                            Row.of("b", 4),
+                                            Row.of("b", 9))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT name, min_id FROM t CROSS JOIN "
+                                    + "(SELECT MIN(id) AS min_id FROM orders "
+                                    + "GROUP BY TUMBLE(ts, INTERVAL '4' SECOND))")
+                    .build();
+
+    public static final TableTestProgram INNER_JOIN_WITH_GROUP_WINDOW_AGGREGATE =
+            TableTestProgram.of(
+                            "inner-join-with-group-window-aggregate",
+                            "a group window aggregate without grouping keys emits one row per window")
+                    .setupTableSource(WINDOW_JOIN_ORDERS_SOURCE)
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("id INT", "max_id INT")
+                                    .consumedValues(Row.of(2, 2), Row.of(5, 5), Row.of(9, 9))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT id, max_id FROM orders JOIN "
+                                    + "(SELECT MAX(id) AS max_id FROM orders "
+                                    + "GROUP BY TUMBLE(ts, INTERVAL '4' SECOND)) ON id = max_id")
+                    .build();
+
+    public static final TableTestProgram LEFT_JOIN_WITH_GROUP_WINDOW_AGGREGATE =
+            TableTestProgram.of(
+                            "left-join-with-group-window-aggregate",
+                            "a group window aggregate without grouping keys emits one row per window")
+                    .setupTableSource(WINDOW_JOIN_PROBE_SOURCE)
+                    .setupTableSource(WINDOW_JOIN_ORDERS_SOURCE)
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink")
+                                    .addSchema("name STRING", "min_id INT")
+                                    .consumedValues(
+                                            Row.of("a", null),
+                                            Row.of("b", 1),
+                                            Row.of("b", 4),
+                                            Row.of("b", 9))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink SELECT name, min_id FROM t LEFT JOIN "
+                                    + "(SELECT MIN(id) AS min_id FROM orders "
+                                    + "GROUP BY TUMBLE(ts, INTERVAL '4' SECOND)) ON min_id <= max_id")
                     .build();
 }
