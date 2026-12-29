@@ -27,7 +27,7 @@ from pyflink.common import typeinfo, ExecutionConfig, Row
 from pyflink.common.typeinfo import RowTypeInfo, Types, TypeInformation, _from_java_type
 from pyflink.common.watermark_strategy import WatermarkStrategy, TimestampAssigner
 from pyflink.datastream.connectors import Sink
-from pyflink.datastream.functions import (_get_python_env, FlatMapFunction, MapFunction, Function,
+from pyflink.datastream.functions import (FlatMapFunction, MapFunction, Function,
                                           FunctionWrapper, SinkFunction, FilterFunction,
                                           KeySelector, ReduceFunction, CoMapFunction,
                                           CoFlatMapFunction, Partitioner, RuntimeContext,
@@ -53,7 +53,7 @@ from pyflink.datastream.output_tag import OutputTag
 from pyflink.datastream.slot_sharing_group import SlotSharingGroup
 from pyflink.datastream.state import (ListStateDescriptor, StateDescriptor, ReducingStateDescriptor,
                                       AggregatingStateDescriptor, MapStateDescriptor, ReducingState)
-from pyflink.datastream.utils import convert_to_python_obj
+from pyflink.datastream.utils import convert_to_python_obj, create_j_data_stream_python_function_info
 from pyflink.datastream.window import (CountTumblingWindowAssigner, CountSlidingWindowAssigner,
                                        CountWindowSerializer, TimeWindowSerializer, Trigger,
                                        WindowAssigner, WindowOperationDescriptor,
@@ -2775,7 +2775,7 @@ class BroadcastConnectedStream(object):
         j_state_descriptors = JPythonConfigUtil.convertStateNamesToStateDescriptors(j_state_names)
         j_conf = get_j_env_configuration(
             self.broadcast_stream.input_stream._j_data_stream.getExecutionEnvironment())
-        j_data_stream_python_function_info = _create_j_data_stream_python_function_info(
+        j_data_stream_python_function_info = create_j_data_stream_python_function_info(
             func, func_type
         )
         j_env = (
@@ -2845,7 +2845,7 @@ def _get_one_input_stream_operator(data_stream: DataStream,
     else:
         output_type_info = output_type
 
-    j_data_stream_python_function_info = _create_j_data_stream_python_function_info(func, func_type)
+    j_data_stream_python_function_info = create_j_data_stream_python_function_info(func, func_type)
     j_output_type_info = output_type_info.get_java_type_info()
     j_conf = get_j_env_configuration(data_stream._j_data_stream.getExecutionEnvironment())
     python_execution_mode = (
@@ -2925,7 +2925,7 @@ def _get_two_input_stream_operator(connected_streams: ConnectedStreams,
     else:
         output_type_info = type_info
 
-    j_data_stream_python_function_info = _create_j_data_stream_python_function_info(func, func_type)
+    j_data_stream_python_function_info = create_j_data_stream_python_function_info(func, func_type)
     j_output_type_info = output_type_info.get_java_type_info()
     j_conf = get_j_env_configuration(
         connected_streams.stream1._j_data_stream.getExecutionEnvironment())
@@ -2954,21 +2954,6 @@ def _get_two_input_stream_operator(connected_streams: ConnectedStreams,
         j_output_type_info)
 
     return j_python_data_stream_function_operator, j_output_type_info
-
-
-def _create_j_data_stream_python_function_info(
-    func: Union[Function, FunctionWrapper, WindowOperationDescriptor, AsyncFunctionDescriptor],
-    func_type: int
-) -> bytes:
-    gateway = get_gateway()
-
-    import cloudpickle
-    serialized_func = cloudpickle.dumps(func)
-
-    j_data_stream_python_function = gateway.jvm.DataStreamPythonFunction(
-        bytearray(serialized_func), _get_python_env()
-    )
-    return gateway.jvm.DataStreamPythonFunctionInfo(j_data_stream_python_function, func_type)
 
 
 class CloseableIterator(object):

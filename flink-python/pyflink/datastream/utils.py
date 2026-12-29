@@ -19,12 +19,19 @@ import ast
 import datetime
 import pickle
 from abc import abstractmethod
+from typing import TYPE_CHECKING, Union
+
+from py4j.java_gateway import JavaObject
 
 from pyflink.common import Row, RowKind, Configuration
 from pyflink.common.typeinfo import (RowTypeInfo, TupleTypeInfo, Types, BasicArrayTypeInfo,
                                      PrimitiveArrayTypeInfo, MapTypeInfo, ListTypeInfo,
                                      ObjectArrayTypeInfo, ExternalTypeInfo, TypeInformation)
 from pyflink.java_gateway import get_gateway
+
+if TYPE_CHECKING:
+    from pyflink.datastream.functions import AsyncFunctionDescriptor, Function, FunctionWrapper
+    from pyflink.datastream.window import WindowOperationDescriptor
 
 
 class ResultTypeQueryable(object):
@@ -48,6 +55,21 @@ def create_java_properties(config: Configuration):
     for k, v in config.to_dict().items():
         properties.put(k, v)
     return properties
+
+
+def create_j_data_stream_python_function_info(
+    func: 'Union[Function, FunctionWrapper, WindowOperationDescriptor, AsyncFunctionDescriptor]',
+    func_type: int,
+) -> JavaObject:
+    import cloudpickle
+    from pyflink.datastream.functions import _get_python_env
+
+    gateway = get_gateway()
+    serialized_func = cloudpickle.dumps(func)
+    j_data_stream_python_function = gateway.jvm.DataStreamPythonFunction(
+        bytearray(serialized_func), _get_python_env()
+    )
+    return gateway.jvm.DataStreamPythonFunctionInfo(j_data_stream_python_function, func_type)
 
 
 def convert_to_python_obj(data, type_info):
