@@ -201,7 +201,8 @@ public class CsvFileFormatFactory implements BulkReaderFormatFactory, BulkWriter
                 false);
     }
 
-    static BulkWriter.Factory<RowData> createCsvBulkWriterFactory(
+    /** Creates a CSV bulk writer factory for the file system connector and PyFlink. */
+    public static BulkWriter.Factory<RowData> createCsvBulkWriterFactory(
             CsvSchema schema, RowType rowType) {
         final RowDataToCsvConverter converter = RowDataToCsvConverters.createRowConverter(rowType);
 
