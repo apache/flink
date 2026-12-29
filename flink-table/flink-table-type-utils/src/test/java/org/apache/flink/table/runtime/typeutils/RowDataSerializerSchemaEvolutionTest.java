@@ -23,6 +23,7 @@ import org.apache.flink.api.common.serialization.SerializerConfigImpl;
 import org.apache.flink.api.common.typeutils.StateSchemaEvolvingSerializer;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.common.typeutils.TypeSerializerSnapshot;
+import org.apache.flink.api.java.typeutils.runtime.DataOutputViewStream;
 import org.apache.flink.api.java.typeutils.runtime.kryo.KryoSerializer;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.memory.DataInputDeserializer;
@@ -39,6 +40,7 @@ import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.table.types.logical.StructuredType;
 import org.apache.flink.table.types.logical.VarCharType;
 import org.apache.flink.types.RowKind;
+import org.apache.flink.util.InstantiationUtil;
 
 import org.junit.jupiter.api.Test;
 
@@ -577,26 +579,172 @@ class RowDataSerializerSchemaEvolutionTest {
         assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
     }
 
-    /**
-     * In a snapshot written before field names were stored, nested rows carry no names either, so
-     * only the logical type tells that the nested fields moved.
-     */
+    /** The second ROW cannot have been the first one, so it does not make the change ambiguous. */
     @Test
-    void reorderedNestedRowIsIncompatibleWithNameLessOldSnapshot() {
+    void evolvedNestedRowIsMigratedFromVersion3Snapshot() throws IOException {
+        LogicalType string = VarCharType.STRING_TYPE;
+        String[] names = {"id", "profile", "device"};
+        RowType device = row(new String[] {"model"}, string);
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(
+                        row(
+                                names,
+                                new IntType(),
+                                row(new String[] {"name", "country"}, string, string),
+                                device));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(
+                        row(
+                                names,
+                                new IntType(),
+                                row(
+                                        new String[] {"country", "city", "name"},
+                                        string,
+                                        string,
+                                        string),
+                                device));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isCompatibleAfterMigration())
+                .isTrue();
+
+        RowData migrated =
+                newSnap.migrate(
+                        oldSnap,
+                        GenericRowData.of(
+                                7,
+                                GenericRowData.of(fromString("Ann"), fromString("US")),
+                                GenericRowData.of(fromString("m1"))));
+
+        assertThat(migrated)
+                .isEqualTo(
+                        GenericRowData.of(
+                                7,
+                                GenericRowData.of(fromString("US"), null, fromString("Ann")),
+                                GenericRowData.of(fromString("m1"))));
+    }
+
+    @Test
+    void evolvedDeeplyNestedRowIsMigratedFromVersion3Snapshot() throws IOException {
+        RowType oldInner = row(new String[] {"a", "b"}, new IntType(), new IntType());
+        RowType newInner = row(new String[] {"b", "a"}, new IntType(), new IntType());
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(row(new String[] {"r"}, row(new String[] {"inner"}, oldInner)));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(new String[] {"r"}, row(new String[] {"inner"}, newInner)));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isCompatibleAfterMigration())
+                .isTrue();
+        assertThat(
+                        newSnap.migrate(
+                                oldSnap,
+                                GenericRowData.of(GenericRowData.of(GenericRowData.of(1, 2)))))
+                .isEqualTo(GenericRowData.of(GenericRowData.of(GenericRowData.of(2, 1))));
+    }
+
+    /** The old side is a version 4 snapshot with no field names at any level. */
+    @Test
+    void reorderedNestedRowIsMigratedFromNameLessVersion4Snapshot() throws IOException {
         RowType oldNested = row(new String[] {"a", "b"}, new IntType(), new IntType());
         RowDataSerializerSnapshot oldSnap =
-                (RowDataSerializerSnapshot)
+                roundTrip(
                         new RowDataSerializer(
                                         new LogicalType[] {oldNested},
                                         new TypeSerializer<?>[] {
                                             new RowDataSerializer(new IntType(), new IntType())
                                         })
-                                .snapshotConfiguration();
+                                .snapshotConfiguration());
         RowDataSerializerSnapshot newSnap =
                 newSnapshot(
                         row(
                                 new String[] {"r"},
                                 row(new String[] {"b", "a"}, new IntType(), new IntType())));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isCompatibleAfterMigration())
+                .isTrue();
+        assertThat(newSnap.migrate(oldSnap, GenericRowData.of(GenericRowData.of(1, 2))))
+                .isEqualTo(GenericRowData.of(GenericRowData.of(2, 1)));
+    }
+
+    @Test
+    void renamedNestedFieldIsIncompatibleWithVersion3Snapshot() throws IOException {
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(row(new String[] {"r"}, row(new String[] {"a"}, new IntType())));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(new String[] {"r"}, row(new String[] {"x"}, new IntType())));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    @Test
+    void nestedRowNarrowedToNotNullIsIncompatibleWithVersion3Snapshot() throws IOException {
+        RowType nested = row(new String[] {"a"}, new IntType());
+        RowDataSerializerSnapshot oldSnap = version3Snapshot(row(new String[] {"r"}, nested));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(new String[] {"r"}, nested.copy(false)));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    @Test
+    void changedLeafNextToEvolvedRowIsIncompatibleWithVersion3Snapshot() throws IOException {
+        String[] names = {"id", "r"};
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(row(names, new IntType(), row(new String[] {"a"}, new IntType())));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(
+                        row(
+                                names,
+                                new IntType(false),
+                                row(new String[] {"a", "b"}, new IntType(), new IntType())));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    /**
+     * Without top-level names, {@code p} and {@code q} may have been swapped in the same change, so
+     * accepting it could store the values of one under the other.
+     */
+    @Test
+    void nestedRowThatFitsTwoFieldsIsIncompatibleWithVersion3Snapshot() throws IOException {
+        RowType nested = row(new String[] {"a"}, new IntType());
+        RowType evolved = row(new String[] {"a", "b"}, new IntType(), new IntType());
+        String[] names = {"p", "q"};
+        RowDataSerializerSnapshot oldSnap = version3Snapshot(row(names, nested, nested));
+
+        assertThat(
+                        newSnapshot(row(names, nested, evolved))
+                                .resolveSchemaCompatibility(oldSnap)
+                                .isIncompatible())
+                .isTrue();
+        assertThat(
+                        newSnapshot(row(names, evolved, nested))
+                                .resolveSchemaCompatibility(oldSnap)
+                                .isIncompatible())
+                .isTrue();
+        assertThat(
+                        newSnapshot(row(names, evolved, evolved))
+                                .resolveSchemaCompatibility(oldSnap)
+                                .isIncompatible())
+                .isTrue();
+    }
+
+    /** The RAW field keeps its type, so only its own snapshot shows that it changed. */
+    @Test
+    void reconfiguredRawLeafNextToEvolvedRowIsIncompatibleWithVersion3Snapshot()
+            throws IOException {
+        String[] names = {"raw", "r"};
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(
+                        row(
+                                names,
+                                kryoRaw(Integer.class, Long.class),
+                                row(new String[] {"a"}, new IntType())));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(
+                        row(
+                                names,
+                                kryoRaw(Long.class, Integer.class),
+                                row(new String[] {"a", "b"}, new IntType(), new IntType())));
 
         assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
     }
@@ -695,6 +843,36 @@ class RowDataSerializerSchemaEvolutionTest {
         return (RowDataSerializerSnapshot) new RowDataSerializer(types).snapshotConfiguration();
     }
 
+    /** The old side as version 3 stored it, with no field names at any level. */
+    private static RowDataSerializerSnapshot version3Snapshot(RowType rowType) throws IOException {
+        DataOutputSerializer out = new DataOutputSerializer(256);
+        writeVersion3Snapshot(out, rowType);
+        return readSnapshot(out);
+    }
+
+    private static void writeVersion3Snapshot(DataOutputSerializer out, RowType rowType)
+            throws IOException {
+        out.writeUTF(RowDataSerializerSnapshot.class.getName());
+        out.writeInt(3);
+        out.writeInt(rowType.getFieldCount());
+        DataOutputViewStream stream = new DataOutputViewStream(out);
+        for (LogicalType type : rowType.getChildren()) {
+            InstantiationUtil.serializeObject(stream, type);
+        }
+        // Magic number, version and length, as written by NestedSerializersSnapshotDelegate.
+        out.writeInt(1333245);
+        out.writeInt(1);
+        out.writeInt(rowType.getFieldCount());
+        for (LogicalType type : rowType.getChildren()) {
+            if (type instanceof RowType) {
+                writeVersion3Snapshot(out, (RowType) type);
+            } else {
+                TypeSerializerSnapshot.writeVersionedSnapshot(
+                        out, InternalSerializers.create(type).snapshotConfiguration());
+            }
+        }
+    }
+
     /** A RAW type whose Kryo serializer registers {@code registrationOrder} in that order. */
     private static RawType<Object> kryoRaw(Class<?>... registrationOrder) {
         SerializerConfigImpl serializerConfig = new SerializerConfigImpl();
@@ -708,6 +886,11 @@ class RowDataSerializerSchemaEvolutionTest {
             throws IOException {
         DataOutputSerializer out = new DataOutputSerializer(256);
         TypeSerializerSnapshot.writeVersionedSnapshot(out, snapshot);
+        return readSnapshot(out);
+    }
+
+    private static RowDataSerializerSnapshot readSnapshot(DataOutputSerializer out)
+            throws IOException {
         DataInputDeserializer in = new DataInputDeserializer(out.getCopyOfBuffer());
         return (RowDataSerializerSnapshot)
                 TypeSerializerSnapshot.<RowData>readVersionedSnapshot(

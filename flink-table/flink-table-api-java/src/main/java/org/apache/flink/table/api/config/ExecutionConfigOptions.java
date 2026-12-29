@@ -64,11 +64,15 @@ public class ExecutionConfigOptions {
                             + "types of fields fails it, but a reorder or rename among "
                             + "fields of the same type is not detected and each value "
                             + "stays at its old position. State written by Flink 2.3 or "
-                            + "earlier carries no field names, so it cannot be migrated "
-                            + "and is matched by position as well. To change its schema, "
-                            + "first restore it with the unchanged schema and take a new "
-                            + "savepoint, then restore from that savepoint with the "
-                            + "changed schema. Disabled by default.");
+                            + "earlier has no names for its top-level fields, so only "
+                            + "changes inside a nested ROW are migrated. The top-level "
+                            + "fields are matched by position and must stay unchanged in "
+                            + "that restore, because a rename, reorder or replacement "
+                            + "among them may not be detected. A nested change that could "
+                            + "also belong to another top-level ROW is rejected. For any "
+                            + "other change, first restore with the unchanged schema and "
+                            + "take a new savepoint, then restore from that savepoint "
+                            + "with the changed schema. Disabled by default.");
 
     @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
     public static final ConfigOption<Duration> IDLE_STATE_RETENTION =

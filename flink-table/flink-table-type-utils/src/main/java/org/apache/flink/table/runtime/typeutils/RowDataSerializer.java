@@ -465,6 +465,28 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                     fieldNames[i] = in.readUTF();
                 }
             }
+            restoreNestedFieldNames();
+        }
+
+        /**
+         * A nested snapshot may have been stored without field names, but the type of a ROW field
+         * still lists the names of that ROW's own fields. Every nested snapshot has already done
+         * the same for its children, so this covers all levels.
+         */
+        private void restoreNestedFieldNames() {
+            TypeSerializerSnapshot<?>[] nestedSnapshots =
+                    nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots();
+            for (int i = 0; i < types.length; i++) {
+                if (types[i] instanceof RowType
+                        && nestedSnapshots[i] instanceof RowDataSerializerSnapshot) {
+                    RowDataSerializerSnapshot nested =
+                            (RowDataSerializerSnapshot) nestedSnapshots[i];
+                    if (nested.fieldNames == null) {
+                        nested.fieldNames =
+                                ((RowType) types[i]).getFieldNames().toArray(new String[0]);
+                    }
+                }
+            }
         }
 
         @Override
@@ -530,13 +552,49 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                 return TypeSerializerSchemaCompatibility.incompatible();
             }
 
-            // Fields can only be matched by name. Types alone cannot tell an inserted field from an
-            // appended one, and a wrong guess would silently store values under another field.
-            if (fieldNames == null || oldSnapshot.fieldNames == null) {
+            if (fieldNames == null) {
                 return TypeSerializerSchemaCompatibility.incompatible();
             }
 
-            return checkNameBasedEvolution(oldSnapshot);
+            return oldSnapshot.fieldNames == null
+                    ? checkNestedRowEvolution(oldSnapshot)
+                    : checkNameBasedEvolution(oldSnapshot);
+        }
+
+        /**
+         * Resolves against an old snapshot that does not name its own fields, only those of its
+         * nested ROWs. Types alone cannot tell an inserted field from an appended one, and a wrong
+         * guess would silently store values under another field, so this row's own fields have to
+         * keep their positions and only the contents of a nested ROW may change.
+         */
+        private TypeSerializerSchemaCompatibility<RowData> checkNestedRowEvolution(
+                RowDataSerializerSnapshot oldSnapshot) {
+            if (types.length != oldSnapshot.types.length) {
+                return TypeSerializerSchemaCompatibility.incompatible();
+            }
+
+            TypeSerializerSnapshot<?>[] oldNested =
+                    oldSnapshot.nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots();
+            TypeSerializerSnapshot<?>[] newNested =
+                    nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots();
+            for (int oldPos = 0; oldPos < types.length; oldPos++) {
+                if (types[oldPos].equals(oldSnapshot.types[oldPos])) {
+                    continue;
+                }
+                // A changed ROW that also fits another position may have been moved there.
+                for (int newPos = 0; newPos < types.length; newPos++) {
+                    boolean fits =
+                            bothRowWithSameNullability(oldSnapshot.types[oldPos], types[newPos])
+                                    && canRemapField(newNested[newPos], oldNested[oldPos]);
+                    if (fits != (newPos == oldPos)) {
+                        return TypeSerializerSchemaCompatibility.incompatible();
+                    }
+                }
+            }
+
+            return canRemapAligned(newNested, oldSnapshot)
+                    ? TypeSerializerSchemaCompatibility.compatibleAfterMigration()
+                    : TypeSerializerSchemaCompatibility.incompatible();
         }
 
         private TypeSerializerSchemaCompatibility<RowData> checkNameBasedEvolution(
@@ -589,20 +647,24 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
             TypeSerializerSnapshot<?>[] oldNested =
                     oldSnapshot.nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots();
             for (int i = 0; i < oldNested.length; i++) {
-                if (alignedNewNested[i] instanceof RowDataSerializerSnapshot
-                        && oldNested[i] instanceof RowDataSerializerSnapshot) {
-                    if (!((RowDataSerializerSnapshot) alignedNewNested[i])
-                            .canRemapFrom((RowDataSerializerSnapshot) oldNested[i])) {
-                        return false;
-                    }
-                } else if (!CompositeTypeSerializerUtil.constructIntermediateCompatibilityResult(
-                                new TypeSerializerSnapshot<?>[] {alignedNewNested[i]},
-                                new TypeSerializerSnapshot<?>[] {oldNested[i]})
-                        .isCompatibleAsIs()) {
+                if (!canRemapField(alignedNewNested[i], oldNested[i])) {
                     return false;
                 }
             }
             return true;
+        }
+
+        private static boolean canRemapField(
+                TypeSerializerSnapshot<?> newField, TypeSerializerSnapshot<?> oldField) {
+            if (newField instanceof RowDataSerializerSnapshot
+                    && oldField instanceof RowDataSerializerSnapshot) {
+                return ((RowDataSerializerSnapshot) newField)
+                        .canRemapFrom((RowDataSerializerSnapshot) oldField);
+            }
+            return CompositeTypeSerializerUtil.constructIntermediateCompatibilityResult(
+                            new TypeSerializerSnapshot<?>[] {newField},
+                            new TypeSerializerSnapshot<?>[] {oldField})
+                    .isCompatibleAsIs();
         }
 
         /**
@@ -690,10 +752,10 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                 return buildNameMapping(
                         newSerializer.getFieldNames(), oldSerializer.getFieldNames());
             }
-            // If either side has no names, only an unchanged layout is compatible, so both arities
-            // are equal. Such a row is still remapped when enabling or disabling TTL on restore
-            // turns compatibleAsIs into a migration, or when it is a structured type in an evolved
-            // row.
+            // If either side has no names, only a row whose fields all kept their positions is
+            // compatible, so both arities are equal. Such a row is remapped when a nested ROW
+            // evolved, when enabling or disabling TTL on restore turns compatibleAsIs into a
+            // migration, or when it is a structured type in an evolved row.
             return IntStream.range(0, newSerializer.getArity()).toArray();
         }
 
@@ -719,7 +781,8 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
         /**
          * Returns the field names stored in this snapshot, in the same order as {@link
          * #getTypes()}, or {@code null} if the originating serializer was built from a bare {@link
-         * LogicalType} array or the snapshot predates field name tracking.
+         * LogicalType} array or the snapshot predates field name tracking. A nested ROW of such an
+         * older snapshot still has names, taken from its type.
          */
         @Internal
         @Nullable
