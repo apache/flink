@@ -246,22 +246,29 @@ public class BinaryStringDataUtil {
 
         while (i < sizeInBytes) {
             b = bytes[offset + i];
-            i++;
 
             if (b >= '0' && b <= '9') {
                 // No need to worry about overflow, because sizeInBytes <=
                 // DecimalData.MAX_LONG_DIGITS
                 significand = significand * 10 + (b - '0');
                 significandLen++;
+                i++;
             } else if (b == '.') {
                 if (pointPos >= 0) {
                     // More than one decimal point
                     return null;
                 }
                 pointPos = significandLen;
+                i++;
             } else {
+                // Stop without consuming the character so that it is validated below.
                 break;
             }
+        }
+
+        if (significandLen == 0) {
+            // No digits at all, e.g. '.', '-.' or 'a'.
+            return null;
         }
 
         if (pointPos < 0) {
@@ -273,7 +280,8 @@ public class BinaryStringDataUtil {
         // ======= end significand part =======
 
         // ======= begin exponential part =======
-        if ((b == 'e' || b == 'E') && i < sizeInBytes) {
+        if ((b == 'e' || b == 'E') && i + 1 < sizeInBytes) {
+            i++; // skip the exponent marker
             b = bytes[offset + i];
             final boolean expNegative = b == '-';
             if (expNegative || b == '+') {
@@ -284,13 +292,13 @@ public class BinaryStringDataUtil {
             }
 
             int expDigits = 0;
+            int expDigitsLen = 0;
             // As `precision` <= 18, value absolute range is limited to 10^-18 ~ 10^18.
             // The worst case is <18-digits>E-36
             final int expStopValue = 40;
 
             while (i < sizeInBytes) {
                 b = bytes[offset + i];
-                i++;
 
                 if (b >= '0' && b <= '9') {
                     // No need to worry about larger exponents,
@@ -298,9 +306,17 @@ public class BinaryStringDataUtil {
                     if (expDigits < expStopValue) {
                         expDigits = expDigits * 10 + (b - '0');
                     }
+                    expDigitsLen++;
+                    i++;
                 } else {
+                    // Stop without consuming the character so that it is validated below.
                     break;
                 }
+            }
+
+            if (expDigitsLen == 0) {
+                // The exponent marker is not followed by any digit, e.g. '1e' or '1e+'.
+                return null;
             }
 
             if (expNegative) {

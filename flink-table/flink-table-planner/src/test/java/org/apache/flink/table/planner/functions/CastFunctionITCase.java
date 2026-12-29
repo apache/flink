@@ -2415,7 +2415,44 @@ public class CastFunctionITCase extends BuiltInFunctionTestBase {
                         .fromCase(INT(), 12345, null)
                         .fromCase(FLOAT(), 12345.678912, null)
                         .failRuntime(STRING(), "12345.6789", NumberFormatException.class)
-                        .build());
+                        .build(),
+                // A string that contains an invalid character next to the digits is rejected
+                // instead of being parsed as the leading digits only.
+                TestSetSpec.forExpression("Cast an invalid string to DECIMAL(10, 2)")
+                        .onFieldsWithData("12a", "1.5%", "a", "12")
+                        .andDataTypes(STRING(), STRING(), STRING(), STRING())
+                        .testTableApiRuntimeError(
+                                $("f0").cast(DECIMAL(10, 2)), NumberFormatException.class)
+                        .testSqlRuntimeError(
+                                "CAST(f0 AS DECIMAL(10, 2))", NumberFormatException.class)
+                        .testResult(
+                                $("f0").tryCast(DECIMAL(10, 2)),
+                                "TRY_CAST(f0 AS DECIMAL(10, 2))",
+                                null,
+                                DECIMAL(10, 2))
+                        .testTableApiRuntimeError(
+                                $("f1").cast(DECIMAL(10, 2)), NumberFormatException.class)
+                        .testSqlRuntimeError(
+                                "CAST(f1 AS DECIMAL(10, 2))", NumberFormatException.class)
+                        .testResult(
+                                $("f1").tryCast(DECIMAL(10, 2)),
+                                "TRY_CAST(f1 AS DECIMAL(10, 2))",
+                                null,
+                                DECIMAL(10, 2))
+                        .testTableApiRuntimeError(
+                                $("f2").cast(DECIMAL(10, 2)), NumberFormatException.class)
+                        .testSqlRuntimeError(
+                                "CAST(f2 AS DECIMAL(10, 2))", NumberFormatException.class)
+                        .testResult(
+                                $("f2").tryCast(DECIMAL(10, 2)),
+                                "TRY_CAST(f2 AS DECIMAL(10, 2))",
+                                null,
+                                DECIMAL(10, 2))
+                        .testResult(
+                                $("f3").cast(DECIMAL(10, 2)),
+                                "CAST(f3 AS DECIMAL(10, 2))",
+                                new BigDecimal("12.00"),
+                                DECIMAL(10, 2)));
     }
 
     @SuppressWarnings("NumericOverflow")
