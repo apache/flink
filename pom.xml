@@ -164,7 +164,7 @@ under the License.
 		<assertj.version>3.27.7</assertj.version>
 		<py4j.version>0.10.9.7</py4j.version>
 		<beam.version>2.75.0</beam.version>
-		<protoc.version>4.32.1</protoc.version>
+		<protoc.version>4.33.6</protoc.version>
 		<!-- protoc used by protobuf-maven-plugin; set to PATH to use a local protoc, e.g. on riscv64. -->
 		<protobuf.compiler.version>${protoc.version}</protobuf.compiler.version>
 		<okhttp.version>3.14.9</okhttp.version>

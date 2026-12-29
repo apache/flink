@@ -132,7 +132,7 @@ Format Options
       <td>no</td>
       <td style="word-wrap: break-word;">(none)</td>
       <td>String</td>
-      <td>The full name of a Protobuf generated class. The name must match the message name in the proto definition file. <code>$</code> is supported for inner class names, like 'com.exmample.OuterClass$MessageClass'</td>
+      <td>The full name of a Protobuf generated class. The name must match the message name in the proto definition file. <code>$</code> is supported for inner class names, like 'com.example.OuterClass$MessageClass'</td>
     </tr>
     <tr>
       <td><h5>protobuf.ignore-parse-errors</h5></td>
@@ -151,7 +151,7 @@ Format Options
       <td>
           If this value is set to true, the format will read empty values as the default values defined in the proto file.
           If the value is set to false, the format will generate null values if the data element does not exist in the binary protobuf message.
-          With Flink's current protobuf version (4.32.1), field presence is properly supported for proto3, allowing null handling for non-primitive types.
+          With Flink's current protobuf version (4.33.6), field presence is properly supported for proto3, allowing null handling for non-primitive types.
           Please be aware that setting this to true will cause the deserialization performance to be much slower depending on schema complexity and message size.
       </td>
     </tr>
@@ -292,7 +292,7 @@ When serializing, each field is set in the order of Flink schema, so the field i
 Supported Protobuf Versions
 ------------
 
-Flink uses protobuf-java 4.32.1 (corresponding to Protocol Buffers version 32), which includes support for:
+Flink uses protobuf-java 4.33.6 (corresponding to Protocol Buffers version 33), which includes support for:
 
 - **Proto2 and Proto3 syntax**: Traditional `syntax = "proto2"` and `syntax = "proto3"` definitions
 - **Protobuf Editions**: The new `edition = "2023"` and `edition = "2024"` syntax introduced in Protocol Buffers v27+
