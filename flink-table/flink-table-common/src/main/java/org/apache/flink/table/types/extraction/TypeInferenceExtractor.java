@@ -45,6 +45,7 @@ import org.apache.flink.table.types.inference.TypeStrategy;
 
 import javax.annotation.Nullable;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,6 +78,15 @@ import static org.apache.flink.table.types.extraction.ProcedureMappingExtractor.
  */
 @Internal
 public final class TypeInferenceExtractor {
+
+    /**
+     * Overloads are tried in this order: signatures with explicit argument types come before
+     * signatures that accept any input via {@code InputGroup.ANY}, since the latter match every
+     * input and would shadow more specific overloads. The sort is stable, so the deterministic
+     * extraction order is kept among equally specific signatures.
+     */
+    private static final Comparator<FunctionSignatureTemplate> OVERLOAD_SPECIFICITY_COMPARATOR =
+            Comparator.comparingInt(FunctionSignatureTemplate::countInputGroupAny);
 
     /** Extracts a type inference from a {@link ScalarFunction}. */
     public static TypeInference forScalarFunction(
@@ -299,6 +309,7 @@ public final class TypeInferenceExtractor {
     private static InputTypeStrategy translateInputTypeStrategy(
             Map<FunctionSignatureTemplate, FunctionOutputTemplate> outputMapping) {
         return outputMapping.keySet().stream()
+                .sorted(OVERLOAD_SPECIFICITY_COMPARATOR)
                 .map(FunctionSignatureTemplate::toInputTypeStrategy)
                 .reduce(InputTypeStrategies::or)
                 .orElse(InputTypeStrategies.sequence());
@@ -315,10 +326,13 @@ public final class TypeInferenceExtractor {
         // For overloaded signatures to accumulators in aggregating functions
         final Map<InputTypeStrategy, TypeStrategy> mappings =
                 stateMapping.entrySet().stream()
+                        .sorted(Map.Entry.comparingByKey(OVERLOAD_SPECIFICITY_COMPARATOR))
                         .collect(
                                 Collectors.toMap(
                                         e -> e.getKey().toInputTypeStrategy(),
-                                        e -> e.getValue().toAccumulatorTypeStrategy()));
+                                        e -> e.getValue().toAccumulatorTypeStrategy(),
+                                        (t1, t2) -> t2,
+                                        LinkedHashMap::new));
         final StateTypeStrategy accumulatorStrategy =
                 StateTypeStrategy.of(TypeStrategies.mapping(mappings));
         final Set<String> stateNames =
@@ -348,11 +362,13 @@ public final class TypeInferenceExtractor {
         // For overloaded signatures
         final Map<InputTypeStrategy, TypeStrategy> mappings =
                 outputMapping.entrySet().stream()
+                        .sorted(Map.Entry.comparingByKey(OVERLOAD_SPECIFICITY_COMPARATOR))
                         .collect(
                                 Collectors.toMap(
                                         e -> e.getKey().toInputTypeStrategy(),
                                         e -> e.getValue().toTypeStrategy(),
-                                        (t1, t2) -> t2));
+                                        (t1, t2) -> t2,
+                                        LinkedHashMap::new));
         return TypeStrategies.mapping(mappings);
     }
 }
