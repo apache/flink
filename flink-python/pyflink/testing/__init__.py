@@ -15,3 +15,29 @@
 #  See the License for the specific language governing permissions and
 # limitations under the License.
 #################################################################################
+
+from pyflink.testing.harness import (
+    PROCESS_MODE,
+    THREAD_MODE,
+    LatencyMarker,
+    OutputElement,
+    ProcessFunctionTestHarness,
+    RecordAttributes,
+    StreamRecord,
+    Watermark,
+    WatermarkEvent,
+    WatermarkStatus,
+)
+
+__all__ = [
+    "PROCESS_MODE",
+    "THREAD_MODE",
+    "LatencyMarker",
+    "OutputElement",
+    "ProcessFunctionTestHarness",
+    "RecordAttributes",
+    "StreamRecord",
+    "Watermark",
+    "WatermarkEvent",
+    "WatermarkStatus",
+]

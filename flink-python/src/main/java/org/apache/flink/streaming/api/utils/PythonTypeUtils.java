@@ -1708,7 +1708,7 @@ public class PythonTypeUtils {
         };
     }
 
-    private static Function<Object, Object> converter(
+    public static Function<Object, Object> converter(
             final TypeInformation<?> dataType, final ExecutionConfig config) {
         if (dataType.equals(Types.BOOLEAN)) {
             return b -> b instanceof Boolean ? b : null;

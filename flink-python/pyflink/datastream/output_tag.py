@@ -44,6 +44,7 @@ class OutputTag(object):
             raise ValueError("OutputTag tag_id cannot be None or empty string")
         self.tag_id = tag_id
 
+        self.type_info: TypeInformation
         if type_info is None:
             self.type_info = Types.PICKLED_BYTE_ARRAY()
         elif isinstance(type_info, list):
