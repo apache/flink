@@ -36,8 +36,6 @@ import org.apache.flink.api.common.typeutils.base.IntSerializer;
 import org.apache.flink.api.common.typeutils.base.ListSerializer;
 import org.apache.flink.api.common.typeutils.base.MapSerializer;
 import org.apache.flink.api.java.tuple.Tuple2;
-import org.apache.flink.configuration.ConfigOption;
-import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.asyncprocessing.StateExecutor;
@@ -67,6 +65,7 @@ import java.util.List;
 import java.util.concurrent.RunnableFuture;
 import java.util.stream.Stream;
 
+import static org.apache.flink.api.common.serialization.SerializerConfigImpl.STATE_SCHEMA_EVOLUTION_ENABLED;
 import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -80,15 +79,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * path.
  */
 class StateSchemaEvolutionArmingTest {
-
-    /**
-     * Mirrors {@code ExecutionConfigOptions.TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED}, which lives
-     * in a module this one cannot depend on.
-     */
-    private static final ConfigOption<Boolean> STATE_SCHEMA_EVOLUTION_ENABLED =
-            ConfigOptions.key("table.exec.state.schema-evolution.enabled")
-                    .booleanType()
-                    .defaultValue(false);
 
     private final List<MockKeyedStateBackend<Integer>> keyedStateBackends = new ArrayList<>();
 

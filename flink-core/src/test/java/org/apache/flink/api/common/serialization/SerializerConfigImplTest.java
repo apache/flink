@@ -20,8 +20,6 @@ package org.apache.flink.api.common.serialization;
 
 import org.apache.flink.api.common.typeinfo.TypeInfoFactory;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
-import org.apache.flink.configuration.ConfigOption;
-import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 
 import com.esotericsoftware.kryo.Kryo;
@@ -39,20 +37,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
+import static org.apache.flink.api.common.serialization.SerializerConfigImpl.STATE_SCHEMA_EVOLUTION_ENABLED;
 import static org.apache.flink.configuration.PipelineOptions.SERIALIZATION_CONFIG;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SerializerConfigImplTest {
-
-    /**
-     * Mirrors {@code ExecutionConfigOptions.TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED}, which lives
-     * in a module this one cannot depend on.
-     */
-    private static final ConfigOption<Boolean> STATE_SCHEMA_EVOLUTION_ENABLED =
-            ConfigOptions.key("table.exec.state.schema-evolution.enabled")
-                    .booleanType()
-                    .defaultValue(false);
 
     @Test
     void testStateSchemaEvolutionFlagSurvivesConstructionAndCopy() {

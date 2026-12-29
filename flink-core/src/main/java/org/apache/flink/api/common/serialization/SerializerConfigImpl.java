@@ -49,10 +49,11 @@ public final class SerializerConfigImpl implements SerializerConfig {
 
     private static final long serialVersionUID = 1L;
 
-    // Mirrors org.apache.flink.table.api.config.ExecutionConfigOptions
-    //   .TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED by key string, because flink-core cannot depend
-    //   on flink-table-api-java. The value travels in the shared job Configuration.
-    private static final ConfigOption<Boolean> STATE_SCHEMA_EVOLUTION_ENABLED =
+    /**
+     * A table option that is defined here because the serializer layer reads it and flink-core
+     * cannot depend on the table modules.
+     */
+    public static final ConfigOption<Boolean> STATE_SCHEMA_EVOLUTION_ENABLED =
             ConfigOptions.key("table.exec.state.schema-evolution.enabled")
                     .booleanType()
                     .defaultValue(false);

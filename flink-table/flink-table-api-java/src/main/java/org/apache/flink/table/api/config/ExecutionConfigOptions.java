@@ -21,6 +21,7 @@ package org.apache.flink.table.api.config;
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.annotation.PublicEvolving;
 import org.apache.flink.annotation.docs.Documentation;
+import org.apache.flink.api.common.serialization.SerializerConfigImpl;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.DescribedEnum;
@@ -47,30 +48,27 @@ public class ExecutionConfigOptions {
 
     @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
     public static final ConfigOption<Boolean> TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED =
-            key("table.exec.state.schema-evolution.enabled")
-                    .booleanType()
-                    .defaultValue(false)
-                    .withDescription(
-                            "When enabled, a RowData keyed-state value whose schema changed in a "
-                                    + "backward-compatible way (adding nullable fields, reordering "
-                                    + "fields by name, evolving a nested ROW) is migrated when "
-                                    + "state is restored, instead of the restore failing. Only a "
-                                    + "state's own value serializer is covered, and only on a "
-                                    + "state backend that migrates restored values at the object "
-                                    + "level, currently RocksDB. When the option is disabled, and "
-                                    + "wherever it does not apply (a RowData nested below a "
-                                    + "composite serializer, a state whose serializer the "
-                                    + "operator pre-builds, aggregate and OVER accumulator "
-                                    + "state, or another backend), the restore "
-                                    + "matches fields by position: a change in the number or "
-                                    + "types of fields fails it, but a reorder or rename among "
-                                    + "fields of the same type is not detected and each value "
-                                    + "stays at its old position. State written by Flink 2.3 or "
-                                    + "earlier carries no field names, so it cannot be migrated "
-                                    + "and is matched by position as well. To change its schema, "
-                                    + "first restore it with the unchanged schema and take a new "
-                                    + "savepoint, then restore from that savepoint with the "
-                                    + "changed schema. Disabled by default.");
+            SerializerConfigImpl.STATE_SCHEMA_EVOLUTION_ENABLED.withDescription(
+                    "When enabled, a RowData keyed-state value whose schema changed in a "
+                            + "backward-compatible way (adding nullable fields, reordering "
+                            + "fields by name, evolving a nested ROW) is migrated when "
+                            + "state is restored, instead of the restore failing. Only a "
+                            + "state's own value serializer is covered, and only on a "
+                            + "state backend that migrates restored values at the object "
+                            + "level, currently RocksDB. When the option is disabled, and "
+                            + "wherever it does not apply (a RowData nested below a "
+                            + "composite serializer, a state whose serializer the "
+                            + "operator pre-builds, aggregate and OVER accumulator "
+                            + "state, or another backend), the restore "
+                            + "matches fields by position: a change in the number or "
+                            + "types of fields fails it, but a reorder or rename among "
+                            + "fields of the same type is not detected and each value "
+                            + "stays at its old position. State written by Flink 2.3 or "
+                            + "earlier carries no field names, so it cannot be migrated "
+                            + "and is matched by position as well. To change its schema, "
+                            + "first restore it with the unchanged schema and take a new "
+                            + "savepoint, then restore from that savepoint with the "
+                            + "changed schema. Disabled by default.");
 
     @Documentation.TableOption(execMode = Documentation.ExecMode.STREAMING)
     public static final ConfigOption<Duration> IDLE_STATE_RETENTION =

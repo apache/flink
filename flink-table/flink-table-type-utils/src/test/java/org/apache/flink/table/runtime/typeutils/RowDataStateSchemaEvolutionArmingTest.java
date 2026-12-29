@@ -33,8 +33,6 @@ import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.api.java.typeutils.ListTypeInfo;
 import org.apache.flink.api.java.typeutils.TupleTypeInfo;
 import org.apache.flink.api.java.typeutils.runtime.TupleSerializer;
-import org.apache.flink.configuration.ConfigOption;
-import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.runtime.typeutils.RowDataSerializer.RowDataSerializerSnapshot;
@@ -48,6 +46,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.apache.flink.api.common.serialization.SerializerConfigImpl.STATE_SCHEMA_EVOLUTION_ENABLED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -60,15 +59,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * admits.
  */
 class RowDataStateSchemaEvolutionArmingTest {
-
-    /**
-     * Mirrors {@code ExecutionConfigOptions.TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED}, which lives
-     * in a module this one cannot depend on.
-     */
-    private static final ConfigOption<Boolean> STATE_SCHEMA_EVOLUTION_ENABLED =
-            ConfigOptions.key("table.exec.state.schema-evolution.enabled")
-                    .booleanType()
-                    .defaultValue(false);
 
     private static final RowType ROW_TYPE =
             RowType.of(

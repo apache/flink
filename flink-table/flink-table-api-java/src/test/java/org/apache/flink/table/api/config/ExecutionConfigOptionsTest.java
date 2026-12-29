@@ -29,11 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ExecutionConfigOptionsTest {
 
     /**
-     * {@link SerializerConfigImpl} reads the state schema evolution option by key string, because
-     * flink-core cannot depend on this module. Nothing else ties the two together: if the key here
-     * changed, the option would keep documenting and validating while the runtime read its own
-     * unset key and the feature stayed permanently off. This is the only place both sides are
-     * visible at once.
+     * If this option and the one {@link SerializerConfigImpl} reads had different keys, setting it
+     * would silently have no effect.
      */
     @Test
     void stateSchemaEvolutionOptionReachesTheSerializerConfig() {

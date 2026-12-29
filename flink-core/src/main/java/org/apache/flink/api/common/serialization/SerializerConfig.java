@@ -77,10 +77,8 @@ public interface SerializerConfig extends Serializable {
      * RowData} state value serializer admits a backward-compatible schema change and migrates the
      * stored values when state is restored, instead of the restore failing.
      *
-     * <p>This is a runtime hook rather than user-facing configuration. The option itself is owned
-     * by {@code ExecutionConfigOptions.TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED} and only mirrored
-     * here by key, because this module cannot depend on the table API. Set the option there, not
-     * through this method.
+     * <p>This is a runtime hook rather than user-facing configuration. Users enable it with the
+     * table option {@code ExecutionConfigOptions.TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED}.
      */
     @Internal
     default boolean isStateSchemaEvolutionEnabled() {

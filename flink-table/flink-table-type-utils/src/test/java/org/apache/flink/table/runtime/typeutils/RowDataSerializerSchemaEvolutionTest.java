@@ -24,8 +24,6 @@ import org.apache.flink.api.common.typeutils.StateSchemaEvolvingSerializer;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.common.typeutils.TypeSerializerSnapshot;
 import org.apache.flink.api.java.typeutils.runtime.kryo.KryoSerializer;
-import org.apache.flink.configuration.ConfigOption;
-import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.memory.DataInputDeserializer;
 import org.apache.flink.core.memory.DataOutputSerializer;
@@ -47,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.util.Arrays;
 
+import static org.apache.flink.api.common.serialization.SerializerConfigImpl.STATE_SCHEMA_EVOLUTION_ENABLED;
 import static org.apache.flink.table.data.StringData.fromString;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -60,15 +59,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * covers per-record serialization round trips.
  */
 class RowDataSerializerSchemaEvolutionTest {
-
-    /**
-     * Mirrors {@code ExecutionConfigOptions.TABLE_EXEC_STATE_SCHEMA_EVOLUTION_ENABLED}, which lives
-     * in a module this one cannot depend on.
-     */
-    private static final ConfigOption<Boolean> STATE_SCHEMA_EVOLUTION_ENABLED =
-            ConfigOptions.key("table.exec.state.schema-evolution.enabled")
-                    .booleanType()
-                    .defaultValue(false);
 
     // ------------------------------------------------------------------------
     //  Name-based evolution
