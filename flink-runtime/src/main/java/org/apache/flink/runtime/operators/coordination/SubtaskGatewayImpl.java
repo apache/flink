@@ -307,6 +307,35 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
         }
     }
 
+    /**
+     * Disposes this gateway when another gateway takes its place, which happens when its subtask is
+     * reset. The events that this gateway still holds back are addressed to the execution attempt
+     * that the reset replaces, so they are not sent anymore. Their futures fail with a {@link
+     * TaskNotRunningException} instead, the failure that sending them to that attempt would
+     * produce.
+     *
+     * <p>Without this, the futures of these events would never complete, and every coordinator
+     * checkpoint that waits for the events sent before it would wait forever.
+     */
+    void dispose() {
+        checkRunsInMainThread();
+
+        final TaskNotRunningException cause =
+                new TaskNotRunningException(
+                        String.format(
+                                "The event was not sent because %s is no longer running.",
+                                subtaskAccess.subtaskName()));
+
+        for (List<BlockedEvent> blockedEvents : blockedEventsMap.values()) {
+            for (BlockedEvent blockedEvent : blockedEvents) {
+                blockedEvent.future.completeExceptionally(cause);
+            }
+        }
+
+        blockedEventsMap.clear();
+        currentMarkedCheckpointIds.clear();
+    }
+
     private void checkRunsInMainThread() {
         mainThreadExecutor.assertRunningInMainThread();
     }

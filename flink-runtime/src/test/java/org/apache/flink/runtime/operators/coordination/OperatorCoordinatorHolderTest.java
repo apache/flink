@@ -208,6 +208,29 @@ class OperatorCoordinatorHolderTest {
         assertThat(tasks.getSentEventsForSubtask(1)).containsExactly(new TestOperatorEvent(1337));
     }
 
+    /**
+     * A subtask reset replaces the gateway of the subtask. The events that the replaced gateway
+     * held back are never sent, so their futures must fail. Otherwise every later checkpoint would
+     * wait for them forever.
+     */
+    @Test
+    void checkpointAfterSubtaskResetDoesNotWaitForEventOfReplacedGateway() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 1L);
+        final CompletableFuture<Acknowledge> eventFuture =
+                getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+
+        holder.subtaskReset(0, OperatorCoordinator.NO_CHECKPOINT);
+        holder.notifyCheckpointAborted(1L);
+
+        assertThat(eventFuture).isCompletedExceptionally();
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+        assertThatFuture(triggerAndCompleteCheckpoint(holder, 2L)).eventuallySucceeds();
+    }
+
     @Test
     void completeNotificationAfterSubtaskResetReachesCoordinator() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();

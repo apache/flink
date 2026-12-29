@@ -235,6 +235,13 @@ public class OperatorCoordinatorHolder
     public void subtaskReset(int subtask, long checkpointId) {
         mainThreadExecutor.assertRunningInMainThread();
 
+        // the events that the replaced gateway still holds back will never be sent, so their
+        // futures must not stay incomplete: later checkpoints would wait for them forever
+        final SubtaskGatewayImpl replacedGateway = subtaskGatewayMap.get(subtask);
+        if (replacedGateway != null) {
+            replacedGateway.dispose();
+        }
+
         // this needs to happen first, so that the coordinator may access the gateway
         // in the 'subtaskReset()' function (even though they cannot send events, yet).
         setupSubtaskGateway(subtask);

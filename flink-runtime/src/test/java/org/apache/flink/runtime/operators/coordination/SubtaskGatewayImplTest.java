@@ -33,7 +33,9 @@ import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 
+import static org.apache.flink.core.testutils.FlinkAssertions.assertThatFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Unit tests for the {@link SubtaskGatewayImpl}. */
@@ -115,6 +117,29 @@ class SubtaskGatewayImplTest {
 
         assertThat(receiver.events).isEmpty();
         assertThat(future).isNotDone();
+    }
+
+    @Test
+    void disposeFailsBlockedEventsWithoutSendingThem() {
+        final EventReceivingTasks receiver = EventReceivingTasks.createForRunningTasks();
+        final IncompleteFuturesTracker tracker = new IncompleteFuturesTracker();
+        final SubtaskGatewayImpl gateway =
+                new SubtaskGatewayImpl(
+                        getUniqueElement(receiver.getAccessesForSubtask(1)),
+                        ComponentMainThreadExecutorServiceAdapter.forMainThread(),
+                        tracker);
+
+        gateway.markForCheckpoint(1L);
+        gateway.tryCloseGateway(1L);
+        final CompletableFuture<Acknowledge> future = gateway.sendEvent(new TestOperatorEvent());
+
+        gateway.dispose();
+
+        assertThat(receiver.events).isEmpty();
+        assertThatFuture(future)
+                .eventuallyFailsWith(ExecutionException.class)
+                .withCauseInstanceOf(TaskNotRunningException.class);
+        assertThat(tracker.getCurrentIncompleteAndReset()).isEmpty();
     }
 
     @Test
