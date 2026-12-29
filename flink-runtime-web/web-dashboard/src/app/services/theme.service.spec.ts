@@ -123,6 +123,35 @@ describe('ThemeService', () => {
     expect(set).toHaveBeenLastCalledWith('codeEditor', { defaultEditorOption: { theme: 'vs' } });
   });
 
+  it('finishes booting when the system turns light before the dark stylesheet loads', async () => {
+    systemDark = true;
+    const service = create();
+    const booted = service.boot();
+
+    systemDark = false;
+    changeListeners[0]();
+
+    await expect(booted).resolves.toBeUndefined();
+    expect(service.theme).toBe('light');
+    expect(darkLink()).toBeNull();
+  });
+
+  it('updates the browser theme color', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+    try {
+      const service = create();
+      service.setTheme('dark');
+      expect(meta.content).toBe('#141518');
+
+      service.setTheme('light');
+      expect(meta.content).toBe('#ffffff');
+    } finally {
+      meta.remove();
+    }
+  });
+
   it('ignores a load failure of a stylesheet that was already removed', () => {
     const service = create();
     service.setTheme('dark');

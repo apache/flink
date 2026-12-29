@@ -18,6 +18,7 @@
 
 // Dark theme bundle. It is not injected at build time: ThemeService appends it after the light
 // bundle (index.less) while the dark theme is active, so its rules win on equal specificity.
+@import "../../node_modules/ng-zorro-antd/code-editor/style/entry.less";
 @import "../../node_modules/ng-zorro-antd/ng-zorro-antd.dark.less";
 @import "./theme-dark";
 @import "./base";
@@ -25,10 +26,12 @@
 @import "./tokens";
 
 // d3-flame-graph draws light separators between frames; match them to the dark panel instead.
-.d3-flame-graph rect {
+// Scoped under `body` like the tooltip override in index.less, since the vendor rules arrive with
+// the lazily-loaded flame graph chunk, after this stylesheet.
+body .d3-flame-graph rect {
   stroke: @component-background;
 }
 
-.d3-flame-graph .title {
+body .d3-flame-graph .title {
   fill: @text-color;
 }

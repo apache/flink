@@ -29,6 +29,8 @@ export const THEME_STORAGE_KEY = 'flink-dashboard-theme';
 export const DARK_STYLESHEET_HREF = 'theme-dark.css';
 const DARK_STYLESHEET_ID = 'flink-theme-dark';
 const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
+// Browser UI color (mobile address bar), matching the page header of each theme.
+const THEME_COLORS: Record<Theme, string> = { light: '#ffffff', dark: '#141518' };
 
 /**
  * Light or dark theme. Until the user picks one, the theme follows the operating system preference;
@@ -41,6 +43,7 @@ export class ThemeService {
   private readonly theme$: BehaviorSubject<Theme>;
   private readonly systemScheme?: MediaQueryList;
   private userChoice: Theme | null;
+  private settlePendingLoad?: () => void;
 
   constructor(
     @Inject(DOCUMENT) private readonly document: Document,
@@ -86,6 +89,7 @@ export class ThemeService {
 
   private apply(theme: Theme): Promise<void> {
     this.document.documentElement.setAttribute('data-theme', theme);
+    this.document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme]);
     this.nzConfigService.set('codeEditor', {
       defaultEditorOption: { theme: theme === 'dark' ? 'vs-dark' : 'vs' }
     });
@@ -102,6 +106,7 @@ export class ThemeService {
     link.rel = 'stylesheet';
     link.href = DARK_STYLESHEET_HREF;
     const loaded = new Promise<void>(resolve => {
+      this.settlePendingLoad = resolve;
       link.onload = () => resolve();
       link.onerror = () => {
         // Fall back to light rather than leaving light styles behind dark charts and editors. A link that was
@@ -119,6 +124,9 @@ export class ThemeService {
 
   private detachDarkStylesheet(): Promise<void> {
     this.document.getElementById(DARK_STYLESHEET_ID)?.remove();
+    // A link removed while loading need not fire load or error, so release whoever waits on it, e.g. boot().
+    this.settlePendingLoad?.();
+    this.settlePendingLoad = undefined;
     return Promise.resolve();
   }
 
