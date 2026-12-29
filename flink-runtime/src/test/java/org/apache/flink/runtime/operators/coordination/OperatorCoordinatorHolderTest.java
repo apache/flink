@@ -209,6 +209,22 @@ class OperatorCoordinatorHolderTest {
     }
 
     @Test
+    void completeNotificationAfterSubtaskResetReachesCoordinator() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(1).sendEvent(new TestOperatorEvent(1337));
+        // the new gateway of subtask 0 has not seen checkpoint 123
+        holder.subtaskReset(0, OperatorCoordinator.NO_CHECKPOINT);
+        holder.notifyCheckpointComplete(123L);
+
+        assertThat(getCoordinator(holder).hasCompleteCheckpoint()).isTrue();
+        assertThat(tasks.getSentEventsForSubtask(1)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
     void completedSavepointReleasesEventsOfSubtaskThatDidNotAcknowledge() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
         final OperatorCoordinatorHolder holder =

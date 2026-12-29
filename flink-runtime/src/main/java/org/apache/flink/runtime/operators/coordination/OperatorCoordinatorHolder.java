@@ -259,9 +259,10 @@ public class OperatorCoordinatorHolder
         // scheduler's main thread executor
         mainThreadExecutor.execute(
                 () -> {
+                    // a gateway recreated by subtaskReset was never marked for this checkpoint
                     subtaskGatewayMap
                             .values()
-                            .forEach(x -> x.openGatewayAndUnmarkCheckpoint(checkpointId));
+                            .forEach(x -> x.openGatewayAndUnmarkCheckpointIfMarked(checkpointId));
                     coordinator.notifyCheckpointComplete(checkpointId);
                 });
     }
