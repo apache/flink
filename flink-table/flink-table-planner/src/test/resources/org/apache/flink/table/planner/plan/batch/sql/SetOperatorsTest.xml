@@ -287,6 +287,34 @@ Calc(select=[a0 AS a])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testMinusGroupWindowAggregateWithEmpty">
+    <Resource name="sql">
+      <![CDATA[SELECT COUNT(a) FROM T4 GROUP BY TUMBLE(ts, INTERVAL '4' SECOND) EXCEPT SELECT a FROM T4 WHERE FALSE]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalMinus(all=[false])
+:- LogicalProject(EXPR$0=[$1])
+:  +- LogicalAggregate(group=[{0}], EXPR$0=[COUNT($1)])
+:     +- LogicalProject($f0=[$TUMBLE($1, 4000:INTERVAL SECOND)], a=[$0])
+:        +- LogicalTableScan(table=[[default_catalog, default_database, T4]])
++- LogicalProject(a=[$0])
+   +- LogicalFilter(condition=[false])
+      +- LogicalTableScan(table=[[default_catalog, default_database, T4]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[CAST(EXPR$0 AS BIGINT) AS EXPR$0])
++- HashAggregate(isMerge=[false], groupBy=[EXPR$0], select=[EXPR$0])
+   +- Exchange(distribution=[hash[EXPR$0]])
+      +- HashWindowAggregate(window=[TumblingGroupWindow('w$, ts, 4000)], select=[Final_COUNT(count$0) AS EXPR$0])
+         +- Exchange(distribution=[single])
+            +- LocalHashWindowAggregate(window=[TumblingGroupWindow('w$, ts, 4000)], select=[Partial_COUNT(a) AS count$0])
+               +- TableSourceScan(table=[[default_catalog, default_database, T4]], fields=[a, ts])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testMinusLeftIsEmpty">
     <Resource name="sql">
       <![CDATA[SELECT c FROM T1 WHERE 1=0 EXCEPT SELECT f FROM T2]]>
@@ -400,6 +428,34 @@ Union(all=[true], union=[a])
 :  +- TableSourceScan(table=[[default_catalog, default_database, A]], fields=[a, b])(reuse_id=[1])
 +- Calc(select=[b])
    +- Reused(reference_id=[1])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testUnionGroupWindowAggregateWithEmpty">
+    <Resource name="sql">
+      <![CDATA[SELECT COUNT(a) FROM T4 GROUP BY TUMBLE(ts, INTERVAL '4' SECOND) UNION SELECT a FROM T4 WHERE FALSE]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalUnion(all=[false])
+:- LogicalProject(EXPR$0=[$1])
+:  +- LogicalAggregate(group=[{0}], EXPR$0=[COUNT($1)])
+:     +- LogicalProject($f0=[$TUMBLE($1, 4000:INTERVAL SECOND)], a=[$0])
+:        +- LogicalTableScan(table=[[default_catalog, default_database, T4]])
++- LogicalProject(a=[$0])
+   +- LogicalFilter(condition=[false])
+      +- LogicalTableScan(table=[[default_catalog, default_database, T4]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+HashAggregate(isMerge=[false], groupBy=[EXPR$0], select=[EXPR$0])
++- Exchange(distribution=[hash[EXPR$0]])
+   +- Calc(select=[CAST(EXPR$0 AS BIGINT) AS EXPR$0])
+      +- HashWindowAggregate(window=[TumblingGroupWindow('w$, ts, 4000)], select=[Final_COUNT(count$0) AS EXPR$0])
+         +- Exchange(distribution=[single])
+            +- LocalHashWindowAggregate(window=[TumblingGroupWindow('w$, ts, 4000)], select=[Partial_COUNT(a) AS count$0])
+               +- TableSourceScan(table=[[default_catalog, default_database, T4]], fields=[a, ts])
 ]]>
     </Resource>
   </TestCase>

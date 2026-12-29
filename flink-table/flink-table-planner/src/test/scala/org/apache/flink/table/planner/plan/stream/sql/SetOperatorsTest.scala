@@ -34,6 +34,16 @@ class SetOperatorsTest extends TableTestBase {
     util.addTableSource[(Int, Long, String)]("T1", 'a, 'b, 'c)
     util.addTableSource[(Int, Long, String)]("T2", 'd, 'e, 'f)
     util.addTableSource[(Int, Long, Int, String, Long)]("T3", 'a, 'b, 'd, 'c, 'e)
+    util.tableEnv.executeSql("""
+                               |CREATE TABLE T4 (
+                               |  a INT,
+                               |  ts TIMESTAMP(3),
+                               |  WATERMARK FOR ts AS ts
+                               |) WITH (
+                               |  'connector' = 'values',
+                               |  'bounded' = 'false'
+                               |)
+                               |""".stripMargin)
   }
 
   @Test
@@ -155,5 +165,19 @@ class SetOperatorsTest extends TableTestBase {
   @Test
   def testMinusAllWithOuterPermutation(): Unit = {
     util.verifyExecPlan("SELECT b, a FROM (SELECT a, b FROM T1 EXCEPT ALL SELECT d, e FROM T2)")
+  }
+
+  @Test
+  def testUnionGroupWindowAggregateWithEmpty(): Unit = {
+    util.verifyExecPlan(
+      "SELECT COUNT(a) FROM T4 GROUP BY TUMBLE(ts, INTERVAL '4' SECOND) " +
+        "UNION SELECT a FROM T4 WHERE FALSE")
+  }
+
+  @Test
+  def testMinusGroupWindowAggregateWithEmpty(): Unit = {
+    util.verifyExecPlan(
+      "SELECT COUNT(a) FROM T4 GROUP BY TUMBLE(ts, INTERVAL '4' SECOND) " +
+        "EXCEPT SELECT a FROM T4 WHERE FALSE")
   }
 }

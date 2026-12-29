@@ -23,7 +23,10 @@ import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
 
-/** {@link TableTestProgram}s for set operations with a projection on top. */
+import java.time.LocalDateTime;
+import java.util.stream.IntStream;
+
+/** {@link TableTestProgram}s for set operations. */
 public class SetOperatorsTestPrograms {
 
     // Rows of t1 and t2 differ in x but share their y values, so they only match if x is
@@ -38,6 +41,23 @@ public class SetOperatorsTestPrograms {
             SourceTestStep.newBuilder("t2")
                     .addSchema("x INT", "y INT")
                     .producedValues(Row.of(1, 10), Row.of(3, 20))
+                    .build();
+
+    // Tumbling windows of 4 seconds count 3, 4, 4 and 1 rows.
+    private static final SourceTestStep ORDERS =
+            SourceTestStep.newBuilder("orders")
+                    .addSchema(
+                            "id INT",
+                            "ts TIMESTAMP(3)",
+                            "WATERMARK FOR ts AS ts - INTERVAL '1' SECOND")
+                    .producedValues(
+                            IntStream.rangeClosed(1, 12)
+                                    .mapToObj(
+                                            id ->
+                                                    Row.of(
+                                                            id,
+                                                            LocalDateTime.of(2026, 1, 1, 0, 0, id)))
+                                    .toArray(Row[]::new))
                     .build();
 
     public static final TableTestProgram EXCEPT_ALL_WITH_OUTER_PROJECTION =
@@ -130,5 +150,39 @@ public class SetOperatorsTestPrograms {
                     .runSql(
                             "INSERT INTO sink_t SELECT y FROM "
                                     + "(SELECT x, y FROM t1 UNION ALL SELECT x, y FROM t2)")
+                    .build();
+
+    public static final TableTestProgram UNION_GROUP_WINDOW_AGGREGATE_WITH_EMPTY =
+            TableTestProgram.of(
+                            "union-group-window-aggregate-with-empty",
+                            "removes duplicates of a group window aggregate if the other side of UNION is empty")
+                    .setupTableSource(ORDERS)
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("n BIGINT")
+                                    .consumedValues(Row.of(3L), Row.of(4L), Row.of(1L))
+                                    .testMaterializedData()
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t "
+                                    + "SELECT COUNT(id) FROM orders GROUP BY TUMBLE(ts, INTERVAL '4' SECOND) "
+                                    + "UNION SELECT id FROM orders WHERE FALSE")
+                    .build();
+
+    public static final TableTestProgram EXCEPT_GROUP_WINDOW_AGGREGATE_WITH_EMPTY =
+            TableTestProgram.of(
+                            "except-group-window-aggregate-with-empty",
+                            "removes duplicates of a group window aggregate if the other side of EXCEPT is empty")
+                    .setupTableSource(ORDERS)
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("sink_t")
+                                    .addSchema("n BIGINT")
+                                    .consumedValues(Row.of(3L), Row.of(4L), Row.of(1L))
+                                    .testMaterializedData()
+                                    .build())
+                    .runSql(
+                            "INSERT INTO sink_t "
+                                    + "SELECT COUNT(id) FROM orders GROUP BY TUMBLE(ts, INTERVAL '4' SECOND) "
+                                    + "EXCEPT SELECT id FROM orders WHERE FALSE")
                     .build();
 }
