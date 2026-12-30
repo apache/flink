@@ -93,39 +93,50 @@ public final class WatermarkPushDownSpec extends SourceAbilitySpecBase {
     @Override
     public void apply(DynamicTableSource tableSource, SourceAbilityContext context) {
         if (tableSource instanceof SupportsWatermarkPushDown) {
-            GeneratedWatermarkGenerator generatedWatermarkGenerator =
-                    WatermarkGeneratorCodeGenerator.generateWatermarkGenerator(
-                            context.getTableConfig(),
-                            context.getClassLoader(),
-                            context.getSourceRowType(),
-                            watermarkExpr,
-                            rowtimeExpr != null ? Option.apply(rowtimeExpr) : Option.empty(),
-                            Option.apply("context"));
-
-            WatermarkGeneratorSupplier<RowData> supplier =
-                    new GeneratedWatermarkGeneratorSupplier(
-                            generatedWatermarkGenerator, watermarkParams);
-
-            WatermarkStrategy<RowData> watermarkStrategy = WatermarkStrategy.forGenerator(supplier);
-            if (watermarkParams != null && watermarkParams.alignWatermarkEnabled()) {
-                watermarkStrategy =
-                        watermarkStrategy.withWatermarkAlignment(
-                                watermarkParams.getAlignGroupName(),
-                                watermarkParams.getAlignMaxDrift(),
-                                watermarkParams.getAlignUpdateInterval());
-            }
-            long actualIdleTimeoutMillis = calculateIdleTimeoutMillis();
-            if (actualIdleTimeoutMillis > 0) {
-                watermarkStrategy =
-                        watermarkStrategy.withIdleness(Duration.ofMillis(actualIdleTimeoutMillis));
-            }
-            ((SupportsWatermarkPushDown) tableSource).applyWatermark(watermarkStrategy);
+            ((SupportsWatermarkPushDown) tableSource)
+                    .applyWatermark(createWatermarkStrategy(context));
         } else {
             throw new TableException(
                     String.format(
                             "%s does not support SupportsWatermarkPushDown.",
                             tableSource.getClass().getName()));
         }
+    }
+
+    /**
+     * Creates the {@link WatermarkStrategy} that this spec pushes into the source.
+     *
+     * @param context the context whose row type is the type that the source produces when this spec
+     *     is applied
+     */
+    public WatermarkStrategy<RowData> createWatermarkStrategy(SourceAbilityContext context) {
+        GeneratedWatermarkGenerator generatedWatermarkGenerator =
+                WatermarkGeneratorCodeGenerator.generateWatermarkGenerator(
+                        context.getTableConfig(),
+                        context.getClassLoader(),
+                        context.getSourceRowType(),
+                        watermarkExpr,
+                        rowtimeExpr != null ? Option.apply(rowtimeExpr) : Option.empty(),
+                        Option.apply("context"));
+
+        WatermarkGeneratorSupplier<RowData> supplier =
+                new GeneratedWatermarkGeneratorSupplier(
+                        generatedWatermarkGenerator, watermarkParams);
+
+        WatermarkStrategy<RowData> watermarkStrategy = WatermarkStrategy.forGenerator(supplier);
+        if (watermarkParams != null && watermarkParams.alignWatermarkEnabled()) {
+            watermarkStrategy =
+                    watermarkStrategy.withWatermarkAlignment(
+                            watermarkParams.getAlignGroupName(),
+                            watermarkParams.getAlignMaxDrift(),
+                            watermarkParams.getAlignUpdateInterval());
+        }
+        long actualIdleTimeoutMillis = calculateIdleTimeoutMillis();
+        if (actualIdleTimeoutMillis > 0) {
+            watermarkStrategy =
+                    watermarkStrategy.withIdleness(Duration.ofMillis(actualIdleTimeoutMillis));
+        }
+        return watermarkStrategy;
     }
 
     @Override

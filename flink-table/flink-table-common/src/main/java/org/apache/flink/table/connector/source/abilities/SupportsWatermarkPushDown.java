@@ -47,14 +47,14 @@ import org.apache.flink.table.data.RowData;
  * <p>For correctness, it might be necessary to perform the watermark generation as early as
  * possible in order to be close to the actual data generation within a source's data partition.
  *
- * <p>If the {@link ScanTableSource#getScanRuntimeProvider(ScanTableSource.ScanContext)} returns
- * {@link SourceProvider}, watermarks will be automatically pushed into the runtime source operator
- * by the framework. In this case, this interface does not need to be implemented.
+ * <p>If this interface is not implemented, the watermarks of an expression as in the example above
+ * are generated in a subsequent operation after the source. It is recommended to implement this
+ * interface to perform the watermark generation within source's data partition.
  *
- * <p>If the {@link ScanTableSource} does not return a {@link SourceProvider} and this interface is
- * not implemented, watermarks are generated in a subsequent operation after the source. In this
- * case, it is recommended to implement this interface to perform the watermark generation within
- * source's data partition.
+ * <p>If the {@link ScanTableSource#getScanRuntimeProvider(ScanTableSource.ScanContext)} returns
+ * {@link SourceProvider}, the framework applies the pushed watermark strategy to the runtime source
+ * operator. In this case, the implementation of {@link #applyWatermark(WatermarkStrategy)} can be
+ * empty. For any other runtime provider, the table source has to apply the strategy itself.
  *
  * <p>This interface provides a {@link WatermarkStrategy} that needs to be applied to the runtime
  * implementation. Most built-in Flink sources provide a way of setting the watermark generator.

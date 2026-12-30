@@ -159,7 +159,7 @@ GROUP BY TUMBLE(time_ltz, INTERVAL '10' MINUTE);
 之前的版本中，Watermark的很多进阶功能（比如watermark对齐）通过datastream api很容易使用，但想在sql中使用却不太容易，所以我们在1.18版本对这些功能进行了扩展，使用户也能够在sql中用到这些功能。
 
 {{< hint warning >}}
-**Note:** 只有实现了`SupportsWatermarkPushDown`接口的源连接器(source connector)（比如kafka、pulsar）才可以使用这些进阶功能。如果一个源连接器(source connector)没有实现`SupportsWatermarkPushDown`接口，但是任务配置了这些参数，任务可以正常运行，但是这些参数也不会生效。
+**Note:** 只有实现了`SupportsWatermarkPushDown`接口的源连接器(source connector)（比如kafka）才可以使用这些进阶功能。如果一个源连接器(source connector)没有实现`SupportsWatermarkPushDown`接口，但是任务配置了这些参数，任务可以正常运行，但是这些参数也不会生效。
 这些进阶的功能都可以使用dynamic table options或`OPTIONS` hint进行配置，如果用户同时使用dynamic table options或`OPTIONS` hint进行配置，那么`OPTIONS` hint配置的值会优先生效。如果用户在sql的多个地方使用了`OPTIONS` hint，那么SQL中出现的第一个hint会优先生效
 {{< /hint >}}
 
