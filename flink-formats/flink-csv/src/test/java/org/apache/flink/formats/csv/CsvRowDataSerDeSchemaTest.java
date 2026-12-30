@@ -35,8 +35,10 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Time;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static org.apache.flink.connector.testutils.formats.SchemaTestUtils.open;
@@ -363,6 +365,28 @@ class CsvRowDataSerDeSchemaTest {
         String errorMessage = "Fail to serialize at field: f2.";
         assertThatThrownBy(() -> serialize(serSchemaBuilder, rowData))
                 .satisfies(anyCauseMatches(errorMessage));
+    }
+
+    @Test
+    void testDateDeserialization() throws Exception {
+        final RowType rowType = (RowType) ROW(FIELD("d", DATE())).getLogicalType();
+        final CsvRowDataDeserializationSchema.Builder builder =
+                new CsvRowDataDeserializationSchema.Builder(rowType, InternalTypeInfo.of(rowType));
+
+        for (int day = 4; day <= 15; day++) {
+            final LocalDate date = LocalDate.of(1582, 10, day);
+            assertThat(deserialize(builder, date.toString()).getInt(0))
+                    .as("CSV date %s", date)
+                    .isEqualTo((int) date.toEpochDay());
+        }
+        for (String text : List.of("0000-01-01", "1500-03-01", "1600-02-29", "9999-12-31")) {
+            assertThat(deserialize(builder, text).getInt(0))
+                    .isEqualTo((int) LocalDate.parse(text).toEpochDay());
+        }
+        assertThat(deserialize(builder, "2026-1-2").getInt(0))
+                .isEqualTo((int) LocalDate.of(2026, 1, 2).toEpochDay());
+        assertThatThrownBy(() -> deserialize(builder, "1500-02-29"))
+                .satisfies(anyCauseMatches("Fail to deserialize at field: d."));
     }
 
     @Test

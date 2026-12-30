@@ -40,10 +40,11 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
-import java.sql.Date;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 
 import static org.apache.flink.formats.common.TimeFormats.SQL_TIMESTAMP_FORMAT;
 import static org.apache.flink.formats.common.TimeFormats.SQL_TIMESTAMP_WITH_LOCAL_TIMEZONE_FORMAT;
@@ -53,6 +54,10 @@ import static org.apache.flink.formats.common.TimeFormats.SQL_TIMESTAMP_WITH_LOC
 public class CsvToRowDataConverters implements Serializable {
 
     private static final long serialVersionUID = 1L;
+
+    // Preserve the single-digit month and day accepted by java.sql.Date.valueOf.
+    private static final DateTimeFormatter DATE_FORMAT =
+            DateTimeFormatter.ofPattern("uuuu-M-d").withResolverStyle(ResolverStyle.STRICT);
 
     /** Flag indicating whether to ignore invalid fields/rows (default: throw an exception). */
     private final boolean ignoreParseErrors;
@@ -231,8 +236,7 @@ public class CsvToRowDataConverters implements Serializable {
     }
 
     private int convertToDate(JsonNode jsonNode) {
-        // csv currently is using Date.valueOf() to parse date string
-        return (int) Date.valueOf(jsonNode.asText()).toLocalDate().toEpochDay();
+        return (int) LocalDate.parse(jsonNode.asText(), DATE_FORMAT).toEpochDay();
     }
 
     private CsvToRowDataConverter convertToTime(TimeType timeType) {
