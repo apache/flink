@@ -23,7 +23,6 @@ import org.apache.flink.runtime.executiongraph.ExecutionGraph;
 import org.apache.flink.runtime.executiongraph.ExecutionJobVertex;
 import org.apache.flink.runtime.executiongraph.IntermediateResult;
 import org.apache.flink.runtime.jobgraph.JobGraph;
-import org.apache.flink.runtime.jobgraph.JobVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.scheduler.strategy.ExecutionVertexID;
 
@@ -88,8 +87,8 @@ public class VertexEndOfDataListener {
     /**
      * Whether every task that has not reached end of data only waits for an {@code EndOfData} that
      * an upstream task defers until its final checkpoint completes (see {@link
-     * JobVertex#isEmittingRecordsOnFinalCheckpoint()}). Those tasks reach end of data only after
-     * that checkpoint, so the scheduler triggers it without waiting for them.
+     * IntermediateResult#isEndOfDataDeferred()}). Those tasks reach end of data only after that
+     * checkpoint, so the scheduler triggers it without waiting for them.
      */
     public boolean areRemainingTasksWaitingForDeferredEndOfData() {
         final Set<JobVertexID> waitingVertices = new HashSet<>();
@@ -111,7 +110,7 @@ public class VertexEndOfDataListener {
      */
     public void releaseDeferredEndOfData() {
         for (ExecutionJobVertex vertex : executionGraph.getVerticesTopologically()) {
-            if (vertex.getJobVertex().isEmittingRecordsOnFinalCheckpoint()
+            if (isDeferringEndOfData(vertex)
                     && areAllTasksOfJobVertexEndOfData(vertex.getJobVertexId())) {
                 releasedDeferredEndOfData.add(vertex.getJobVertexId());
             }
@@ -128,7 +127,7 @@ public class VertexEndOfDataListener {
                 deferred = true;
             } else if (!areAllTasksOfJobVertexEndOfData(producerId)) {
                 return false;
-            } else if (producer.getJobVertex().isEmittingRecordsOnFinalCheckpoint()
+            } else if (input.isEndOfDataDeferred()
                     && !releasedDeferredEndOfData.contains(producerId)) {
                 deferred = true;
             }
@@ -160,12 +159,21 @@ public class VertexEndOfDataListener {
      * checkpoint fails.
      */
     public boolean shouldRetryCheckpointAfterEndOfData(@Nullable Throwable failure) {
-        return failure != null && hasVertexEmittingRecordsOnFinalCheckpoint();
+        return failure != null && hasVertexDeferringEndOfData();
     }
 
-    private boolean hasVertexEmittingRecordsOnFinalCheckpoint() {
+    private boolean hasVertexDeferringEndOfData() {
         for (ExecutionJobVertex vertex : executionGraph.getAllVertices().values()) {
-            if (vertex.getJobVertex().isEmittingRecordsOnFinalCheckpoint()) {
+            if (isDeferringEndOfData(vertex)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isDeferringEndOfData(ExecutionJobVertex vertex) {
+        for (IntermediateResult result : vertex.getProducedDataSets()) {
+            if (result.isEndOfDataDeferred()) {
                 return true;
             }
         }

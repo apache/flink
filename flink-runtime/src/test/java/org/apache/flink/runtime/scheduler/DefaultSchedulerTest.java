@@ -799,7 +799,7 @@ public class DefaultSchedulerTest {
             final JobVertex sink = ExecutionGraphTestUtils.createNoOpVertex("sink", 1);
             connectNewDataSetAsInput(
                     sink, source, DistributionPattern.POINTWISE, ResultPartitionType.PIPELINED);
-            source.setEmittingRecordsOnFinalCheckpoint(true);
+            source.getProducedDataSets().get(0).setEndOfDataDeferred(true);
             jobGraph = JobGraphTestUtils.streamingJobGraph(source, sink);
             jobGraph.setSnapshotSettings(
                     new JobCheckpointingSettings(
@@ -809,6 +809,7 @@ public class DefaultSchedulerTest {
                                     // combined with a large min-pause to effectively disable
                                     // periodic checkpoints.
                                     .setMinPauseBetweenCheckpoints(Duration.ofDays(365).toMillis())
+                                    .setCheckpointTimeout(Duration.ofMinutes(10).toMillis())
                                     .setEnableCheckpointsAfterTasksFinish(true)
                                     .build(),
                             null));

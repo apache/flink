@@ -241,8 +241,6 @@ public class StreamingJobGraphGenerator {
 
         markSupportingConcurrentExecutionAttempts(jobVertexBuildContext);
 
-        markEmittingRecordsOnFinalCheckpoint(jobVertexBuildContext);
-
         validateHybridShuffleExecuteInBatchMode(jobVertexBuildContext);
 
         setSlotSharingAndCoLocation(jobVertexBuildContext);
@@ -1532,6 +1530,16 @@ public class StreamingJobGraphGenerator {
                             consumerEdge.getOutputTag(),
                             consumerEdge.getPartitioner(),
                             partitionType);
+            output.setEndOfDataDeferred(isEndOfDataDeferred(consumerEdge, streamGraph));
+            if (isEmittingRecordsOnFinalCheckpoint(consumerEdge, streamGraph)) {
+                LOG.info(
+                        "{} {} end of data for {} until its own final checkpoint completes ({}={}).",
+                        streamGraph.getSourceVertex(consumerEdge).getOperatorName(),
+                        output.isEndOfDataDeferred() ? "defers" : "does not defer",
+                        streamGraph.getTargetVertex(consumerEdge).getOperatorName(),
+                        CheckpointingOptions.SINK_DEFER_END_OF_DATA.key(),
+                        output.isEndOfDataDeferred());
+            }
             outputs.add(output);
             outputsConsumedByEdge.put(consumerEdge, output);
         }
@@ -1649,7 +1657,9 @@ public class StreamingJobGraphGenerator {
                     downStreamVertexID);
         }
 
-        return jobEdge.getSource();
+        final IntermediateDataSet dataSet = jobEdge.getSource();
+        dataSet.setEndOfDataDeferred(output.isEndOfDataDeferred());
+        return dataSet;
     }
 
     private static boolean isPersistentIntermediateDataset(
@@ -1776,13 +1786,19 @@ public class StreamingJobGraphGenerator {
      * finish together with the upstream operator, before the records of that checkpoint arrive.
      */
     private static boolean isEndOfDataDeferred(StreamEdge edge, StreamGraph streamGraph) {
-        final StreamOperatorFactory<?> upstreamFactory =
-                streamGraph.getSourceVertex(edge).getOperatorFactory();
-        return upstreamFactory instanceof EmitsRecordsOnFinalCheckpoint
-                && ((EmitsRecordsOnFinalCheckpoint) upstreamFactory).emitsRecordsOnFinalCheckpoint()
+        return isEmittingRecordsOnFinalCheckpoint(edge, streamGraph)
                 && streamGraph
                         .getJobConfiguration()
                         .get(CheckpointingOptions.SINK_DEFER_END_OF_DATA);
+    }
+
+    private static boolean isEmittingRecordsOnFinalCheckpoint(
+            StreamEdge edge, StreamGraph streamGraph) {
+        final StreamOperatorFactory<?> upstreamFactory =
+                streamGraph.getSourceVertex(edge).getOperatorFactory();
+        return upstreamFactory instanceof EmitsRecordsOnFinalCheckpoint
+                && ((EmitsRecordsOnFinalCheckpoint) upstreamFactory)
+                        .emitsRecordsOnFinalCheckpoint();
     }
 
     public static boolean isChainableSource(StreamNode streamNode, StreamGraph streamGraph) {
@@ -1967,49 +1983,6 @@ public class StreamingJobGraphGenerator {
                 }
             }
             jobVertex.setSupportsConcurrentExecutionAttempts(supportConcurrentExecutionAttempts);
-        }
-    }
-
-    /**
-     * Marks the job vertices with an operator that emits records on the final checkpoint's {@code
-     * notifyCheckpointComplete}, see {@link EmitsRecordsOnFinalCheckpoint}.
-     */
-    public static void markEmittingRecordsOnFinalCheckpoint(
-            JobVertexBuildContext jobVertexBuildContext) {
-        final StreamGraph streamGraph = jobVertexBuildContext.getStreamGraph();
-        final boolean deferEndOfData =
-                streamGraph.getJobConfiguration().get(CheckpointingOptions.SINK_DEFER_END_OF_DATA);
-        for (Map.Entry<Integer, JobVertex> entry :
-                jobVertexBuildContext.getJobVerticesInOrder().entrySet()) {
-            final Set<Integer> vertexOperators = new HashSet<>();
-            vertexOperators.add(entry.getKey());
-            final Map<Integer, StreamConfig> vertexChainedConfigs =
-                    jobVertexBuildContext.getChainedConfigs().get(entry.getKey());
-            if (vertexChainedConfigs != null) {
-                vertexOperators.addAll(vertexChainedConfigs.keySet());
-            }
-
-            for (int nodeId : vertexOperators) {
-                final StreamOperatorFactory<?> factory =
-                        streamGraph.getStreamNode(nodeId).getOperatorFactory();
-                if (factory instanceof EmitsRecordsOnFinalCheckpoint
-                        && ((EmitsRecordsOnFinalCheckpoint) factory)
-                                .emitsRecordsOnFinalCheckpoint()) {
-                    final JobVertex jobVertex = entry.getValue();
-                    LOG.info(
-                            "Job vertex {} {} end of data until its final checkpoint completes ({}={}).",
-                            jobVertex.getName(),
-                            deferEndOfData ? "defers" : "does not defer",
-                            CheckpointingOptions.SINK_DEFER_END_OF_DATA.key(),
-                            deferEndOfData);
-                    if (deferEndOfData) {
-                        jobVertex.setEmittingRecordsOnFinalCheckpoint(true);
-                        new StreamConfig(jobVertex.getConfiguration())
-                                .setEmittingRecordsOnFinalCheckpoint(true);
-                    }
-                    break;
-                }
-            }
         }
     }
 

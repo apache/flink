@@ -24,9 +24,9 @@ import org.apache.flink.annotation.Internal;
  * Implemented by an operator factory whose operator emits records downstream on the final
  * checkpoint's {@code notifyCheckpointComplete}, that is after {@code endInput}.
  *
- * <p>A task broadcasts {@code EndOfData} after {@code endInput}, so a downstream task would finish
- * before these records arrive. The task that contains such an operator therefore defers {@code
- * EndOfData} until its final checkpoint completes, and the scheduler triggers that checkpoint
+ * <p>A task sends {@code EndOfData} after {@code endInput}, so a downstream task would finish
+ * before these records arrive. The outputs of such an operator therefore defer {@code EndOfData}
+ * until the final checkpoint of the task completes, and the scheduler triggers that checkpoint
  * without waiting for the tasks downstream.
  */
 @Internal

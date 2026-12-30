@@ -335,8 +335,8 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
     private Long finalCheckpointMinId = null;
     private final CompletableFuture<Void> finalCheckpointCompleted = new CompletableFuture<>();
 
-    /** Whether {@code EndOfData} waits until the final checkpoint completes. */
-    private boolean endOfDataDeferred;
+    /** The outputs whose {@code EndOfData} waits until the final checkpoint completes. */
+    private final Set<ResultPartitionWriter> writersDeferringEndOfData = new HashSet<>();
 
     private long latestReportCheckpointId = -1;
 
@@ -770,28 +770,26 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         operatorChain.finishOperators(actionExecutor, mode);
         this.finishedOperators = true;
 
-        if (mode == StopMode.DRAIN && shouldDeferEndOfData()) {
-            this.endOfDataDeferred = true;
-        } else {
-            broadcastEndOfData(mode);
+        if (mode == StopMode.DRAIN && areCheckpointsWithFinishedTasksEnabled()) {
+            collectWritersDeferringEndOfData();
+        }
+        for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {
+            if (!writersDeferringEndOfData.contains(partitionWriter)) {
+                partitionWriter.notifyEndOfData(mode);
+            }
         }
 
         this.endOfDataReceived = true;
     }
 
-    private void broadcastEndOfData(StopMode mode) throws IOException {
-        for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {
-            partitionWriter.notifyEndOfData(mode);
+    private void collectWritersDeferringEndOfData() {
+        final List<NonChainedOutput> outputs =
+                configuration.getVertexNonChainedOutputs(getUserCodeClassLoader());
+        for (int i = 0; i < outputs.size(); i++) {
+            if (outputs.get(i).isEndOfDataDeferred()) {
+                writersDeferringEndOfData.add(getEnvironment().getWriter(i));
+            }
         }
-    }
-
-    /**
-     * Whether an operator of this task emits records on the final checkpoint's {@code
-     * notifyCheckpointComplete}, so that {@code EndOfData} has to wait until then.
-     */
-    private boolean shouldDeferEndOfData() {
-        return areCheckpointsWithFinishedTasksEnabled()
-                && configuration.isEmittingRecordsOnFinalCheckpoint();
     }
 
     protected void notifyEndOfData() {
@@ -1882,9 +1880,11 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
                 finalCheckpointCompleted.complete(null);
             }
             // The operators emitted their final-checkpoint records above.
-            if (endOfDataDeferred && finalCheckpointCompleted.isDone()) {
-                broadcastEndOfData(StopMode.DRAIN);
-                endOfDataDeferred = false;
+            if (finalCheckpointCompleted.isDone()) {
+                for (ResultPartitionWriter partitionWriter : writersDeferringEndOfData) {
+                    partitionWriter.notifyEndOfData(StopMode.DRAIN);
+                }
+                writersDeferringEndOfData.clear();
             }
         }
     }

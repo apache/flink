@@ -25,16 +25,23 @@ import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.io.network.api.EndOfData;
 import org.apache.flink.runtime.io.network.api.StopMode;
+import org.apache.flink.runtime.io.network.api.writer.RecordOrEventCollectingResultPartitionWriter;
+import org.apache.flink.runtime.io.network.api.writer.ResultPartitionWriter;
+import org.apache.flink.streaming.api.graph.NonChainedOutput;
 import org.apache.flink.streaming.api.graph.StreamConfig;
 import org.apache.flink.streaming.api.operators.AbstractStreamOperator;
 import org.apache.flink.streaming.api.operators.OneInputStreamOperator;
+import org.apache.flink.streaming.runtime.streamrecord.StreamElementSerializer;
 import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
 import org.apache.flink.streaming.util.CompletingCheckpointResponder;
 
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
@@ -42,9 +49,9 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Tests that a task whose operators emit records on the final checkpoint's {@code
- * notifyCheckpointComplete} (see {@link StreamConfig#isEmittingRecordsOnFinalCheckpoint()})
- * broadcasts {@code EndOfData} only after those records.
+ * Tests that a task sends {@code EndOfData} to an output that defers it (see {@link
+ * NonChainedOutput#isEndOfDataDeferred()}) only after the records its operators emit on the final
+ * checkpoint's {@code notifyCheckpointComplete}.
  */
 class StreamTaskDeferredEndOfDataTest {
 
@@ -56,8 +63,7 @@ class StreamTaskDeferredEndOfDataTest {
                 new CompletingCheckpointResponder();
         try (StreamTaskMailboxTestHarness<String> harness =
                 createHarness(
-                        checkpointResponder,
-                        config -> config.setEmittingRecordsOnFinalCheckpoint(true))) {
+                        checkpointResponder, StreamTaskDeferredEndOfDataTest::deferEndOfData)) {
             checkpointResponder.setHandlers(
                     harness.streamTask::notifyCheckpointCompleteAsync,
                     harness.streamTask::notifyCheckpointAbortAsync);
@@ -83,8 +89,7 @@ class StreamTaskDeferredEndOfDataTest {
         checkpointResponder.completeCheckpoints(Collections.singletonList(3L));
         try (StreamTaskMailboxTestHarness<String> harness =
                 createHarness(
-                        checkpointResponder,
-                        config -> config.setEmittingRecordsOnFinalCheckpoint(true))) {
+                        checkpointResponder, StreamTaskDeferredEndOfDataTest::deferEndOfData)) {
             checkpointResponder.setHandlers(
                     harness.streamTask::notifyCheckpointCompleteAsync,
                     harness.streamTask::notifyCheckpointAbortAsync);
@@ -106,6 +111,50 @@ class StreamTaskDeferredEndOfDataTest {
     }
 
     @Test
+    void testDeferredEndOfDataNotFlushedByCheckpointFromBeforeEndOfData() throws Exception {
+        final CompletingCheckpointResponder checkpointResponder =
+                new CompletingCheckpointResponder();
+        // Checkpoint 1 completes only after the end of data.
+        checkpointResponder.completeCheckpoints(Collections.singletonList(2L));
+        try (StreamTaskMailboxTestHarness<String> harness =
+                createHarness(
+                        checkpointResponder, StreamTaskDeferredEndOfDataTest::deferEndOfData)) {
+            checkpointResponder.setHandlers(
+                    harness.streamTask::notifyCheckpointCompleteAsync,
+                    harness.streamTask::notifyCheckpointAbortAsync);
+
+            processMailTillCheckpointSucceeds(harness, triggerCheckpoint(harness, 1L));
+            harness.processEvent(new EndOfData(StopMode.DRAIN), 0, 0);
+            harness.processAll();
+
+            harness.streamTask.notifyCheckpointCompleteAsync(1L);
+            harness.processAll();
+            assertThat(harness.getOutput())
+                    .contains(new StreamRecord<>(MARKER))
+                    .doesNotContain(new EndOfData(StopMode.DRAIN));
+        }
+    }
+
+    @Test
+    void testEndOfDataNotDeferredForOtherOutputs() throws Exception {
+        final Collection<Object> otherOutput = new ArrayDeque<>();
+        try (StreamTaskMailboxTestHarness<String> harness =
+                createHarness(
+                        new CompletingCheckpointResponder(),
+                        StreamTaskDeferredEndOfDataTest::deferEndOfData,
+                        new RecordOrEventCollectingResultPartitionWriter<>(
+                                otherOutput,
+                                new StreamElementSerializer<>(StringSerializer.INSTANCE),
+                                true))) {
+            harness.processEvent(new EndOfData(StopMode.DRAIN), 0, 0);
+            harness.processAll();
+
+            assertThat(harness.getOutput()).doesNotContain(new EndOfData(StopMode.DRAIN));
+            assertThat(otherOutput).contains(new EndOfData(StopMode.DRAIN));
+        }
+    }
+
+    @Test
     void testEndOfDataNotDeferredWithoutFinalCheckpointRecords() throws Exception {
         assertEndOfDataNotDeferred(StopMode.DRAIN, config -> {});
     }
@@ -115,7 +164,7 @@ class StreamTaskDeferredEndOfDataTest {
         assertEndOfDataNotDeferred(
                 StopMode.DRAIN,
                 config -> {
-                    config.setEmittingRecordsOnFinalCheckpoint(true);
+                    deferEndOfData(config);
                     config.getConfiguration()
                             .set(CheckpointingOptions.ENABLE_CHECKPOINTS_AFTER_TASKS_FINISH, false);
                 });
@@ -124,7 +173,7 @@ class StreamTaskDeferredEndOfDataTest {
     @Test
     void testEndOfDataNotDeferredWhenNotDraining() throws Exception {
         assertEndOfDataNotDeferred(
-                StopMode.NO_DRAIN, config -> config.setEmittingRecordsOnFinalCheckpoint(true));
+                StopMode.NO_DRAIN, StreamTaskDeferredEndOfDataTest::deferEndOfData);
     }
 
     private static void assertEndOfDataNotDeferred(
@@ -140,7 +189,8 @@ class StreamTaskDeferredEndOfDataTest {
 
     private static StreamTaskMailboxTestHarness<String> createHarness(
             CompletingCheckpointResponder checkpointResponder,
-            Consumer<StreamConfig> configModifier)
+            Consumer<StreamConfig> configModifier,
+            ResultPartitionWriter... otherOutputs)
             throws Exception {
         return new StreamTaskMailboxTestHarnessBuilder<>(
                         OneInputStreamTask::new, BasicTypeInfo.STRING_TYPE_INFO)
@@ -148,10 +198,20 @@ class StreamTaskDeferredEndOfDataTest {
                 .setCollectNetworkEvents()
                 .addJobConfig(CheckpointingOptions.CHECKPOINTING_INTERVAL, Duration.ofSeconds(1))
                 .setCheckpointResponder(checkpointResponder)
-                .modifyStreamConfig(configModifier)
+                .addAdditionalOutput(otherOutputs)
                 .setupOperatorChain(new EmitOnFinalCheckpointOperator())
                 .finishForSingletonOperatorChain(StringSerializer.INSTANCE)
+                .modifyStreamConfig(configModifier)
                 .build();
+    }
+
+    private static void deferEndOfData(StreamConfig config) {
+        final List<NonChainedOutput> outputs =
+                config.getVertexNonChainedOutputs(
+                        StreamTaskDeferredEndOfDataTest.class.getClassLoader());
+        outputs.get(0).setEndOfDataDeferred(true);
+        config.setVertexNonChainedOutputs(outputs);
+        config.serializeAllConfigs();
     }
 
     private static CompletableFuture<Boolean> triggerCheckpoint(

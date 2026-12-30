@@ -2060,7 +2060,7 @@ abstract class JobGraphGeneratorTestBase {
     }
 
     @Test
-    void testCommitterEmitsRecordsOnFinalCheckpoint() {
+    void testCommitterDefersEndOfData() {
         final StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
         env.enableCheckpointing(1000);
@@ -2068,21 +2068,32 @@ abstract class JobGraphGeneratorTestBase {
         final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
         source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
 
-        final JobGraph jobGraph = createJobGraph(env.getStreamGraph());
+        assertThat(getVerticesDeferringEndOfData(createJobGraph(env.getStreamGraph())))
+                .containsExactly("sink: Committer");
+    }
+
+    private List<String> getVerticesDeferringEndOfData(JobGraph jobGraph) {
+        final List<String> vertices = new ArrayList<>();
         for (JobVertex jobVertex : jobGraph.getVertices()) {
-            final boolean isCommitter = jobVertex.getName().contains("Committer");
-            assertThat(jobVertex.isEmittingRecordsOnFinalCheckpoint()).isEqualTo(isCommitter);
+            final List<Boolean> deferredDataSets =
+                    jobVertex.getProducedDataSets().stream()
+                            .map(IntermediateDataSet::isEndOfDataDeferred)
+                            .collect(Collectors.toList());
             assertThat(
                             new StreamConfig(jobVertex.getConfiguration())
-                                    .isEmittingRecordsOnFinalCheckpoint())
-                    .isEqualTo(isCommitter);
+                                    .getVertexNonChainedOutputs(getClass().getClassLoader()))
+                    .extracting(NonChainedOutput::isEndOfDataDeferred)
+                    .isEqualTo(deferredDataSets);
+            if (deferredDataSets.contains(true)) {
+                vertices.add(jobVertex.getName());
+            }
         }
+        return vertices;
     }
 
     @ParameterizedTest(name = "batch mode: {0}")
     @ValueSource(booleans = {true, false})
-    void testCommitterDoesNotEmitRecordsOnFinalCheckpointInBatchModeOrWithoutCheckpoints(
-            boolean batchMode) {
+    void testCommitterDoesNotDeferEndOfDataInBatchModeOrWithoutCheckpoints(boolean batchMode) {
         final StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
         if (batchMode) {
@@ -2093,8 +2104,7 @@ abstract class JobGraphGeneratorTestBase {
         final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
         source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
 
-        final JobGraph jobGraph = createJobGraph(env.getStreamGraph());
-        assertThat(jobGraph.getVertices()).noneMatch(JobVertex::isEmittingRecordsOnFinalCheckpoint);
+        assertThat(getVerticesDeferringEndOfData(createJobGraph(env.getStreamGraph()))).isEmpty();
     }
 
     @Test
@@ -2145,7 +2155,7 @@ abstract class JobGraphGeneratorTestBase {
     }
 
     @Test
-    void testCommitterDoesNotEmitRecordsOnFinalCheckpointWhenDeferEndOfDataDisabled() {
+    void testCommitterDoesNotDeferEndOfDataWhenDisabled() {
         final Configuration config = new Configuration();
         config.set(CheckpointingOptions.SINK_DEFER_END_OF_DATA, false);
         final StreamExecutionEnvironment env =
@@ -2155,13 +2165,7 @@ abstract class JobGraphGeneratorTestBase {
         final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
         source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
 
-        final JobGraph jobGraph = createJobGraph(env.getStreamGraph());
-        assertThat(jobGraph.getVertices()).noneMatch(JobVertex::isEmittingRecordsOnFinalCheckpoint);
-        assertThat(jobGraph.getVertices())
-                .noneMatch(
-                        jobVertex ->
-                                new StreamConfig(jobVertex.getConfiguration())
-                                        .isEmittingRecordsOnFinalCheckpoint());
+        assertThat(getVerticesDeferringEndOfData(createJobGraph(env.getStreamGraph()))).isEmpty();
     }
 
     @Test

@@ -64,7 +64,6 @@ import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.cr
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.createSourceChainInfo;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.isChainable;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.isChainableSource;
-import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.markEmittingRecordsOnFinalCheckpoint;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.markSupportingConcurrentExecutionAttempts;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.preValidate;
 import static org.apache.flink.streaming.api.graph.StreamingJobGraphGenerator.serializeOperatorCoordinatorsAndStreamConfig;
@@ -339,8 +338,6 @@ public class AdaptiveGraphManager
 
         markSupportingConcurrentExecutionAttempts(jobVertexBuildContext);
 
-        markEmittingRecordsOnFinalCheckpoint(jobVertexBuildContext);
-
         validateHybridShuffleExecuteInBatchMode(jobVertexBuildContext);
 
         setSlotSharingAndCoLocation(jobVertexBuildContext);
@@ -401,6 +398,7 @@ public class AdaptiveGraphManager
                 IntermediateDataSet dataSet =
                         jobVertex.getOrCreateResultDataSet(
                                 output.getDataSetId(), output.getPartitionType());
+                dataSet.setEndOfDataDeferred(output.isEndOfDataDeferred());
                 DistributionPattern distributionPattern =
                         edge.getPartitioner().isPointwise()
                                 ? DistributionPattern.POINTWISE

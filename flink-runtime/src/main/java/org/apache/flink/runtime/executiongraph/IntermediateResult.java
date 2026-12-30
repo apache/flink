@@ -220,6 +220,10 @@ public class IntermediateResult {
         return intermediateDataSet.isForward();
     }
 
+    public boolean isEndOfDataDeferred() {
+        return intermediateDataSet.isEndOfDataDeferred();
+    }
+
     /**
      * Checks if a single subpartition contains all the produced data. This condition indicate that
      * the data was intended to be broadcast to all consumers. If the decision to broadcast was made

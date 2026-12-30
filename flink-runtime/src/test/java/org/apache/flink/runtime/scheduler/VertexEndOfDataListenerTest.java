@@ -63,7 +63,7 @@ class VertexEndOfDataListenerTest {
 
     @Test
     void testRemainingTasksWaitForDeferredEndOfData() throws Exception {
-        committer.setEmittingRecordsOnFinalCheckpoint(true);
+        deferEndOfData(committer);
         final VertexEndOfDataListener listener = createListener();
 
         recordEndOfData(listener, source);
@@ -91,8 +91,23 @@ class VertexEndOfDataListenerTest {
     }
 
     @Test
+    void testOtherOutputOfDeferringVertexIsNotDeferred() throws Exception {
+        deferEndOfData(committer);
+        final JobVertex otherSink = createNoOpVertex("other sink", 1);
+        connect(committer, otherSink);
+        final VertexEndOfDataListener listener = createListener(otherSink);
+
+        recordEndOfData(listener, source);
+        recordEndOfData(listener, committer);
+        assertThat(listener.areRemainingTasksWaitingForDeferredEndOfData()).isFalse();
+
+        recordEndOfData(listener, otherSink);
+        assertThat(listener.areRemainingTasksWaitingForDeferredEndOfData()).isTrue();
+    }
+
+    @Test
     void testOtherTasksHaveNotReachedEndOfData() throws Exception {
-        committer.setEmittingRecordsOnFinalCheckpoint(true);
+        deferEndOfData(committer);
         final JobVertex otherSource = createNoOpVertex("other source", 1);
         final JobVertex otherSink = createNoOpVertex("other sink", 1);
         connect(otherSource, otherSink);
@@ -109,7 +124,7 @@ class VertexEndOfDataListenerTest {
 
     @Test
     void testDeferredEndOfDataIsReleasedOnce() throws Exception {
-        committer.setEmittingRecordsOnFinalCheckpoint(true);
+        deferEndOfData(committer);
         globalCommitter.setParallelism(2);
         final VertexEndOfDataListener listener = createListener();
 
@@ -124,8 +139,8 @@ class VertexEndOfDataListenerTest {
 
     @Test
     void testDeferredEndOfDataIsReleasedOncePerVertex() throws Exception {
-        committer.setEmittingRecordsOnFinalCheckpoint(true);
-        globalCommitter.setEmittingRecordsOnFinalCheckpoint(true);
+        deferEndOfData(committer);
+        deferEndOfData(globalCommitter);
         final VertexEndOfDataListener listener = createListener();
 
         recordEndOfData(listener, source);
@@ -139,7 +154,7 @@ class VertexEndOfDataListenerTest {
 
     @Test
     void testRestoredVertexDefersEndOfDataAgain() throws Exception {
-        committer.setEmittingRecordsOnFinalCheckpoint(true);
+        deferEndOfData(committer);
         final VertexEndOfDataListener listener = createListener();
 
         recordEndOfData(listener, source);
@@ -161,7 +176,7 @@ class VertexEndOfDataListenerTest {
                 new CheckpointException(CheckpointFailureReason.TASK_CHECKPOINT_FAILURE);
         assertThat(createListener().shouldRetryCheckpointAfterEndOfData(failure)).isFalse();
 
-        committer.setEmittingRecordsOnFinalCheckpoint(true);
+        deferEndOfData(committer);
         final VertexEndOfDataListener listener = createListener();
         assertThat(listener.shouldRetryCheckpointAfterEndOfData(failure)).isTrue();
         assertThat(listener.shouldRetryCheckpointAfterEndOfData(null)).isFalse();
@@ -187,6 +202,10 @@ class VertexEndOfDataListenerTest {
                 upstream,
                 DistributionPattern.ALL_TO_ALL,
                 ResultPartitionType.PIPELINED_BOUNDED);
+    }
+
+    private static void deferEndOfData(JobVertex vertex) {
+        vertex.getProducedDataSets().forEach(dataSet -> dataSet.setEndOfDataDeferred(true));
     }
 
     private static void recordEndOfData(VertexEndOfDataListener listener, JobVertex vertex) {

@@ -52,6 +52,8 @@ public class IntermediateDataSet implements java.io.Serializable {
 
     private boolean isForward;
 
+    private boolean isEndOfDataDeferred;
+
     /** The number of job edges that need to be created. */
     private int numJobEdgesToCreate;
 
@@ -88,6 +90,15 @@ public class IntermediateDataSet implements java.io.Serializable {
 
     public boolean isForward() {
         return isForward;
+    }
+
+    /** Whether {@code EndOfData} waits until the final checkpoint of the producer completes. */
+    public boolean isEndOfDataDeferred() {
+        return isEndOfDataDeferred;
+    }
+
+    public void setEndOfDataDeferred(boolean isEndOfDataDeferred) {
+        this.isEndOfDataDeferred = isEndOfDataDeferred;
     }
 
     public DistributionPattern getDistributionPattern() {
