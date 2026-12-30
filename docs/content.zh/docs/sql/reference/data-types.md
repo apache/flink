@@ -1830,7 +1830,7 @@ for debugging: it never fails, but can be lossy. Both render a `TIMESTAMP_LTZ` i
 
 用于以压缩形式存储 32 位整数的位图数据类型，基于 [RoaringBitmap](https://roaringbitmap.org/) 实现。
 
-位图类型适用于高效地表示和查询大量整数集合。它支持多种内置的[标量函数]({{< ref "docs/sql/built-in-functions/bitmap" >}})和[聚合函数]({{< ref "docs/sql/built-in-functions/bitmap" >}}#位图聚合函数)。
+位图类型适用于高效地表示和查询大量整数集合。它支持多种内置的[标量函数]({{< ref "docs/sql/built-in-functions/bitmap" >}})和[聚合函数]({{< ref "docs/sql/built-in-functions/bitmap" >}}#bitmap-aggregate-functions)。
 
 位图类型是对 SQL 标准的扩展。
 

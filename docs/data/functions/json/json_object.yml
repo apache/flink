@@ -51,7 +51,7 @@ notes:
 see_also:
   - {name: JSON, ref: json/json}
   - {name: JSON_ARRAY, ref: json/json-array}
-  - {name: JSON_OBJECTAGG, ref: aggregate}
+  - {name: JSON_OBJECTAGG, ref: aggregate/json-objectagg}
 
 examples:
   - title: Build an object

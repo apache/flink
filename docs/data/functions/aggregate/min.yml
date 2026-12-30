@@ -1,0 +1,91 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MIN
+summary: Returns the smallest value that isn't NULL.
+
+syntax:
+  sql: MIN([ALL | DISTINCT] expr)
+  java: $("expr").min()
+  python: col("expr").min
+
+arguments:
+  - name: expr
+    type: A number, a character string, BOOLEAN, DATE, TIME, TIMESTAMP or TIMESTAMP_LTZ
+    required: true
+
+returns:
+  description: The smallest value of `expr` that isn't NULL. Character strings compare character by character, so upper-case letters come before lower-case ones. `FALSE` is smaller than `TRUE`.
+  nulls: Returns NULL for an empty input or a group of only NULL values.
+  type: The type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - A NaN value of a `FLOAT` or `DOUBLE` makes the result depend on the order of the rows. A NaN in the first row of a group is the result, and a NaN in a later row is skipped. In streaming mode, NaN is the greatest value over an input with updates, such as the result of another GROUP BY, and in an OVER window with a bounded frame, so it is skipped there.
+
+see_also:
+  - {name: LEAST, ref: conditional/least}
+  - {name: MAX, ref: aggregate/max}
+
+examples:
+  - title: The smallest value of each group
+    description: Upper-case `Banana` is smaller than `apple`. `MIN` returns NULL for a group of only NULL values.
+    sql: |
+      SELECT k,
+        MIN(x) AS `MIN(x)`,
+        MIN(s) AS `MIN(s)`
+      FROM (VALUES ('a', 3, 'apple'), ('a', 7, 'Banana'), ('a', CAST(NULL AS INT), 'cherry'), ('b', CAST(NULL AS INT), CAST(NULL AS STRING))) AS t(k, x, s)
+      GROUP BY k;
+    result: |
+      | k | MIN(x) | MIN(s) |
+      |---|--------|--------|
+      | a | 3      | Banana |
+      | b | NULL   | NULL   |
+
+  - title: Dates and booleans
+    description: The earliest date is the smallest, and `FALSE` is smaller than `TRUE`.
+    sql: |
+      SELECT MIN(d) AS `MIN(d)`, MIN(b) AS `MIN(b)`
+      FROM (VALUES (DATE '2024-03-01', TRUE), (DATE '2023-12-31', FALSE), (DATE '2024-01-15', CAST(NULL AS BOOLEAN))) AS t(d, b);
+    result: |
+      | MIN(d)     | MIN(b) |
+      |------------|--------|
+      | 2023-12-31 | FALSE  |
+
+  - title: A running minimum
+    description: Return the smallest value up to each row.
+    sql: |
+      SELECT id, x, MIN(x) OVER w AS `MIN(x) OVER w`
+      FROM (VALUES (1, 5), (2, 8), (3, 3)) AS t(id, x)
+      WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
+    result: |
+      | id | x | MIN(x) OVER w |
+      |----|---|---------------|
+      | 1  | 5 | 5             |
+      | 2  | 8 | 5             |
+      | 3  | 3 | 3             |
+
+  - title: NaN depends on the row order
+    description: In the first group, NaN comes first and is the result. In the second group, it comes after `1.0` and is skipped.
+    sql: |
+      SELECT k, MIN(x) AS `MIN(x)`
+      FROM (VALUES ('nan first', CAST('NaN' AS DOUBLE)), ('nan first', 1.0e0), ('nan last', 1.0e0), ('nan last', CAST('NaN' AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k         | MIN(x) |
+      |-----------|--------|
+      | nan first | NaN    |
+      | nan last  | 1.0    |

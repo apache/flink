@@ -1,0 +1,110 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: GROUPING
+summary: Returns a bit for each given grouping expression, 1 if the row is a subtotal over it and 0 if the row is grouped by it.
+
+syntax:
+  sql: |
+    GROUPING(expr [, ...])
+    GROUPING_ID(expr [, ...])
+
+arguments:
+  - name: expr
+    type: A grouping expression of the query
+    required: true
+    description: An expression of the `GROUP BY` clause, such as a column of a `ROLLUP`. Give one or more.
+
+returns:
+  description: With one `expr`, `1` if the row is a subtotal over `expr`, so that `expr` shows NULL, and `0` if the row is grouped by `expr`. With several, these bits as one number, with the first `expr` as the highest bit. `GROUPING_ID` returns the same value as `GROUPING`.
+  nulls: Never returns NULL.
+  type: "`BIGINT NOT NULL`."
+
+notes:
+  - For `GROUPING(a, b)`, a row grouped by `a` and `b` returns `0`, a row grouped by `a` only returns `1`, binary `01`, a row grouped by `b` only returns `2`, binary `10`, and the grand total returns `3`. So the value depends on the order of the arguments.
+  - A NULL in a grouping column can be a NULL value or a subtotal. GROUPING tells them apart.
+  - For `GROUPING SETS`, `ROLLUP` and `CUBE`, see [Group Aggregation]({{< ref "docs/sql/reference/queries/group-agg" >}}#grouping-sets).
+
+see_also:
+  - {name: GROUP_ID, ref: aggregate/group-id}
+
+examples:
+  - title: Subtotals of a ROLLUP
+    description: GROUPING returns `1` where the column is NULL because the row is a subtotal over it.
+    sql: |
+      SELECT region, city,
+        SUM(sales) AS `SUM(sales)`,
+        GROUPING(region) AS `GROUPING(region)`,
+        GROUPING(city) AS `GROUPING(city)`
+      FROM (VALUES ('EU', 'Berlin', 10), ('EU', 'Paris', 20), ('US', 'Austin', 5)) AS t(region, city, sales)
+      GROUP BY ROLLUP (region, city);
+    result: |
+      | region | city   | SUM(sales) | GROUPING(region) | GROUPING(city) |
+      |--------|--------|------------|------------------|----------------|
+      | NULL   | NULL   | 35         | 1                | 1              |
+      | EU     | NULL   | 30         | 0                | 1              |
+      | EU     | Berlin | 10         | 0                | 0              |
+      | EU     | Paris  | 20         | 0                | 0              |
+      | US     | NULL   | 5          | 0                | 1              |
+      | US     | Austin | 5          | 0                | 0              |
+
+  - title: Several arguments
+    description: GROUPING and GROUPING_ID return the same number. Swapping the arguments swaps the bits, so `1` and `2` trade places.
+    sql: |
+      SELECT region, city,
+        GROUPING(region, city) AS `GROUPING(region, city)`,
+        GROUPING_ID(region, city) AS `GROUPING_ID(region, city)`,
+        GROUPING_ID(city, region) AS `GROUPING_ID(city, region)`
+      FROM (VALUES ('EU', 'Berlin', 10), ('US', 'Austin', 5)) AS t(region, city, sales)
+      GROUP BY CUBE (region, city);
+    result: |
+      | region | city   | GROUPING(region, city) | GROUPING_ID(region, city) | GROUPING_ID(city, region) |
+      |--------|--------|------------------------|---------------------------|---------------------------|
+      | NULL   | NULL   | 3                      | 3                         | 3                         |
+      | NULL   | Austin | 2                      | 2                         | 1                         |
+      | NULL   | Berlin | 2                      | 2                         | 1                         |
+      | EU     | NULL   | 1                      | 1                         | 2                         |
+      | EU     | Berlin | 0                      | 0                         | 0                         |
+      | US     | NULL   | 1                      | 1                         | 2                         |
+      | US     | Austin | 0                      | 0                         | 0                         |
+
+  - title: A NULL value or a subtotal
+    description: Both rows show a NULL city. GROUPING tells the NULL value, `0`, from the total, `1`.
+    sql: |
+      SELECT city, SUM(sales) AS `SUM(sales)`, GROUPING(city) AS `GROUPING(city)`
+      FROM (VALUES ('Berlin', 10), (CAST(NULL AS STRING), 20)) AS t(city, sales)
+      GROUP BY ROLLUP (city);
+    result: |
+      | city   | SUM(sales) | GROUPING(city) |
+      |--------|------------|----------------|
+      | NULL   | 20         | 0              |
+      | NULL   | 30         | 1              |
+      | Berlin | 10         | 0              |
+
+  - title: Keep only the subtotals
+    description: Filter the rows on GROUPING in the `HAVING` clause.
+    sql: |
+      SELECT region, city, SUM(sales) AS `SUM(sales)`
+      FROM (VALUES ('EU', 'Berlin', 10), ('EU', 'Paris', 20), ('US', 'Austin', 5)) AS t(region, city, sales)
+      GROUP BY ROLLUP (region, city)
+      HAVING GROUPING(city) = 1;
+    result: |
+      | region | city | SUM(sales) |
+      |--------|------|------------|
+      | NULL   | NULL | 35         |
+      | EU     | NULL | 30         |
+      | US     | NULL | 5          |

@@ -40,7 +40,7 @@ notes:
 
 see_also:
   - {name: GREATEST, ref: conditional/greatest}
-  - {name: MIN, ref: aggregate}
+  - {name: MIN, ref: aggregate/min}
 
 examples:
   - title: Compare columns of a row

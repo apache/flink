@@ -1,0 +1,98 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: STDDEV_SAMP
+summary: Returns the sample standard deviation of the values that aren't NULL.
+
+syntax:
+  sql: STDDEV_SAMP([ALL | DISTINCT] expr)
+  java: |
+    $("expr").stddevSamp()
+    $("expr").stddevSamp().distinct()
+  python: |
+    col("expr").stddev_samp
+    col("expr").stddev_samp.distinct
+
+arguments:
+  - name: expr
+    type: Any numeric type
+    required: true
+
+returns:
+  description: The square root of the sum of the squared distances of the values from their mean, divided by one less than their number, NULL values skipped. With `DISTINCT`, the standard deviation of the distinct values. For an integer type, the result is an integer of the same type and drops the fraction.
+  nulls: Returns NULL for an empty input, a group of only NULL values, or a single value.
+  type: For a `DECIMAL(p, s)`, a `DECIMAL(38, s)`, or `DECIMAL(38, 6)` if `s` is below 6. Otherwise the type of `expr`. Nullable in SQL.
+
+notes:
+  - To keep the fraction for an integer type, cast `expr` to `DOUBLE`, such as `STDDEV_SAMP(CAST(expr AS DOUBLE))`.
+  - For an integer type, a result too large for the type stops at its greatest value for `INT` and `BIGINT`, and wraps around for `TINYINT` and `SMALLINT`.
+  - In an OVER window in SQL, the result can be wrong, even `NaN`. This happens for `FLOAT` values close to each other, such as `10001`, `10002` and `10003`, and for large `DOUBLE` values close to each other. It also happens for `DECIMAL` values with a small spread, such as `0.000000` instead of `0.000707` for `1.001` and `1.002`. For an integer type, the result can be one more than in a GROUP BY even for small values, such as `1` instead of `0` for the `INT` values `1` and `2`, and is wrong once the values in the window add up to more than `11` for `TINYINT`, `181` for `SMALLINT`, `46340` for `INT` or `3037000499` for `BIGINT`. A GROUP BY over the same values isn't affected.
+  - In the Table API, `stddevSamp()` fails in an OVER window. In a `groupBy` over a NOT NULL `expr`, its result is NOT NULL, so a group of a single value fails the job. In streaming mode, every group fails on its first row.
+  - In streaming mode, `DISTINCT` has no effect in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), so a repeated value counts again.
+
+see_also:
+  - {name: STDDEV_POP, ref: aggregate/stddev-pop}
+  - {name: VAR_SAMP, ref: aggregate/var-samp}
+
+examples:
+  - title: Standard deviation of each group
+    description: "`STDDEV_SAMP` returns NULL for a group of one value and for a group of only NULL values."
+    sql: |
+      SELECT k, STDDEV_SAMP(x) AS `STDDEV_SAMP(x)`
+      FROM (VALUES ('a', 2.0e0), ('a', 4.0e0), ('a', 4.0e0), ('a', 6.0e0), ('b', 5.0e0), ('c', CAST(NULL AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | STDDEV_SAMP(x)    |
+      |---|-------------------|
+      | a | 1.632993161855452 |
+      | b | NULL              |
+      | c | NULL              |
+
+  - title: Integers drop the fraction
+    description: The standard deviation of integers is an integer. Cast to `DOUBLE` to keep the fraction.
+    sql: |
+      SELECT
+        STDDEV_SAMP(x) AS `STDDEV_SAMP(x)`,
+        STDDEV_SAMP(CAST(x AS DOUBLE)) AS `STDDEV_SAMP(CAST(x AS DOUBLE))`
+      FROM (VALUES (1), (2), (4)) AS t(x);
+    result: |
+      | STDDEV_SAMP(x) | STDDEV_SAMP(CAST(x AS DOUBLE)) |
+      |----------------|--------------------------------|
+      | 1              | 1.5275252316519465             |
+
+  - title: A DECIMAL standard deviation
+    description: The result has a scale of at least 6.
+    sql: |
+      SELECT STDDEV_SAMP(price) AS `STDDEV_SAMP(price)`, TYPEOF(STDDEV_SAMP(price)) AS `TYPEOF(STDDEV_SAMP(price))`
+      FROM (VALUES (1.50), (2.50), (4.00)) AS t(price);
+    result: |
+      | STDDEV_SAMP(price) | TYPEOF(STDDEV_SAMP(price)) |
+      |--------------------|----------------------------|
+      | 1.258306           | DECIMAL(38, 6)             |
+
+  - title: Large values in an OVER window
+    description: In an OVER window, the standard deviation of large values close to each other comes out as `NaN`. A GROUP BY over the first two rows returns `0.7071067811865476`.
+    sql: |
+      SELECT id, x, STDDEV_SAMP(x) OVER w AS `STDDEV_SAMP(x) OVER w`
+      FROM (VALUES (1, 1e10 + 1), (2, 1e10 + 2), (3, 1e10 + 3)) AS t(id, x)
+      WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
+    result: |
+      | id | x               | STDDEV_SAMP(x) OVER w |
+      |----|-----------------|-----------------------|
+      | 1  | 1.0000000001E10 | NULL                  |
+      | 2  | 1.0000000002E10 | NaN                   |
+      | 3  | 1.0000000003E10 | NaN                   |

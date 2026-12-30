@@ -45,7 +45,7 @@ notes:
 
 see_also:
   - {name: JSON, ref: json/json}
-  - {name: JSON_ARRAYAGG, ref: aggregate}
+  - {name: JSON_ARRAYAGG, ref: aggregate/json-arrayagg}
   - {name: JSON_OBJECT, ref: json/json-object}
 
 examples:

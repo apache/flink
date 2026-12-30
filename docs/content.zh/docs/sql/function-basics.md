@@ -34,7 +34,7 @@ A scalar function returns one value per call, usually one value per row, such as
 
 ### Aggregate
 
-An aggregate function returns one value for a group of rows, such as `SUM` or `COUNT`. See [Aggregate]({{< ref "docs/sql/built-in-functions/aggregate" >}}) and the [bitmap aggregate functions]({{< ref "docs/sql/built-in-functions/bitmap" >}}#位图聚合函数). Aggregate functions also work over an [OVER window]({{< ref "docs/sql/reference/queries/over-agg" >}}).
+An aggregate function returns one value for a group of rows, such as `SUM` or `COUNT`. See [Aggregate]({{< ref "docs/sql/built-in-functions/aggregate" >}}) and the [bitmap aggregate functions]({{< ref "docs/sql/built-in-functions/bitmap" >}}#bitmap-aggregate-functions). Aggregate functions also work over an [OVER window]({{< ref "docs/sql/reference/queries/over-agg" >}}).
 
 ### Window
 

@@ -1,0 +1,113 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: VAR_SAMP
+summary: Returns the sample variance of the values that aren't NULL.
+
+syntax:
+  sql: VAR_SAMP([ALL | DISTINCT] expr)
+  java: |
+    $("expr").varSamp()
+    $("expr").varSamp().distinct()
+  python: |
+    col("expr").var_samp
+    col("expr").var_samp.distinct
+
+arguments:
+  - name: expr
+    type: Any numeric type
+    required: true
+
+returns:
+  description: The sum of the squared distances of the values from their mean, divided by one less than their number, NULL values skipped. With `DISTINCT`, the variance of the distinct values. For an integer type, the result is an integer of the same type and drops the fraction.
+  nulls: Returns NULL for an empty input, a group of only NULL values, or a single value. A single value can come back as `-1` instead, see the notes.
+  type: For a `DECIMAL(p, s)`, a `DECIMAL(38, s)`, or `DECIMAL(38, 6)` if `s` is below 6. Otherwise the type of `expr`. NOT NULL in a GROUP BY, or in SQL in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, if `expr` is NOT NULL and the call has no `FILTER` clause.
+
+notes:
+  - If `expr` is NOT NULL, `VAR_SAMP` returns `-1` or `-1.0` instead of NULL for a single value in a GROUP BY, or in an OVER window from `UNBOUNDED PRECEDING` to `CURRENT ROW`, such as for a group of one row or the first row of the window. A `DECIMAL` `expr` fails the job there, also inside `COALESCE`, while `IS NULL` on it returns FALSE. Over an `expr` that can be NULL, or with a `FILTER` clause, it returns NULL for a single value.
+  - For an integer type, a variance too large for the type is wrong. An `INT` or `BIGINT` result stops at the greatest value of its type, and a `TINYINT` or `SMALLINT` result wraps around. Cast `expr` to `DOUBLE` to get the exact result, such as `VAR_SAMP(CAST(expr AS DOUBLE))`.
+  - A `DECIMAL` variance that needs more integer digits than its type holds returns NULL, such as for the values `-1e10` and `1e10` in a `DECIMAL(38, 18)` `expr`. In a GROUP BY over a NOT NULL `expr`, the job fails instead, while `IS NULL` on it returns FALSE.
+  - In an OVER window in SQL, the result can be wrong, even negative. This happens for `FLOAT` values close to each other, such as `10001`, `10002` and `10003`, and for large `DOUBLE` values close to each other. For an integer type, the result can be one more than in a GROUP BY even for small values, such as `1` instead of `0` for the `INT` values `1` and `2`, and is wrong once the values in the window add up to more than `11` for `TINYINT`, `181` for `SMALLINT`, `46340` for `INT` or `3037000499` for `BIGINT`. A GROUP BY over the same values isn't affected.
+  - In the Table API, `varSamp()` fails in an OVER window.
+  - In streaming mode, `DISTINCT` has no effect in an OVER window ordered by a [non-time attribute]({{< ref "docs/sql/reference/queries/over-agg" >}}#order-by), so a repeated value counts again.
+
+see_also:
+  - {name: STDDEV_SAMP, ref: aggregate/stddev-samp}
+  - {name: VAR_POP, ref: aggregate/var-pop}
+  - {name: VARIANCE, ref: aggregate/variance}
+
+examples:
+  - title: Variance of each group
+    description: The sample variance divides by one less than the number of values. `VAR_SAMP` returns NULL for a group of only NULL values.
+    sql: |
+      SELECT k, VAR_SAMP(x) AS `VAR_SAMP(x)`
+      FROM (VALUES ('a', 2.0e0), ('a', 4.0e0), ('a', 4.0e0), ('a', 6.0e0), ('b', CAST(NULL AS DOUBLE))) AS t(k, x)
+      GROUP BY k;
+    result: |
+      | k | VAR_SAMP(x)        |
+      |---|--------------------|
+      | a | 2.6666666666666665 |
+      | b | NULL               |
+
+  - title: A single value
+    description: Over the NOT NULL column `x`, group `b` of one row returns `-1.0` instead of NULL. Over the nullable column `y`, it returns NULL.
+    sql: |
+      SELECT k,
+        VAR_SAMP(x) AS `VAR_SAMP(x)`,
+        VAR_SAMP(y) AS `VAR_SAMP(y)`
+      FROM (VALUES ('a', 10.0e0, 10.0e0), ('a', 20.0e0, 20.0e0), ('a', 30.0e0, CAST(NULL AS DOUBLE)), ('b', 40.0e0, 40.0e0)) AS t(k, x, y)
+      GROUP BY k;
+    result: |
+      | k | VAR_SAMP(x) | VAR_SAMP(y) |
+      |---|-------------|-------------|
+      | a | 100.0       | 50.0        |
+      | b | -1.0        | NULL        |
+
+  - title: Integers drop the fraction
+    description: The variance of integers is an integer. Cast to `DOUBLE` to keep the fraction.
+    sql: |
+      SELECT
+        VAR_SAMP(x) AS `VAR_SAMP(x)`,
+        VAR_SAMP(CAST(x AS DOUBLE)) AS `VAR_SAMP(CAST(x AS DOUBLE))`
+      FROM (VALUES (1), (2), (4)) AS t(x);
+    result: |
+      | VAR_SAMP(x) | VAR_SAMP(CAST(x AS DOUBLE)) |
+      |-------------|-----------------------------|
+      | 2           | 2.333333333333333           |
+
+  - title: Integer variance too large for its type
+    description: The `INT` result stops at `2147483647`, while the exact variance is `5.0E9`.
+    sql: |
+      SELECT VAR_SAMP(x) AS `VAR_SAMP(x)`, VAR_SAMP(CAST(x AS DOUBLE)) AS `VAR_SAMP(CAST(x AS DOUBLE))`
+      FROM (VALUES (50000), (150000)) AS t(x);
+    result: |
+      | VAR_SAMP(x) | VAR_SAMP(CAST(x AS DOUBLE)) |
+      |-------------|-----------------------------|
+      | 2147483647  | 5.0E9                       |
+
+  - title: Large values in an OVER window
+    description: In an OVER window, the variance of large values close to each other comes out negative, and the first row returns `-1.0` instead of NULL.
+    sql: |
+      SELECT id, x, VAR_SAMP(x) OVER w AS `VAR_SAMP(x) OVER w`
+      FROM (VALUES (1, 1e10 + 1), (2, 1e10 + 2), (3, 1e10 + 3)) AS t(id, x)
+      WINDOW w AS (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW);
+    result: |
+      | id | x               | VAR_SAMP(x) OVER w |
+      |----|-----------------|--------------------|
+      | 1  | 1.0000000001E10 | -1.0               |
+      | 2  | 1.0000000002E10 | -32768.0           |
+      | 3  | 1.0000000003E10 | -32768.0           |
