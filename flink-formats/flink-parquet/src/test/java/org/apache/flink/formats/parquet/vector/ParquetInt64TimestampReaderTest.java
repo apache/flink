@@ -23,7 +23,12 @@ import org.apache.flink.table.data.TimestampData;
 
 import org.apache.parquet.schema.LogicalTypeAnnotation;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 
@@ -31,6 +36,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Test for {@link TimestampColumnReader}. */
 public class ParquetInt64TimestampReaderTest {
+    @ParameterizedTest
+    @CsvSource({
+        "MILLIS, -1, -1, 999000000",
+        "MICROS, -1, -1, 999999000",
+        "NANOS, -1, -1, 999999999",
+        "MICROS, -1234567, -2, 765433000",
+        "NANOS, -1234567890, -2, 765432110"
+    })
+    void testReadInt64TimestampBeforeEpoch(
+            LogicalTypeAnnotation.TimeUnit unit, long encoded, long seconds, int nanos) {
+        Instant expected = Instant.ofEpochSecond(seconds, nanos);
+        assertThat(TimestampColumnReader.int64ToTimestamp(false, encoded, unit).toLocalDateTime())
+                .isEqualTo(LocalDateTime.ofInstant(expected, ZoneId.systemDefault()));
+        assertThat(TimestampColumnReader.int64ToTimestamp(true, encoded, unit).toInstant())
+                .isEqualTo(expected);
+    }
+
     @Test
     public void testReadInt64TimestampMicros() {
         ZonedDateTime zonedDateTime =

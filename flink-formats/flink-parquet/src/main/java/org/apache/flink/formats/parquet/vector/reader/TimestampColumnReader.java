@@ -49,7 +49,6 @@ public class TimestampColumnReader extends AbstractColumnReader<WritableTimestam
     public static final long MICROS_PER_MILLISECOND = TimeUnit.MILLISECONDS.toMicros(1);
     public static final long NANOS_PER_MICROSECONDS = TimeUnit.MICROSECONDS.toNanos(1);
     public static final long MILLIS_PER_SECOND = TimeUnit.SECONDS.toMillis(1);
-    public static final long MICROS_PER_SECOND = TimeUnit.SECONDS.toMicros(1);
 
     private final boolean utcTimestamp;
     private final PrimitiveType.PrimitiveTypeName actualName;
@@ -165,26 +164,29 @@ public class TimestampColumnReader extends AbstractColumnReader<WritableTimestam
         switch (timeUnit) {
             case MILLIS:
                 milliseconds = value;
-                nanosOfMillisecond = value % MILLIS_PER_SECOND * NANOS_PER_MILLISECOND;
+                nanosOfMillisecond = 0;
                 break;
             case MICROS:
-                milliseconds = value / MICROS_PER_MILLISECOND;
-                nanosOfMillisecond = (value % MICROS_PER_SECOND) * NANOS_PER_MICROSECONDS;
+                milliseconds = Math.floorDiv(value, MICROS_PER_MILLISECOND);
+                nanosOfMillisecond =
+                        Math.floorMod(value, MICROS_PER_MILLISECOND) * NANOS_PER_MICROSECONDS;
                 break;
             case NANOS:
-                milliseconds = value / NANOS_PER_MILLISECOND;
-                nanosOfMillisecond = value % NANOS_PER_SECOND;
+                milliseconds = Math.floorDiv(value, NANOS_PER_MILLISECOND);
+                nanosOfMillisecond = Math.floorMod(value, NANOS_PER_MILLISECOND);
                 break;
             default:
                 throw new IllegalArgumentException("Invalid time unit: " + timeUnit);
         }
 
         if (utcTimestamp) {
-            return TimestampData.fromEpochMillis(
-                    milliseconds, (int) (nanosOfMillisecond % NANOS_PER_MILLISECOND));
+            return TimestampData.fromEpochMillis(milliseconds, (int) nanosOfMillisecond);
         }
         Timestamp timestamp = new Timestamp(milliseconds);
-        timestamp.setNanos((int) nanosOfMillisecond);
+        timestamp.setNanos(
+                (int)
+                        (Math.floorMod(milliseconds, MILLIS_PER_SECOND) * NANOS_PER_MILLISECOND
+                                + nanosOfMillisecond));
         return TimestampData.fromTimestamp(timestamp);
     }
 
