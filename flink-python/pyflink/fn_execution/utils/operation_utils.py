@@ -30,7 +30,7 @@ from pyflink.fn_execution import pickle
 from pyflink.serializers import PickleSerializer
 from pyflink.table import functions
 from pyflink.table.udf import DelegationTableFunction, DelegatingScalarFunction, \
-    ImperativeAggregateFunction, PandasAggregateFunctionWrapper
+    ImperativeAggregateFunction, PandasAggregateFunctionWrapper, _RowInputFunction
 
 _func_num = 0
 _constant_num = 0
@@ -128,13 +128,18 @@ def extract_over_window_user_defined_function(user_defined_function_proto):
     return (*extract_user_defined_function(user_defined_function_proto, True), window_index)
 
 
-def _project_row(row, offsets):
+def _set_row_field_names(row, field_names):
+    row.set_field_names(field_names)
+    return row
+
+
+def _project_row(row, offsets, field_names=None):
     # Nested calls can receive a list in process mode or a tuple in thread mode.
     if isinstance(row, (list, tuple)):
         return type(row)(row[i] for i in offsets)
-    names = getattr(row, '_fields', None)
-    fields = [names[i] for i in offsets] if names is not None else None
-    return _create_row(fields, [row[i] for i in offsets], row.get_row_kind())
+    if field_names is None and hasattr(row, '_fields'):
+        field_names = [row._fields[i] for i in offsets]
+    return _create_row(field_names, [row[i] for i in offsets], row.get_row_kind())
 
 
 def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False,
@@ -189,6 +194,10 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
     user_defined_funcs = []
 
     user_defined_func = pickle.loads(user_defined_function_proto.payload)
+    field_names = None
+    if isinstance(user_defined_func, _RowInputFunction):
+        field_names = user_defined_func.field_names
+        user_defined_func = user_defined_func.function
     if pandas_udaf:
         user_defined_func = PandasAggregateFunctionWrapper(user_defined_func)
     func_name = 'f%s' % _next_func_num()
@@ -238,12 +247,18 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
             # In a shared row, consecutive offsets may cover just a prefix.
             offsets = tuple(arg.inputOffset for arg in inputs)
             is_prefix = offsets == tuple(range(len(offsets)))
+            fields = f"{func_name}_fields"
+            variable_dict[fields] = field_names
             if is_prefix and not input_row_is_shared:
                 row_arg = "value"
+                if field_names is not None:
+                    # Only an unshared row can be relabeled in place.
+                    variable_dict['_set_row_field_names'] = _set_row_field_names
+                    row_arg = f"_set_row_field_names(value, {fields})"
             else:
                 variable_dict['_project_row'] = _project_row
-                row_arg = f"_project_row(value, {offsets})"
-                if is_prefix:
+                row_arg = f"_project_row(value, {offsets}, {fields})"
+                if is_prefix and field_names is None:
                     row_arg = f"value if len(value) == {len(offsets)} else {row_arg}"
             func_str = f"{func_name}({row_arg})"
     else:

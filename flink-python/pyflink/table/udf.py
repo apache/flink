@@ -18,6 +18,8 @@
 import abc
 import functools
 import inspect
+from copy import copy
+from dataclasses import dataclass
 from typing import Union, List, Type, Callable, TypeVar, Generic, Iterable, Optional
 
 from pyflink.java_gateway import get_gateway
@@ -437,6 +439,13 @@ class PandasAggregateFunctionWrapper(object):
         self.func.close()
 
 
+@dataclass(frozen=True)
+class _RowInputFunction:
+    """Keep the logical input names separate from the user's serialization logic."""
+    function: UserDefinedFunction
+    field_names: List[str]
+
+
 @Internal()
 class UserDefinedFunctionWrapper(object):
     """
@@ -484,6 +493,7 @@ class UserDefinedFunctionWrapper(object):
         self._func_type = func_type
         self._judf_placeholder = None
         self._takes_row_as_input = False
+        self._row_field_names = None
         self._returns_table_row = False
         self._concurrency = concurrency
         self._batch_size = batch_size
@@ -499,6 +509,14 @@ class UserDefinedFunctionWrapper(object):
     def _set_takes_row_as_input(self):
         self._takes_row_as_input = True
         return self
+
+    def _with_row_input(self, field_names) -> 'UserDefinedFunctionWrapper':
+        # A cached Java UDF on the original wrapper may already be bound to a column call.
+        wrapper = copy(self)
+        wrapper._judf_placeholder = None
+        if self._func_type == "general":
+            wrapper._row_field_names = list(field_names)
+        return wrapper._set_takes_row_as_input()
 
     def _java_user_defined_function(self):
         if self._judf_placeholder is None:
@@ -528,6 +546,8 @@ class UserDefinedFunctionWrapper(object):
             func = self._func
             if not isinstance(self._func, UserDefinedFunction):
                 func = self._create_delegate_function()
+            if self._row_field_names is not None:
+                func = _RowInputFunction(func, self._row_field_names)
 
             import cloudpickle
             serialized_func = cloudpickle.dumps(func)
