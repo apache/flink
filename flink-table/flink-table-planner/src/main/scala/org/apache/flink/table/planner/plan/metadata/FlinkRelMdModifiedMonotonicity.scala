@@ -68,14 +68,18 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
       case _: FlinkLogicalTableSourceScan | _: StreamPhysicalTableSourceScan =>
         val table = rel.getTable.unwrap(classOf[TableSourceTable])
         table.tableSource match {
+          case sts: ScanTableSource if sts.getChangelogMode.contains(RowKind.DELETE) =>
+            // null stands for an input that contains deletes
+            return null
           case sts: ScanTableSource if !sts.getChangelogMode.containsOnly(RowKind.INSERT) =>
             // changelog source can't produce CONSTANT ModifiedMonotonicity
             new RelModifiedMonotonicity(Array.fill(rel.getRowType.getFieldCount)(NOT_MONOTONIC))
           case _ => null
         }
       case _: FlinkLogicalIntermediateTableScan | _: StreamPhysicalIntermediateTableScan =>
+        // null stands for deletes here as well, it must not get lost at the shared plan
         val table = rel.getTable.unwrap(classOf[IntermediateRelTable])
-        table.getStatistic.getRelModifiedMonotonicity
+        return table.getStatistic.getRelModifiedMonotonicity
       case _ => null
     }
 
@@ -270,6 +274,10 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
   def getRelModifiedMonotonicity(
       rel: StreamPhysicalChangelogNormalize,
       mq: RelMetadataQuery): RelModifiedMonotonicity = {
+    // A filter inside the node deletes a row that is updated and doesn't match anymore
+    if (rel.filterCondition != null || containsDelete(mq, rel.getInput)) {
+      return null
+    }
     val mono = new RelModifiedMonotonicity(Array.fill(rel.getRowType.getFieldCount)(NOT_MONOTONIC))
     rel.uniqueKeys.foreach(e => mono.fieldMonotonicities(e) = CONSTANT)
     mono
