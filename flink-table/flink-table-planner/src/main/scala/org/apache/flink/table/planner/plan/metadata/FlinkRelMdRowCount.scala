@@ -23,7 +23,7 @@ import org.apache.flink.table.planner.plan.nodes.calcite.{Expand, Rank, WindowAg
 import org.apache.flink.table.planner.plan.nodes.physical.batch._
 import org.apache.flink.table.planner.plan.stats.ValueInterval
 import org.apache.flink.table.planner.plan.utils.{FlinkRelMdUtil, SortUtil}
-import org.apache.flink.table.planner.plan.utils.AggregateUtil.{hasTimeIntervalType, toLong}
+import org.apache.flink.table.planner.plan.utils.AggregateUtil.{hasTimeIntervalType, toDuration}
 
 import org.apache.calcite.adapter.enumerable.EnumerableLimit
 import org.apache.calcite.plan.volcano.RelSubset
@@ -222,8 +222,8 @@ class FlinkRelMdRowCount private extends MetadataHandler[BuiltInMetadata.RowCoun
         case TumblingGroupWindow(_, _, size) if hasTimeIntervalType(size) =>
           Math.min(expandFactorOfTumblingWindow * ndv, inputRowCount)
         case SlidingGroupWindow(_, _, size, slide) if hasTimeIntervalType(size) =>
-          val sizeValue = toLong(size)
-          val slideValue = toLong(slide)
+          val sizeValue = toDuration(size).toMillis
+          val slideValue = toDuration(slide).toMillis
           if (sizeValue > slideValue) {
             // only slideWindow which has overlap may generates more records than input
             expandFactorOfOverLapSlidingWindow * ndv

@@ -1,0 +1,310 @@
+{
+  "flinkVersion" : "2.5",
+  "nodes" : [ {
+    "id" : 1,
+    "type" : "batch-exec-table-source-scan_1",
+    "scanTableSource" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`orders`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "customer_id",
+              "dataType" : "INT"
+            }, {
+              "name" : "amount",
+              "dataType" : "BIGINT"
+            }, {
+              "name" : "product",
+              "dataType" : "VARCHAR(2147483647)"
+            }, {
+              "name" : "order_time",
+              "dataType" : "TIMESTAMP(3)"
+            } ]
+          }
+        }
+      },
+      "abilities" : [ {
+        "type" : "ProjectPushDown",
+        "projectedFields" : [ [ 0 ], [ 3 ], [ 1 ] ],
+        "producedType" : "ROW<`customer_id` INT, `order_time` TIMESTAMP(3), `amount` BIGINT> NOT NULL"
+      } ]
+    },
+    "outputType" : "ROW<`customer_id` INT, `order_time` TIMESTAMP(3), `amount` BIGINT>",
+    "description" : "TableSourceScan(table=[[default_catalog, default_database, orders, project=[customer_id, order_time, amount]]], fields=[customer_id, order_time, amount])",
+    "dynamicFilteringDataListenerID" : "f883e154-1049-4d59-8305-9bbcadaf5c2c"
+  }, {
+    "id" : 2,
+    "type" : "batch-exec-hash-window-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.hash-agg.memory" : "128 mb",
+      "table.exec.window-agg.buffer-size-limit" : "100000"
+    },
+    "grouping" : [ 0 ],
+    "auxGrouping" : [ ],
+    "aggCalls" : [ {
+      "name" : "EXPR$3",
+      "internalName" : "$SUM$1",
+      "argList" : [ 2 ],
+      "filterArg" : -1,
+      "distinct" : false,
+      "approximate" : false,
+      "ignoreNulls" : false,
+      "type" : "BIGINT"
+    } ],
+    "window" : {
+      "kind" : "TUMBLING",
+      "alias" : {
+        "name" : "w$",
+        "type" : "TIMESTAMP(3)"
+      },
+      "timeField" : {
+        "fieldName" : "order_time",
+        "fieldIndex" : 1,
+        "inputIndex" : 0,
+        "fieldType" : "TIMESTAMP(3)"
+      },
+      "isTimeWindow" : true,
+      "size" : "PT15M"
+    },
+    "inputTimeFieldIndex" : 1,
+    "inputTimeIsDate" : false,
+    "namedWindowProperties" : [ {
+      "name" : "w$start",
+      "property" : {
+        "kind" : "WindowStart",
+        "reference" : {
+          "name" : "w$",
+          "type" : "TIMESTAMP(3)"
+        }
+      }
+    }, {
+      "name" : "w$end",
+      "property" : {
+        "kind" : "WindowEnd",
+        "reference" : {
+          "name" : "w$",
+          "type" : "TIMESTAMP(3)"
+        }
+      }
+    }, {
+      "name" : "w$rowtime",
+      "property" : {
+        "kind" : "Rowtime",
+        "reference" : {
+          "name" : "w$",
+          "type" : "TIMESTAMP(3)"
+        }
+      }
+    } ],
+    "aggInputRowType" : "ROW<`customer_id` INT, `order_time` TIMESTAMP(3), `amount` BIGINT>",
+    "enableAssignPane" : false,
+    "isMerge" : false,
+    "isFinal" : false,
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` INT, `assignedWindow$` BIGINT, `sum$0` BIGINT>",
+    "description" : "LocalHashWindowAggregate(groupBy=[customer_id], window=[TumblingGroupWindow('w$, order_time, 900000)], properties=[w$start, w$end, w$rowtime], select=[customer_id, Partial_SUM(amount) AS sum$0])"
+  }, {
+    "id" : 3,
+    "type" : "batch-exec-exchange_1",
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "BLOCKING",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` INT, `assignedWindow$` BIGINT, `sum$0` BIGINT>",
+    "description" : "Exchange(distribution=[hash[customer_id]])",
+    "requiredExchangeMode" : "UNDEFINED"
+  }, {
+    "id" : 4,
+    "type" : "batch-exec-hash-window-aggregate_1",
+    "configuration" : {
+      "table.exec.resource.hash-agg.memory" : "128 mb",
+      "table.exec.window-agg.buffer-size-limit" : "100000"
+    },
+    "grouping" : [ 0 ],
+    "auxGrouping" : [ ],
+    "aggCalls" : [ {
+      "name" : "EXPR$3",
+      "internalName" : "$SUM$1",
+      "argList" : [ 2 ],
+      "filterArg" : -1,
+      "distinct" : false,
+      "approximate" : false,
+      "ignoreNulls" : false,
+      "type" : "BIGINT"
+    } ],
+    "window" : {
+      "kind" : "TUMBLING",
+      "alias" : {
+        "name" : "w$",
+        "type" : "TIMESTAMP(3)"
+      },
+      "timeField" : {
+        "fieldName" : "order_time",
+        "fieldIndex" : 1,
+        "inputIndex" : 0,
+        "fieldType" : "TIMESTAMP(3)"
+      },
+      "isTimeWindow" : true,
+      "size" : "PT15M"
+    },
+    "inputTimeFieldIndex" : 1,
+    "inputTimeIsDate" : false,
+    "namedWindowProperties" : [ {
+      "name" : "w$start",
+      "property" : {
+        "kind" : "WindowStart",
+        "reference" : {
+          "name" : "w$",
+          "type" : "TIMESTAMP(3)"
+        }
+      }
+    }, {
+      "name" : "w$end",
+      "property" : {
+        "kind" : "WindowEnd",
+        "reference" : {
+          "name" : "w$",
+          "type" : "TIMESTAMP(3)"
+        }
+      }
+    }, {
+      "name" : "w$rowtime",
+      "property" : {
+        "kind" : "Rowtime",
+        "reference" : {
+          "name" : "w$",
+          "type" : "TIMESTAMP(3)"
+        }
+      }
+    } ],
+    "aggInputRowType" : "ROW<`customer_id` INT, `order_time` TIMESTAMP(3), `amount` BIGINT>",
+    "enableAssignPane" : false,
+    "isMerge" : true,
+    "isFinal" : true,
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "HASH",
+        "keys" : [ 0 ]
+      },
+      "damBehavior" : "END_INPUT",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` INT, `EXPR$3` BIGINT, `w$start` TIMESTAMP(3) NOT NULL, `w$end` TIMESTAMP(3) NOT NULL, `w$rowtime` TIMESTAMP(3)>",
+    "description" : "HashWindowAggregate(groupBy=[customer_id], window=[TumblingGroupWindow('w$, order_time, 900000)], properties=[w$start, w$end, w$rowtime], select=[customer_id, Final_SUM(sum$0) AS EXPR$3])"
+  }, {
+    "id" : 5,
+    "type" : "batch-exec-calc_1",
+    "projection" : [ {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 0,
+      "type" : "INT"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 2,
+      "type" : "TIMESTAMP(3) NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 3,
+      "type" : "TIMESTAMP(3) NOT NULL"
+    }, {
+      "kind" : "INPUT_REF",
+      "inputIndex" : 1,
+      "type" : "BIGINT"
+    } ],
+    "condition" : null,
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "PIPELINED",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` INT, `EXPR$1` TIMESTAMP(3) NOT NULL, `EXPR$2` TIMESTAMP(3) NOT NULL, `EXPR$3` BIGINT>",
+    "description" : "Calc(select=[customer_id, w$start AS EXPR$1, w$end AS EXPR$2, EXPR$3])"
+  }, {
+    "id" : 6,
+    "type" : "batch-exec-sink_1",
+    "configuration" : {
+      "table.exec.sink.not-null-enforcer" : "ERROR",
+      "table.exec.sink.type-length-enforcer" : "IGNORE"
+    },
+    "dynamicTableSink" : {
+      "table" : {
+        "identifier" : "`default_catalog`.`default_database`.`sink_t`",
+        "resolvedTable" : {
+          "schema" : {
+            "columns" : [ {
+              "name" : "customer_id",
+              "dataType" : "INT"
+            }, {
+              "name" : "window_start",
+              "dataType" : "TIMESTAMP(3)"
+            }, {
+              "name" : "window_end",
+              "dataType" : "TIMESTAMP(3)"
+            }, {
+              "name" : "total",
+              "dataType" : "BIGINT"
+            } ]
+          }
+        }
+      }
+    },
+    "inputProperties" : [ {
+      "requiredDistribution" : {
+        "type" : "UNKNOWN"
+      },
+      "damBehavior" : "BLOCKING",
+      "priority" : 0
+    } ],
+    "outputType" : "ROW<`customer_id` INT, `EXPR$1` TIMESTAMP(3) NOT NULL, `EXPR$2` TIMESTAMP(3) NOT NULL, `EXPR$3` BIGINT>",
+    "description" : "Sink(table=[default_catalog.default_database.sink_t], fields=[customer_id, EXPR$1, EXPR$2, EXPR$3])"
+  } ],
+  "edges" : [ {
+    "source" : 1,
+    "target" : 2,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 2,
+    "target" : 3,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 3,
+    "target" : 4,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 4,
+    "target" : 5,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  }, {
+    "source" : 5,
+    "target" : 6,
+    "shuffle" : {
+      "type" : "FORWARD"
+    },
+    "shuffleMode" : "PIPELINED"
+  } ]
+}
