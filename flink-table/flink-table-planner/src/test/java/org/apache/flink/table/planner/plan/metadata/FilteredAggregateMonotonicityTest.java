@@ -70,6 +70,13 @@ class FilteredAggregateMonotonicityTest extends FlinkRelMdHandlerTestBase {
                         builder.literal(1)));
     }
 
+    @Test
+    void testNegatedComparisonOnUpdatingCount() {
+        final FlinkRelBuilder builder = counts();
+        assertNeedsRetraction(
+                builder.not(builder.greaterThan(builder.field("cnt"), builder.literal(1))));
+    }
+
     private void assertNeedsRetraction(RexNode condition) {
         final RelNode input = relBuilder().peek();
         final RexProgram program =

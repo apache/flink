@@ -32,6 +32,7 @@ import org.apache.flink.table.planner.plan.stats.{WithLower, WithUpper}
 import org.apache.flink.table.planner.plan.utils.RankUtil
 import org.apache.flink.types.RowKind
 
+import org.apache.calcite.plan.RelOptUtil
 import org.apache.calcite.plan.hep.HepRelVertex
 import org.apache.calcite.plan.volcano.RelSubset
 import org.apache.calcite.rel.{RelCollation, RelFieldCollation, RelNode}
@@ -40,7 +41,7 @@ import org.apache.calcite.rel.metadata._
 import org.apache.calcite.rex.{RexCall, RexCallBinding, RexInputRef, RexNode}
 import org.apache.calcite.sql.{SqlKind, SqlOperatorBinding}
 import org.apache.calcite.sql.fun.{SqlCountAggFunction, SqlMinMaxAggFunction, SqlSumAggFunction, SqlSumEmptyIsZeroAggFunction}
-import org.apache.calcite.sql.fun.SqlStdOperatorTable.{GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL}
+import org.apache.calcite.sql.fun.SqlStdOperatorTable.{AND, GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL, OR}
 import org.apache.calcite.sql.validate.SqlMonotonicity
 import org.apache.calcite.sql.validate.SqlMonotonicity._
 import org.apache.calcite.util.Util
@@ -723,7 +724,12 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
                 inputRef == operands.head && monotonicity.unstrict() != DECREASING
             }
 
-          case _ => operands.exists(operand => isNeedRetract(operand, projects))
+          case AND | OR => operands.exists(operand => isNeedRetract(operand, projects))
+
+          case _ =>
+            // A nested comparison may reverse its meaning, e.g. NOT(count > 1).
+            val inputs = RelOptUtil.InputFinder.bits(rexCall)
+            projects.exists { case (inputRef, _) => inputs.get(inputRef.getIndex) }
         }
 
       case _ => false
