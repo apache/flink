@@ -39,7 +39,7 @@ returns:
   type: "`INT`, nullable."
 
 notes:
-  - Positions count UTF-16 code units, so a character outside the Basic Multilingual Plane, such as an emoji, counts as 2. `POSITION` counts it as 1.
+  - Characters are Unicode code points, so an emoji counts as one.
   - "`regex` uses the syntax of `java.util.regex.Pattern`. A backslash is a regular character in a SQL string literal, so write `'\\d'` for a digit."
   - A `regex` that doesn't compile returns NULL, even a literal one.
 
@@ -72,7 +72,7 @@ examples:
       | order | 0                       | NULL                   |
 
   - title: Characters outside the Basic Multilingual Plane
-    description: The emoji counts as two positions in `REGEXP_INSTR` and as one in `POSITION`.
+    description: The emoji counts as one position, as in `POSITION`.
     sql: |
       SELECT str,
         REGEXP_INSTR(str, 'a') AS `REGEXP_INSTR(str, 'a')`,
@@ -81,7 +81,7 @@ examples:
     result: |
       | str  | REGEXP_INSTR(str, 'a') | POSITION('a' IN str) |
       |------|------------------------|----------------------|
-      | 😀ab | 3                      | 2                    |
+      | 😀ab | 2                      | 2                    |
 
   - title: NULL arguments
     description: "`REGEXP_INSTR` returns NULL if any argument is NULL."
