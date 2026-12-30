@@ -140,6 +140,11 @@ public class HybridSourceSplitEnumerator
                                 .put(k, splitsPerSource);
                     }
                 });
+
+        // The reset subtask reads the current source again, so a finished event it sent before
+        // the reset must not count. Only remove this subtask: readers that are not reset will
+        // not send the event again.
+        finishedReaders.remove(subtaskId);
     }
 
     @Override

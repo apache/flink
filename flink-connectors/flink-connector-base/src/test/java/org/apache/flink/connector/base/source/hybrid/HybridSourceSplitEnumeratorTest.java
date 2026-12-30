@@ -344,6 +344,63 @@ class HybridSourceSplitEnumeratorTest {
                 .isEqualTo(2);
     }
 
+    @Test
+    void testFinishedReaderResetBeforeSwitch() {
+        startEnumeratorWithTwoReaders();
+
+        // reader 0 finishes source 0, then both readers are reset (regional failover)
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(0));
+        assertThat(getCurrentSourceIndex(enumerator)).isEqualTo(0);
+        resetReader(SUBTASK0, Collections.singletonList(splitFromSource0));
+        resetReader(SUBTASK1, Collections.emptyList());
+
+        enumerator.handleSourceEvent(SUBTASK1, new SourceReaderFinishedEvent(0));
+        assertThat(getCurrentSourceIndex(enumerator))
+                .as("reader 0 reads source 0 again after reset, do not switch")
+                .isEqualTo(0);
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(0));
+        assertThat(getCurrentSourceIndex(enumerator))
+                .as("both readers finished source 0 after reset")
+                .isEqualTo(1);
+    }
+
+    @Test
+    void testOtherReaderResetAfterOneReaderFinished() {
+        startEnumeratorWithTwoReaders();
+
+        // reader 0 finishes source 0, only reader 1 is reset
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(0));
+        resetReader(SUBTASK1, Collections.emptyList());
+        assertThat(getCurrentSourceIndex(enumerator)).isEqualTo(0);
+
+        enumerator.handleSourceEvent(SUBTASK1, new SourceReaderFinishedEvent(0));
+        assertThat(getCurrentSourceIndex(enumerator))
+                .as("reader 0 is not reset and keeps its finished state")
+                .isEqualTo(1);
+    }
+
+    private void startEnumeratorWithTwoReaders() {
+        context = new MockSplitEnumeratorContext<>(2);
+        source = HybridSource.builder(MOCK_SOURCE).addSource(MOCK_SOURCE).build();
+        enumerator = (HybridSourceSplitEnumerator) source.createEnumerator(context);
+        enumerator.start();
+        registerReader(context, enumerator, SUBTASK0);
+        registerReader(context, enumerator, SUBTASK1);
+        enumerator.handleSourceEvent(SUBTASK0, new SourceReaderFinishedEvent(-1));
+        enumerator.handleSourceEvent(SUBTASK1, new SourceReaderFinishedEvent(-1));
+        splitFromSource0 =
+                context.getSplitsAssignmentSequence().get(0).assignment().get(SUBTASK0).get(0);
+        assertThat(getCurrentSourceIndex(enumerator)).isEqualTo(0);
+    }
+
+    /** Reset as done by the source coordinator on failover, followed by the restarted reader. */
+    private void resetReader(int subtask, List<HybridSourceSplit> splitsToAddBack) {
+        context.unregisterReader(subtask);
+        enumerator.addSplitsBack(splitsToAddBack, subtask);
+        registerReader(context, enumerator, subtask);
+        enumerator.handleSourceEvent(subtask, new SourceReaderFinishedEvent(-1));
+    }
+
     private static class UnderlyingEnumeratorWrapper
             implements SplitEnumerator<MockSourceSplit, Object> {
         private static final MockSourceSplit SPLIT_1 = new MockSourceSplit(0, 0, 1);
