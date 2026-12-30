@@ -28,6 +28,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 /** Tests for the {@link DelegatingConfiguration}. */
 class DelegatingConfigurationTest {
@@ -134,6 +135,20 @@ class DelegatingConfigurationTest {
         }
         // Verification
         assertThat(mapProperties).isEqualTo(properties);
+    }
+
+    @Test
+    void testAddAllToPropertiesOfNestedDelegatingConfiguration() {
+        final Configuration conf = new Configuration();
+        conf.setString("outer.inner.key", "value");
+        conf.setString("outer.other", "d");
+        conf.setString("inner.key", "e");
+
+        final Properties properties = new Properties();
+        new DelegatingConfiguration(new DelegatingConfiguration(conf, "outer."), "inner.")
+                .addAllToProperties(properties);
+
+        assertThat(properties).containsExactly(entry("key", "value"));
     }
 
     @Test
