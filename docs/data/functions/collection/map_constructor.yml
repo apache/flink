@@ -1,0 +1,86 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP constructor
+summary: Returns a map of the given key-value pairs.
+
+syntax:
+  sql: MAP[key1, value1 [, key2, value2]*]
+  java: map($("key1"), $("value1"), $("key2"), $("value2"))
+  python: map_(col("key1"), col("value1"), col("key2"), col("value2"))
+
+arguments:
+  - name: key1, key2, ...
+    type: Any type
+    required: true
+    description: The keys, at least one. The keys need a common type, such as `INT` and `BIGINT`.
+  - name: value1, value2, ...
+    type: Any type
+    required: true
+    description: The value of each key, after the key. The values need a common type.
+
+returns:
+  description: A map with an entry for each key-value pair. Keys and values of different types are converted to their common types, such as `INT` to `DECIMAL`.
+  nulls: Never returns NULL. NULL keys and NULL values are kept.
+  type: "`MAP` of the common key type and the common value type, NOT NULL. The keys are NOT NULL if every key is NOT NULL, and the values if every value is NOT NULL."
+
+notes:
+  - A key that is written twice as the same literal or the same expression, such as `MAP[k, 1, k, 2]`, keeps its last value. Keys from different expressions that are equal only at runtime, such as `MAP[k1, 1, k2, 2]` with `k1 = k2`, are both kept instead of merged, and `m[key_expr]` returns the first of their values.
+
+see_also:
+  - {name: ARRAY constructor, ref: collection/array-constructor}
+  - {name: MAP subscript, ref: collection/map-subscript}
+  - {name: MAP_FROM_ARRAYS, ref: collection/map-from-arrays}
+  - {name: MAP_FROM_ENTRIES, ref: collection/map-from-entries}
+
+examples:
+  - title: Build a map from columns
+    description: A NULL key and a NULL value are kept.
+    sql: |
+      SELECT name, qty, MAP[name, qty] AS `MAP[name, qty]`
+      FROM (VALUES ('apple', 5), (CAST(NULL AS STRING), 3), ('pear', CAST(NULL AS INT))) AS t(name, qty);
+    result: |
+      | name  | qty  | MAP[name, qty] |
+      |-------|------|----------------|
+      | apple | 5    | {apple=5}      |
+      | NULL  | 3    | {NULL=3}       |
+      | pear  | NULL | {pear=NULL}    |
+
+  - title: Values of different types
+    description: The column `qty` is an `INT` and `price` a `DECIMAL(3, 2)`, so the values get their common type `DECIMAL(12, 2)`.
+    sql: |
+      SELECT qty, price, MAP['qty', qty, 'price', price] AS `MAP['qty', qty, 'price', price]`
+      FROM (VALUES (5, 2.5), (12, 0.75)) AS t(qty, price);
+    result: |
+      | qty | price | MAP['qty', qty, 'price', price] |
+      |-----|-------|---------------------------------|
+      | 5   | 2.50  | {qty=5.00, price=2.50}          |
+      | 12  | 0.75  | {qty=12.00, price=0.75}         |
+
+  - title: Repeated keys
+    description: The key `k1` written twice keeps its last value. In the second row, `k1` and `k2` are equal, so the map holds the key `c` twice and the lookup returns the first value.
+    sql: |
+      SELECT k1, k2,
+        MAP[k1, 'first', k1, 'second'] AS `MAP[k1, 'first', k1, 'second']`,
+        MAP[k1, 'first', k2, 'second'] AS `MAP[k1, 'first', k2, 'second']`,
+        MAP[k1, 'first', k2, 'second'][k2] AS `MAP[k1, 'first', k2, 'second'][k2]`
+      FROM (VALUES ('a', 'b'), ('c', 'c')) AS t(k1, k2);
+    result: |
+      | k1 | k2 | MAP[k1, 'first', k1, 'second'] | MAP[k1, 'first', k2, 'second'] | MAP[k1, 'first', k2, 'second'][k2] |
+      |----|----|--------------------------------|--------------------------------|------------------------------------|
+      | a  | b  | {a=second}                     | {a=first, b=second}            | second                             |
+      | c  | c  | {c=second}                     | {c=first, c=second}            | first                              |

@@ -1,0 +1,82 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY constructor
+summary: Returns an array of the given values, in order.
+
+syntax:
+  sql: ARRAY[expr1 [, expr2]*]
+  java: array($("expr1"), $("expr2"))
+  python: array(col("expr1"), col("expr2"))
+
+arguments:
+  - name: expr1, expr2, ...
+    type: Any type
+    required: true
+    description: The elements, at least one. The values need a common type, such as `INT` and `DECIMAL`, but not `INT` and `STRING`.
+
+returns:
+  description: An array of the values, in the order of the arguments. Values of different types are converted to their common type, such as `INT` to `DECIMAL`.
+  nulls: Never returns NULL. A NULL value becomes a NULL element.
+  type: "`ARRAY` of the common type of the values, NOT NULL. The elements are NOT NULL if every value is NOT NULL."
+
+notes:
+  - An empty array can't be written as `ARRAY[]`. `CAST(ARRAY_REMOVE(ARRAY[0], 0) AS ARRAY<STRING>)` returns an empty array of strings, for example.
+
+see_also:
+  - {name: ARRAY subscript, ref: collection/array-subscript}
+  - {name: CARDINALITY, ref: collection/cardinality}
+  - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: ROW constructor, ref: row-and-structured-types/row-constructor}
+
+examples:
+  - title: Build an array from columns
+    description: A NULL value becomes a NULL element.
+    sql: |
+      SELECT a, b, ARRAY[a, b] AS `ARRAY[a, b]`
+      FROM (VALUES (1, 2), (3, CAST(NULL AS INT))) AS t(a, b);
+    result: |
+      | a | b    | ARRAY[a, b] |
+      |---|------|-------------|
+      | 1 | 2    | [1, 2]      |
+      | 3 | NULL | [3, NULL]   |
+
+  - title: Values of different types
+    description: The column `qty` is an `INT` and `price` a `DECIMAL(3, 2)`, so the elements get their common type `DECIMAL(12, 2)`.
+    sql: |
+      SELECT qty, price,
+        ARRAY[qty, price] AS `ARRAY[qty, price]`,
+        TYPEOF(ARRAY[qty, price]) AS `TYPEOF(ARRAY[qty, price])`
+      FROM (VALUES (5, 2.5), (12, 0.75)) AS t(qty, price);
+    result: |
+      | qty | price | ARRAY[qty, price] | TYPEOF(ARRAY[qty, price])               |
+      |-----|-------|-------------------|-----------------------------------------|
+      | 5   | 2.50  | [5.00, 2.50]      | ARRAY<DECIMAL(12, 2) NOT NULL> NOT NULL |
+      | 12  | 0.75  | [12.00, 0.75]     | ARRAY<DECIMAL(12, 2) NOT NULL> NOT NULL |
+
+  - title: Arrays of arrays and rows
+    description: The elements can be arrays or rows.
+    sql: |
+      SELECT a, b,
+        ARRAY[ARRAY[a, b], ARRAY[b]] AS `ARRAY[ARRAY[a, b], ARRAY[b]]`,
+        ARRAY[ROW(a, 'x'), ROW(b, 'y')] AS `ARRAY[ROW(a, 'x'), ROW(b, 'y')]`
+      FROM (VALUES (1, 2), (3, 4)) AS t(a, b);
+    result: |
+      | a | b | ARRAY[ARRAY[a, b], ARRAY[b]] | ARRAY[ROW(a, 'x'), ROW(b, 'y')] |
+      |---|---|------------------------------|---------------------------------|
+      | 1 | 2 | [[1, 2], [2]]                | [(1, x), (2, y)]                |
+      | 3 | 4 | [[3, 4], [4]]                | [(3, x), (4, y)]                |

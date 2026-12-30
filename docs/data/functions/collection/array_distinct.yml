@@ -1,0 +1,79 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_DISTINCT
+summary: Returns an array with each distinct element of an array once.
+
+syntax:
+  sql: ARRAY_DISTINCT(arr)
+  java: $("arr").arrayDistinct()
+
+arguments:
+  - name: arr
+    type: An array
+    required: true
+    description: The array to remove the duplicates from.
+
+returns:
+  description: Each distinct element of `arr` once, in the order in which it first occurs. NULL elements are equal to each other, so the result holds at most one NULL.
+  nulls: Returns NULL if `arr` is NULL.
+  type: The type of `arr`, NOT NULL if `arr` is NOT NULL.
+
+notes:
+  - Elements that are arrays, maps or rows compare by value. Arrays compare element by element in order, and maps entry by entry in any order. NULL elements of arrays and NULL fields of rows are equal to each other.
+
+see_also:
+  - {name: ARRAY_REMOVE, ref: collection/array-remove}
+  - {name: ARRAY_SORT, ref: collection/array-sort}
+  - {name: ARRAY_UNION, ref: collection/array-union}
+
+examples:
+  - title: Remove duplicates
+    description: The first occurrence of each element is kept, and the NULL elements become one. `ARRAY_DISTINCT` returns NULL for a NULL array.
+    sql: |
+      SELECT arr, ARRAY_DISTINCT(arr) AS `ARRAY_DISTINCT(arr)`
+      FROM (VALUES (ARRAY[3, 1, 3, CAST(NULL AS INT), 2, 1, CAST(NULL AS INT)]), (ARRAY[5, 5]), (CAST(NULL AS ARRAY<INT>))) AS t(arr);
+    result: |
+      | arr                         | ARRAY_DISTINCT(arr) |
+      |-----------------------------|---------------------|
+      | [3, 1, 3, NULL, 2, 1, NULL] | [3, 1, NULL, 2]     |
+      | [5, 5]                      | [5]                 |
+      | NULL                        | NULL                |
+
+  - title: Nested arrays
+    description: Arrays are equal if they hold the same elements in the same order, also when an element is NULL.
+    sql: |
+      SELECT arr, ARRAY_DISTINCT(arr) AS `ARRAY_DISTINCT(arr)`
+      FROM (VALUES
+        (ARRAY[ARRAY[1, 2], ARRAY[2, 1], ARRAY[1, 2]]),
+        (ARRAY[ARRAY[1, CAST(NULL AS INT)], ARRAY[1, CAST(NULL AS INT)]])) AS t(arr);
+    result: |
+      | arr                      | ARRAY_DISTINCT(arr) |
+      |--------------------------|---------------------|
+      | [[1, 2], [2, 1], [1, 2]] | [[1, 2], [2, 1]]    |
+      | [[1, NULL], [1, NULL]]   | [[1, NULL]]         |
+
+  - title: Maps
+    description: Maps with the same entries are equal, whatever the order of the entries.
+    sql: |
+      SELECT arr, ARRAY_DISTINCT(arr) AS `ARRAY_DISTINCT(arr)`
+      FROM (VALUES (ARRAY[MAP['a', 1, 'b', 2], MAP['b', 2, 'a', 1], MAP['a', 1]]), (ARRAY[MAP['c', 3]])) AS t(arr);
+    result: |
+      | arr                             | ARRAY_DISTINCT(arr) |
+      |---------------------------------|---------------------|
+      | [{a=1, b=2}, {b=2, a=1}, {a=1}] | [{a=1, b=2}, {a=1}] |
+      | [{c=3}]                         | [{c=3}]             |

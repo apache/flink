@@ -1,0 +1,92 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_CONCAT
+summary: Returns the elements of one or more arrays joined into one array.
+
+syntax:
+  sql: ARRAY_CONCAT(arr1 [, arr2]*)
+
+arguments:
+  - name: arr1, arr2, ...
+    type: Arrays with a common element type
+    required: true
+    description: The arrays to join, in order. One array is enough.
+
+returns:
+  description: An array with all elements of `arr1`, then all elements of `arr2`, and so on. Duplicates and NULL elements are kept.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`ARRAY` of the common element type of the arguments, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - Outside the argument of `UNNEST`, the elements of all arrays are cast to their common type first, such as `DOUBLE` for an `ARRAY<INT>` and an `ARRAY<DOUBLE>`.
+  - "Inside the argument of `UNNEST`, the elements aren't cast to their common type unless every argument is a constant, so a number of another type comes back wrong or fails the job: `UNNEST(ARRAY_CONCAT(ARRAY[a], ARRAY[2.5E0]))` returns 4.9E-324 instead of 1.0 for an `INT` column `a` of 1. Compute the array in a subquery and unnest its column instead."
+  - To add a value of a wider type, such as a longer string or a `BIGINT` to an `ARRAY<INT>`, use ARRAY_CONCAT with a one-element array, such as `ARRAY_CONCAT(arr, ARRAY[element])`. ARRAY_APPEND and ARRAY_PREPEND cast the value to the element type of the array instead, which cuts a longer string and fails for a `BIGINT`.
+
+see_also:
+  - {name: ARRAY_APPEND, ref: collection/array-append}
+  - {name: ARRAY_PREPEND, ref: collection/array-prepend}
+  - {name: ARRAY_UNION, ref: collection/array-union}
+
+examples:
+  - title: Join arrays
+    description: The elements of each array follow those of the array before it. Duplicates and NULL elements are kept.
+    sql: |
+      SELECT arr1, arr2,
+        ARRAY_CONCAT(arr1, arr2) AS `ARRAY_CONCAT(arr1, arr2)`,
+        ARRAY_CONCAT(arr1, arr2, ARRAY[0]) AS `ARRAY_CONCAT(arr1, arr2, ARRAY[0])`
+      FROM (VALUES (ARRAY[1, 2], ARRAY[3]), (ARRAY[4], ARRAY[4, CAST(NULL AS INT)])) AS t(arr1, arr2);
+    result: |
+      | arr1   | arr2      | ARRAY_CONCAT(arr1, arr2) | ARRAY_CONCAT(arr1, arr2, ARRAY[0]) |
+      |--------|-----------|--------------------------|------------------------------------|
+      | [1, 2] | [3]       | [1, 2, 3]                | [1, 2, 3, 0]                       |
+      | [4]    | [4, NULL] | [4, 4, NULL]             | [4, 4, NULL, 0]                    |
+
+  - title: NULL arrays
+    description: A NULL array makes the result NULL, wherever it is.
+    sql: |
+      SELECT arr1, arr2, ARRAY_CONCAT(arr1, arr2) AS `ARRAY_CONCAT(arr1, arr2)`
+      FROM (VALUES (ARRAY[1, 2], CAST(NULL AS ARRAY<INT>)), (CAST(NULL AS ARRAY<INT>), ARRAY[3])) AS t(arr1, arr2);
+    result: |
+      | arr1   | arr2 | ARRAY_CONCAT(arr1, arr2) |
+      |--------|------|--------------------------|
+      | [1, 2] | NULL | NULL                     |
+      | NULL   | [3]  | NULL                     |
+
+  - title: Elements of different types
+    description: The elements are widened to `DOUBLE`, the common type of `INT` and `DOUBLE`.
+    sql: |
+      SELECT ints, dbls, ARRAY_CONCAT(ints, dbls) AS `ARRAY_CONCAT(ints, dbls)`
+      FROM (VALUES (ARRAY[1, 2], ARRAY[2.5E0]), (ARRAY[3], ARRAY[0.5E0, 1.5E0])) AS t(ints, dbls);
+    result: |
+      | ints   | dbls       | ARRAY_CONCAT(ints, dbls) |
+      |--------|------------|--------------------------|
+      | [1, 2] | [2.5]      | [1.0, 2.0, 2.5]          |
+      | [3]    | [0.5, 1.5] | [3.0, 0.5, 1.5]          |
+
+  - title: Add a value without cutting it
+    description: ARRAY_APPEND cuts `CANADA` to the `VARCHAR(3)` elements of the array. ARRAY_CONCAT widens the elements instead and keeps it whole.
+    sql: |
+      SELECT country,
+        ARRAY_APPEND(ARRAY['USA', 'CAN', 'MX'], country) AS `ARRAY_APPEND(ARRAY['USA', 'CAN', 'MX'], country)`,
+        ARRAY_CONCAT(ARRAY['USA', 'CAN', 'MX'], ARRAY[country]) AS `ARRAY_CONCAT(ARRAY['USA', 'CAN', 'MX'], ARRAY[country])`
+      FROM (VALUES ('DE'), ('CANADA')) AS t(country);
+    result: |
+      | country | ARRAY_APPEND(ARRAY['USA', 'CAN', 'MX'], country) | ARRAY_CONCAT(ARRAY['USA', 'CAN', 'MX'], ARRAY[country]) |
+      |---------|--------------------------------------------------|---------------------------------------------------------|
+      | DE      | [USA, CAN, MX, DE]                               | [USA, CAN, MX, DE]                                      |
+      | CANADA  | [USA, CAN, MX, CAN]                              | [USA, CAN, MX, CANADA]                                  |

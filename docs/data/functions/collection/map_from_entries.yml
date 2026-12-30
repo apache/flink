@@ -1,0 +1,94 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: MAP_FROM_ENTRIES
+summary: Returns a map built from an array of rows that each hold a key and a value.
+
+syntax:
+  sql: MAP_FROM_ENTRIES(entries)
+  java: $("entries").mapFromEntries()
+  python: col("entries").map_from_entries
+
+arguments:
+  - name: entries
+    type: An array of rows with two fields
+    required: true
+    description: The entries of the map. The first field of each row is the key, the second the value. The names of the fields don't matter.
+
+returns:
+  description: A map with an entry for each distinct key, in the order of `entries`. If a key occurs more than once, the value of its last row wins, at the position of its first row. NULL keys count as one key. An empty array gives an empty map.
+  nulls: Returns NULL if `entries` is NULL or holds a NULL row.
+  type: "`MAP` of the types of the two fields, NOT NULL if `entries` and its rows are NOT NULL."
+
+see_also:
+  - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: MAP_ENTRIES, ref: collection/map-entries}
+  - {name: MAP_FROM_ARRAYS, ref: collection/map-from-arrays}
+
+examples:
+  - title: Build a map from rows
+    description: The first field of each row is the key, the second the value. `MAP_FROM_ENTRIES` returns NULL for a NULL array.
+    sql: |
+      SELECT entries, MAP_FROM_ENTRIES(entries) AS `MAP_FROM_ENTRIES(entries)`
+      FROM (VALUES
+        (ARRAY[ROW('a', 1), ROW('b', 2)]),
+        (ARRAY[ROW('c', 3)]),
+        (CAST(NULL AS ARRAY<ROW<k STRING, v INT>>))) AS t(entries);
+    result: |
+      | entries          | MAP_FROM_ENTRIES(entries) |
+      |------------------|---------------------------|
+      | [(a, 1), (b, 2)] | {a=1, b=2}                |
+      | [(c, 3)]         | {c=3}                     |
+      | NULL             | NULL                      |
+
+  - title: Repeated keys
+    description: The last value of a repeated key wins, and NULL keys count as one key.
+    sql: |
+      SELECT entries, MAP_FROM_ENTRIES(entries) AS `MAP_FROM_ENTRIES(entries)`
+      FROM (VALUES
+        (ARRAY[ROW(1, 'one'), ROW(2, 'two'), ROW(1, 'uno')]),
+        (ARRAY[ROW(CAST(NULL AS INT), 'a'), ROW(CAST(NULL AS INT), 'b')])) AS t(entries);
+    result: |
+      | entries                        | MAP_FROM_ENTRIES(entries) |
+      |--------------------------------|---------------------------|
+      | [(1, one), (2, two), (1, uno)] | {1=uno, 2=two}            |
+      | [(NULL, a), (NULL, b)]         | {NULL=b}                  |
+
+  - title: A NULL row
+    description: A NULL row anywhere in the array makes the result NULL.
+    sql: |
+      SELECT entries, MAP_FROM_ENTRIES(entries) AS `MAP_FROM_ENTRIES(entries)`
+      FROM (VALUES
+        (ARRAY[ROW(1, 'one'), CAST(NULL AS ROW<k INT, v STRING>)]),
+        (ARRAY[ROW(2, 'two')])) AS t(entries);
+    result: |
+      | entries          | MAP_FROM_ENTRIES(entries) |
+      |------------------|---------------------------|
+      | [(1, one), NULL] | NULL                      |
+      | [(2, two)]       | {2=two}                   |
+
+  - title: One map per group
+    description: Collect the rows of each group with ARRAY_AGG, then build a map from them.
+    sql: |
+      SELECT team, MAP_FROM_ENTRIES(ARRAY_AGG(ROW(player, score))) AS `MAP_FROM_ENTRIES(ARRAY_AGG(ROW(player, score)))`
+      FROM (VALUES ('red', 'Ann', 7), ('red', 'Bob', 9), ('blue', 'Cid', 4)) AS t(team, player, score)
+      GROUP BY team;
+    result: |
+      | team | MAP_FROM_ENTRIES(ARRAY_AGG(ROW(player, score))) |
+      |------|-------------------------------------------------|
+      | blue | {Cid=4}                                         |
+      | red  | {Ann=7, Bob=9}                                  |

@@ -1,0 +1,106 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: ARRAY_SORT
+summary: Returns the elements of an array in sorted order.
+
+syntax:
+  sql: ARRAY_SORT(arr [, ascending_order [, null_first]])
+
+arguments:
+  - name: arr
+    type: An array of numbers, character strings, binary strings, dates, times or timestamps
+    required: true
+    description: The array to sort.
+  - name: ascending_order
+    type: BOOLEAN
+    required: false
+    default: "`TRUE`"
+    description: TRUE sorts in ascending order, FALSE in descending order.
+  - name: null_first
+    type: BOOLEAN
+    required: false
+    default: The value of `ascending_order`
+    description: TRUE puts the NULL elements first, FALSE puts them last.
+
+returns:
+  description: The elements of `arr` in ascending order, or in descending order if `ascending_order` is FALSE. Without `null_first`, NULL elements come first in ascending order and last in descending order.
+  nulls: Returns NULL if any argument is NULL.
+  type: The type of `arr`, NOT NULL if every argument is NOT NULL.
+
+notes:
+  - An array of 32 or more elements that holds a value more than once can fail the job, such as the sorted `ARRAY_AGG` of a column with few distinct values.
+
+see_also:
+  - {name: ARRAY_MAX, ref: collection/array-max}
+  - {name: ARRAY_MIN, ref: collection/array-min}
+  - {name: ARRAY_REVERSE, ref: collection/array-reverse}
+
+examples:
+  - title: Sort in ascending or descending order
+    description: Ascending order puts the NULL elements first, descending order puts them last.
+    sql: |
+      SELECT arr, ARRAY_SORT(arr) AS `ARRAY_SORT(arr)`, ARRAY_SORT(arr, FALSE) AS `ARRAY_SORT(arr, FALSE)`
+      FROM (VALUES (ARRAY[3, CAST(NULL AS INT), 1, 2, 1]), (ARRAY[5, 4])) AS t(arr);
+    result: |
+      | arr                | ARRAY_SORT(arr)    | ARRAY_SORT(arr, FALSE) |
+      |--------------------|--------------------|------------------------|
+      | [3, NULL, 1, 2, 1] | [NULL, 1, 1, 2, 3] | [3, 2, 1, 1, NULL]     |
+      | [5, 4]             | [4, 5]             | [5, 4]                 |
+
+  - title: Place the NULL elements
+    description: The `null_first` flag places the NULL elements independently of the order. `ARRAY_SORT` returns NULL for a NULL flag.
+    sql: |
+      SELECT arr, ascending_order, null_first,
+        ARRAY_SORT(arr, ascending_order, null_first) AS `ARRAY_SORT(arr, ascending_order, null_first)`
+      FROM (VALUES
+        (ARRAY[3, CAST(NULL AS INT), 1], TRUE, TRUE),
+        (ARRAY[3, CAST(NULL AS INT), 1], TRUE, FALSE),
+        (ARRAY[3, CAST(NULL AS INT), 1], FALSE, TRUE),
+        (ARRAY[3, CAST(NULL AS INT), 1], FALSE, FALSE),
+        (ARRAY[3, CAST(NULL AS INT), 1], CAST(NULL AS BOOLEAN), TRUE)) AS t(arr, ascending_order, null_first);
+    result: |
+      | arr          | ascending_order | null_first | ARRAY_SORT(arr, ascending_order, null_first) |
+      |--------------|-----------------|------------|----------------------------------------------|
+      | [3, NULL, 1] | TRUE            | TRUE       | [NULL, 1, 3]                                 |
+      | [3, NULL, 1] | TRUE            | FALSE      | [1, 3, NULL]                                 |
+      | [3, NULL, 1] | FALSE           | TRUE       | [NULL, 3, 1]                                 |
+      | [3, NULL, 1] | FALSE           | FALSE      | [3, 1, NULL]                                 |
+      | [3, NULL, 1] | NULL            | TRUE       | NULL                                         |
+
+  - title: Strings
+    description: Strings compare by the code points of their characters, so `Cherry` sorts before `apple`, and `é` after `z`.
+    sql: |
+      SELECT arr, ARRAY_SORT(arr) AS `ARRAY_SORT(arr)`
+      FROM (VALUES (ARRAY['banana', 'Cherry', 'apple', 'Apple']), (ARRAY['b', 'é', 'z', 'B'])) AS t(arr);
+    result: |
+      | arr                            | ARRAY_SORT(arr)                |
+      |--------------------------------|--------------------------------|
+      | [banana, Cherry, apple, Apple] | [Apple, Cherry, apple, banana] |
+      | [b, é, z, B]                   | [B, b, z, é]                   |
+
+  - title: Sort the values of a group
+    description: ARRAY_SORT gives the values that ARRAY_AGG collects a defined order.
+    sql: |
+      SELECT team, ARRAY_SORT(ARRAY_AGG(score)) AS `ARRAY_SORT(ARRAY_AGG(score))`
+      FROM (VALUES ('red', 7), ('red', 3), ('red', 9), ('blue', 5), ('blue', 1)) AS t(team, score)
+      GROUP BY team;
+    result: |
+      | team | ARRAY_SORT(ARRAY_AGG(score)) |
+      |------|------------------------------|
+      | blue | [1, 5]                       |
+      | red  | [3, 7, 9]                    |

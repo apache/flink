@@ -37,6 +37,7 @@ returns:
 notes:
   - Use it as a NULL-safe `<>` or `=`. In a join condition, `IS NOT DISTINCT FROM` matches NULL keys with each other.
   - The Table API has no method for `IS DISTINCT FROM`.
+  - On rows and structured objects of two fields or more, `IS DISTINCT FROM` returns TRUE only if every field differs, instead of if any field differs. `NOT (expr1 IS NOT DISTINCT FROM expr2)` returns the right result. See [ROW constructor]({{< ref "docs/sql/built-in-functions/row-and-structured-types/row-constructor" >}}).
 
 see_also:
   - {name: Comparison operators, ref: comparison/comparison-operators}

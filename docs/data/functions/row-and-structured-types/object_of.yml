@@ -1,0 +1,116 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: OBJECT_OF
+summary: Returns a structured object of a class, with a field for each name-value pair.
+
+syntax:
+  sql: OBJECT_OF(class_name [, field_name, expr]*)
+  java: objectOf(className, fieldName, $("expr"), ...)
+
+arguments:
+  - name: class_name
+    type: A string literal
+    required: true
+    description: The name of the class, such as `'com.example.User'`. It must be a valid Java class name, but the class doesn't have to exist. In Java, a `Class` such as `User.class` works too.
+  - name: field_name
+    type: A string literal
+    required: false
+    description: The name of a field. Names are case-sensitive, and each name can occur once.
+  - name: expr
+    type: Any type
+    required: false
+    description: The value of the field named before it.
+
+returns:
+  description: An object of class `class_name` with a field for each pair, in the order of the pairs. Each field has the type of its value.
+  nulls: Never returns NULL. A NULL value gives a NULL field.
+  type: "`STRUCTURED` of class `class_name` with a field of the type of each `expr`, nullable."
+
+notes:
+  - If the class is on the classpath, a Java program that collects the result receives instances of it, and the pairs must match the fields of the class, or the query fails. Otherwise, the program receives a `Row`.
+  - Two objects compare only if they have the same `class_name`, field names and field types, including the length of a string and nullability. So `OBJECT_OF('com.example.P', 'n', name) = OBJECT_OF('com.example.P', 'n', 'Bob')` fails the statement for a `VARCHAR(5)` column `name`, and so do `CASE` and `UNION ALL` over such objects. Cast the values to the same type, such as `CAST('Bob' AS VARCHAR(5))`.
+  - "`=` and `<>` treat two NULL fields as equal, and a NULL field and a value as different."
+  - "`IS DISTINCT FROM` on objects of two fields or more returns TRUE only if every field differs, instead of if any field differs. `NOT (o1 IS NOT DISTINCT FROM o2)` returns the right result."
+  - A structured field of an OBJECT_OF result can't be read, and the statement fails, such as `u.address` or `u.address.city` for `u` from `OBJECT_OF('com.example.User', 'address', OBJECT_OF('com.example.Address', 'city', city))`. To read it, build the inner value as a row, such as `CAST(ROW(city) AS ROW<city STRING>)`.
+
+see_also:
+  - {name: Field access, ref: row-and-structured-types/field-access}
+  - {name: Flatten, ref: row-and-structured-types/flatten}
+  - {name: OBJECT_UPDATE, ref: row-and-structured-types/object-update}
+  - {name: ROW constructor, ref: row-and-structured-types/row-constructor}
+
+examples:
+  - title: Build an object
+    description: Each pair gives a field, in order.
+    sql: |
+      SELECT name, age, OBJECT_OF('com.example.User', 'name', name, 'age', age) AS `OBJECT_OF('com.example.User', 'name', name, 'age', age)`
+      FROM (VALUES ('Alice', 30), ('Bob', 25)) AS t(name, age);
+    result: |
+      | name  | age | OBJECT_OF('com.example.User', 'name', name, 'age', age) |
+      |-------|-----|---------------------------------------------------------|
+      | Alice | 30  | (name=Alice, age=30)                                    |
+      | Bob   | 25  | (name=Bob, age=25)                                      |
+
+  - title: The result type
+    description: Each field has the type of its value, here `VARCHAR(5)` for the names.
+    sql: |
+      SELECT name, age, TYPEOF(OBJECT_OF('com.example.User', 'name', name, 'age', age)) AS `TYPEOF(OBJECT_OF('com.example.User', 'name', name, 'age', age))`
+      FROM (VALUES ('Alice', 30), ('Bob', 25)) AS t(name, age);
+    result: |
+      | name  | age | TYPEOF(OBJECT_OF('com.example.User', 'name', name, 'age', age))                |
+      |-------|-----|--------------------------------------------------------------------------------|
+      | Alice | 30  | STRUCTURED<'com.example.User', `name` VARCHAR(5) NOT NULL, `age` INT NOT NULL> |
+      | Bob   | 25  | STRUCTURED<'com.example.User', `name` VARCHAR(5) NOT NULL, `age` INT NOT NULL> |
+
+  - title: NULL values
+    description: A NULL value gives a NULL field. The object `u` itself isn't NULL, also when all its fields are NULL.
+    sql: |
+      SELECT name, age, u, u IS NULL AS `u IS NULL`
+      FROM (SELECT name, age, OBJECT_OF('com.example.User', 'name', name, 'age', age) AS u
+        FROM (VALUES ('Alice', 30), ('Bob', CAST(NULL AS INT)), (CAST(NULL AS STRING), CAST(NULL AS INT))) AS v(name, age)) AS t;
+    result: |
+      | name  | age  | u                     | u IS NULL |
+      |-------|------|-----------------------|-----------|
+      | Alice | 30   | (name=Alice, age=30)  | FALSE     |
+      | Bob   | NULL | (name=Bob, age=NULL)  | FALSE     |
+      | NULL  | NULL | (name=NULL, age=NULL) | FALSE     |
+
+  - title: Nested objects
+    description: A value can be an object too, here the object `address`.
+    sql: |
+      SELECT name, address, OBJECT_OF('com.example.User', 'name', name, 'address', address) AS `OBJECT_OF('com.example.User', 'name', name, 'address', address)`
+      FROM (SELECT name, OBJECT_OF('com.example.Address', 'city', city) AS address
+        FROM (VALUES ('Alice', 'Berlin'), ('Bob', 'Paris')) AS v(name, city)) AS t;
+    result: |
+      | name  | address       | OBJECT_OF('com.example.User', 'name', name, 'address', address) |
+      |-------|---------------|-----------------------------------------------------------------|
+      | Alice | (city=Berlin) | (name=Alice, address=(city=Berlin))                             |
+      | Bob   | (city=Paris)  | (name=Bob, address=(city=Paris))                                |
+
+  - title: Compare objects
+    description: Two NULL fields are equal, and a NULL field and a value aren't.
+    sql: |
+      SELECT x, y, OBJECT_OF('com.example.P', 'x', x) = OBJECT_OF('com.example.P', 'x', y) AS `OBJECT_OF('com.example.P', 'x', x) = OBJECT_OF('com.example.P', 'x', y)`
+      FROM (VALUES (1, 1), (1, 2), (CAST(NULL AS INT), CAST(NULL AS INT)), (1, CAST(NULL AS INT))) AS t(x, y);
+    result: |
+      | x    | y    | OBJECT_OF('com.example.P', 'x', x) = OBJECT_OF('com.example.P', 'x', y) |
+      |------|------|-------------------------------------------------------------------------|
+      | 1    | 1    | TRUE                                                                    |
+      | 1    | 2    | FALSE                                                                   |
+      | NULL | NULL | TRUE                                                                    |
+      | 1    | NULL | FALSE                                                                   |

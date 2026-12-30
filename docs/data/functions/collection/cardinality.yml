@@ -1,0 +1,108 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CARDINALITY
+summary: Returns the number of elements of an array or the number of entries of a map.
+
+syntax:
+  sql: |
+    CARDINALITY(arr)
+    CARDINALITY(m)
+  java: |
+    $("arr").cardinality()
+    $("m").cardinality()
+  python: |
+    col("arr").cardinality
+    col("m").cardinality
+
+arguments:
+  - name: arr
+    type: An array
+    required: true
+    description: For the first form, the array whose elements to count.
+  - name: m
+    type: A map
+    required: true
+    description: For the second form, the map whose entries to count.
+
+returns:
+  description: The number of elements of `arr` or of entries of `m`. NULL elements count, and so do entries with a NULL key or value. An empty array or map returns 0.
+  nulls: Returns NULL if `arr` or `m` is NULL.
+  type: "`INT`, NOT NULL if `arr` or `m` is NOT NULL."
+
+notes:
+  - A map can hold a key twice, such as the result of MAP_FROM_ARRAYS with a repeated key. Both entries count.
+
+see_also:
+  - {name: ARRAY constructor, ref: collection/array-constructor}
+  - {name: ARRAY subscript, ref: collection/array-subscript}
+  - {name: MAP constructor, ref: collection/map-constructor}
+  - {name: MAP_KEYS, ref: collection/map-keys}
+
+examples:
+  - title: Count the elements of arrays
+    description: A NULL element counts, an empty array returns 0 and a NULL array returns NULL.
+    sql: |
+      SELECT arr, CARDINALITY(arr) AS `CARDINALITY(arr)`
+      FROM (VALUES
+        (ARRAY[1, 2, 3]),
+        (ARRAY[4, CAST(NULL AS INT)]),
+        (ARRAY_REMOVE(ARRAY[0], 0)),
+        (CAST(NULL AS ARRAY<INT>))) AS t(arr);
+    result: |
+      | arr       | CARDINALITY(arr) |
+      |-----------|------------------|
+      | [1, 2, 3] | 3                |
+      | [4, NULL] | 2                |
+      | []        | 0                |
+      | NULL      | NULL             |
+
+  - title: Count the entries of maps
+    description: An entry with a NULL value counts, and `CARDINALITY` returns NULL for a NULL map.
+    sql: |
+      SELECT m, CARDINALITY(m) AS `CARDINALITY(m)`
+      FROM (VALUES (MAP['a', 1, 'b', 2]), (MAP['c', CAST(NULL AS INT)]), (CAST(NULL AS MAP<STRING, INT>))) AS t(m);
+    result: |
+      | m          | CARDINALITY(m) |
+      |------------|----------------|
+      | {a=1, b=2} | 2              |
+      | {c=NULL}   | 1              |
+      | NULL       | NULL           |
+
+  - title: Filter on the number of elements
+    description: Keep the rows with more than one tag.
+    sql: |
+      SELECT id, tags
+      FROM (VALUES (1, ARRAY['red', 'blue']), (2, ARRAY['green']), (3, ARRAY['red', 'green', 'blue'])) AS t(id, tags)
+      WHERE CARDINALITY(tags) > 1;
+    result: |
+      | id | tags               |
+      |----|--------------------|
+      | 1  | [red, blue]        |
+      | 3  | [red, green, blue] |
+
+  - title: A key stored twice
+    description: MAP_FROM_ARRAYS keeps both entries of the repeated key `z`, and both count.
+    sql: |
+      SELECT m, CARDINALITY(m) AS `CARDINALITY(m)`
+      FROM (SELECT MAP_FROM_ARRAYS(ARRAY[a, b], ARRAY[1, 2]) AS m
+        FROM (VALUES ('x', 'y'), ('z', 'z')) AS t(a, b));
+    result: |
+      | m          | CARDINALITY(m) |
+      |------------|----------------|
+      | {x=1, y=2} | 2              |
+      | {z=1, z=2} | 2              |
