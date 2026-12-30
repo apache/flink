@@ -74,8 +74,9 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
           case _ => null
         }
       case _: FlinkLogicalIntermediateTableScan | _: StreamPhysicalIntermediateTableScan =>
+        // null stands for deletes here as well, it must not get lost at the shared plan
         val table = rel.getTable.unwrap(classOf[IntermediateRelTable])
-        table.getStatistic.getRelModifiedMonotonicity
+        return table.getStatistic.getRelModifiedMonotonicity
       case _ => null
     }
 
@@ -198,6 +199,12 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
 
         // If child monotonicity is null, we should return early.
         if (inputMonotonicity == null) {
+          return null
+        }
+
+        // Without the rank number, a row that falls out of the Top-N is deleted. A Top-1 only
+        // replaces its row by an update.
+        if (!rel.outputRankNumber && !RankUtil.isTop1(rel.rankRange)) {
           return null
         }
 
