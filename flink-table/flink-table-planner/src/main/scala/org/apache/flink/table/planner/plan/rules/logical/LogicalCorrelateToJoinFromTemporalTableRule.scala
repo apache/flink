@@ -106,8 +106,12 @@ abstract class LogicalCorrelateToJoinFromTemporalTableRule(
   private def getTableScan(snapshotInput: RelNode): Option[TableScan] = {
     snapshotInput match {
       case tableScan: TableScan => Some(tableScan)
+      // a window function, e.g. of a deduplicating view, can not be evaluated in a lookup join
+      case project: LogicalProject if project.containsOver() => None
       // computed column on lookup table
       case project: LogicalProject => getTableScan(trimHep(project.getInput))
+      // filter on lookup table, e.g. from a view
+      case filter: LogicalFilter => getTableScan(trimHep(filter.getInput))
       case _ => None
     }
   }

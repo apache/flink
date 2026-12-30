@@ -538,6 +538,29 @@ class LookupJoinTest extends TableTestBase with Serializable {
   }
 
   @Test
+  def testJoinTemporalTableWithFilteredView(): Unit = {
+    util.tableEnv.executeSql(
+      "CREATE TEMPORARY VIEW FilteredView AS SELECT * FROM LookupTable WHERE age > 20")
+    util.verifyExecPlan("""
+                          |SELECT T.a, D.name, D.age
+                          |FROM MyTable AS T JOIN FilteredView FOR SYSTEM_TIME AS OF T.proctime AS D
+                          |  ON T.a = D.id
+                          |""".stripMargin)
+  }
+
+  @Test
+  def testLeftJoinTemporalTableWithFilteredView(): Unit = {
+    util.tableEnv.executeSql(
+      "CREATE TEMPORARY VIEW FilteredView AS SELECT * FROM LookupTable WHERE age > 20")
+    util.verifyExecPlan(
+      """
+        |SELECT T.a, D.name, D.age
+        |FROM MyTable AS T LEFT JOIN FilteredView FOR SYSTEM_TIME AS OF T.proctime AS D
+        |  ON T.a = D.id
+        |""".stripMargin)
+  }
+
+  @Test
   def testJoinTemporalTableWithComputedColumn(): Unit = {
     val sql =
       """
