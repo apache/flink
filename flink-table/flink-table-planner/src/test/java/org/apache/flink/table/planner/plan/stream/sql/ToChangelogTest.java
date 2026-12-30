@@ -20,12 +20,14 @@ package org.apache.flink.table.planner.plan.stream.sql;
 
 import org.apache.flink.table.api.ExplainDetail;
 import org.apache.flink.table.api.TableConfig;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.planner.utils.TableTestBase;
 import org.apache.flink.table.planner.utils.TableTestUtil;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Collections;
 
 /**
@@ -295,5 +297,29 @@ public class ToChangelogTest extends TableTestBase {
                 "SELECT * FROM TO_CHANGELOG("
                         + "input => TABLE timed_source, "
                         + "op_mapping => MAP['INSERT', 'INSERT', 'UPDATE_AFTER', 'UPDATE_AFTER'])");
+    }
+
+    /** The function reads directly from the join, without a projection in between. */
+    @Test
+    void testJoinInputWithMiniBatch() {
+        util.tableEnv()
+                .getConfig()
+                .set(ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ENABLED, true)
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ALLOW_LATENCY,
+                        Duration.ofSeconds(1))
+                .set(ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_SIZE, 1000L);
+        for (String table : new String[] {"left_source", "right_source"}) {
+            util.tableEnv()
+                    .executeSql(
+                            "CREATE TABLE "
+                                    + table
+                                    + " (id INT, name STRING) WITH ('connector' = 'values')");
+        }
+        util.tableEnv()
+                .executeSql(
+                        "CREATE VIEW joined AS SELECT * FROM left_source "
+                                + "WHERE id IN (SELECT id FROM right_source)");
+        util.verifyRelPlan("SELECT * FROM TO_CHANGELOG(input => TABLE joined)", CHANGELOG_MODE);
     }
 }
