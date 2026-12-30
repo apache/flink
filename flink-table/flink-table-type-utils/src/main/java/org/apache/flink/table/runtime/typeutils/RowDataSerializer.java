@@ -45,6 +45,7 @@ import javax.annotation.Nullable;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.stream.IntStream;
 
 /** Serializer for {@link RowData}. */
@@ -391,6 +392,10 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData> {
                 return TypeSerializerSchemaCompatibility.incompatible();
             }
 
+            if (isReordered(oldRowDataSerializerSnapshot.fieldNames, fieldNames)) {
+                return TypeSerializerSchemaCompatibility.incompatible();
+            }
+
             CompositeTypeSerializerUtil.IntermediateCompatibilityResult<RowData>
                     intermediateResult =
                             CompositeTypeSerializerUtil.constructIntermediateCompatibilityResult(
@@ -406,6 +411,18 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData> {
             }
 
             return intermediateResult.getFinalResult();
+        }
+
+        // Fields are read by position, so a permutation of the same names would swap their values.
+        // Any other name difference can be a rename that leaves every value in place, even if a
+        // name shows up at another index.
+        private static boolean isReordered(
+                @Nullable String[] oldNames, @Nullable String[] newNames) {
+            return oldNames != null
+                    && newNames != null
+                    && !Arrays.equals(oldNames, newNames)
+                    && new HashSet<>(Arrays.asList(oldNames))
+                            .equals(new HashSet<>(Arrays.asList(newNames)));
         }
 
         /** Returns the logical types stored in this snapshot. */
