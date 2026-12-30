@@ -33,6 +33,7 @@ import org.apache.flink.table.test.program.TableApiTestStep.TableEnvAccessor;
 import org.apache.flink.table.types.AbstractDataType;
 import org.apache.flink.util.Preconditions;
 
+import java.util.Map;
 import java.util.function.Function;
 
 import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
@@ -108,6 +109,8 @@ public final class FailingTableApiTestStep implements TestStep {
                     }
 
                     @Override
+                    public Table from(String path, Map<String, String> dynamicOptions) {
+                        return null;
                     public Table createTable(QueryOperation operation) {
                         return ((TableEnvironmentImpl) env).createTable(operation);
                     }
