@@ -697,7 +697,8 @@ public class CheckpointingOptions {
                             "Whether the committer of a sink with a post-commit topology defers"
                                     + " end of data until its final checkpoint completes, so that"
                                     + " the post-commit topology receives the committables of that"
-                                    + " checkpoint. If false, the post-commit topology can miss"
+                                    + " checkpoint. The post-commit topology is then not chained to"
+                                    + " the committer. If false, the post-commit topology can miss"
                                     + " these committables.");
 
     public static final ConfigOption<Boolean> PAUSE_SOURCES_UNTIL_FIRST_CHECKPOINT =

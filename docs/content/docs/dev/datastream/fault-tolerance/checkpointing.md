@@ -253,7 +253,8 @@ to be completed.
 For a sink with a post-commit topology, the committer's final checkpoint is triggered once only the
 post-commit topology has not reached end of data. The committer forwards its last committables when
 that checkpoint completes, and the post-commit topology then takes its own final checkpoint, so the
-job waits for one more checkpoint. Setting `execution.checkpointing.sink.defer-end-of-data` to
+job waits for one more checkpoint. For this, the post-commit topology is not chained to the
+committer. Setting `execution.checkpointing.sink.defer-end-of-data` to
 `false` turns this off, but the post-commit topology can then miss the last committables.
 
 ## Unify file merging mechanism for checkpoints (Experimental)

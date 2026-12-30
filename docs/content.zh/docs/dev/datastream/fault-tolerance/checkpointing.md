@@ -217,7 +217,7 @@ StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironm
 为了保证使用两阶段提交的算子可以提交所有的数据，任务会在所有算子都调用 `finish()` 方法后等待下一次 checkpoint 成功后退出。
 最后一次 checkpoint 会在所有算子都到达数据末尾后立即触发，不需要等待周期性触发，但作业需要等待这次 checkpoint 完成。
 对于带有提交后拓扑（post-commit topology）的 sink，当只剩提交后拓扑尚未到达数据末尾时，committer 的最后一次 checkpoint 就会被触发。
-committer 在这次 checkpoint 完成时发出最后的 committable，随后提交后拓扑进行自己的最后一次 checkpoint，因此作业还需要再等待一次 checkpoint。
+committer 在这次 checkpoint 完成时发出最后的 committable，随后提交后拓扑进行自己的最后一次 checkpoint，因此作业还需要再等待一次 checkpoint。为此，提交后拓扑不会与 committer 链接（chain）在一起。
 将 `execution.checkpointing.sink.defer-end-of-data` 设置为 `false` 可以关闭这一行为，但提交后拓扑可能因此收不到最后的 committable。
 
 ##  统一的 checkpoint 文件合并机制 (实验性功能)

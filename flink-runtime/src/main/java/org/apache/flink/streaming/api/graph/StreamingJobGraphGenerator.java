@@ -1167,7 +1167,8 @@ public class StreamingJobGraphGenerator {
             parallelism = jobVertex.getParallelism();
         }
 
-        jobVertex.setMaxParallelism(streamNode.getMaxParallelism());
+        jobVertex.setMaxParallelism(
+                getMaxParallelism(streamNode, jobVertexBuildContext.getStreamGraph()));
 
         if (LOG.isDebugEnabled()) {
             LOG.debug("Parallelism set: {} for {}", parallelism, streamNodeId);
@@ -1694,7 +1695,9 @@ public class StreamingJobGraphGenerator {
         StreamGraph streamGraph = jobVertexBuildContext.getStreamGraph();
         Attribute sourceNodeAttribute =
                 streamGraph.getStreamNode(edge.getSourceId()).getAttribute();
-        if (sourceNodeAttribute.isNoOutputUntilEndOfInput()) {
+        // A deferred EndOfData waits for a checkpoint, which does not work with a blocking output.
+        if (sourceNodeAttribute.isNoOutputUntilEndOfInput()
+                && !isEndOfDataDeferred(edge, streamGraph)) {
             edge.setBufferTimeout(ExecutionOptions.DISABLED_NETWORK_BUFFER_TIMEOUT);
             return ResultPartitionType.BLOCKING;
         }
@@ -1736,10 +1739,50 @@ public class StreamingJobGraphGenerator {
 
     public static boolean isChainable(
             StreamEdge edge, StreamGraph streamGraph, boolean allowChainWithDefaultParallelism) {
+        return isChainableForOperatorId(edge, streamGraph, allowChainWithDefaultParallelism)
+                && !isEndOfDataDeferred(edge, streamGraph);
+    }
+
+    /**
+     * Whether the edge counts as chained in the generated operator IDs. Edges with a deferred
+     * {@code EndOfData} still do, so that jobs without UIDs can restore state from before these
+     * edges were unchained.
+     */
+    static boolean isChainableForOperatorId(
+            StreamEdge edge, StreamGraph streamGraph, boolean allowChainWithDefaultParallelism) {
         StreamNode downStreamVertex = streamGraph.getTargetVertex(edge);
 
         return downStreamVertex.getInEdges().size() == 1
                 && isChainableInput(edge, streamGraph, allowChainWithDefaultParallelism);
+    }
+
+    /**
+     * Returns the max parallelism for the job vertex of a chain head. If the head was only
+     * unchained because of a deferred {@code EndOfData}, its state from before that has the max
+     * parallelism of the head of the whole chain.
+     */
+    private static int getMaxParallelism(StreamNode chainHead, StreamGraph streamGraph) {
+        StreamNode node = chainHead;
+        while (node.getInEdges().size() == 1
+                && isChainableForOperatorId(node.getInEdges().get(0), streamGraph, false)) {
+            node = streamGraph.getSourceVertex(node.getInEdges().get(0));
+        }
+        return node.getMaxParallelism();
+    }
+
+    /**
+     * Whether {@code EndOfData} on this edge waits for the final checkpoint of the upstream
+     * operator, see {@link EmitsRecordsOnFinalCheckpoint}. A chained downstream operator would
+     * finish together with the upstream operator, before the records of that checkpoint arrive.
+     */
+    private static boolean isEndOfDataDeferred(StreamEdge edge, StreamGraph streamGraph) {
+        final StreamOperatorFactory<?> upstreamFactory =
+                streamGraph.getSourceVertex(edge).getOperatorFactory();
+        return upstreamFactory instanceof EmitsRecordsOnFinalCheckpoint
+                && ((EmitsRecordsOnFinalCheckpoint) upstreamFactory).emitsRecordsOnFinalCheckpoint()
+                && streamGraph
+                        .getJobConfiguration()
+                        .get(CheckpointingOptions.SINK_DEFER_END_OF_DATA);
     }
 
     public static boolean isChainableSource(StreamNode streamNode, StreamGraph streamGraph) {
