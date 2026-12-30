@@ -22,6 +22,7 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.serialization.BulkWriter;
 import org.apache.flink.api.common.serialization.BulkWriter.Factory;
+import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.ReadableConfig;
 import org.apache.flink.connector.file.src.FileSourceSplit;
@@ -46,6 +47,8 @@ import org.apache.flink.table.factories.DynamicTableFactory;
 import org.apache.flink.table.plan.stats.TableStats;
 import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.logical.RowType;
+import org.apache.flink.util.function.SerializableFunction;
+import org.apache.flink.util.function.SerializableSupplier;
 import org.apache.flink.util.jackson.JacksonMapperFactory;
 
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
@@ -174,7 +177,23 @@ public class CsvFileFormatFactory implements BulkReaderFormatFactory, BulkWriter
         };
     }
 
-    static BulkWriter.Factory<RowData> createCsvBulkWriterFactory(
+    /** Creates a CSV reader for PyFlink DataStream's row data. */
+    public static CsvReaderFormat<Object> createCsvReaderFormat(
+            SerializableSupplier<CsvMapper> mapperFactory,
+            SerializableFunction<CsvMapper, CsvSchema> schemaGenerator,
+            RowType rowType,
+            TypeInformation<Object> typeInformation) {
+        return new CsvReaderFormat<>(
+                mapperFactory,
+                schemaGenerator,
+                JsonNode.class,
+                new CsvToRowDataConverters(false).createRowConverter(rowType, true),
+                typeInformation,
+                false);
+    }
+
+    /** Creates a CSV bulk writer factory for the file system connector and PyFlink. */
+    public static BulkWriter.Factory<RowData> createCsvBulkWriterFactory(
             CsvSchema schema, RowType rowType) {
         final RowDataToCsvConverter converter = RowDataToCsvConverters.createRowConverter(rowType);
 
