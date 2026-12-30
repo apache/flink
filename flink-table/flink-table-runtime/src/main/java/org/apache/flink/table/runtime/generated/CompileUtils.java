@@ -18,8 +18,11 @@
 
 package org.apache.flink.table.runtime.generated;
 
+import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.InvalidProgramException;
 import org.apache.flink.util.FlinkRuntimeException;
+import org.apache.flink.util.FlinkUserCodeClassLoader;
+import org.apache.flink.util.FlinkUserCodeClassLoaders;
 
 import org.apache.flink.shaded.guava33.com.google.common.cache.Cache;
 import org.apache.flink.shaded.guava33.com.google.common.cache.CacheBuilder;
@@ -29,6 +32,8 @@ import org.codehaus.janino.ExpressionEvaluator;
 import org.codehaus.janino.SimpleCompiler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import javax.annotation.Nullable;
 
 import java.time.Duration;
 import java.util.List;
@@ -88,11 +93,60 @@ public final class CompileUtils {
             // The class name is part of the "code" and makes the string unique,
             // to prevent class leaks we don't cache the class loader directly
             // but only its hash code
-            final ClassKey classKey = new ClassKey(cl.hashCode(), code);
-            return (Class<T>) COMPILED_CLASS_CACHE.get(classKey, () -> doCompile(cl, name, code));
+            final ClassLoader userCodeClassLoader = findUserCodeClassLoader(cl);
+            final ClassKey classKey =
+                    new ClassKey(cl.hashCode(), Objects.hashCode(userCodeClassLoader), code);
+            final Class<T> clazz =
+                    (Class<T>) COMPILED_CLASS_CACHE.get(classKey, () -> doCompile(cl, name, code));
+            // registered after the class is cached, so that it is also dropped if the class
+            // loader was closed meanwhile: a hook registered after the close runs at once
+            removeOnClose(userCodeClassLoader);
+            return clazz;
         } catch (Exception e) {
             throw new FlinkRuntimeException(e.getMessage(), e);
         }
+    }
+
+    @Nullable
+    private static ClassLoader findUserCodeClassLoader(ClassLoader cl) {
+        // Generated code may compile further classes for its own class loader, whose parent is the
+        // user code class loader.
+        ClassLoader current = cl;
+        while (current != null
+                && !(current instanceof FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader)
+                && !(current instanceof FlinkUserCodeClassLoader)) {
+            current = current.getParent();
+        }
+        return current;
+    }
+
+    private static void removeOnClose(@Nullable ClassLoader userCodeClassLoader) {
+        // A cached class references its class loader through Janino's class loader, so the
+        // entries of a user code class loader are dropped when it closes instead of keeping it
+        // until the soft references are cleared. The hook name is unique per class loader and
+        // per cache, as a wrapper and the class loader it wraps are cached separately.
+        final int userCodeClassLoaderId = Objects.hashCode(userCodeClassLoader);
+        final String hookName =
+                CompileUtils.class.getName()
+                        + '@'
+                        + System.identityHashCode(COMPILED_CLASS_CACHE)
+                        + ':'
+                        + userCodeClassLoaderId;
+        final Runnable hook = () -> removeClasses(COMPILED_CLASS_CACHE, userCodeClassLoaderId);
+        if (userCodeClassLoader instanceof FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader) {
+            ((FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader) userCodeClassLoader)
+                    .registerCloseHookIfAbsent(hookName, hook);
+        } else if (userCodeClassLoader instanceof FlinkUserCodeClassLoader) {
+            ((FlinkUserCodeClassLoader) userCodeClassLoader)
+                    .registerCloseHookIfAbsent(hookName, hook);
+        }
+    }
+
+    @VisibleForTesting
+    static void removeClasses(Cache<ClassKey, Class<?>> cache, int userCodeClassLoaderId) {
+        cache.asMap().keySet().removeIf(key -> key.userCodeClassLoaderId == userCodeClassLoaderId);
+        // The iteration skips entries that have expired but are not evicted yet.
+        cache.cleanUp();
     }
 
     private static <T> Class<T> doCompile(ClassLoader cl, String name, String code) {
@@ -172,12 +226,16 @@ public final class CompileUtils {
     }
 
     /** Class to use as key for the {@link #COMPILED_CLASS_CACHE}. */
-    private static class ClassKey {
+    @VisibleForTesting
+    static class ClassKey {
         private final int classLoaderId;
+        // follows from the class loader, so it is not part of equals and hashCode
+        private final int userCodeClassLoaderId;
         private final String code;
 
-        private ClassKey(int classLoaderId, String code) {
+        ClassKey(int classLoaderId, int userCodeClassLoaderId, String code) {
             this.classLoaderId = classLoaderId;
+            this.userCodeClassLoaderId = userCodeClassLoaderId;
             this.code = code;
         }
 

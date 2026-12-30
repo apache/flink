@@ -27,6 +27,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.apache.flink.util.FlinkUserCodeClassLoader.NOOP_EXCEPTION_HANDLER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -236,6 +238,37 @@ class FlinkUserCodeClassLoadersTest {
         // after closing, no loaded class should be reachable anymore
         assertThatThrownBy(() -> childClassLoader.loadClass(className))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testSafetyNetForwardsCloseHooks() throws Exception {
+        final URL childCodePath = getClass().getProtectionDomain().getCodeSource().getLocation();
+        final MutableURLClassLoader classLoader =
+                createChildFirstClassLoader(
+                        childCodePath, ClassLoader.getSystemClassLoader().getParent());
+        assertThat(classLoader)
+                .isInstanceOf(FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader.class);
+        final FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader safetyNet =
+                (FlinkUserCodeClassLoaders.SafetyNetWrapperClassLoader) classLoader;
+        final AtomicInteger beforeClose = new AtomicInteger();
+        final AtomicInteger afterClose = new AtomicInteger();
+
+        final ClassLoader wrapped = safetyNet.loadClass(getClass().getName()).getClassLoader();
+        final String resource = getClass().getName().replace('.', '/') + ".class";
+        final AtomicReference<URL> resourceInHook = new AtomicReference<>();
+
+        safetyNet.registerCloseHookIfAbsent("hook", beforeClose::incrementAndGet);
+        safetyNet.registerCloseHookIfAbsent(
+                "resource", () -> resourceInHook.set(wrapped.getResource(resource)));
+        assertThat(beforeClose).hasValue(0);
+
+        safetyNet.close();
+        assertThat(beforeClose).hasValue(1);
+        assertThat(resourceInHook.get()).isNotNull();
+        assertThat(wrapped.getResource(resource)).isNull();
+
+        safetyNet.registerCloseHookIfAbsent("hook", afterClose::incrementAndGet);
+        assertThat(afterClose).hasValue(1);
     }
 
     @Test

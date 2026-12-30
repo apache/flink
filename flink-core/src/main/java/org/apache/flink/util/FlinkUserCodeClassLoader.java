@@ -18,7 +18,16 @@
 
 package org.apache.flink.util;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import javax.annotation.Nullable;
+import javax.annotation.concurrent.GuardedBy;
+
+import java.io.IOException;
 import java.net.URL;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -32,7 +41,16 @@ public abstract class FlinkUserCodeClassLoader extends MutableURLClassLoader {
         ClassLoader.registerAsParallelCapable();
     }
 
+    private static final Logger LOG = LoggerFactory.getLogger(FlinkUserCodeClassLoader.class);
+
     protected final Consumer<Throwable> classLoadingExceptionHandler;
+
+    private final Object closeHooksLock = new Object();
+
+    /** The hooks to run on {@link #close()}, or {@code null} once this class loader is closed. */
+    @GuardedBy("closeHooksLock")
+    @Nullable
+    private Map<String, Runnable> closeHooks = new LinkedHashMap<>();
 
     protected FlinkUserCodeClassLoader(URL[] urls, ClassLoader parent) {
         this(urls, parent, NOOP_EXCEPTION_HANDLER);
@@ -65,5 +83,45 @@ public abstract class FlinkUserCodeClassLoader extends MutableURLClassLoader {
     protected Class<?> loadClassWithoutExceptionHandling(String name, boolean resolve)
             throws ClassNotFoundException {
         return super.loadClass(name, resolve);
+    }
+
+    /**
+     * Registers a hook that runs once when this class loader is closed, unless a hook with the same
+     * name is already registered. If the class loader is already closed, the hook runs at once. A
+     * hook that throws is logged and does not keep the other hooks or the class loader from
+     * closing.
+     *
+     * @param name the name of the hook
+     * @param hook the hook to run when this class loader is closed
+     */
+    public void registerCloseHookIfAbsent(String name, Runnable hook) {
+        synchronized (closeHooksLock) {
+            if (closeHooks != null) {
+                closeHooks.putIfAbsent(name, hook);
+                return;
+            }
+        }
+        runCloseHook(name, hook);
+    }
+
+    @Override
+    public void close() throws IOException {
+        final Map<String, Runnable> hooks;
+        synchronized (closeHooksLock) {
+            hooks = closeHooks;
+            closeHooks = null;
+        }
+        if (hooks != null) {
+            hooks.forEach(FlinkUserCodeClassLoader::runCloseHook);
+        }
+        super.close();
+    }
+
+    static void runCloseHook(String name, Runnable hook) {
+        try {
+            hook.run();
+        } catch (Throwable t) {
+            LOG.warn("Failed to run close hook '{}' of the user code class loader.", name, t);
+        }
     }
 }
