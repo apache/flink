@@ -20,10 +20,14 @@ package org.apache.flink.table.planner.plan.utils;
 
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.calcite.FlinkTypeSystem;
+import org.apache.flink.table.planner.utils.PlannerMocks;
+import org.apache.flink.table.runtime.operators.join.stream.keyselector.AttributeBasedJoinKeyExtractor;
+import org.apache.flink.table.runtime.operators.join.stream.keyselector.AttributeBasedJoinKeyExtractor.ConditionAttributeRef;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.table.types.logical.RowType;
 
+import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rex.RexBuilder;
 import org.apache.calcite.rex.RexNode;
@@ -33,6 +37,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -65,6 +70,55 @@ class MultiJoinUtilTest {
                                         List.of(new int[] {0}),
                                         List.of(new int[] {0, 1}, new int[] {0}))))
                 .isEqualTo(new int[][] {{0, 1}, {}, {1}});
+    }
+
+    @Test
+    void testJoinKeysIgnoreConditionsOnEarlierInputs() {
+        final List<RexNode> conditions =
+                Arrays.asList(null, equals(0, 2), and(equals(4, 0), equals(1, 3)));
+
+        final Map<Integer, List<ConditionAttributeRef>> keys =
+                MultiJoinUtil.createJoinAttributeMap(threeInputs(), conditions);
+
+        assertThat(keys.get(1)).containsExactly(new ConditionAttributeRef(0, 0, 1, 0));
+        assertThat(keys.get(2)).containsExactly(new ConditionAttributeRef(0, 0, 2, 0));
+    }
+
+    @Test
+    void testNonEquiJoinHasNoLookupKey() {
+        final RexNode firstJoin =
+                REX_BUILDER.makeCall(SqlStdOperatorTable.GREATER_THAN, inputRef(1), inputRef(3));
+        final RexNode secondJoin = and(equals(0, 4), and(equals(2, 4), equals(1, 3)));
+
+        final Map<Integer, List<ConditionAttributeRef>> keys =
+                MultiJoinUtil.createJoinAttributeMap(
+                        threeInputs(), Arrays.asList(null, firstJoin, secondJoin));
+
+        assertThat(keys.get(1)).isEmpty();
+        assertThat(keys.get(2)).containsExactly(new ConditionAttributeRef(0, 0, 2, 0));
+    }
+
+    @Test
+    void testLaterJoinDoesNotChangeThePartitionKeyOfAnEarlierInput() {
+        // A.id = B.id, then A.id = C.id AND B.k = C.id. B has columns (k, id).
+        final List<RexNode> conditions =
+                Arrays.asList(null, equals(0, 3), and(equals(0, 4), equals(2, 4)));
+        final AttributeBasedJoinKeyExtractor extractor =
+                new AttributeBasedJoinKeyExtractor(
+                        MultiJoinUtil.createJoinAttributeMap(threeInputs(), conditions),
+                        INPUT_TYPES);
+
+        assertThat(extractor.getCommonJoinKeyIndices(1)).containsExactly(1);
+    }
+
+    private static List<RelNode> threeInputs() {
+        final RelNode input =
+                PlannerMocks.create()
+                        .getPlannerContext()
+                        .createRelBuilder()
+                        .values(new String[] {"k", "v"}, 1, 2)
+                        .build();
+        return List.of(input, input, input);
     }
 
     private static RexNode equals(final int left, final int right) {
