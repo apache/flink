@@ -80,15 +80,12 @@ By default, the `combineWaitForAllChannels` setting is false.
     
 4. [Optional] `WatermarkHandlingStrategy` by Framework
 
-    The `WatermarkHandlingStrategy` determines whether the framework should send the watermark 
-to downstream `ProcessFunction` when the user-defined `ProcessFunction` does pop the Watermark. 
-There are two options of this setting:
-   - IGNORE: The framework shouldn't take any action.
-   - FORWARD: The framework should send the watermark to downstream.
+   When `onWatermark` returns `WatermarkHandlingResult.PEEK`, the framework uses the
+   strategy in the watermark declaration. `FORWARD` (the default) forwards the watermark
+   downstream. `IGNORE` skips automatic forwarding.
 
-   This optional setting is useful in some cases. For example, setting it to `IGNORE` can indicate 
-that the framework does not need to propagate this Watermark, but rather that it is up to the user 
-to control its sending.
+   When `onWatermark` returns `WatermarkHandlingResult.POLL`, the process function controls
+   whether to emit the watermark downstream.
 
 To simplify the process of defining a Watermark, Flink offer a `WatermarkBuilder`.
 This builder ultimately creates a `WatermarkDeclaration` object.
