@@ -413,9 +413,11 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData> {
             return intermediateResult.getFinalResult();
         }
 
-        // Fields are read by position, so a permutation of the same names would swap their values.
-        // Any other name difference can be a rename that leaves every value in place, even if a
-        // name shows up at another index.
+        // Fields are read by position, so after a reorder each value would be read under another
+        // field's name. A rename can permute the names too while every value stays in place, e.g.
+        // [y, k, y0] to [y0, k, y] when the planner renames a duplicate join column. Names alone
+        // cannot tell the two apart, so both are rejected. Any other name difference is accepted as
+        // a possible rename.
         private static boolean isReordered(
                 @Nullable String[] oldNames, @Nullable String[] newNames) {
             return oldNames != null
