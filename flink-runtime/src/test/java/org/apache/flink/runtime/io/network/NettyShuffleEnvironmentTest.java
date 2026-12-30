@@ -53,18 +53,22 @@ import org.apache.flink.runtime.taskmanager.Task;
 import org.apache.flink.runtime.throughput.BufferDebloatConfiguration;
 import org.apache.flink.runtime.util.EnvironmentInformation;
 import org.apache.flink.runtime.util.NettyShuffleDescriptorBuilder;
+import org.apache.flink.util.TemporaryClassLoaderContext;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 
@@ -196,6 +200,24 @@ class NettyShuffleEnvironmentTest {
                                                     MetricNames.ESTIMATED_TIME_TO_CONSUME_BUFFERS))
                                     .getValue())
                     .isZero();
+        }
+    }
+
+    @Test
+    void testBatchShuffleReadIOThreadsGetFlinkClassLoader() throws Exception {
+        try (NettyShuffleEnvironment environment = new NettyShuffleEnvironmentBuilder().build();
+                URLClassLoader taskClassLoader = new URLClassLoader(new URL[0])) {
+            final CompletableFuture<ClassLoader> contextClassLoader;
+            try (TemporaryClassLoaderContext ignored =
+                    TemporaryClassLoaderContext.of(taskClassLoader)) {
+                contextClassLoader =
+                        CompletableFuture.supplyAsync(
+                                () -> Thread.currentThread().getContextClassLoader(),
+                                environment.getBatchShuffleReadIOExecutor());
+            }
+
+            assertThat(contextClassLoader.get())
+                    .isSameAs(NettyShuffleServiceFactory.class.getClassLoader());
         }
     }
 
