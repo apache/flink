@@ -62,6 +62,35 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
                     new int[] {keyIdx}, rowType.toRowFieldTypes());
     private TypeInformation<RowData> keyType = InternalTypeInfo.ofFields();
 
+    @Test
+    void testTerminalWatermarkIsNotDelayed() throws Exception {
+        final RowTimeIntervalJoin join =
+                new RowTimeIntervalJoin(
+                        FlinkJoinType.INNER,
+                        -10,
+                        20,
+                        0,
+                        0,
+                        rowType,
+                        rowType,
+                        joinFunction,
+                        0,
+                        0,
+                        -1L,
+                        false);
+        try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> harness =
+                createTestHarness(join)) {
+            harness.open();
+            harness.processWatermark1(new Watermark(30));
+            harness.processWatermark2(new Watermark(30));
+            harness.processWatermark1(Watermark.MAX_WATERMARK);
+            assertThat(harness.getOutput()).containsExactly(new Watermark(10));
+            harness.processWatermark2(Watermark.MAX_WATERMARK);
+            assertThat(harness.getOutput())
+                    .containsExactly(new Watermark(10), Watermark.MAX_WATERMARK);
+        }
+    }
+
     /** a.rowtime >= b.rowtime - 10 and a.rowtime <= b.rowtime + 20. * */
     @Test
     void testRowTimeInnerJoinWithCommonBounds() throws Exception {
