@@ -81,6 +81,19 @@ class RowBasedOperationTests(object):
         self.assert_equals(
             actual, ["+I[5, 18]", "+I[4, 8]", "+I[8, 72]", "+I[11, 162]", "+I[6, 32]"])
 
+    def test_map_with_repeated_input_column(self):
+        table = self.t_env.from_elements([(11, 91), (12, 92)], ["a", "b"])
+        projected = table.select(table.a, table.a.alias("again"), table.b)
+
+        @udf(result_type=DataTypes.ROW([
+            DataTypes.FIELD("second", DataTypes.BIGINT()),
+            DataTypes.FIELD("width", DataTypes.INT())]))
+        def inspect_row(row):
+            return Row(row[1], len(row))
+
+        with projected.map(inspect_row).execute().collect() as rows:
+            self.assertEqual(sorted(tuple(row) for row in rows), [(11, 3), (12, 3)])
+
     def test_map_with_pandas_udf(self):
         t = self.t_env.from_elements(
             [(1, Row(2, 3)), (2, Row(1, 3)), (1, Row(5, 4)), (1, Row(8, 6)), (2, Row(3, 4))],

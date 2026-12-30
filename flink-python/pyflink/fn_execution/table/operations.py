@@ -145,7 +145,8 @@ class ScalarFunctionOperation(BaseOperation):
         one_arg_optimization = self._one_arg_optimization and not is_arrow
         udf_infos = [
             operation_utils.extract_user_defined_function(
-                udf, one_arg_optimization=one_arg_optimization)
+                udf, one_arg_optimization=one_arg_optimization,
+                input_row_is_shared=len(serialized_fn.udfs) > 1)
             for udf in serialized_fn.udfs]
 
         variable_dict = {}

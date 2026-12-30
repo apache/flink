@@ -170,6 +170,44 @@ class TestScalarFunctionCse(unittest.TestCase):
         # udf2(udf1(5)) = udf2(10) = 20
         self.assertEqual(op2.func([5])[0], 20)
 
+    def test_row_input_uses_its_own_offsets(self):
+        from pyflink.common import Row, RowKind
+
+        def row_udf(*offsets):
+            proto = _make_udf_proto(_make_udf_payload(lambda row: row),
+                                    [_input_offset(i) for i in offsets])
+            proto.takes_row_as_input = True
+            return proto
+
+        op = ScalarFunctionOperation(_build_serialized_fn([
+            row_udf(0, 1), row_udf(2, 0), row_udf(0, 1, 2)]))
+        row = Row(a=11, b=22, c=33)
+        row.set_row_kind(RowKind.UPDATE_AFTER)
+        prefix, reordered, unchanged = op.func(row)
+        self.assertEqual(tuple(prefix), (11, 22))
+        self.assertEqual(tuple(reordered), (33, 11))
+        self.assertEqual(reordered.c, 33)
+        self.assertEqual(reordered.get_row_kind(), RowKind.UPDATE_AFTER)
+        self.assertIs(unchanged, row)
+
+    def test_nested_row_input_projects_flattened_sequences(self):
+        def nested(offsets, one_arg_optimization=False):
+            identity = _make_udf_payload(lambda x: x)
+            inner = _make_udf_proto(identity, [_input_offset(i) for i in offsets])
+            inner.takes_row_as_input = True
+            outer = _make_udf_proto(identity, [_input_udf(inner)])
+            return ScalarFunctionOperation(_build_serialized_fn([outer]),
+                                           one_arg_optimization=one_arg_optimization)
+
+        op = nested([0, 0, 1])
+        self.assertEqual(op.func([11, 91])[0], [11, 11, 91])
+        self.assertEqual(op.func((11, 91))[0], (11, 11, 91))
+
+        single = nested([0], one_arg_optimization=True)
+        repeated = nested([0, 0], one_arg_optimization=True)
+        self.assertEqual(single.func("ab")[0], "ab")
+        self.assertEqual(repeated.func("ab")[0], ("ab", "ab"))
+
     def test_cse_with_takes_row_as_input(self):
         """
         Verify that when takesRowAsInput=True but the UDF receives its input

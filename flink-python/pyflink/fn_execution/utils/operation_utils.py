@@ -25,6 +25,7 @@ from functools import partial
 from typing import Any, Tuple, Dict, List
 
 from pyflink.common import Row
+from pyflink.common.types import _create_row
 from pyflink.fn_execution import pickle
 from pyflink.serializers import PickleSerializer
 from pyflink.table import functions
@@ -127,8 +128,17 @@ def extract_over_window_user_defined_function(user_defined_function_proto):
     return (*extract_user_defined_function(user_defined_function_proto, True), window_index)
 
 
+def _project_row(row, offsets):
+    # Nested calls can receive a list in process mode or a tuple in thread mode.
+    if isinstance(row, (list, tuple)):
+        return type(row)(row[i] for i in offsets)
+    names = getattr(row, '_fields', None)
+    fields = [names[i] for i in offsets] if names is not None else None
+    return _create_row(fields, [row[i] for i in offsets], row.get_row_kind())
+
+
 def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False,
-                                  one_arg_optimization=False)\
+                                  one_arg_optimization=False, input_row_is_shared=True)\
         -> Tuple[str, Dict, List]:
     """
     Extracts user-defined-function from the proto representation of a
@@ -137,6 +147,7 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
     :param user_defined_function_proto: the proto representation of the Python
     :param pandas_udaf: whether the user_defined_function_proto is pandas udaf
     :param one_arg_optimization: whether the optimization enabled
+    :param input_row_is_shared: whether other functions can contribute input columns
     :class:`UserDefinedFunction`
     """
 
@@ -193,7 +204,8 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
         variable_dict[func_name] = partial(check_arrow_udf_result, variable_dict[func_name])
     user_defined_funcs.append(user_defined_func)
 
-    func_args, input_variable_dict, input_funcs = _extract_input(user_defined_function_proto.inputs)
+    inputs = user_defined_function_proto.inputs
+    func_args, input_variable_dict, input_funcs = _extract_input(inputs)
     variable_dict.update(input_variable_dict)
     user_defined_funcs.extend(input_funcs)
     if user_defined_function_proto.takes_row_as_input:
@@ -217,13 +229,23 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
             offsets = [arg.inputOffset for arg in user_defined_function_proto.inputs]
             func_str = (f"{func_name}(create_struct_array([{func_args}], "
                         f"fields=[value.schema[i] for i in {offsets}]))")
+        elif one_arg_optimization:
+            # Thread mode passes a scalar even when multiple arguments reference the same column.
+            row_arg = "value" if len(inputs) == 1 else f"({func_args})"
+            func_str = f"{func_name}({row_arg})"
         else:
-            # directly use `value` as input argument
-            # e.g.
-            # lambda value: Row(value[0], value[1])
-            #   can be optimized to
-            # lambda value: value
-            func_str = "%s(value)" % func_name
+            # A single top-level scalar UDF gets only its own deduplicated columns.
+            # In a shared row, consecutive offsets may cover just a prefix.
+            offsets = tuple(arg.inputOffset for arg in inputs)
+            is_prefix = offsets == tuple(range(len(offsets)))
+            if is_prefix and not input_row_is_shared:
+                row_arg = "value"
+            else:
+                variable_dict['_project_row'] = _project_row
+                row_arg = f"_project_row(value, {offsets})"
+                if is_prefix:
+                    row_arg = f"value if len(value) == {len(offsets)} else {row_arg}"
+            func_str = f"{func_name}({row_arg})"
     else:
         func_str = "%s(%s)" % (func_name, func_args)
     return func_str, variable_dict, user_defined_funcs
