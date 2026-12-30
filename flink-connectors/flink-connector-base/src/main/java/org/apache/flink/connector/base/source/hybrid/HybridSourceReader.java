@@ -32,7 +32,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -69,12 +68,17 @@ public class HybridSourceReader<T> implements SourceReader<T, HybridSourceSplit>
     @Override
     public void start() {
         // underlying reader starts on demand with split assignment
-        int initialSourceIndex = currentSourceIndex;
         if (!restoredSplits.isEmpty()) {
-            initialSourceIndex = restoredSplits.get(0).sourceIndex() - 1;
+            int restoredSourceIndex = Integer.MAX_VALUE;
+            for (HybridSourceSplit split : restoredSplits) {
+                restoredSourceIndex = Math.min(restoredSourceIndex, split.sourceIndex());
+            }
+            readerContext.sendSourceEventToCoordinator(
+                    new SourceReaderRestoredEvent(restoredSourceIndex));
+            return;
         }
         readerContext.sendSourceEventToCoordinator(
-                new SourceReaderFinishedEvent(initialSourceIndex));
+                new SourceReaderFinishedEvent(currentSourceIndex));
     }
 
     @Override
@@ -107,11 +111,16 @@ public class HybridSourceReader<T> implements SourceReader<T, HybridSourceSplit>
 
     @Override
     public List<HybridSourceSplit> snapshotState(long checkpointId) {
-        List<? extends SourceSplit> state =
-                currentReader != null
-                        ? currentReader.snapshotState(checkpointId)
-                        : Collections.emptyList();
-        return HybridSourceSplit.wrapSplits(state, currentSourceIndex, switchedSources);
+        // restored splits of sources this reader has not switched to yet
+        List<HybridSourceSplit> splits = new ArrayList<>(restoredSplits);
+        if (currentReader != null) {
+            splits.addAll(
+                    HybridSourceSplit.wrapSplits(
+                            currentReader.snapshotState(checkpointId),
+                            currentSourceIndex,
+                            switchedSources));
+        }
+        return splits;
     }
 
     @Override
@@ -239,7 +248,9 @@ public class HybridSourceReader<T> implements SourceReader<T, HybridSourceSplit>
                     it.remove();
                 }
             }
-            addSplits(splits);
+            if (!splits.isEmpty()) {
+                addSplits(splits);
+            }
         }
 
         reader.start();

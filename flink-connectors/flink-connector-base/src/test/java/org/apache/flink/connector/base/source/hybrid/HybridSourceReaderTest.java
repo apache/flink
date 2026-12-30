@@ -39,6 +39,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -274,12 +276,61 @@ class HybridSourceReaderTest {
         reader.start();
         assertThat(currentReader(reader)).isNull();
 
-        assertAndClearSourceReaderFinishedEvent(readerContext, -1);
+        assertAndClearSourceReaderRestoredEvent(readerContext, 0);
         reader.handleSourceEvents(new SwitchSourceEvent(0, source, false));
         assertThat(currentReader(reader)).isNotNull();
         assertThat(reader.snapshotState(1)).contains(hybridSplit);
 
         reader.close();
+    }
+
+    @Test
+    void testSnapshotKeepsSplitsOfSourcesNotSwitchedToYet() throws Exception {
+        TestingReaderContext readerContext = new TestingReaderContext();
+        MockBaseSource source = new MockBaseSource(1, 1, Boundedness.BOUNDED);
+        SwitchedSources switchedSources = new SwitchedSources();
+        List<HybridSourceSplit> splits = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            switchedSources.put(i, source);
+            splits.add(
+                    HybridSourceSplit.wrapSplit(
+                            new MockSourceSplit(i, 0, Integer.MAX_VALUE), i, switchedSources));
+        }
+
+        HybridSourceReader<Integer> reader = new HybridSourceReader<>(readerContext);
+        reader.addSplits(Arrays.asList(splits.get(2), splits.get(1), splits.get(0)));
+        reader.start();
+        assertAndClearSourceReaderRestoredEvent(readerContext, 0);
+        assertThat(reader.snapshotState(0)).containsExactlyInAnyOrderElementsOf(splits);
+
+        reader.handleSourceEvents(new SwitchSourceEvent(0, source, false));
+        assertThat(reader.snapshotState(1)).containsExactlyInAnyOrderElementsOf(splits);
+
+        reader.handleSourceEvents(new SwitchSourceEvent(1, source, false));
+        assertThat(reader.snapshotState(2)).containsExactlyInAnyOrder(splits.get(1), splits.get(2));
+
+        reader.close();
+    }
+
+    @Test
+    void testSwitchWithoutSplitsOfThatSourceAddsNone() throws Exception {
+        TestingReaderContext readerContext = new TestingReaderContext();
+        MockBaseSource source = Mockito.spy(new MockBaseSource(1, 1, Boundedness.BOUNDED));
+        SourceReader<Integer, MockSourceSplit> underlyingReader = Mockito.mock(SourceReader.class);
+        Mockito.doReturn(underlyingReader).when(source).createReader(readerContext);
+        SwitchedSources switchedSources = new SwitchedSources();
+        switchedSources.put(1, source);
+
+        HybridSourceReader<Integer> reader = new HybridSourceReader<>(readerContext);
+        reader.addSplits(
+                Collections.singletonList(
+                        HybridSourceSplit.wrapSplit(
+                                new MockSourceSplit(0, 0, 1), 1, switchedSources)));
+        reader.start();
+        reader.handleSourceEvents(new SwitchSourceEvent(0, source, false));
+
+        Mockito.verify(underlyingReader).start();
+        Mockito.verify(underlyingReader, Mockito.never()).addSplits(Mockito.anyList());
     }
 
     @Test
@@ -319,7 +370,7 @@ class HybridSourceReaderTest {
         HybridSourceReader<Integer> recoveredReader = new HybridSourceReader<>(readerContext);
         recoveredReader.addSplits(snapshot);
         recoveredReader.start();
-        assertAndClearSourceReaderFinishedEvent(readerContext, -1);
+        assertAndClearSourceReaderRestoredEvent(readerContext, 0);
 
         recoveredReader.handleSourceEvents(new SwitchSourceEvent(0, spySource, false));
 
@@ -396,6 +447,14 @@ class HybridSourceReaderTest {
             TestingReaderContext context, int sourceIndex) {
         assertThat(context.getSentEvents()).hasSize(1);
         assertThat(((SourceReaderFinishedEvent) context.getSentEvents().get(0)).sourceIndex())
+                .isEqualTo(sourceIndex);
+        context.clearSentEvents();
+    }
+
+    private static void assertAndClearSourceReaderRestoredEvent(
+            TestingReaderContext context, int sourceIndex) {
+        assertThat(context.getSentEvents()).hasSize(1);
+        assertThat(((SourceReaderRestoredEvent) context.getSentEvents().get(0)).sourceIndex())
                 .isEqualTo(sourceIndex);
         context.clearSentEvents();
     }
