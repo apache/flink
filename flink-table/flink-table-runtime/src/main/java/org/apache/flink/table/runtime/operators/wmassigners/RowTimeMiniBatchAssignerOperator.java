@@ -64,6 +64,7 @@ public class RowTimeMiniBatchAssignerOperator extends AbstractStreamOperator<Row
         super.open();
 
         currentWatermark = Long.MIN_VALUE;
+        nextWatermark = minibatchInterval - 1;
     }
 
     @Override
@@ -85,8 +86,8 @@ public class RowTimeMiniBatchAssignerOperator extends AbstractStreamOperator<Row
             return;
         }
 
-        // Align the first batch to the incoming watermark, which may precede the epoch.
-        if (currentWatermark == Long.MIN_VALUE) {
+        // For pre-epoch input, align the first batch to the incoming watermark.
+        if (currentWatermark == Long.MIN_VALUE && mark.getTimestamp() < 0) {
             nextWatermark = getMiniBatchEnd(mark.getTimestamp());
         }
         currentWatermark = mark.getTimestamp();
