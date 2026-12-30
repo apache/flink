@@ -2271,7 +2271,16 @@ class JsonFunctionsITCase extends BuiltInFunctionTestBase {
                                 "\"\\u2260 will be escaped\"",
                                 STRING().notNull())
                         .testResult(
-                                $("f8").jsonQuote(), "JSON_QUOTE(f8)", null, STRING().nullable()));
+                                $("f8").jsonQuote(), "JSON_QUOTE(f8)", null, STRING().nullable()),
+                TestSetSpec.forFunction(
+                                BuiltInFunctionDefinitions.JSON_QUOTE, "characters above U+FFFF")
+                        .onFieldsWithData("a𝕏😀b")
+                        .andDataTypes(STRING().notNull())
+                        .testResult(
+                                $("f0").jsonQuote(),
+                                "JSON_QUOTE(f0)",
+                                "\"a\\ud835\\udd4f\\ud83d\\ude00b\"",
+                                STRING().notNull()));
     }
 
     private static List<TestSetSpec> jsonUnquoteSpecWithValidInput() {

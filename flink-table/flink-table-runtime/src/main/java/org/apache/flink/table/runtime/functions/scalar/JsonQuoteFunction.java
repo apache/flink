@@ -47,11 +47,13 @@ public class JsonQuoteFunction extends BuiltInScalarFunction {
         StringBuilder outputStr = new StringBuilder();
 
         for (int i = 0; i < input.length(); i++) {
-            int codePoint = input.codePointAt(i);
-            if (codePoint < 128) {
-                appendASCII(outputStr, (char) codePoint);
+            // A JSON escape holds four hex digits, so a character above U+FFFF is written as the
+            // escapes of its surrogate pair (RFC 8259, section 7).
+            final char ch = input.charAt(i);
+            if (ch < 128) {
+                appendASCII(outputStr, ch);
             } else {
-                outputStr.append(String.format("\\u%04x", codePoint));
+                outputStr.append(String.format("\\u%04x", (int) ch));
             }
         }
         return outputStr.toString();
