@@ -134,15 +134,10 @@ public class AsyncProcessingTimeoutTrigger<T, W extends Window> extends AsyncTri
         return this.nestedTrigger
                 .onEventTime(time, window, ctx)
                 .thenCompose(
-                        triggerResult -> {
-                            TriggerResult finalResult =
-                                    triggerResult.isPurge()
-                                            ? TriggerResult.FIRE_AND_PURGE
-                                            : TriggerResult.FIRE;
-                            return shouldClearOnTimeout
-                                    ? this.clear(window, ctx).thenApply(ignore -> finalResult)
-                                    : StateFutureUtils.completedFuture(finalResult);
-                        });
+                        triggerResult ->
+                                shouldClearOnTimeout && triggerResult.isFire()
+                                        ? this.clear(window, ctx).thenApply(ignore -> triggerResult)
+                                        : StateFutureUtils.completedFuture(triggerResult));
     }
 
     @Override
