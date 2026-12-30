@@ -30,6 +30,8 @@ import org.apache.flink.shaded.guava33.com.google.common.base.Joiner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.Nullable;
+
 import java.io.Serializable;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
@@ -64,6 +66,7 @@ public abstract class CacheLoader implements AutoCloseable, Serializable {
     private volatile long latestLoadTimeMs = UNINITIALIZED;
 
     protected volatile boolean isStopped;
+    private transient volatile Throwable loadFailure;
 
     /**
      * @return whether reload was successful and was not interrupted.
@@ -108,6 +111,15 @@ public abstract class CacheLoader implements AutoCloseable, Serializable {
         firstLoadLatch.await();
     }
 
+    /**
+     * @return the failure that stopped this loader, or null. A failure of the first load is visible
+     *     once {@link #awaitFirstLoad()} returns.
+     */
+    @Nullable
+    Throwable getLoadFailure() {
+        return loadFailure;
+    }
+
     public CompletableFuture<Void> reloadAsync() {
         return CompletableFuture.runAsync(this::reload, reloadExecutor);
     }
@@ -138,10 +150,11 @@ public abstract class CacheLoader implements AutoCloseable, Serializable {
                         "Cache content: \n{\n\t{}\n}",
                         Joiner.on(",\n\t").withKeyValueSeparator(" = ").join(cache));
             }
-        } catch (Exception e) {
+        } catch (Throwable t) {
             loadFailuresCounter.inc();
             isStopped = true;
-            throw new RuntimeException("Failed to reload lookup 'FULL' cache.", e);
+            loadFailure = t;
+            throw new RuntimeException("Failed to reload lookup 'FULL' cache.", t);
         } finally {
             reloadLock.unlock();
             firstLoadLatch.countDown();

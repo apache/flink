@@ -92,6 +92,12 @@ public class LookupFullCache implements LookupCache {
                 throw new RuntimeException("Failed to open lookup 'FULL' cache.", e);
             }
         }
+
+        // subtasks share the cache, so every caller has to see a failed first load
+        Throwable loadFailure = cacheLoader.getLoadFailure();
+        if (loadFailure != null) {
+            throw new RuntimeException("Failed to open lookup 'FULL' cache.", loadFailure);
+        }
     }
 
     @Override
