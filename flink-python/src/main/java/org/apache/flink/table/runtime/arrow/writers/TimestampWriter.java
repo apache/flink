@@ -83,11 +83,27 @@ public abstract class TimestampWriter<T> extends ArrowFieldWriter<T> {
                                         + timestamp.getNanoOfMillisecond() / 1000);
             } else {
                 ((TimeStampNanoVector) valueVector)
-                        .setSafe(
-                                getCount(),
-                                timestamp.getMillisecond() * 1_000_000
-                                        + timestamp.getNanoOfMillisecond());
+                        .setSafe(getCount(), timestampToNanos(timestamp));
             }
+        }
+    }
+
+    private static long timestampToNanos(TimestampData timestamp) {
+        final long millis = timestamp.getMillisecond();
+        final int nanos = timestamp.getNanoOfMillisecond();
+        try {
+            // The negative millisecond product can underflow even when the final sum fits.
+            return millis >= 0
+                    ? Math.addExact(Math.multiplyExact(millis, 1_000_000L), nanos)
+                    : Math.addExact(Math.multiplyExact(millis + 1, 1_000_000L), nanos - 1_000_000L);
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException(
+                    String.format(
+                            "Timestamp %s is out of range for an Arrow timestamp with nanosecond "
+                                    + "precision. The supported range is 1677-09-21T00:12:43.145224192 "
+                                    + "to 2262-04-11T23:47:16.854775807.",
+                            timestamp),
+                    e);
         }
     }
 
