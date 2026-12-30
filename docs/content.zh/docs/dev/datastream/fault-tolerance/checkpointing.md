@@ -220,6 +220,9 @@ StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironm
 committer 在这次 checkpoint 完成时发出最后的 committable，随后提交后拓扑进行自己的最后一次 checkpoint，因此作业还需要再等待一次 checkpoint。为此，提交后拓扑不会与 committer 链接（chain）在一起。
 将 `execution.checkpointing.sink.defer-end-of-data` 设置为 `false` 可以关闭这一行为，但提交后拓扑可能因此收不到最后的 committable。
 
+使用 `--drain` 触发 stop-with-savepoint 停止作业时，该 savepoint 就是最后一次 checkpoint，提交后拓扑会在它完成之后收到最后的 committable。
+如果提交后拓扑中包含一个自身也依赖 checkpoint 来提交数据的 sink，则该 sink 不会提交它为这些 committable 写入的数据。
+
 ##  统一的 checkpoint 文件合并机制 (实验性功能)
 
 Flink 1.20 引入了 MVP 版本的统一 checkpoint 文件合并机制，该机制允许把分散的 checkpoint 小文件合并到大文件中，减少 checkpoint 文件创建删除的次数，

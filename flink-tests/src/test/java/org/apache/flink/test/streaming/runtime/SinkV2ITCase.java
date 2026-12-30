@@ -328,10 +328,11 @@ class SinkV2ITCase extends AbstractTestBase {
 
     /**
      * On stop-with-savepoint with drain, the committer forwards the committables of the savepoint
-     * when it completes. The global committer must still commit them.
+     * when it completes. The global committer must still commit them, without another checkpoint.
      */
     @Test
-    void globalCommitterCommitsTheSavepointOnStopWithDrain(@TempDir Path savepointDir)
+    void globalCommitterCommitsTheSavepointOnStopWithDrain(
+            @TempDir Path savepointDir, @InjectMiniCluster MiniCluster miniCluster)
             throws Exception {
         final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setRuntimeMode(RuntimeExecutionMode.STREAMING);
@@ -354,6 +355,7 @@ class SinkV2ITCase extends AbstractTestBase {
                                 new TransactionTrackingCommitter(commits, false),
                                 new TransactionTrackingCommitter(commits, true)));
         final JobClient jobClient = env.executeAsync();
+        CommonTestUtils.waitForAllTaskRunning(miniCluster, jobClient.getJobID(), false);
         CommonTestUtils.waitUntilCondition(() -> heldBackReaders.get().get() == 2);
         jobClient
                 .stopWithSavepoint(true, savepointDir.toString(), SavepointFormatType.CANONICAL)
@@ -375,6 +377,15 @@ class SinkV2ITCase extends AbstractTestBase {
         assertThat(globallyCommitted)
                 .as("committables the global committer committed")
                 .containsExactlyInAnyOrderElementsOf(committed);
+        assertThat(
+                        miniCluster
+                                .getArchivedExecutionGraph(jobClient.getJobID())
+                                .get()
+                                .getCheckpointStatsSnapshot()
+                                .getCounts()
+                                .getTotalNumberOfCheckpoints())
+                .as("checkpoints, the savepoint must be the only one")
+                .isOne();
     }
 
     @ParameterizedTest(name = "failAfterCommit={0}")

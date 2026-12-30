@@ -770,7 +770,11 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         operatorChain.finishOperators(actionExecutor, mode);
         this.finishedOperators = true;
 
-        if (mode == StopMode.DRAIN && areCheckpointsWithFinishedTasksEnabled()) {
+        // No checkpoint follows the savepoint of stop-with-savepoint --drain, so nothing would
+        // release an EndOfData that is deferred after it.
+        if (mode == StopMode.DRAIN
+                && areCheckpointsWithFinishedTasksEnabled()
+                && !finalCheckpointCompleted.isDone()) {
             collectWritersDeferringEndOfData();
         }
         for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {

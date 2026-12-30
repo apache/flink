@@ -21,12 +21,15 @@ package org.apache.flink.streaming.runtime.tasks;
 import org.apache.flink.api.common.typeinfo.BasicTypeInfo;
 import org.apache.flink.api.common.typeutils.base.StringSerializer;
 import org.apache.flink.configuration.CheckpointingOptions;
+import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
+import org.apache.flink.runtime.checkpoint.SavepointType;
 import org.apache.flink.runtime.io.network.api.EndOfData;
 import org.apache.flink.runtime.io.network.api.StopMode;
 import org.apache.flink.runtime.io.network.api.writer.RecordOrEventCollectingResultPartitionWriter;
 import org.apache.flink.runtime.io.network.api.writer.ResultPartitionWriter;
+import org.apache.flink.runtime.state.CheckpointStorageLocationReference;
 import org.apache.flink.streaming.api.graph.NonChainedOutput;
 import org.apache.flink.streaming.api.graph.StreamConfig;
 import org.apache.flink.streaming.api.operators.AbstractStreamOperator;
@@ -155,6 +158,36 @@ class StreamTaskDeferredEndOfDataTest {
     }
 
     @Test
+    void testEndOfDataNotDeferredAfterDrainSavepoint() throws Exception {
+        final CompletingCheckpointResponder checkpointResponder =
+                new CompletingCheckpointResponder();
+        try (StreamTaskMailboxTestHarness<String> harness =
+                createHarness(
+                        checkpointResponder, StreamTaskDeferredEndOfDataTest::deferEndOfData)) {
+            checkpointResponder.setHandlers(
+                    harness.streamTask::notifyCheckpointCompleteAsync,
+                    harness.streamTask::notifyCheckpointAbortAsync);
+
+            processMailTillCheckpointSucceeds(
+                    harness,
+                    triggerCheckpoint(
+                            harness,
+                            1L,
+                            CheckpointOptions.alignedNoTimeout(
+                                    SavepointType.terminate(SavepointFormatType.CANONICAL),
+                                    CheckpointStorageLocationReference.getDefault())));
+            // Notify directly instead of waiting for the responder's asynchronous callback.
+            harness.streamTask.notifyCheckpointCompleteAsync(1L);
+            harness.processAll();
+
+            // An upstream task that deferred its EndOfData sends it when the savepoint completes.
+            harness.processEvent(new EndOfData(StopMode.DRAIN), 0, 0);
+            harness.processAll();
+            assertThat(harness.getOutput()).contains(new EndOfData(StopMode.DRAIN));
+        }
+    }
+
+    @Test
     void testEndOfDataNotDeferredWithoutFinalCheckpointRecords() throws Exception {
         assertEndOfDataNotDeferred(StopMode.DRAIN, config -> {});
     }
@@ -216,11 +249,19 @@ class StreamTaskDeferredEndOfDataTest {
 
     private static CompletableFuture<Boolean> triggerCheckpoint(
             StreamTaskMailboxTestHarness<String> harness, long checkpointId) {
+        return triggerCheckpoint(
+                harness, checkpointId, CheckpointOptions.forCheckpointWithDefaultLocation());
+    }
+
+    private static CompletableFuture<Boolean> triggerCheckpoint(
+            StreamTaskMailboxTestHarness<String> harness,
+            long checkpointId,
+            CheckpointOptions checkpointOptions) {
         harness.getTaskStateManager().getWaitForReportLatch().reset();
         return harness.getStreamTask()
                 .triggerCheckpointAsync(
                         new CheckpointMetaData(checkpointId, checkpointId * 1000),
-                        CheckpointOptions.forCheckpointWithDefaultLocation());
+                        checkpointOptions);
     }
 
     private static void processMailTillCheckpointSucceeds(

@@ -1147,6 +1147,13 @@ public abstract class SchedulerBase implements SchedulerNG, CheckpointScheduling
     }
 
     private void triggerCheckpointAfterEndOfData() {
+        final CheckpointCoordinator checkpointCoordinator =
+                executionGraph.getCheckpointCoordinator();
+        if (checkpointCoordinator != null
+                && !checkpointCoordinator.isPeriodicCheckpointingStarted()) {
+            // The job ends with a savepoint, which has to be its last checkpoint.
+            return;
+        }
         final CompletableFuture<Void> taskExecutionStateUpdated =
                 vertexEndOfDataListener.getNextTaskExecutionStateUpdate();
         triggerCheckpoint(CheckpointType.CONFIGURED)

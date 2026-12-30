@@ -257,6 +257,11 @@ job waits for one more checkpoint. For this, the post-commit topology is not cha
 committer. Setting `execution.checkpointing.sink.defer-end-of-data` to
 `false` turns this off, but the post-commit topology can then miss the last committables.
 
+When you stop the job with a savepoint and `--drain`, the savepoint is the last checkpoint. The
+post-commit topology receives the last committables after that savepoint completes. If the topology
+contains a sink that itself commits on a checkpoint, that sink does not commit what it writes for
+these committables.
+
 ## Unify file merging mechanism for checkpoints (Experimental)
 
 The unified file merging mechanism for checkpointing is introduced to Flink 1.20 as an MVP ("minimum viable product") feature, 
