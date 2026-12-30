@@ -39,7 +39,7 @@ public class ApiFactoryUtil {
 
     /** Result holder for catalog store and factory. */
     @Internal
-    public static class CatalogStoreResult {
+    public static class CatalogStoreResult implements AutoCloseable {
         private final CatalogStore catalogStore;
         @Nullable private final CatalogStoreFactory catalogStoreFactory;
 
@@ -56,6 +56,33 @@ public class ApiFactoryUtil {
         @Nullable
         public CatalogStoreFactory getCatalogStoreFactory() {
             return catalogStoreFactory;
+        }
+
+        /**
+         * Closes the catalog store factory if this result created one. Once a {@link
+         * org.apache.flink.table.catalog.CatalogManager} is built, it closes the catalog store and
+         * the factory instead.
+         */
+        @Override
+        public void close() {
+            if (catalogStoreFactory != null) {
+                catalogStoreFactory.close();
+            }
+        }
+    }
+
+    /**
+     * Closes a resource that a failed table environment or session creation would otherwise leave
+     * open. A failure to close it is added to {@code failure} as a suppressed exception.
+     *
+     * @param failure the failure of the creation
+     * @param resource the resource to close
+     */
+    public static void closeAfterFailure(Throwable failure, AutoCloseable resource) {
+        try {
+            resource.close();
+        } catch (Throwable closeFailure) {
+            failure.addSuppressed(closeFailure);
         }
     }
 

@@ -21,10 +21,12 @@ package org.apache.flink.table.gateway.service.context;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.ConfigOptions;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.api.config.TableConfigOptions;
 import org.apache.flink.table.catalog.CatalogDescriptor;
 import org.apache.flink.table.catalog.CatalogStore;
 import org.apache.flink.table.catalog.FileCatalogStore;
+import org.apache.flink.table.catalog.TrackingCatalogStoreFactory;
 import org.apache.flink.table.catalog.listener.CatalogFactory1;
 import org.apache.flink.table.catalog.listener.CatalogFactory2;
 import org.apache.flink.table.catalog.listener.CatalogListener1;
@@ -51,9 +53,11 @@ import static org.apache.flink.configuration.PipelineOptions.NAME;
 import static org.apache.flink.configuration.PipelineOptions.OBJECT_REUSE;
 import static org.apache.flink.table.api.config.TableConfigOptions.TABLE_CATALOG_MODIFICATION_LISTENERS;
 import static org.apache.flink.table.api.config.TableConfigOptions.TABLE_CATALOG_NAME;
+import static org.apache.flink.table.api.config.TableConfigOptions.TABLE_DATABASE_NAME;
 import static org.apache.flink.table.api.config.TableConfigOptions.TABLE_SQL_DIALECT;
 import static org.apache.flink.table.catalog.CommonCatalogOptions.TABLE_CATALOG_STORE_KIND;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Test {@link SessionContext}. */
 class SessionContextTest {
@@ -245,7 +249,37 @@ class SessionContextTest {
         context2.close();
     }
 
+    @Test
+    void testCloseCatalogStoreWhenDefaultCatalogCreationFails() {
+        Configuration flinkConfig = trackingCatalogStoreConfig();
+        flinkConfig.set(TABLE_DATABASE_NAME, "");
+
+        assertThatThrownBy(() -> createSessionContext(flinkConfig))
+                .hasMessageContaining("defaultDatabase cannot be null or empty");
+        assertThat(TrackingCatalogStoreFactory.openStores()).isZero();
+        assertThat(TrackingCatalogStoreFactory.openFactories()).isZero();
+    }
+
+    @Test
+    void testCloseCatalogStoreWhenListenerCreationFails() {
+        Configuration flinkConfig = trackingCatalogStoreConfig();
+        flinkConfig.setString(TABLE_CATALOG_MODIFICATION_LISTENERS.key(), "missing-listener");
+
+        assertThatThrownBy(() -> createSessionContext(flinkConfig))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining("missing-listener");
+        assertThat(TrackingCatalogStoreFactory.openStores()).isZero();
+        assertThat(TrackingCatalogStoreFactory.openFactories()).isZero();
+    }
+
     // --------------------------------------------------------------------------------------------
+
+    private static Configuration trackingCatalogStoreConfig() {
+        TrackingCatalogStoreFactory.reset();
+        Configuration flinkConfig = new Configuration();
+        flinkConfig.set(TABLE_CATALOG_STORE_KIND, TrackingCatalogStoreFactory.IDENTIFIER);
+        return flinkConfig;
+    }
 
     private SessionContext createSessionContext(Configuration flinkConfig) {
         DefaultContext defaultContext = new DefaultContext(flinkConfig, Collections.emptyList());

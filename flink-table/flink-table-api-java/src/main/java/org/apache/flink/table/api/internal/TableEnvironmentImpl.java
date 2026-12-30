@@ -279,80 +279,90 @@ public class TableEnvironmentImpl implements TableEnvironmentInternal {
         final CatalogStore catalogStore = catalogStoreResult.getCatalogStore();
         final CatalogStoreFactory catalogStoreFactory = catalogStoreResult.getCatalogStoreFactory();
 
-        final ApiFactoryUtil.SecretStoreResult secretStoreResult =
-                ApiFactoryUtil.getOrCreateSecretStore(
-                        settings.getSecretStore(), settings.getConfiguration(), userClassLoader);
-        final SecretStore secretStore = secretStoreResult.getSecretStore();
-        final SecretStoreFactory secretStoreFactory = secretStoreResult.getSecretStoreFactory();
-        // TODO (FLINK-38261): pass secret store to catalog manager for encryption/decryption
+        AutoCloseable closeOnFailure = catalogStoreResult;
+        try {
+            final ApiFactoryUtil.SecretStoreResult secretStoreResult =
+                    ApiFactoryUtil.getOrCreateSecretStore(
+                            settings.getSecretStore(),
+                            settings.getConfiguration(),
+                            userClassLoader);
+            final SecretStore secretStore = secretStoreResult.getSecretStore();
+            final SecretStoreFactory secretStoreFactory = secretStoreResult.getSecretStoreFactory();
+            // TODO (FLINK-38261): pass secret store to catalog manager for encryption/decryption
 
-        // use configuration to init table config
-        final TableConfig tableConfig = TableConfig.getDefault();
-        tableConfig.setRootConfiguration(executor.getConfiguration());
-        tableConfig.addConfiguration(settings.getConfiguration());
+            // use configuration to init table config
+            final TableConfig tableConfig = TableConfig.getDefault();
+            tableConfig.setRootConfiguration(executor.getConfiguration());
+            tableConfig.addConfiguration(settings.getConfiguration());
 
-        final ResourceManager resourceManager =
-                new ResourceManager(settings.getConfiguration(), userClassLoader);
-        final ModuleManager moduleManager = new ModuleManager();
-        final WritableSecretStore writableSecretStore =
-                secretStore instanceof WritableSecretStore
-                        ? (WritableSecretStore) secretStore
-                        : null;
+            final ResourceManager resourceManager =
+                    new ResourceManager(settings.getConfiguration(), userClassLoader);
+            final ModuleManager moduleManager = new ModuleManager();
+            final WritableSecretStore writableSecretStore =
+                    secretStore instanceof WritableSecretStore
+                            ? (WritableSecretStore) secretStore
+                            : null;
 
-        final CatalogManager catalogManager =
-                CatalogManager.newBuilder()
-                        .classLoader(userClassLoader)
-                        .config(tableConfig)
-                        .defaultCatalog(
-                                settings.getBuiltInCatalogName(),
-                                new GenericInMemoryCatalog(
-                                        settings.getBuiltInCatalogName(),
-                                        settings.getBuiltInDatabaseName()))
-                        .catalogModificationListeners(
-                                TableFactoryUtil.findCatalogModificationListenerList(
-                                        settings.getConfiguration(), userClassLoader))
-                        .catalogStoreHolder(
-                                CatalogStoreHolder.newBuilder()
-                                        .catalogStore(catalogStore)
-                                        .factory(catalogStoreFactory)
-                                        .config(tableConfig)
-                                        .classloader(userClassLoader)
-                                        .build())
-                        .sqlFactory(
-                                settings.getSqlFactory()
-                                        .orElseGet(() -> DefaultSqlFactory.INSTANCE))
-                        .writableSecretStore(writableSecretStore)
-                        .build();
+            final CatalogManager catalogManager =
+                    CatalogManager.newBuilder()
+                            .classLoader(userClassLoader)
+                            .config(tableConfig)
+                            .defaultCatalog(
+                                    settings.getBuiltInCatalogName(),
+                                    new GenericInMemoryCatalog(
+                                            settings.getBuiltInCatalogName(),
+                                            settings.getBuiltInDatabaseName()))
+                            .catalogModificationListeners(
+                                    TableFactoryUtil.findCatalogModificationListenerList(
+                                            settings.getConfiguration(), userClassLoader))
+                            .catalogStoreHolder(
+                                    CatalogStoreHolder.newBuilder()
+                                            .catalogStore(catalogStore)
+                                            .factory(catalogStoreFactory)
+                                            .config(tableConfig)
+                                            .classloader(userClassLoader)
+                                            .build())
+                            .sqlFactory(
+                                    settings.getSqlFactory()
+                                            .orElseGet(() -> DefaultSqlFactory.INSTANCE))
+                            .writableSecretStore(writableSecretStore)
+                            .build();
+            closeOnFailure = catalogManager;
 
-        final FunctionCatalog functionCatalog =
-                new FunctionCatalog(tableConfig, resourceManager, catalogManager, moduleManager);
+            final FunctionCatalog functionCatalog =
+                    new FunctionCatalog(
+                            tableConfig, resourceManager, catalogManager, moduleManager);
 
-        final Planner planner =
-                PlannerFactoryUtil.createPlanner(
-                        executor,
-                        tableConfig,
-                        userClassLoader,
-                        moduleManager,
-                        catalogManager,
-                        functionCatalog);
+            final Planner planner =
+                    PlannerFactoryUtil.createPlanner(
+                            executor,
+                            tableConfig,
+                            userClassLoader,
+                            moduleManager,
+                            catalogManager,
+                            functionCatalog);
 
-        final MaterializedTableExecutorFactory materializedTableExecutorFactory =
-                FactoryUtil.discoverFactory(
-                        userClassLoader,
-                        MaterializedTableExecutorFactory.class,
-                        MaterializedTableExecutorFactory.DEFAULT_IDENTIFIER);
+            final MaterializedTableExecutorFactory materializedTableExecutorFactory =
+                    FactoryUtil.discoverFactory(
+                            userClassLoader,
+                            MaterializedTableExecutorFactory.class,
+                            MaterializedTableExecutorFactory.DEFAULT_IDENTIFIER);
 
-        return new TableEnvironmentImpl(
-                catalogManager,
-                moduleManager,
-                resourceManager,
-                tableConfig,
-                executor,
-                functionCatalog,
-                planner,
-                settings.isStreamingMode(),
-                materializedTableExecutorFactory,
-                null);
+            return new TableEnvironmentImpl(
+                    catalogManager,
+                    moduleManager,
+                    resourceManager,
+                    tableConfig,
+                    executor,
+                    functionCatalog,
+                    planner,
+                    settings.isStreamingMode(),
+                    materializedTableExecutorFactory,
+                    null);
+        } catch (Throwable t) {
+            ApiFactoryUtil.closeAfterFailure(t, closeOnFailure);
+            throw t;
+        }
     }
 
     @Override
