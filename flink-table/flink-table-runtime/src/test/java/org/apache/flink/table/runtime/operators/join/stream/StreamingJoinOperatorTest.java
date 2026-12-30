@@ -564,34 +564,22 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
 
         testHarness.setStateTtlProcessingTime(8001);
         testHarness.processElement2(deleteRecord("LineOrd#2", "SHIP"));
-        if (increaseAssociationsOnReplace()) {
-            assertor.shouldEmit(
-                    testHarness,
-                    rowOfKind(
-                            RowKind.DELETE,
-                            "Ord#1",
-                            "LineOrd#2",
-                            "68 Manor Station Street, Honolulu, HI 96815",
-                            "LineOrd#2",
-                            "SHIP"));
-        } else {
-            assertor.shouldEmit(
-                    testHarness,
-                    rowOfKind(
-                            RowKind.DELETE,
-                            "Ord#1",
-                            "LineOrd#2",
-                            "68 Manor Station Street, Honolulu, HI 96815",
-                            "LineOrd#2",
-                            "SHIP"),
-                    rowOfKind(
-                            RowKind.INSERT,
-                            "Ord#1",
-                            "LineOrd#2",
-                            "68 Manor Station Street, Honolulu, HI 96815",
-                            null,
-                            null));
-        }
+        assertor.shouldEmit(
+                testHarness,
+                rowOfKind(
+                        RowKind.DELETE,
+                        "Ord#1",
+                        "LineOrd#2",
+                        "68 Manor Station Street, Honolulu, HI 96815",
+                        "LineOrd#2",
+                        "SHIP"),
+                rowOfKind(
+                        RowKind.INSERT,
+                        "Ord#1",
+                        "LineOrd#2",
+                        "68 Manor Station Street, Honolulu, HI 96815",
+                        null,
+                        null));
     }
 
     /**
@@ -730,7 +718,6 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
     /** Deleting a left row replaced without UPDATE_BEFORE restores the right null padding. */
     @TestTemplate
     void testRightOuterJoinRestoresNullPaddingAfterLeftUpsertAndDelete() throws Exception {
-        assumeFalse(enableAsyncState);
         useStreamingJoinOperator(leftHasUniqueKeySpec(), rightInputSpec, false, true);
 
         testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
@@ -758,7 +745,6 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
     /** Deleting a right row replaced without UPDATE_BEFORE restores the left null padding. */
     @TestTemplate
     void testLeftOuterJoinRestoresNullPaddingAfterRightUpsertAndDelete() throws Exception {
-        assumeFalse(enableAsyncState);
         useStreamingJoinOperator(leftInputSpec, rightHasUniqueKeySpec(), true, false);
         testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
         testHarness.processElement2(insertRecord("LineOrd#1", "AIR"));
@@ -779,7 +765,6 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
     /** A left row replaced without UPDATE_BEFORE is not counted twice by the right row. */
     @TestTemplate
     void testFullOuterJoinRestoresNullPaddingAfterLeftUpsertAndDeletes() throws Exception {
-        assumeFalse(enableAsyncState);
         useStreamingJoinOperator(leftHasUniqueKeySpec(), rightInputSpec, true, true);
 
         testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
@@ -820,7 +805,6 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
      */
     @TestTemplate
     void testLeftOuterJoinWithoutUniqueKeyKeepsDuplicateRows() throws Exception {
-        assumeFalse(enableAsyncState);
         useStreamingJoinOperator(leftInputSpec, JoinInputSideSpec.withoutUniqueKey(), true, false);
 
         testHarness.processElement1(insertRecord("Ord#1", "LineOrd#1", ADDRESS));
@@ -1148,16 +1132,6 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
         assertGetRecordAfterInsert(false);
     }
 
-    // TODO FLINK-40681: remove once AsyncStateStreamingJoinOperator handles
-    // replacing records
-    /**
-     * {@link AsyncStateStreamingJoinOperator} counts a record that replaces another one as an
-     * additional association.
-     */
-    private boolean increaseAssociationsOnReplace() {
-        return enableAsyncState;
-    }
-
     @TestTemplate
     void testInnerJoinSkipsNullKeys() throws Exception {
         useNullKeyJoinOperator(
@@ -1355,6 +1329,27 @@ class StreamingJoinOperatorTest extends StreamingJoinOperatorTestBase {
             boolean leftIsOuter,
             boolean rightIsOuter)
             throws Exception {
+        if (enableAsyncState) {
+            testHarness.close();
+            testHarness =
+                    AsyncKeyedTwoInputStreamOperatorTestHarness.create(
+                            new AsyncStateStreamingJoinOperator(
+                                    leftTypeInfo,
+                                    rightTypeInfo,
+                                    joinCondition,
+                                    leftSpec,
+                                    rightSpec,
+                                    leftIsOuter,
+                                    rightIsOuter,
+                                    new boolean[] {true},
+                                    0L,
+                                    0L),
+                            leftKeySelector,
+                            rightKeySelector,
+                            joinKeyTypeInfo);
+            testHarness.open();
+            return;
+        }
         useStreamingJoinOperator(
                 leftSpec, rightSpec, leftIsOuter, rightIsOuter, joinCondition, false);
     }

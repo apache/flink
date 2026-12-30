@@ -46,6 +46,13 @@ public interface JoinRecordAsyncStateView {
     /** Retract the record from the state view. */
     StateFuture<Void> retractRecord(RowData record);
 
+    /**
+     * Returns whether a record with the same unique key as the given record is stored under the
+     * current join key. Always false if the input side has no unique key, because an equal record
+     * is then a second record and not an update.
+     */
+    StateFuture<Boolean> hasRecord(RowData record);
+
     /** Find all the records matched the condition under the current context (i.e. join key). */
     StateFuture<List<OuterRecord>> findMatchedRecords(Function<RowData, Boolean> condition);
 }
