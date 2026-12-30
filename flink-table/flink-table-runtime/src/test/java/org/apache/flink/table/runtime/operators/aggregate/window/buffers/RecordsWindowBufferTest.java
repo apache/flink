@@ -21,15 +21,23 @@ package org.apache.flink.table.runtime.operators.aggregate.window.buffers;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.runtime.memory.MemoryManager;
 import org.apache.flink.runtime.memory.MemoryManagerBuilder;
+import org.apache.flink.streaming.api.watermark.Watermark;
+import org.apache.flink.streaming.runtime.streamrecord.StreamRecord;
+import org.apache.flink.streaming.util.OneInputStreamOperatorTestHarness;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
+import org.apache.flink.table.data.TimestampData;
+import org.apache.flink.table.runtime.keyselector.EmptyRowDataKeySelector;
+import org.apache.flink.table.runtime.operators.aggregate.window.LocalSlicingWindowAggOperator;
 import org.apache.flink.table.runtime.operators.window.tvf.combines.RecordsCombiner;
+import org.apache.flink.table.runtime.operators.window.tvf.slicing.SliceAssigners;
 import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
 import org.apache.flink.table.runtime.util.WindowKey;
 import org.apache.flink.table.runtime.util.collections.binary.BytesMap;
 import org.apache.flink.table.types.logical.IntType;
 import org.apache.flink.table.types.logical.RowType;
+import org.apache.flink.table.types.logical.TimestampType;
 import org.apache.flink.table.types.logical.VarCharType;
 
 import org.junit.jupiter.api.AfterEach;
@@ -37,6 +45,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.EOFException;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -94,6 +103,49 @@ class RecordsWindowBufferTest {
                 valueSer,
                 false,
                 ZoneId.of("UTC"));
+    }
+
+    @Test
+    void testLocalBufferFlushesBeforeNegativeWatermark() throws Exception {
+        final ZoneId zone = ZoneId.of("UTC");
+        final LocalSlicingWindowAggOperator operator =
+                new LocalSlicingWindowAggOperator(
+                        EmptyRowDataKeySelector.INSTANCE,
+                        SliceAssigners.tumbling(0, zone, Duration.ofSeconds(1)),
+                        (owner, memory, size, context, collector, timezone) ->
+                                new RecordsWindowBuffer(
+                                        owner,
+                                        memoryManager,
+                                        MIN_MEMORY_SIZE,
+                                        new RecordsCombiner() {
+                                            @Override
+                                            public void combine(
+                                                    WindowKey key, Iterator<RowData> rows) {
+                                                collector.collect(
+                                                        GenericRowData.of(key.getWindow()));
+                                            }
+
+                                            @Override
+                                            public void close() {}
+                                        },
+                                        new RowDataSerializer(),
+                                        new RowDataSerializer(new TimestampType()),
+                                        false,
+                                        timezone),
+                        zone);
+        try (OneInputStreamOperatorTestHarness<RowData, RowData> harness =
+                new OneInputStreamOperatorTestHarness<>(operator)) {
+            harness.open();
+            harness.processElement(
+                    new StreamRecord<>(GenericRowData.of(TimestampData.fromEpochMillis(-1500))));
+            harness.processWatermark(new Watermark(-1002));
+            harness.processWatermark(new Watermark(-1001));
+            assertThat(harness.getOutput())
+                    .containsExactly(
+                            new Watermark(-1002),
+                            new StreamRecord<>(GenericRowData.of(-1000L)),
+                            new Watermark(-1001));
+        }
     }
 
     private static String createLargeString(int sizeInKB) {
