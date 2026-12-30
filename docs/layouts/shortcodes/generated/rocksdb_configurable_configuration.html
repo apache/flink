@@ -117,6 +117,12 @@
             <td>The maximum size of RocksDB's file used for information logging. If the log files becomes larger than this, a new file will be created. If 0, all logs will be written to one log file. The default maximum file size is '25MB'. </td>
         </tr>
         <tr>
+            <td><h5>state.backend.rocksdb.manifest.max-file-size</h5></td>
+            <td style="word-wrap: break-word;">(none)</td>
+            <td>MemorySize</td>
+            <td>The maximum size of RocksDB's MANIFEST file (per stateful operator). Once exceeded, RocksDB starts a new MANIFEST that only describes the current state of the DB. Checkpoints and native savepoints upload the whole MANIFEST, so lowering this value bounds its share of the checkpoint size, which matters for jobs with small state. A value below the size of a newly started MANIFEST, which grows with the number of SST files, makes RocksDB start a new MANIFEST on every flush and compaction. If not set, RocksDB's default of 1 GB is used.</td>
+        </tr>
+        <tr>
             <td><h5>state.backend.rocksdb.rescaling.use-delete-files-in-range</h5></td>
             <td style="word-wrap: break-word;">false</td>
             <td>Boolean</td>

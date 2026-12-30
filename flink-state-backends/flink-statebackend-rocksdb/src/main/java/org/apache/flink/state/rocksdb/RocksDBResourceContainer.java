@@ -21,6 +21,7 @@ package org.apache.flink.state.rocksdb;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.ReadableConfig;
 import org.apache.flink.runtime.memory.OpaqueMemoryResource;
 import org.apache.flink.util.FileUtils;
@@ -370,6 +371,12 @@ public final class RocksDBResourceContainer implements AutoCloseable {
 
         currentOptions.setKeepLogFileNum(
                 internalGetOption(RocksDBConfigurableOptions.LOG_FILE_NUM));
+
+        MemorySize manifestMaxFileSize =
+                internalGetOption(RocksDBConfigurableOptions.MANIFEST_MAX_FILE_SIZE);
+        if (manifestMaxFileSize != null) {
+            currentOptions.setMaxManifestFileSize(manifestMaxFileSize.getBytes());
+        }
 
         return currentOptions;
     }

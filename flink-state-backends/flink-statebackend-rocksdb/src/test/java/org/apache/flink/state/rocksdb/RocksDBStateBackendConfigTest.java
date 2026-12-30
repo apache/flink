@@ -572,6 +572,7 @@ class RocksDBStateBackendConfigTest {
             verifyIllegalArgument(RocksDBConfigurableOptions.LOG_FILE_NUM, "0");
             verifyIllegalArgument(RocksDBConfigurableOptions.LOG_FILE_NUM, "-1");
             verifyIllegalArgument(RocksDBConfigurableOptions.LOG_MAX_FILE_SIZE, "-1KB");
+            verifyIllegalArgument(RocksDBConfigurableOptions.MANIFEST_MAX_FILE_SIZE, "0");
             verifyIllegalArgument(RocksDBConfigurableOptions.MAX_WRITE_BUFFER_NUMBER, "-1");
             verifyIllegalArgument(
                     RocksDBConfigurableOptions.MIN_WRITE_BUFFER_NUMBER_TO_MERGE, "-1");
@@ -603,6 +604,7 @@ class RocksDBStateBackendConfigTest {
             configuration.setString(RocksDBConfigurableOptions.LOG_DIR.key(), "/tmp/rocksdb-logs/");
             configuration.setString(RocksDBConfigurableOptions.LOG_FILE_NUM.key(), "10");
             configuration.setString(RocksDBConfigurableOptions.LOG_MAX_FILE_SIZE.key(), "2MB");
+            configuration.setString(RocksDBConfigurableOptions.MANIFEST_MAX_FILE_SIZE.key(), "1MB");
             configuration.setString(RocksDBConfigurableOptions.COMPACTION_STYLE.key(), "level");
             configuration.setString(
                     RocksDBConfigurableOptions.COMPRESSION_PER_LEVEL.key(),
@@ -635,6 +637,7 @@ class RocksDBStateBackendConfigTest {
                 assertThat(dbOptions.dbLogDir()).isEqualTo("/tmp/rocksdb-logs/");
                 assertThat(dbOptions.keepLogFileNum()).isEqualTo(10);
                 assertThat(dbOptions.maxLogFileSize()).isEqualTo(2 * SizeUnit.MB);
+                assertThat(dbOptions.maxManifestFileSize()).isEqualTo(SizeUnit.MB);
 
                 ColumnFamilyOptions columnOptions = optionsContainer.getColumnOptions();
                 assertThat(columnOptions.compactionStyle()).isEqualTo(CompactionStyle.LEVEL);
