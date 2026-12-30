@@ -1,0 +1,180 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TO_TIMESTAMP_LTZ
+summary: Returns a `TIMESTAMP_LTZ` from a time since the epoch or from a date and time string.
+
+syntax:
+  sql: |
+    TO_TIMESTAMP_LTZ(epoch [, epoch_precision])
+    TO_TIMESTAMP_LTZ(str [, format [, tz]])
+  java: |
+    toTimestampLtz($("epoch"))
+    toTimestampLtz($("epoch"), epochPrecision)
+    toTimestampLtz($("str"))
+    toTimestampLtz($("str"), format)
+    toTimestampLtz($("str"), format, tz)
+  python: |
+    to_timestamp_ltz(col("epoch"))
+    to_timestamp_ltz(col("epoch"), epoch_precision)
+    to_timestamp_ltz(col("str"))
+    to_timestamp_ltz(col("str"), format)
+    to_timestamp_ltz(col("str"), format, tz)
+
+arguments:
+  - name: epoch
+    type: A number
+    required: true
+    description: In the first form, the time since `1970-01-01 00:00:00` UTC, in the unit that `epoch_precision` sets.
+  - name: epoch_precision
+    type: An `INT`
+    required: false
+    default: "`3`"
+    description: The unit of `epoch`, as the number of digits after the second, from 0 to 9. `0` stands for seconds, `3` for milliseconds, `6` for microseconds and `9` for nanoseconds.
+  - name: str
+    type: A character string
+    required: true
+    description: In the second form, the date and time to parse. Without `format`, it has the form `yyyy-MM-dd HH:mm:ss` with up to nine fraction digits, or `yyyy-MM-dd` for midnight. Single-digit fields, such as `2024-1-5 1:2:3`, work too.
+  - name: format
+    type: A character string
+    required: false
+    description: The pattern of `str`, in the syntax of [DateTimeFormatter](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/format/DateTimeFormatter.html). Month and day names, `AM` and `PM`, and the first day of a week follow the default locale of the JVM. The examples use `en_US`.
+  - name: tz
+    type: A character string
+    required: false
+    default: "`'UTC'`"
+    description: The time zone that `str` is in, such as `Asia/Shanghai`, `GMT+08:00` or `+08:00`. Abbreviations such as `PST` and `EST` don't work. A `tz` that isn't a valid zone fails the statement as a literal and returns NULL as a column.
+
+returns:
+  description: The point in time that `epoch` or `str` denotes. With `format`, the fields that `format` doesn't have are taken from `1970-01-01 00:00:00`.
+  nulls: Returns NULL if any argument is NULL, if `epoch` falls outside the years 0000 to 9999, or, with a `format`, if `str` can't be parsed.
+  type: "`TIMESTAMP_LTZ(3)`, nullable. A literal `epoch_precision` from 4 to 9 gives that precision instead, and so does a run of 4 to 9 `S` in a literal `format`, such as `TIMESTAMP_LTZ(6)` for `yyyy-MM-dd HH:mm:ss.SSSSSS`."
+
+notes:
+  - A string is read as UTC, or in `tz`, not in the session [time zone]({{< ref "docs/sql/timezone" >}}), unlike `CAST(str AS TIMESTAMP_LTZ(3))`. The session time zone only changes how the result is shown.
+  - A `DECIMAL` `epoch`, such as the literal `1.5`, loses its fraction, so `TO_TIMESTAMP_LTZ(1.5, 0)` returns `1970-01-01 00:00:01.000` instead of `1970-01-01 00:00:01.500`. A `DOUBLE` keeps it, but can come out one millisecond low, so `1234567890.123` seconds and `1234567890123` milliseconds both return `2009-02-13 23:31:30.122`.
+  - Without `format`, a string that can't be parsed fails the job.
+  - A string that doesn't match `format` is parsed as `yyyy-MM-dd HH:mm:ss[.f]` or `yyyy-MM-dd` anyway, so `TO_TIMESTAMP_LTZ('2024-01-05', 'dd/MM/yyyy')` returns `2024-01-05 00:00:00.000` instead of NULL. Such a value keeps more fraction digits than it shows, and they count in a comparison with `=`, so `TO_TIMESTAMP_LTZ('2024-01-05 10:20:30.123456', 'yyyy-MM-dd HH:mm:ss')` isn't equal to `TO_TIMESTAMP_LTZ('2024-01-05 10:20:30.123')`.
+  - An invalid date, such as `2024-02-30`, becomes the last day of the month, `2024-02-29`, without `format` and with a `format` that matches. A day past 31 fails the job without `format` and returns NULL with it.
+  - Use `yyyy` for the year. `YYYY` is the week-based year, and the result gets the year 1970, so `TO_TIMESTAMP_LTZ('2024-12-30', 'YYYY-MM-dd')` returns `1970-12-30 00:00:00.000`.
+  - An offset in `str` that `format` reads, such as with `XXX`, is dropped, and `str` is read as UTC or in `tz` anyway.
+  - An invalid `format` fails the statement as a literal and returns NULL as a column.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: CONVERT_TZ, ref: date-and-time/convert-tz}
+  - {name: FROM_UNIXTIME, ref: date-and-time/from-unixtime}
+  - {name: TO_TIMESTAMP, ref: date-and-time/to-timestamp}
+
+examples:
+  - title: Convert epoch values
+    description: The columns read `epoch` as seconds, milliseconds and nanoseconds. An `epoch` after the year 9999 in that unit returns NULL.
+    sql: |
+      SELECT epoch,
+        TO_TIMESTAMP_LTZ(epoch, 0) AS `TO_TIMESTAMP_LTZ(epoch, 0)`,
+        TO_TIMESTAMP_LTZ(epoch) AS `TO_TIMESTAMP_LTZ(epoch)`,
+        TO_TIMESTAMP_LTZ(epoch, 9) AS `TO_TIMESTAMP_LTZ(epoch, 9)`
+      FROM (VALUES
+        (CAST(1234567890 AS BIGINT)),
+        (CAST(1234567890123 AS BIGINT)),
+        (CAST(1234567890123456789 AS BIGINT)),
+        (CAST(NULL AS BIGINT))) AS t(epoch);
+    result: |
+      | epoch               | TO_TIMESTAMP_LTZ(epoch, 0) | TO_TIMESTAMP_LTZ(epoch) | TO_TIMESTAMP_LTZ(epoch, 9)    |
+      |---------------------|----------------------------|-------------------------|-------------------------------|
+      | 1234567890          | 2009-02-13 23:31:30.000    | 1970-01-15 06:56:07.890 | 1970-01-01 00:00:01.234567890 |
+      | 1234567890123       | NULL                       | 2009-02-13 23:31:30.123 | 1970-01-01 00:20:34.567890123 |
+      | 1234567890123456789 | NULL                       | NULL                    | 2009-02-13 23:31:30.123456789 |
+      | NULL                | NULL                       | NULL                    | NULL                          |
+
+  - title: Epoch values with a fraction
+    description: A `DOUBLE` keeps the fraction of a second, though the second row comes out one millisecond low. A `DECIMAL` loses the fraction.
+    sql: |
+      SELECT d, x,
+        TO_TIMESTAMP_LTZ(d, 0) AS `TO_TIMESTAMP_LTZ(d, 0)`,
+        TO_TIMESTAMP_LTZ(x, 0) AS `TO_TIMESTAMP_LTZ(x, 0)`
+      FROM (VALUES
+        (CAST(1.5 AS DOUBLE), CAST(1.5 AS DECIMAL(13, 3))),
+        (CAST(1234567890.123 AS DOUBLE), CAST(1234567890.123 AS DECIMAL(13, 3)))) AS t(d, x);
+    result: |
+      | d                | x              | TO_TIMESTAMP_LTZ(d, 0)  | TO_TIMESTAMP_LTZ(x, 0)  |
+      |------------------|----------------|-------------------------|-------------------------|
+      | 1.5              | 1.500          | 1970-01-01 00:00:01.500 | 1970-01-01 00:00:01.000 |
+      | 1.234567890123E9 | 1234567890.123 | 2009-02-13 23:31:30.122 | 2009-02-13 23:31:30.000 |
+
+  - title: Parse a string
+    description: Without `format`, single-digit fields and a date alone parse, a fraction is cut to three digits, and February 30 becomes February 29.
+    sql: |
+      SELECT str,
+        TO_TIMESTAMP_LTZ(str) AS `TO_TIMESTAMP_LTZ(str)`
+      FROM (VALUES
+        ('2024-01-05 10:20:30'),
+        ('2024-1-5 1:2:3'),
+        ('2024-01-05'),
+        ('2024-01-05 10:20:30.123456789'),
+        ('2024-02-30 10:00:00'),
+        (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                           | TO_TIMESTAMP_LTZ(str)   |
+      |-------------------------------|-------------------------|
+      | 2024-01-05 10:20:30           | 2024-01-05 10:20:30.000 |
+      | 2024-1-5 1:2:3                | 2024-01-05 01:02:03.000 |
+      | 2024-01-05                    | 2024-01-05 00:00:00.000 |
+      | 2024-01-05 10:20:30.123456789 | 2024-01-05 10:20:30.123 |
+      | 2024-02-30 10:00:00           | 2024-02-29 10:00:00.000 |
+      | NULL                          | NULL                    |
+
+  - title: Parse with a pattern and a time zone
+    description: With `tz`, the string is read in Shanghai time. A string that doesn't match `format` returns NULL, unless it has the form `yyyy-MM-dd HH:mm:ss` or `yyyy-MM-dd`.
+    sql: |
+      SELECT str,
+        TO_TIMESTAMP_LTZ(str, 'dd/MM/yyyy HH:mm') AS `TO_TIMESTAMP_LTZ(str, 'dd/MM/yyyy HH:mm')`,
+        TO_TIMESTAMP_LTZ(str, 'dd/MM/yyyy HH:mm', 'Asia/Shanghai') AS `TO_TIMESTAMP_LTZ(str, 'dd/MM/yyyy HH:mm', 'Asia/Shanghai')`
+      FROM (VALUES ('05/01/2024 08:00'), ('5 Jan 2024'), ('2024-01-05 08:00:00'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                 | TO_TIMESTAMP_LTZ(str, 'dd/MM/yyyy HH:mm') | TO_TIMESTAMP_LTZ(str, 'dd/MM/yyyy HH:mm', 'Asia/Shanghai') |
+      |---------------------|-------------------------------------------|------------------------------------------------------------|
+      | 05/01/2024 08:00    | 2024-01-05 08:00:00.000                   | 2024-01-05 00:00:00.000                                    |
+      | 5 Jan 2024          | NULL                                      | NULL                                                       |
+      | 2024-01-05 08:00:00 | 2024-01-05 08:00:00.000                   | 2024-01-05 00:00:00.000                                    |
+      | NULL                | NULL                                      | NULL                                                       |
+
+  - title: The session time zone
+    description: In Tokyo, TO_TIMESTAMP_LTZ still reads the string as UTC and shows it in Tokyo time, while CAST reads it in Tokyo time.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT str,
+        TO_TIMESTAMP_LTZ(str) AS `TO_TIMESTAMP_LTZ(str)`,
+        CAST(str AS TIMESTAMP_LTZ(3)) AS `CAST(str AS TIMESTAMP_LTZ(3))`
+      FROM (VALUES ('2024-01-05 10:20:30'), ('2024-07-05 23:00:00')) AS t(str);
+    result: |
+      | str                 | TO_TIMESTAMP_LTZ(str)   | CAST(str AS TIMESTAMP_LTZ(3)) |
+      |---------------------|-------------------------|-------------------------------|
+      | 2024-01-05 10:20:30 | 2024-01-05 19:20:30.000 | 2024-01-05 10:20:30.000       |
+      | 2024-07-05 23:00:00 | 2024-07-06 08:00:00.000 | 2024-07-05 23:00:00.000       |
+
+  - title: An offset in the string
+    description: The offset is ignored, so the second string gives `10:20:30` UTC instead of `08:20:30` UTC.
+    sql: |
+      SELECT str,
+        TO_TIMESTAMP_LTZ(str, 'yyyy-MM-dd HH:mm:ss XXX') AS `TO_TIMESTAMP_LTZ(str, 'yyyy-MM-dd HH:mm:ss XXX')`
+      FROM (VALUES ('2024-01-05 10:20:30 +00:00'), ('2024-01-05 10:20:30 +02:00')) AS t(str);
+    result: |
+      | str                        | TO_TIMESTAMP_LTZ(str, 'yyyy-MM-dd HH:mm:ss XXX') |
+      |----------------------------|--------------------------------------------------|
+      | 2024-01-05 10:20:30 +00:00 | 2024-01-05 10:20:30.000                          |
+      | 2024-01-05 10:20:30 +02:00 | 2024-01-05 10:20:30.000                          |

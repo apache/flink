@@ -428,206 +428,139 @@ regex:
     page: regexp-substr
 
 temporal:
+  - sql: CEIL(timepoint TO timeintervalunit)
+    table: TIMEPOINT.ceil(TIMEINTERVALUNIT)
+    page: ceil
+  - sql: CONVERT_TZ(string1, string2, string3)
+    table: convertTz(STRING1, STRING2, STRING3)
+    page: convert-tz
+  - sql: CURRENT_DATE
+    table: currentDate()
+    page: current-date
+  - sql: CURRENT_ROW_TIMESTAMP()
+    page: current-row-timestamp
+  - sql: CURRENT_TIME
+    table: currentTime()
+    page: current-time
+  - sql: CURRENT_TIMESTAMP
+    table: currentTimestamp()
+    page: current-timestamp
+  - sql: CURRENT_WATERMARK(rowtime)
+    table: currentWatermark(TIMEATTR)
+    page: current-watermark
   - sql: DATE string
     table: STRING.toDate()
-    description: Returns a SQL date parsed from string in form of "yyyy-MM-dd".
-  - sql: TIME string
-    table: STRING.toTime()
-    description: Returns a SQL time parsed from string in form of "HH:mm:ss".
-  - sql: TIMESTAMP string
-    table: STRING.toTimestamp()
-    description: Returns a SQL timestamp parsed from string in form of "yyyy-MM-dd HH:mm:ss[.SSS]".
+    page: date-literal
+  - sql: DATE_FORMAT(timestamp, string)
+    table: dateFormat(TIMESTAMP, STRING)
+    page: date-format
+  - sql: DAYOFMONTH(date)
+    page: dayofmonth
+  - sql: DAYOFWEEK(date)
+    page: dayofweek
+  - sql: DAYOFYEAR(date)
+    page: dayofyear
+  - sql: EXTRACT(timeintervalunit FROM temporal)
+    table: TEMPORAL.extract(TIMEINTERVALUNIT)
+    page: extract
+  - sql: FLOOR(timepoint TO timeintervalunit)
+    table: TIMEPOINT.floor(TIMEINTERVALUNIT)
+    page: floor
+  - sql: FROM_UNIXTIME(numeric[, string])
+    table: fromUnixtime(NUMERIC[, STRING])
+    page: from-unixtime
+  - sql: HOUR(timestamp)
+    page: hour
   - sql: INTERVAL string range
-    description: |
-      Parses an interval string in the form "dd hh:mm:ss.fff" for SQL intervals of milliseconds or "yyyy-mm" for SQL intervals of months.
-      An interval range might be DAY, MINUTE, DAY TO HOUR, or DAY TO SECOND for intervals of milliseconds; YEAR or YEAR TO MONTH for intervals of months.
-
-      E.g., INTERVAL '10 00:00:00.004' DAY TO SECOND, INTERVAL '10' DAY, or INTERVAL '2-10' YEAR TO MONTH return intervals.
+    page: interval-literal
   - table: |
       NUMERIC.year
       NUMERIC.years
-    description: Creates an interval of months for NUMERIC years.
+    page: interval-literal
   - table: |
       NUMERIC.quarter
       NUMERIC.quarters
-    description: Creates an interval of months for NUMERIC quarters. E.g., 2.quarters returns 6.
+    page: interval-literal
   - table: |
       NUMERIC.month
       NUMERIC.months
-    description: Creates an interval of NUMERIC months.
+    page: interval-literal
   - table: |
       NUMERIC.week
       NUMERIC.weeks
-    description: Creates an interval of milliseconds for NUMERIC weeks. E.g., 2.weeks returns 1209600000.
+    page: interval-literal
   - table: |
       NUMERIC.day
       NUMERIC.days
-    description: Creates an interval of milliseconds for NUMERIC days.
+    page: interval-literal
   - table: |
       NUMERIC.hour
       NUMERIC.hours
-    description: Creates an interval of milliseconds for NUMERIC hours.
+    page: interval-literal
   - table: |
       NUMERIC.minute
       NUMERIC.minutes
-    description: Creates an interval of milliseconds for NUMERIC minutes.
+    page: interval-literal
   - table: |
       NUMERIC.second
       NUMERIC.seconds
-    description: Creates an interval of milliseconds for NUMERIC seconds.
+    page: interval-literal
   - table: |
       NUMERIC.milli
       NUMERIC.millis
-    description: Creates an interval of NUMERIC milliseconds.
+    page: interval-literal
   - sql: LOCALTIME
     table: localTime()
-    description: Returns the current SQL time in the local time zone, the return type is TIME(0). It is evaluated for each record in streaming mode. But in batch mode, it is evaluated once as the query starts and uses the same result for every row.
+    page: localtime
   - sql: LOCALTIMESTAMP
     table: localTimestamp()
-    description: Returns the current SQL timestamp in local time zone, the return type is TIMESTAMP(3). It is evaluated for each record in streaming mode. But in batch mode, it is evaluated once as the query starts and uses the same result for every row.
-  - sql: CURRENT_TIME
-    table: currentTime()
-    description: Returns the current SQL time in the local time zone, this is a synonym of LOCAL_TIME.
-  - sql: CURRENT_DATE
-    table: currentDate()
-    description: Returns the current SQL date in the local time zone. It is evaluated for each record in streaming mode. But in batch mode, it is evaluated once as the query starts and uses the same result for every row.
-  - sql: CURRENT_TIMESTAMP
-    table: currentTimestamp()
-    description: Returns the current SQL timestamp in the local time zone, the return type is TIMESTAMP_LTZ(3). It is evaluated for each record in streaming mode. But in batch mode, it is evaluated once as the query starts and uses the same result for every row.
-  - sql: NOW()
-    description: Returns the current SQL timestamp in the local time zone, this is a synonym of CURRENT_TIMESTAMP.
-  - sql: CURRENT_ROW_TIMESTAMP()
-    description: Returns the current SQL timestamp in the local time zone, the return type is TIMESTAMP_LTZ(3). It is evaluated for each record no matter in batch or streaming mode.
-  - sql: EXTRACT(timeintervalunit FROM temporal)
-    table: TEMPORAL.extract(TIMEINTERVALUNIT)
-    description: Returns a long value extracted from the timeintervalunit part of temporal. E.g., EXTRACT(DAY FROM DATE '2006-06-05') returns 5.
-  - sql: YEAR(date)
-    description: Returns the year from SQL date. Equivalent to EXTRACT(YEAR FROM date). E.g., YEAR(DATE '1994-09-27') returns 1994.
-  - sql: QUARTER(date)
-    description: Returns the quarter of a year (an integer between 1 and 4) from SQL date. Equivalent to EXTRACT(QUARTER FROM date). E.g., QUARTER(DATE '1994-09-27') returns 3.
-  - sql: MONTH(date)
-    description: Returns the month of a year (an integer between 1 and 12) from SQL date. Equivalent to EXTRACT(MONTH FROM date). E.g., MONTH(DATE '1994-09-27') returns 9.
-  - sql: WEEK(date)
-    description: Returns the week of a year (an integer between 1 and 53) from SQL date. Equivalent to EXTRACT(WEEK FROM date). E.g., WEEK(DATE '1994-09-27') returns 39.
-  - sql: DAYOFYEAR(date)
-    description: Returns the day of a year (an integer between 1 and 366) from SQL date. Equivalent to EXTRACT(DOY FROM date). E.g., DAYOFYEAR(DATE '1994-09-27') returns 270.
-  - sql: DAYOFMONTH(date)
-    description: Returns the day of a month (an integer between 1 and 31) from SQL date. Equivalent to EXTRACT(DAY FROM date). E.g., DAYOFMONTH(DATE '1994-09-27') returns 27.
-  - sql: DAYOFWEEK(date)
-    description: Returns the day of a week (an integer between 1 and 7) from SQL date. Equivalent to EXTRACT(DOW FROM date). E.g., DAYOFWEEK(DATE '1994-09-27') returns 3.
-  - sql: HOUR(timestamp)
-    description: Returns the hour of a day (an integer between 0 and 23) from SQL timestamp timestamp. Equivalent to EXTRACT(HOUR FROM timestamp). E.g., HOUR(TIMESTAMP '1994-09-27 13:14:15') returns 13.
+    page: localtimestamp
   - sql: MINUTE(timestamp)
-    description: Returns the minute of an hour (an integer between 0 and 59) from SQL timestamp timestamp. Equivalent to EXTRACT(MINUTE FROM timestamp). E.g., MINUTE(TIMESTAMP '1994-09-27 13:14:15') returns 14.
-  - sql: SECOND(timestamp)
-    description: Returns the second of a minute (an integer between 0 and 59) from SQL timestamp. Equivalent to EXTRACT(SECOND FROM timestamp). E.g., SECOND(TIMESTAMP '1994-09-27 13:14:15') returns 15.
-  - sql: FLOOR(timepoint TO timeintervalunit)
-    table: TIMEPOINT.floor(TIMEINTERVALUNIT)
-    description: Returns a value that rounds timepoint down to the time unit timeintervalunit. E.g., FLOOR(TIME '12:44:31' TO MINUTE) returns 12:44:00.
-  - sql: CEIL(timepoint TO timeintervalunit)
-    table: TIMEPOINT.ceil(TIMEINTERVALUNIT)
-    description: Returns a value that rounds timepoint up to the time unit timeintervalunit. E.g., CEIL(TIME '12:44:31' TO MINUTE) returns 12:45:00.
+    page: minute
+  - sql: MONTH(date)
+    page: month
+  - sql: NOW()
+    page: now
   - sql: (timepoint1, temporal1) OVERLAPS (timepoint2, temporal2)
     table: temporalOverlaps(TIMEPOINT1, TEMPORAL1, TIMEPOINT2, TEMPORAL2)
-    description: Returns TRUE if two time intervals defined by (timepoint1, temporal1) and (timepoint2, temporal2) overlap. The temporal values could be either a time point or a time interval. E.g., (TIME '2:55:00', INTERVAL '1' HOUR) OVERLAPS (TIME '3:30:00', INTERVAL '2' HOUR) returns TRUE; (TIME '9:00:00', TIME '10:00:00') OVERLAPS (TIME '10:15:00', INTERVAL '3' HOUR) returns FALSE.
-  - sql: DATE_FORMAT(timestamp, string)
-    table: dateFormat(TIMESTAMP, STRING)
-    description: Converts timestamp to a value of string in the format specified by the date format string. The format string is compatible with Java's SimpleDateFormat.
+    page: overlaps
+  - sql: QUARTER(date)
+    page: quarter
+  - sql: SECOND(timestamp)
+    page: second
+  - sql: TIME string
+    table: STRING.toTime()
+    page: time-literal
+  - sql: TIMESTAMP string
+    table: STRING.toTimestamp()
+    page: timestamp-literal
   - sql: TIMESTAMPADD(timeintervalunit, interval, timepoint)
-    description: Returns the timestamp with the interval added. The unit for the interval is given by the first argument, which should be one of the following values. SECOND, MINUTE, HOUR, DAY, WEEK, MONTH, QUARTER, or YEAR. E.g., TIMESTAMPADD(WEEK, 1, TIMESTAMP '2020-01-01 00:00:00') returns TIMESTAMP '2020-01-08 00:00:00'; TIMESTAMPADD(QUARTER, 1, TIMESTAMP '2020-01-01 00:00:00') returns TIMESTAMP '2020-04-01 00:00:00'.
+    page: timestampadd
   - sql: TIMESTAMPDIFF(timepointunit, timepoint1, timepoint2)
     table: timestampDiff(TIMEPOINTUNIT, TIMEPOINT1, TIMEPOINT2)
-    description: 'Returns the (signed) number of timepointunit between timepoint1 and timepoint2. The unit for the interval is given by the first argument, which should be one of the following values: SECOND, MINUTE, HOUR, DAY, WEEK, MONTH, QUARTER, or YEAR.'
-  - sql: CONVERT_TZ(string1, string2, string3)
-    table: convertTz(STRING1, STRING2, STRING3)
-    description: Converts a datetime string1 (with default ISO timestamp format 'yyyy-MM-dd HH:mm:ss') from time zone string2 to time zone string3. The format of time zone should be either an abbreviation such as "PST", a full name such as "America/Los_Angeles", or a custom ID such as "GMT-08:00". E.g., CONVERT_TZ('1970-01-01 00:00:00', 'UTC', 'America/Los_Angeles') returns '1969-12-31 16:00:00'.
-  - sql: FROM_UNIXTIME(numeric[, string])
-    table: fromUnixtime(NUMERIC[, STRING])
-    description: Returns a representation of the numeric argument as a value in string format (default is 'yyyy-MM-dd HH:mm:ss'). numeric is an internal timestamp value representing seconds since '1970-01-01 00:00:00' UTC, such as produced by the UNIX_TIMESTAMP() function. The return value is expressed in the session time zone (specified in TableConfig). E.g., FROM_UNIXTIME(44) returns '1970-01-01 00:00:44' if in UTC time zone, but returns '1970-01-01 09:00:44' if in 'Asia/Tokyo' time zone.
-  - sql: UNIX_TIMESTAMP()
-    table: unixTimestamp()
-    description: Gets current Unix timestamp in seconds. This function is not deterministic which means the value would be recalculated for each record.
-  - sql: UNIX_TIMESTAMP(string1[, string2])
-    table: unixTimestamp(STRING1[, STRING2])
-    description: |
-      Converts a date time string string1 with format string2 (by default: yyyy-MM-dd HH:mm:ss if not specified) to Unix timestamp (in seconds), using the specified timezone in table config.
-      
-      If a time zone is specified in the date time string and parsed by UTC+X format such as "yyyy-MM-dd HH:mm:ss.SSS X", this function will use the specified timezone in the date time string instead of the timezone in table config.
-      If the date time string can not be parsed, the default value Long.MIN_VALUE(-9223372036854775808) will be returned.
-      
-      ```sql
-      Flink SQL> SET 'table.local-time-zone' = 'Europe/Berlin';
-
-      -- Returns 25201
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001', 'yyyy-MM-dd HH:mm:ss.SSS');
-      -- Returns 1
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001 +0800', 'yyyy-MM-dd HH:mm:ss.SSS X');
-      -- Returns 25201
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001 +0800', 'yyyy-MM-dd HH:mm:ss.SSS');
-      -- Returns -9223372036854775808
-      Flink SQL> SELECT UNIX_TIMESTAMP('1970-01-01 08:00:01.001', 'yyyy-MM-dd HH:mm:ss.SSS X');
-      ```
+    page: timestampdiff
   - sql: TO_DATE(string1[, string2])
     table: toDate(STRING1[, STRING2])
-    description: Converts a date string string1 with format string2 (by default 'yyyy-MM-dd') to a date.
-  - sql: TO_TIMESTAMP_LTZ(numeric[, precision])
-    table: toTimestampLtz(NUMERIC[, PRECISION])
-    description: |
-      Converts a numeric epoch value to a TIMESTAMP_LTZ.
-
-      - numeric: the epoch value to convert. The meaning of this value depends on the precision parameter.
-      - precision: an integer (0-9) that determines the unit of the numeric value (default 3). The precision changes how the numeric input is interpreted:
-
-        - TO_TIMESTAMP_LTZ(epochSeconds, 0) interprets the value as seconds since epoch
-        - TO_TIMESTAMP_LTZ(epochMillis, 3) interprets the value as milliseconds since epoch
-        - TO_TIMESTAMP_LTZ(epochMicros, 6) interprets the value as microseconds since epoch
-        - TO_TIMESTAMP_LTZ(epochNanos, 9) interprets the value as nanoseconds since epoch
-
-      Other precision values between 0 and 9 are also supported, where the numeric value represents units of 10^(-precision) seconds.
-      The output type is TIMESTAMP_LTZ(3) for precision 0-3, and TIMESTAMP_LTZ(precision) for precision 4-9.
-      Returns NULL if any input is NULL. Throws a runtime error if precision is outside [0, 9].
-
-      Note: the output type is determined at plan time. If precision is supplied as a non-literal
-      expression (e.g., a column reference), the precision cannot be inspected at plan time and the
-      output defaults to TIMESTAMP_LTZ(3). The runtime still interprets the numeric input using the
-      row value of precision, but any sub-millisecond digits are truncated to fit the declared type.
-
-      E.g., TO_TIMESTAMP_LTZ(1234567890, 0) returns TIMESTAMP_LTZ(3) '2009-02-13 23:31:30.000',
-      TO_TIMESTAMP_LTZ(1234567890123, 3) returns TIMESTAMP_LTZ(3) '2009-02-13 23:31:30.123',
-      TO_TIMESTAMP_LTZ(1234567890123456789, 9) returns TIMESTAMP_LTZ(9) '2009-02-13 23:31:30.123456789'.
-  - sql: TO_TIMESTAMP_LTZ(string1[, string2[, string3]])
-    table: toTimestampLtz(STRING1[, STRING2[, STRING3]])
-    description: |
-      Converts a timestamp string to a TIMESTAMP_LTZ.
-
-      - string1: the timestamp string to parse
-      - string2: the format pattern (default 'yyyy-MM-dd HH:mm:ss'). The pattern follows Java's DateTimeFormatter syntax, where 'S' represents fractional seconds (e.g., 'SSS' for milliseconds, 'SSSSSSSSS' for nanoseconds).
-      - string3: the time zone of the input string (default 'UTC'). Supports zone IDs such as 'UTC', 'Asia/Shanghai', or 'America/Los_Angeles'.
-
-      The output precision is inferred from the longest run of 'S' characters in the format pattern (outside quoted literal sections), clamped to [3, 9]. E.g., format 'yyyy-MM-dd HH:mm:ss.SS' returns TIMESTAMP_LTZ(3), format 'yyyy-MM-dd HH:mm:ss.SSSSSS' returns TIMESTAMP_LTZ(6), format 'yyyy-MM-dd HH:mm:ss.SSSSSS X' also returns TIMESTAMP_LTZ(6).
-
-      Note: this inference only applies when the format pattern is a literal at plan time. If the format is supplied as a non-literal expression (e.g., a column reference), the pattern cannot be inspected at plan time and the output defaults to TIMESTAMP_LTZ(3). The runtime still parses with the actual row pattern, but any sub-millisecond digits are truncated to fit the declared type. To get TIMESTAMP_LTZ(6) or TIMESTAMP_LTZ(9), the format argument must appear as a literal in the SQL text.
-
-      Returns NULL if any input is NULL.
-
-      E.g., TO_TIMESTAMP_LTZ('2023-01-01 00:00:00') parses using default format and UTC,
-      TO_TIMESTAMP_LTZ('2023-01-01 12:30:00.123456789', 'yyyy-MM-dd HH:mm:ss.SSSSSSSSS') parses with nanosecond precision,
-      TO_TIMESTAMP_LTZ('2023-01-01 00:00:00', 'yyyy-MM-dd HH:mm:ss', 'Asia/Shanghai') parses in Shanghai time zone.
+    page: to-date
   - sql: TO_TIMESTAMP(string1[, string2])
     table: toTimestamp(STRING1[, STRING2])
-    description: "Converts date time string string1 with format string2 (by default: 'yyyy-MM-dd HH:mm:ss') to a timestamp, without time zone."
-  - sql: CURRENT_WATERMARK(rowtime)
-    description: |
-      Returns the current watermark for the given rowtime attribute, or `NULL` if no common watermark of all upstream operations is available at the current operation in the pipeline.
-      The return type of the function is inferred to match that of the provided rowtime attribute, but with an adjusted precision of 3. For example, if the rowtime attribute is `TIMESTAMP_LTZ(9)`, the function will return `TIMESTAMP_LTZ(3)`.
-
-      Note that this function can return `NULL`, and you may have to consider this case. For example, if you want to filter out late data you can use:
-
-      ```sql
-      WHERE
-        CURRENT_WATERMARK(ts) IS NULL
-        OR ts > CURRENT_WATERMARK(ts)
-      ```
+    page: to-timestamp
+  - sql: TO_TIMESTAMP_LTZ(numeric[, precision])
+    table: toTimestampLtz(NUMERIC[, PRECISION])
+    page: to-timestamp-ltz
+  - sql: TO_TIMESTAMP_LTZ(string1[, string2[, string3]])
+    table: toTimestampLtz(STRING1[, STRING2[, STRING3]])
+    page: to-timestamp-ltz
+  - sql: UNIX_TIMESTAMP()
+    table: unixTimestamp()
+    page: unix-timestamp
+  - sql: UNIX_TIMESTAMP(string1[, string2])
+    table: unixTimestamp(STRING1[, STRING2])
+    page: unix-timestamp
+  - sql: WEEK(date)
+    page: week
+  - sql: YEAR(date)
+    page: year
 
 conditional:
   - sql: |

@@ -1,0 +1,120 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TO_DATE
+summary: Returns the date that a string holds, read as `yyyy-MM-dd` or with a pattern.
+
+syntax:
+  sql: TO_DATE(str [, format])
+  java: |
+    toDate($("str"))
+    toDate($("str"), format)
+  python: |
+    to_date(col("str"))
+    to_date(col("str"), format)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+  - name: format
+    type: A character string
+    required: false
+    description: The pattern of `str`, such as `'dd.MM.yyyy'`, in the syntax of [SimpleDateFormat](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/text/SimpleDateFormat.html). Month and day names, `AM` and `PM`, and the first day of a week follow the default locale of the JVM. The examples use `en_US`. Without `format`, `str` is read as `yyyy-MM-dd`, as a cast to `DATE` reads it, see [CAST]({{< ref "docs/sql/built-in-functions/cast/cast" >}}).
+
+returns:
+  description: The date in `str`. Without `format`, the month and the day can have one digit, and a time after the date is ignored. With `format`, text after the part that matches `format` is ignored.
+  nulls: Returns NULL if any argument is NULL, or if `str` without `format` isn't a valid date. In the Table API, with NOT NULL arguments, selecting such a NULL fails the job, while `isNull()` and `coalesce()` see it.
+  type: "`DATE`, nullable. In the Table API, NOT NULL if every argument is NOT NULL."
+
+notes:
+  - With `format`, a string that can't be parsed returns a date in the year 1705471 instead of NULL, which prints as `5471-09-27`.
+  - An invalid date, such as `2024-02-30`, returns NULL without `format`. With `format`, it rolls over into the next month, `2024-03-01`.
+  - Use `yyyy` for the year. `YYYY` is the week-based year, so `TO_DATE('2024-12-30', 'YYYY-MM-dd')` returns `2023-12-31`.
+  - An invalid `format` fails the job, also when `format` is a literal.
+
+see_also:
+  - {name: CAST, ref: cast/cast}
+  - {name: DATE literal, ref: date-and-time/date-literal}
+  - {name: DATE_FORMAT, ref: date-and-time/date-format}
+  - {name: TO_TIMESTAMP, ref: date-and-time/to-timestamp}
+
+examples:
+  - title: Parse a date
+    description: Without a pattern, a month or a day with one digit and a time after the date work. A string that isn't a date returns NULL.
+    sql: |
+      SELECT str, TO_DATE(str) AS `TO_DATE(str)`
+      FROM (VALUES ('2024-01-05'), ('2024-1-5'), ('2024-01-05 10:20:30'), ('not a date'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                 | TO_DATE(str) |
+      |---------------------|--------------|
+      | 2024-01-05          | 2024-01-05   |
+      | 2024-1-5            | 2024-01-05   |
+      | 2024-01-05 10:20:30 | 2024-01-05   |
+      | not a date          | NULL         |
+      | NULL                | NULL         |
+
+  - title: Parse with a pattern
+    description: The pattern can come from a column.
+    sql: |
+      SELECT str, fmt, TO_DATE(str, fmt) AS `TO_DATE(str, fmt)`
+      FROM (VALUES ('20240105', 'yyyyMMdd'), ('05.01.2024', 'dd.MM.yyyy'), ('Jan 5, 2024', 'MMM d, yyyy')) AS t(str, fmt);
+    result: |
+      | str         | fmt         | TO_DATE(str, fmt) |
+      |-------------|-------------|-------------------|
+      | 20240105    | yyyyMMdd    | 2024-01-05        |
+      | 05.01.2024  | dd.MM.yyyy  | 2024-01-05        |
+      | Jan 5, 2024 | MMM d, yyyy | 2024-01-05        |
+
+  - title: An invalid date
+    description: Without a pattern, an invalid date returns NULL. With a pattern, it rolls over into the next month or year.
+    sql: |
+      SELECT str,
+        TO_DATE(str) AS `TO_DATE(str)`,
+        TO_DATE(str, 'yyyy-MM-dd') AS `TO_DATE(str, 'yyyy-MM-dd')`
+      FROM (VALUES ('2024-02-28'), ('2024-02-30'), ('2024-13-01')) AS t(str);
+    result: |
+      | str        | TO_DATE(str) | TO_DATE(str, 'yyyy-MM-dd') |
+      |------------|--------------|----------------------------|
+      | 2024-02-28 | 2024-02-28   | 2024-02-28                 |
+      | 2024-02-30 | NULL         | 2024-03-01                 |
+      | 2024-13-01 | NULL         | 2025-01-01                 |
+
+  - title: A string that can't be parsed
+    description: With a pattern, a string that can't be parsed returns `5471-09-27`, not NULL.
+    sql: |
+      SELECT str, TO_DATE(str, 'yyyyMMdd') AS `TO_DATE(str, 'yyyyMMdd')`
+      FROM (VALUES ('20240105'), ('n/a'), ('')) AS t(str);
+    result: |
+      | str      | TO_DATE(str, 'yyyyMMdd') |
+      |----------|--------------------------|
+      | 20240105 | 2024-01-05               |
+      | n/a      | 5471-09-27               |
+      |          | 5471-09-27               |
+
+  - title: The week-based year
+    description: With `YYYY`, the month and the day are ignored, and both strings return the first day of the week-based year 2024.
+    sql: |
+      SELECT str,
+        TO_DATE(str, 'yyyy-MM-dd') AS `TO_DATE(str, 'yyyy-MM-dd')`,
+        TO_DATE(str, 'YYYY-MM-dd') AS `TO_DATE(str, 'YYYY-MM-dd')`
+      FROM (VALUES ('2024-06-15'), ('2024-12-30')) AS t(str);
+    result: |
+      | str        | TO_DATE(str, 'yyyy-MM-dd') | TO_DATE(str, 'YYYY-MM-dd') |
+      |------------|----------------------------|----------------------------|
+      | 2024-06-15 | 2024-06-15                 | 2023-12-31                 |
+      | 2024-12-30 | 2024-12-30                 | 2023-12-31                 |

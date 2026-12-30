@@ -1,0 +1,95 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: OVERLAPS
+summary: Returns whether two periods of time share at least one point in time.
+
+syntax:
+  sql: (start1, end1) OVERLAPS (start2, end2)
+  java: temporalOverlaps($("start1"), $("end1"), $("start2"), $("end2"))
+  python: temporal_overlaps(col("start1"), col("end1"), col("start2"), col("end2"))
+
+arguments:
+  - name: start1, start2
+    type: A date, a time, a timestamp or a timestamp with local time zone
+    required: true
+    description: The start of each period. Both periods take the same type, such as two `TIMESTAMP` periods. In the Table API, the starts and the ends that aren't intervals must also have the same precision and nullability.
+  - name: end1, end2
+    type: The type of the start, or an interval
+    required: true
+    description: The end of each period, or its length as an interval, such as `INTERVAL '1' HOUR`. The end can come before the start.
+
+returns:
+  description: TRUE if the two periods share at least one point in time, their ends included, and FALSE otherwise.
+  nulls: Returns FALSE or NULL if an argument is NULL, depending on the other arguments, never TRUE.
+  type: "`BOOLEAN`, NOT NULL if all arguments are NOT NULL."
+
+notes:
+  - Periods that only touch overlap, unlike in the SQL standard. To leave out periods that only touch, compare the ends yourself, as in `start1 < end2 AND start2 < end1`, for periods whose start comes before the end.
+  - A NULL end doesn't make a period open-ended. For a period with a NULL end, `OVERLAPS` returns NULL instead of TRUE when that period starts inside the other one, and FALSE instead of NULL when it starts before it. For an open-ended period, replace the NULL, such as with `COALESCE(valid_to, DATE '9999-12-31')`.
+
+see_also:
+  - {name: INTERVAL literal, ref: date-and-time/interval-literal}
+  - {name: TIMESTAMPDIFF, ref: date-and-time/timestampdiff}
+
+examples:
+  - title: Periods that overlap
+    description: Periods that share a point overlap, also when they only touch. The ends can come in any order.
+    sql: |
+      SELECT start1, end1, start2, end2,
+        (start1, end1) OVERLAPS (start2, end2) AS `(start1, end1) OVERLAPS (start2, end2)`
+      FROM (VALUES
+        (TIMESTAMP '2024-01-01 09:00:00', TIMESTAMP '2024-01-01 10:00:00', TIMESTAMP '2024-01-01 09:30:00', TIMESTAMP '2024-01-01 11:00:00'),
+        (TIMESTAMP '2024-01-01 09:00:00', TIMESTAMP '2024-01-01 10:00:00', TIMESTAMP '2024-01-01 10:00:00', TIMESTAMP '2024-01-01 11:00:00'),
+        (TIMESTAMP '2024-01-01 09:00:00', TIMESTAMP '2024-01-01 10:00:00', TIMESTAMP '2024-01-01 10:30:00', TIMESTAMP '2024-01-01 11:00:00'),
+        (TIMESTAMP '2024-01-01 10:00:00', TIMESTAMP '2024-01-01 09:00:00', TIMESTAMP '2024-01-01 09:15:00', TIMESTAMP '2024-01-01 09:20:00')) AS t(start1, end1, start2, end2);
+    result: |
+      | start1              | end1                | start2              | end2                | (start1, end1) OVERLAPS (start2, end2) |
+      |---------------------|---------------------|---------------------|---------------------|----------------------------------------|
+      | 2024-01-01 09:00:00 | 2024-01-01 10:00:00 | 2024-01-01 09:30:00 | 2024-01-01 11:00:00 | TRUE                                   |
+      | 2024-01-01 09:00:00 | 2024-01-01 10:00:00 | 2024-01-01 10:00:00 | 2024-01-01 11:00:00 | TRUE                                   |
+      | 2024-01-01 09:00:00 | 2024-01-01 10:00:00 | 2024-01-01 10:30:00 | 2024-01-01 11:00:00 | FALSE                                  |
+      | 2024-01-01 10:00:00 | 2024-01-01 09:00:00 | 2024-01-01 09:15:00 | 2024-01-01 09:20:00 | TRUE                                   |
+
+  - title: A period given by its length
+    description: Find the one-hour meetings that overlap the half hour from noon.
+    sql: |
+      SELECT starts_at,
+        (starts_at, INTERVAL '1' HOUR) OVERLAPS (TIME '12:00:00', INTERVAL '30' MINUTE) AS `(starts_at, INTERVAL '1' HOUR) OVERLAPS (TIME '12:00:00', INTERVAL '30' MINUTE)`
+      FROM (VALUES (TIME '09:00:00'), (TIME '11:30:00'), (TIME '12:15:00')) AS t(starts_at);
+    result: |
+      | starts_at | (starts_at, INTERVAL '1' HOUR) OVERLAPS (TIME '12:00:00', INTERVAL '30' MINUTE) |
+      |-----------|---------------------------------------------------------------------------------|
+      | 09:00:00  | FALSE                                                                           |
+      | 11:30:00  | TRUE                                                                            |
+      | 12:15:00  | TRUE                                                                            |
+
+  - title: A NULL end
+    description: A row that is still valid has a NULL `valid_to`. It doesn't count as a period that never ends, so it returns FALSE or NULL.
+    sql: |
+      SELECT valid_from, valid_to,
+        (valid_from, valid_to) OVERLAPS (DATE '2024-03-01', DATE '2024-03-31') AS `(valid_from, valid_to) OVERLAPS (DATE '2024-03-01', DATE '2024-03-31')`
+      FROM (VALUES
+        (DATE '2024-01-01', DATE '2024-03-15'),
+        (DATE '2024-01-01', CAST(NULL AS DATE)),
+        (DATE '2024-03-10', CAST(NULL AS DATE))) AS t(valid_from, valid_to);
+    result: |
+      | valid_from | valid_to   | (valid_from, valid_to) OVERLAPS (DATE '2024-03-01', DATE '2024-03-31') |
+      |------------|------------|------------------------------------------------------------------------|
+      | 2024-01-01 | 2024-03-15 | TRUE                                                                   |
+      | 2024-01-01 | NULL       | FALSE                                                                  |
+      | 2024-03-10 | NULL       | NULL                                                                   |

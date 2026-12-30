@@ -1,0 +1,166 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: EXTRACT
+summary: Returns a part of a date, time, timestamp or interval, such as its year or hour, as a number.
+
+syntax:
+  sql: EXTRACT(unit FROM temporal)
+  java: $("temporal").extract(unit)
+  python: col("temporal").extract(unit)
+
+arguments:
+  - name: unit
+    type: A unit keyword. In the Table API, a `TimeIntervalUnit`, which has no `ISOYEAR`, `DOY`, `DOW` or `ISODOW`
+    required: true
+    description: The part to return, such as `YEAR` or `HOUR`. The table under Returns lists the units. In Python, `TimeIntervalUnit` also has no `MILLENNIUM`, `CENTURY`, `DECADE`, `MILLISECOND`, `MICROSECOND`, `NANOSECOND` or `EPOCH`.
+  - name: temporal
+    type: A date, a time, a timestamp, a timestamp with local time zone or an interval
+    required: true
+    description: The value to read. A timestamp and a timestamp with local time zone take every unit. A date takes the units from `MILLENNIUM` to `ISODOW`, and `EPOCH`. A time takes `HOUR`, `MINUTE`, `SECOND` and `MILLISECOND`. A year-month interval takes `YEAR` and `MONTH`, and a day-time interval `DAY`, `HOUR`, `MINUTE`, `SECOND` and `MILLISECOND`. For an interval, `YEAR` and `DAY` return all the whole years or days, such as 400, and `MONTH` the months after the whole years. The parts of a negative interval are negative.
+
+returns:
+  description: |
+    The part of `temporal` that `unit` names, as a number.
+
+    | Unit                                       | Returns                                                                                                                                                       |
+    |--------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+    | `MILLENNIUM`, `CENTURY`                    | The millennium or century. A century starts in a year ending in 01 and a millennium in a year ending in 001, so 2000 is in century 20 and 2001 in century 21. |
+    | `DECADE`                                   | The year without its last digit, so 2024 is in decade 202.                                                                                                    |
+    | `YEAR`                                     | The year.                                                                                                                                                     |
+    | `ISOYEAR`                                  | The ISO 8601 week-numbering year, the year that the `WEEK` belongs to.                                                                                        |
+    | `QUARTER`                                  | The quarter, from 1 to 4.                                                                                                                                     |
+    | `MONTH`                                    | The month, from 1 to 12.                                                                                                                                      |
+    | `WEEK`                                     | The ISO 8601 week, from 1 to 53. A week starts on Monday, and week 1 is the week with the first Thursday of the year.                                         |
+    | `DAY`                                      | The day of the month, from 1 to 31.                                                                                                                           |
+    | `DOY`, `DAYOFYEAR`                         | The day of the year, from 1 to 366.                                                                                                                           |
+    | `DOW`, `DAYOFWEEK`                         | The day of the week, from 1 for Sunday to 7 for Saturday.                                                                                                     |
+    | `ISODOW`                                   | The day of the week, from 1 for Monday to 7 for Sunday.                                                                                                       |
+    | `HOUR`                                     | The hour, from 0 to 23.                                                                                                                                       |
+    | `MINUTE`                                   | The minute, from 0 to 59.                                                                                                                                     |
+    | `SECOND`                                   | The whole seconds, from 0 to 59.                                                                                                                              |
+    | `MILLISECOND`, `MICROSECOND`, `NANOSECOND` | The fraction of the second in that unit, without the whole seconds, so `MILLISECOND` of `10:00:01.500` is 500.                                                |
+    | `EPOCH`                                    | The whole seconds since `1970-01-01 00:00:00`. For a `DATE`, the seconds up to its midnight.                                                                  |
+  nulls: Returns NULL if `temporal` is NULL.
+  type: "`BIGINT`, NOT NULL if `temporal` is NOT NULL."
+
+notes:
+  - For a `TIMESTAMP_LTZ`, EXTRACT reads the local date and time in the session [time zone]({{< ref "docs/sql/timezone" >}}).
+  - "With `EPOCH`, a `TIMESTAMP_LTZ` returns the seconds up to its local date and time, as if that were UTC, instead of the seconds up to the instant. So the result depends on the session time zone: in `Asia/Tokyo`, the instant `1970-01-01 00:00:00` UTC returns 32400 instead of 0."
+  - The first days of January can be in `WEEK` 52 or 53 of the year before, and the last days of December in week 1 of the next year. Use `ISOYEAR` with `WEEK`, not `YEAR`.
+  - "Before 1970, a `TIMESTAMP` or `TIMESTAMP_LTZ` with a time of day other than midnight returns the field of the next day, and a time field comes out negative or 0: `EXTRACT(HOUR FROM TIMESTAMP '1969-12-31 23:00:00')` returns -1 instead of 23, and `YEAR` of it returns 1970 instead of 1969. A `DATE` and a timestamp at midnight return the right field."
+
+see_also:
+  - {name: DATE_FORMAT, ref: date-and-time/date-format}
+  - {name: FLOOR, ref: date-and-time/floor}
+  - {name: HOUR, ref: date-and-time/hour}
+  - {name: YEAR, ref: date-and-time/year}
+
+examples:
+  - title: Parts of a timestamp
+    description: "`EXTRACT` returns NULL for a NULL `temporal`."
+    sql: |
+      SELECT ts,
+        EXTRACT(YEAR FROM ts) AS `EXTRACT(YEAR FROM ts)`,
+        EXTRACT(MONTH FROM ts) AS `EXTRACT(MONTH FROM ts)`,
+        EXTRACT(DAY FROM ts) AS `EXTRACT(DAY FROM ts)`,
+        EXTRACT(HOUR FROM ts) AS `EXTRACT(HOUR FROM ts)`,
+        EXTRACT(MINUTE FROM ts) AS `EXTRACT(MINUTE FROM ts)`
+      FROM (VALUES (TIMESTAMP '2024-02-29 13:14:15'), (CAST(NULL AS TIMESTAMP(0)))) AS t(ts);
+    result: |
+      | ts                  | EXTRACT(YEAR FROM ts) | EXTRACT(MONTH FROM ts) | EXTRACT(DAY FROM ts) | EXTRACT(HOUR FROM ts) | EXTRACT(MINUTE FROM ts) |
+      |---------------------|-----------------------|------------------------|----------------------|-----------------------|-------------------------|
+      | 2024-02-29 13:14:15 | 2024                  | 2                      | 29                   | 13                    | 14                      |
+      | NULL                | NULL                  | NULL                   | NULL                 | NULL                  | NULL                    |
+
+  - title: Weeks and days of the week
+    description: The unit DOW counts Sunday as 1, and ISODOW Monday as 1. The first days of 2021 are in ISO week 53 of 2020.
+    sql: |
+      SELECT d,
+        EXTRACT(DOW FROM d) AS `EXTRACT(DOW FROM d)`,
+        EXTRACT(ISODOW FROM d) AS `EXTRACT(ISODOW FROM d)`,
+        EXTRACT(WEEK FROM d) AS `EXTRACT(WEEK FROM d)`,
+        EXTRACT(ISOYEAR FROM d) AS `EXTRACT(ISOYEAR FROM d)`
+      FROM (VALUES (DATE '2020-12-31'), (DATE '2021-01-01'), (DATE '2021-01-03'), (DATE '2021-01-04')) AS t(d);
+    result: |
+      | d          | EXTRACT(DOW FROM d) | EXTRACT(ISODOW FROM d) | EXTRACT(WEEK FROM d) | EXTRACT(ISOYEAR FROM d) |
+      |------------|---------------------|------------------------|----------------------|-------------------------|
+      | 2020-12-31 | 5                   | 4                      | 53                   | 2020                    |
+      | 2021-01-01 | 6                   | 5                      | 53                   | 2020                    |
+      | 2021-01-03 | 1                   | 7                      | 53                   | 2020                    |
+      | 2021-01-04 | 2                   | 1                      | 1                    | 2021                    |
+
+  - title: Seconds and their fractions
+    description: SECOND returns the whole seconds, and MILLISECOND to NANOSECOND only the fraction. EPOCH counts the seconds since 1970-01-01.
+    sql: |
+      SELECT ts,
+        EXTRACT(SECOND FROM ts) AS `EXTRACT(SECOND FROM ts)`,
+        EXTRACT(MILLISECOND FROM ts) AS `EXTRACT(MILLISECOND FROM ts)`,
+        EXTRACT(MICROSECOND FROM ts) AS `EXTRACT(MICROSECOND FROM ts)`,
+        EXTRACT(NANOSECOND FROM ts) AS `EXTRACT(NANOSECOND FROM ts)`,
+        EXTRACT(EPOCH FROM ts) AS `EXTRACT(EPOCH FROM ts)`
+      FROM (VALUES (TIMESTAMP '1970-01-02 00:00:01.5'), (TIMESTAMP '2024-02-29 13:14:15.123456789')) AS t(ts);
+    result: |
+      | ts                            | EXTRACT(SECOND FROM ts) | EXTRACT(MILLISECOND FROM ts) | EXTRACT(MICROSECOND FROM ts) | EXTRACT(NANOSECOND FROM ts) | EXTRACT(EPOCH FROM ts) |
+      |-------------------------------|-------------------------|------------------------------|------------------------------|-----------------------------|------------------------|
+      | 1970-01-02 00:00:01.500000000 | 1                       | 500                          | 500000                       | 500000000                   | 86401                  |
+      | 2024-02-29 13:14:15.123456789 | 15                      | 123                          | 123456                       | 123456789                   | 1709212455             |
+
+  - title: Parts of an interval
+    description: The parts of a negative interval are negative.
+    sql: |
+      SELECT i,
+        EXTRACT(DAY FROM i) AS `EXTRACT(DAY FROM i)`,
+        EXTRACT(HOUR FROM i) AS `EXTRACT(HOUR FROM i)`,
+        EXTRACT(MINUTE FROM i) AS `EXTRACT(MINUTE FROM i)`
+      FROM (VALUES (INTERVAL '10 05:30' DAY TO MINUTE), (INTERVAL '-10 05:30' DAY TO MINUTE)) AS t(i);
+    result: |
+      | i                | EXTRACT(DAY FROM i) | EXTRACT(HOUR FROM i) | EXTRACT(MINUTE FROM i) |
+      |------------------|---------------------|----------------------|------------------------|
+      | +10 05:30:00.000 | 10                  | 5                    | 30                     |
+      | -10 05:30:00.000 | -10                 | -5                   | -30                    |
+
+  - title: A TIMESTAMP_LTZ in the session time zone
+    description: In `Asia/Tokyo`, DAY and HOUR are those of the local time that the `ltz` column shows. EPOCH counts the seconds up to the local time too, so the instant 0 returns 32400 instead of 0.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT ltz,
+        EXTRACT(DAY FROM ltz) AS `EXTRACT(DAY FROM ltz)`,
+        EXTRACT(HOUR FROM ltz) AS `EXTRACT(HOUR FROM ltz)`,
+        EXTRACT(EPOCH FROM ltz) AS `EXTRACT(EPOCH FROM ltz)`
+      FROM (VALUES (TO_TIMESTAMP_LTZ(0, 0)), (TO_TIMESTAMP_LTZ(1704052800, 0))) AS t(ltz);
+    result: |
+      | ltz                     | EXTRACT(DAY FROM ltz) | EXTRACT(HOUR FROM ltz) | EXTRACT(EPOCH FROM ltz) |
+      |-------------------------|-----------------------|------------------------|-------------------------|
+      | 1970-01-01 09:00:00.000 | 1                     | 9                      | 32400                   |
+      | 2024-01-01 05:00:00.000 | 1                     | 5                      | 1704085200              |
+
+  - title: Timestamps before 1970
+    description: Before 1970, a time of day other than midnight returns the fields of the next day, and time fields that are negative or 0.
+    sql: |
+      SELECT ts,
+        EXTRACT(YEAR FROM ts) AS `EXTRACT(YEAR FROM ts)`,
+        EXTRACT(DAY FROM ts) AS `EXTRACT(DAY FROM ts)`,
+        EXTRACT(HOUR FROM ts) AS `EXTRACT(HOUR FROM ts)`,
+        EXTRACT(MINUTE FROM ts) AS `EXTRACT(MINUTE FROM ts)`
+      FROM (VALUES (TIMESTAMP '1969-12-31 00:00:00'), (TIMESTAMP '1969-12-31 23:00:00'), (TIMESTAMP '1969-12-31 23:30:15')) AS t(ts);
+    result: |
+      | ts                  | EXTRACT(YEAR FROM ts) | EXTRACT(DAY FROM ts) | EXTRACT(HOUR FROM ts) | EXTRACT(MINUTE FROM ts) |
+      |---------------------|-----------------------|----------------------|-----------------------|-------------------------|
+      | 1969-12-31 00:00:00 | 1969                  | 31                   | 0                     | 0                       |
+      | 1969-12-31 23:00:00 | 1970                  | 1                    | -1                    | 0                       |
+      | 1969-12-31 23:30:15 | 1970                  | 1                    | 0                     | -29                     |

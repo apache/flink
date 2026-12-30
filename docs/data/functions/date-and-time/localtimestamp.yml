@@ -1,0 +1,83 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: LOCALTIMESTAMP
+summary: Returns the current date and time in the session time zone, as a timestamp without a time zone.
+
+syntax:
+  sql: LOCALTIMESTAMP
+  java: localTimestamp()
+  python: local_timestamp()
+
+returns:
+  description: The current date and time on the wall clock of the session [time zone]({{< ref "docs/sql/timezone" >}}), as a timestamp without a time zone. It is the same instant as `CURRENT_TIMESTAMP` in the same row, cast to `TIMESTAMP(3)`.
+  type: "`TIMESTAMP(3) NOT NULL`."
+
+notes:
+  - In batch mode, it is evaluated once per query, so every row gets the same value. In streaming mode, it is evaluated for each row. See [determinism]({{< ref "docs/concepts/sql-table-concepts/determinism" >}}).
+  - "`LOCALTIMESTAMP()` with empty parentheses works too, but it takes no precision: `LOCALTIMESTAMP(3)` fails the statement."
+
+see_also:
+  - {name: CURRENT_DATE, ref: date-and-time/current-date}
+  - {name: CURRENT_TIMESTAMP, ref: date-and-time/current-timestamp}
+  - {name: LOCALTIME, ref: date-and-time/localtime}
+
+examples:
+  - title: The type
+    description: The result is a `TIMESTAMP(3)` and is never NULL.
+    sql: |
+      SELECT TYPEOF(LOCALTIMESTAMP) AS `TYPEOF(LOCALTIMESTAMP)`;
+    result: |
+      | TYPEOF(LOCALTIMESTAMP) |
+      |------------------------|
+      | TIMESTAMP(3) NOT NULL  |
+
+  - title: Find past and future timestamps
+    description: Compare timestamps with the current date and time.
+    sql: |
+      SELECT ts, ts < LOCALTIMESTAMP AS `ts < LOCALTIMESTAMP`
+      FROM (VALUES (TIMESTAMP '2000-01-01 00:00:00'), (TIMESTAMP '9999-12-31 23:59:59')) AS t(ts);
+    result: |
+      | ts                  | ts < LOCALTIMESTAMP |
+      |---------------------|---------------------|
+      | 2000-01-01 00:00:00 | TRUE                |
+      | 9999-12-31 23:59:59 | FALSE               |
+
+  - title: The wall clock of the session time zone
+    description: In `Asia/Tokyo`, LOCALTIMESTAMP is 9 hours ahead of UTC. The subquery counts the hours since `1970-01-01 00:00:00` on the Tokyo wall clock and in UTC.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT local_hours - utc_hours AS `local_hours - utc_hours`
+      FROM (
+        SELECT
+          TIMESTAMPDIFF(HOUR, TIMESTAMP '1970-01-01 00:00:00', LOCALTIMESTAMP) AS local_hours,
+          TIMESTAMPDIFF(HOUR, TO_TIMESTAMP_LTZ(0, 0), CURRENT_TIMESTAMP) AS utc_hours
+      );
+    result: |
+      | local_hours - utc_hours |
+      |-------------------------|
+      | 9                       |
+
+  - title: The same instant as CURRENT_TIMESTAMP
+    description: Cast to `TIMESTAMP(3)`, CURRENT_TIMESTAMP gives the wall clock of the session time zone, which is LOCALTIMESTAMP.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT LOCALTIMESTAMP = CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) AS `LOCALTIMESTAMP = CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3))`;
+    result: |
+      | LOCALTIMESTAMP = CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) |
+      |----------------------------------------------------------|
+      | TRUE                                                     |

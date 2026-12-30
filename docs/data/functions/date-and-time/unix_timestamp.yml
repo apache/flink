@@ -1,0 +1,138 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: UNIX_TIMESTAMP
+summary: Returns the seconds since `1970-01-01 00:00:00` UTC of the current time or of a date and time in a string.
+
+syntax:
+  sql: |
+    UNIX_TIMESTAMP()
+    UNIX_TIMESTAMP(str [, format])
+  java: |
+    unixTimestamp()
+    unixTimestamp($("str"))
+    unixTimestamp($("str"), format)
+  python: |
+    unix_timestamp()
+    unix_timestamp(col("str"))
+    unix_timestamp(col("str"), format)
+
+arguments:
+  - name: str
+    type: A character string
+    required: false
+    description: The date and time to convert. Without `str`, the function returns the current time.
+  - name: format
+    type: A character string
+    required: false
+    default: "`'yyyy-MM-dd HH:mm:ss'`"
+    description: The pattern of `str`, in the syntax of [SimpleDateFormat](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/text/SimpleDateFormat.html). Month and day names, `AM` and `PM`, and the first day of a week follow the default locale of the JVM. The examples use `en_US`.
+
+returns:
+  description: Without arguments, the current time in whole seconds since `1970-01-01 00:00:00` UTC. With `str`, the seconds of the date and time in `str`, read in the session [time zone]({{< ref "docs/sql/timezone" >}}), or with the offset that `format` reads, such as with `X`. A fraction of a second is dropped.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`BIGINT`, NOT NULL if every argument is NOT NULL. In the Table API, always nullable."
+
+notes:
+  - A string that can't be parsed returns `-9223372036854775808` instead of NULL.
+  - Text after the part that matches `format` is ignored. An invalid date, such as `2024-02-30`, rolls over into the next month, `2024-03-01`, with and without `format`.
+  - In `format`, `S` reads the digits after the point as a number of milliseconds, so `10:20:30.123456` with `HH:mm:ss.SSS` returns 123 seconds more than `10:20:30`.
+  - Use `yyyy` for the year. `YYYY` is the week-based year, so `UNIX_TIMESTAMP('2024-12-30', 'YYYY-MM-dd')` returns the seconds of `2023-12-31`.
+  - An invalid `format` fails the job, also when `format` is a literal.
+  - Without arguments, the function is evaluated for each row, also in batch mode, where CURRENT_TIMESTAMP is evaluated once per query. See [determinism]({{< ref "docs/concepts/sql-table-concepts/determinism" >}}).
+
+see_also:
+  - {name: CURRENT_TIMESTAMP, ref: date-and-time/current-timestamp}
+  - {name: FROM_UNIXTIME, ref: date-and-time/from-unixtime}
+  - {name: TO_TIMESTAMP_LTZ, ref: date-and-time/to-timestamp-ltz}
+
+examples:
+  - title: Compare with the current time
+    description: Find the rows whose time has passed.
+    sql: |
+      SELECT expires_at, UNIX_TIMESTAMP(expires_at) < UNIX_TIMESTAMP() AS `UNIX_TIMESTAMP(expires_at) < UNIX_TIMESTAMP()`
+      FROM (VALUES ('2020-01-01 00:00:00'), ('2999-12-31 00:00:00')) AS t(expires_at);
+    result: |
+      | expires_at          | UNIX_TIMESTAMP(expires_at) < UNIX_TIMESTAMP() |
+      |---------------------|-----------------------------------------------|
+      | 2020-01-01 00:00:00 | TRUE                                          |
+      | 2999-12-31 00:00:00 | FALSE                                         |
+
+  - title: Convert a string
+    description: With the default pattern, in the default session time zone UTC.
+    sql: |
+      SELECT str, UNIX_TIMESTAMP(str) AS `UNIX_TIMESTAMP(str)`
+      FROM (VALUES ('1970-01-01 00:00:00'), ('2024-01-05 10:20:30'), ('1969-12-31 23:59:59'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                 | UNIX_TIMESTAMP(str) |
+      |---------------------|---------------------|
+      | 1970-01-01 00:00:00 | 0                   |
+      | 2024-01-05 10:20:30 | 1704450030          |
+      | 1969-12-31 23:59:59 | -1                  |
+      | NULL                | NULL                |
+
+  - title: The session time zone and an offset
+    description: In `America/Los_Angeles`, the default pattern ignores the offset and reads the time in the session time zone. A pattern with `XXX` reads the offset.
+    sql: |
+      SET 'table.local-time-zone' = 'America/Los_Angeles';
+      SELECT str,
+        UNIX_TIMESTAMP(str) AS `UNIX_TIMESTAMP(str)`,
+        UNIX_TIMESTAMP(str, 'yyyy-MM-dd HH:mm:ss XXX') AS `UNIX_TIMESTAMP(str, 'yyyy-MM-dd HH:mm:ss XXX')`
+      FROM (VALUES ('1970-01-01 00:00:00 +00:00'), ('2024-01-05 10:20:30 +02:00')) AS t(str);
+    result: |
+      | str                        | UNIX_TIMESTAMP(str) | UNIX_TIMESTAMP(str, 'yyyy-MM-dd HH:mm:ss XXX') |
+      |----------------------------|---------------------|------------------------------------------------|
+      | 1970-01-01 00:00:00 +00:00 | 28800               | 0                                              |
+      | 2024-01-05 10:20:30 +02:00 | 1704478830          | 1704442830                                     |
+
+  - title: Invalid strings
+    description: An invalid date rolls over, so `2024-02-30` returns the seconds of `2024-03-01`. A string that can't be parsed returns `-9223372036854775808`.
+    sql: |
+      SELECT str, UNIX_TIMESTAMP(str) AS `UNIX_TIMESTAMP(str)`
+      FROM (VALUES ('2024-03-01 00:00:00'), ('2024-02-30 00:00:00'), ('2024-01-05'), ('not a timestamp')) AS t(str);
+    result: |
+      | str                 | UNIX_TIMESTAMP(str)  |
+      |---------------------|----------------------|
+      | 2024-03-01 00:00:00 | 1709251200           |
+      | 2024-02-30 00:00:00 | 1709251200           |
+      | 2024-01-05          | -9223372036854775808 |
+      | not a timestamp     | -9223372036854775808 |
+
+  - title: Fractions of a second
+    description: A fraction of a second is dropped, but more than three digits under `SSS` shift the result.
+    sql: |
+      SELECT str, UNIX_TIMESTAMP(str, 'yyyy-MM-dd HH:mm:ss.SSS') AS `UNIX_TIMESTAMP(str, 'yyyy-MM-dd HH:mm:ss.SSS')`
+      FROM (VALUES ('2024-01-05 10:20:30.123'), ('2024-01-05 10:20:30.999'), ('2024-01-05 10:20:30.123456')) AS t(str);
+    result: |
+      | str                        | UNIX_TIMESTAMP(str, 'yyyy-MM-dd HH:mm:ss.SSS') |
+      |----------------------------|------------------------------------------------|
+      | 2024-01-05 10:20:30.123    | 1704450030                                     |
+      | 2024-01-05 10:20:30.999    | 1704450030                                     |
+      | 2024-01-05 10:20:30.123456 | 1704450153                                     |
+
+  - title: The week-based year
+    description: With `YYYY`, the month and the day are ignored, and both strings return the seconds of `2023-12-31`, the first day of the week-based year 2024.
+    sql: |
+      SELECT str,
+        UNIX_TIMESTAMP(str, 'yyyy-MM-dd') AS `UNIX_TIMESTAMP(str, 'yyyy-MM-dd')`,
+        UNIX_TIMESTAMP(str, 'YYYY-MM-dd') AS `UNIX_TIMESTAMP(str, 'YYYY-MM-dd')`
+      FROM (VALUES ('2024-06-15'), ('2024-12-30')) AS t(str);
+    result: |
+      | str        | UNIX_TIMESTAMP(str, 'yyyy-MM-dd') | UNIX_TIMESTAMP(str, 'YYYY-MM-dd') |
+      |------------|-----------------------------------|-----------------------------------|
+      | 2024-06-15 | 1718409600                        | 1703980800                        |
+      | 2024-12-30 | 1735516800                        | 1703980800                        |

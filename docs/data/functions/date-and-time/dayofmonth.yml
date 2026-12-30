@@ -1,0 +1,79 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: DAYOFMONTH
+summary: Returns the day of the month of a date or timestamp, from 1 to 31.
+
+syntax:
+  sql: DAYOFMONTH(temporal)
+
+arguments:
+  - name: temporal
+    type: A date, a timestamp or a timestamp with local time zone
+    required: true
+
+returns:
+  description: The day of the month of `temporal`, from 1 to 31.
+  nulls: Returns NULL if `temporal` is NULL.
+  type: "`BIGINT`, NOT NULL if `temporal` is NOT NULL."
+
+notes:
+  - DAYOFMONTH returns the same as `EXTRACT(DAY FROM temporal)`.
+  - For a `TIMESTAMP_LTZ`, DAYOFMONTH reads the local date and time in the session [time zone]({{< ref "docs/sql/timezone" >}}).
+  - "Before 1970, a `TIMESTAMP` or `TIMESTAMP_LTZ` with a time of day other than midnight returns the field of the next day: `DAYOFMONTH(TIMESTAMP '1969-12-31 23:00:00')` returns 1 instead of 31. A `DATE` and a timestamp at midnight return the right field."
+
+see_also:
+  - {name: DAYOFWEEK, ref: date-and-time/dayofweek}
+  - {name: DAYOFYEAR, ref: date-and-time/dayofyear}
+  - {name: EXTRACT, ref: date-and-time/extract}
+  - {name: MONTH, ref: date-and-time/month}
+
+examples:
+  - title: The day of the month of a date
+    description: "`DAYOFMONTH` returns NULL for a NULL `temporal`."
+    sql: |
+      SELECT d, DAYOFMONTH(d) AS `DAYOFMONTH(d)`
+      FROM (VALUES (DATE '1994-09-27'), (DATE '2024-02-29'), (CAST(NULL AS DATE))) AS t(d);
+    result: |
+      | d          | DAYOFMONTH(d) |
+      |------------|---------------|
+      | 1994-09-27 | 27            |
+      | 2024-02-29 | 29            |
+      | NULL       | NULL          |
+
+  - title: A TIMESTAMP_LTZ in the session time zone
+    description: In `Asia/Tokyo`, the function reads the local time that the `ltz` column shows. In UTC, both instants are still on December 31.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT ltz, DAYOFMONTH(ltz) AS `DAYOFMONTH(ltz)`
+      FROM (VALUES (TO_TIMESTAMP_LTZ(1704052800, 0)), (TO_TIMESTAMP_LTZ(1735660800, 0))) AS t(ltz);
+    result: |
+      | ltz                     | DAYOFMONTH(ltz) |
+      |-------------------------|-----------------|
+      | 2024-01-01 05:00:00.000 | 1               |
+      | 2025-01-01 01:00:00.000 | 1               |
+
+  - title: Timestamps before 1970
+    description: Before 1970, a time of day other than midnight returns the day of the next day, 1 instead of 31.
+    sql: |
+      SELECT ts, DAYOFMONTH(ts) AS `DAYOFMONTH(ts)`
+      FROM (VALUES (TIMESTAMP '1969-12-31 00:00:00'), (TIMESTAMP '1969-12-31 23:00:00')) AS t(ts);
+    result: |
+      | ts                  | DAYOFMONTH(ts) |
+      |---------------------|----------------|
+      | 1969-12-31 00:00:00 | 31             |
+      | 1969-12-31 23:00:00 | 1              |

@@ -1,0 +1,144 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: TIMESTAMPDIFF
+summary: Returns the number of whole units between two date or time values.
+
+syntax:
+  sql: TIMESTAMPDIFF(unit, temporal1, temporal2)
+  java: timestampDiff(TimePointUnit.DAY, $("temporal1"), $("temporal2"))
+  python: timestamp_diff(TimePointUnit.DAY, col("temporal1"), col("temporal2"))
+
+arguments:
+  - name: unit
+    type: A unit keyword
+    required: true
+    description: The unit to count, `YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `HOUR`, `MINUTE` or `SECOND`. In SQL also `MILLISECOND`, `MICROSECOND` and `NANOSECOND`, which count whole seconds only. In the Table API, a `TimePointUnit`.
+  - name: temporal1
+    type: A date, a time, a timestamp or a timestamp with local time zone
+    required: true
+    description: The value to count from.
+  - name: temporal2
+    type: A date, a time, a timestamp or a timestamp with local time zone
+    required: true
+    description: The value to count to. A `DATE`, which counts as midnight, and a `TIMESTAMP` can be mixed. In SQL, a `TIMESTAMP_LTZ` takes another `TIMESTAMP_LTZ`, and a `TIME` another `TIME`. The Table API takes only `DATE` and `TIMESTAMP` values.
+
+returns:
+  description: The number of whole units from `temporal1` to `temporal2`, negative if `temporal2` is earlier. A part of a unit is cut toward zero. `WEEK` and shorter units count elapsed time, so `DAY` counts periods of 24 hours. `MONTH`, `QUARTER` and `YEAR` count whole months, the time of day included, and from the last day of a month to the last day of the next month is one month.
+  nulls: Returns NULL if any argument is NULL.
+  type: "`INT`, NOT NULL if `temporal1` and `temporal2` are NOT NULL. `BIGINT` for `NANOSECOND`."
+
+notes:
+  - The result is an `INT`, or a `BIGINT` for `NANOSECOND`, and wraps around when it doesn't fit. `SECOND` wraps past about 68 years, `MILLISECOND` past about 24 days, `MICROSECOND` past about 35 minutes and `NANOSECOND` past about 292 years.
+  - With the later value first, `MONTH`, `QUARTER` and `YEAR` can be one further from zero, so from `2021-02-04 00:00:01` to `2021-01-04 00:00:00` is `-2` months instead of `-1`. Two `DATE` values aren't affected.
+  - "Months and years between two `TIMESTAMP_LTZ` values are counted on the UTC calendar, not in the session [time zone]({{< ref \"docs/sql/timezone\" >}}): in `Asia/Tokyo`, from `2024-01-31 08:00:00` to `2024-02-29 08:00:00` is `0` months instead of `1`. Days and shorter units count elapsed time, so in `America/Los_Angeles`, from `2024-03-09 12:00:00` to `2024-03-10 12:00:00` is `0` days, because the change to daylight saving time makes it 23 hours."
+
+see_also:
+  - {name: INTERVAL literal, ref: date-and-time/interval-literal}
+  - {name: OVERLAPS, ref: date-and-time/overlaps}
+  - {name: TIMESTAMPADD, ref: date-and-time/timestampadd}
+
+examples:
+  - title: Count days and hours
+    description: The result is negative when `temporal2` is earlier, and cut toward zero. `DAY` counts periods of 24 hours, so from 23:00 to 01:00 on the next day is 0 days.
+    sql: |
+      SELECT t1, t2,
+        TIMESTAMPDIFF(DAY, t1, t2) AS `TIMESTAMPDIFF(DAY, t1, t2)`,
+        TIMESTAMPDIFF(HOUR, t1, t2) AS `TIMESTAMPDIFF(HOUR, t1, t2)`
+      FROM (VALUES
+        (TIMESTAMP '2024-01-01 00:00:00', TIMESTAMP '2024-01-02 23:59:59'),
+        (TIMESTAMP '2024-01-02 23:59:59', TIMESTAMP '2024-01-01 00:00:00'),
+        (TIMESTAMP '2024-01-01 23:00:00', TIMESTAMP '2024-01-02 01:00:00')) AS t(t1, t2);
+    result: |
+      | t1                  | t2                  | TIMESTAMPDIFF(DAY, t1, t2) | TIMESTAMPDIFF(HOUR, t1, t2) |
+      |---------------------|---------------------|----------------------------|-----------------------------|
+      | 2024-01-01 00:00:00 | 2024-01-02 23:59:59 | 1                          | 47                          |
+      | 2024-01-02 23:59:59 | 2024-01-01 00:00:00 | -1                         | -47                         |
+      | 2024-01-01 23:00:00 | 2024-01-02 01:00:00 | 0                          | 2                           |
+
+  - title: Count months and years
+    description: From the last day of a month to the last day of the next month is one month. A NULL gives NULL.
+    sql: |
+      SELECT d1, d2,
+        TIMESTAMPDIFF(MONTH, d1, d2) AS `TIMESTAMPDIFF(MONTH, d1, d2)`,
+        TIMESTAMPDIFF(YEAR, d1, d2) AS `TIMESTAMPDIFF(YEAR, d1, d2)`
+      FROM (VALUES
+        (DATE '2024-01-31', DATE '2024-02-28'),
+        (DATE '2024-01-31', DATE '2024-02-29'),
+        (DATE '2024-02-29', DATE '2025-02-28'),
+        (DATE '2024-01-15', CAST(NULL AS DATE))) AS t(d1, d2);
+    result: |
+      | d1         | d2         | TIMESTAMPDIFF(MONTH, d1, d2) | TIMESTAMPDIFF(YEAR, d1, d2) |
+      |------------|------------|------------------------------|-----------------------------|
+      | 2024-01-31 | 2024-02-28 | 0                            | 0                           |
+      | 2024-01-31 | 2024-02-29 | 1                            | 0                           |
+      | 2024-02-29 | 2025-02-28 | 12                           | 1                           |
+      | 2024-01-15 | NULL       | NULL                         | NULL                        |
+
+  - title: Milliseconds count whole seconds
+    description: 1.5 seconds gives 1000 milliseconds instead of 1500, and 0.999 seconds gives 0.
+    sql: |
+      SELECT t1, t2, TIMESTAMPDIFF(MILLISECOND, t1, t2) AS `TIMESTAMPDIFF(MILLISECOND, t1, t2)`
+      FROM (VALUES
+        (TIMESTAMP '2024-01-01 00:00:00.000', TIMESTAMP '2024-01-01 00:00:01.500'),
+        (TIMESTAMP '2024-01-01 00:00:00.000', TIMESTAMP '2024-01-01 00:00:00.999')) AS t(t1, t2);
+    result: |
+      | t1                      | t2                      | TIMESTAMPDIFF(MILLISECOND, t1, t2) |
+      |-------------------------|-------------------------|------------------------------------|
+      | 2024-01-01 00:00:00.000 | 2024-01-01 00:00:01.500 | 1000                               |
+      | 2024-01-01 00:00:00.000 | 2024-01-01 00:00:00.999 | 0                                  |
+
+  - title: Seconds since 1970 after 2038
+    description: The result is an `INT`, so the seconds since 1970 wrap around after `2038-01-19 03:14:07`.
+    sql: |
+      SELECT ts,
+        TIMESTAMPDIFF(SECOND, TIMESTAMP '1970-01-01 00:00:00', ts) AS `TIMESTAMPDIFF(SECOND, TIMESTAMP '1970-01-01 00:00:00', ts)`
+      FROM (VALUES (TIMESTAMP '2038-01-19 03:14:07'), (TIMESTAMP '2038-01-19 03:14:08')) AS t(ts);
+    result: |
+      | ts                  | TIMESTAMPDIFF(SECOND, TIMESTAMP '1970-01-01 00:00:00', ts) |
+      |---------------------|------------------------------------------------------------|
+      | 2038-01-19 03:14:07 | 2147483647                                                 |
+      | 2038-01-19 03:14:08 | -2147483648                                                |
+
+  - title: The later value first
+    description: With the later value first, `MONTH` can be one further from zero, -2 instead of -1 and -1 instead of 0.
+    sql: |
+      SELECT t1, t2,
+        TIMESTAMPDIFF(MONTH, t1, t2) AS `TIMESTAMPDIFF(MONTH, t1, t2)`,
+        TIMESTAMPDIFF(MONTH, t2, t1) AS `TIMESTAMPDIFF(MONTH, t2, t1)`
+      FROM (VALUES
+        (TIMESTAMP '2021-01-04 00:00:00', TIMESTAMP '2021-02-04 00:00:01'),
+        (TIMESTAMP '2024-01-15 00:00:00', TIMESTAMP '2024-01-15 23:59:59')) AS t(t1, t2);
+    result: |
+      | t1                  | t2                  | TIMESTAMPDIFF(MONTH, t1, t2) | TIMESTAMPDIFF(MONTH, t2, t1) |
+      |---------------------|---------------------|------------------------------|------------------------------|
+      | 2021-01-04 00:00:00 | 2021-02-04 00:00:01 | 1                            | -2                           |
+      | 2024-01-15 00:00:00 | 2024-01-15 23:59:59 | 0                            | -1                           |
+
+  - title: Months between TIMESTAMP_LTZ values
+    description: In `Asia/Tokyo`, months between `TIMESTAMP_LTZ` values follow the UTC calendar, so January 31 to February 29 is 0 months instead of 1.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT t1, t2, TIMESTAMPDIFF(MONTH, t1, t2) AS `TIMESTAMPDIFF(MONTH, t1, t2)`
+      FROM (VALUES
+        (CAST('2024-01-31 08:00:00' AS TIMESTAMP_LTZ(0)), CAST('2024-02-29 08:00:00' AS TIMESTAMP_LTZ(0))),
+        (CAST('2024-01-15 08:00:00' AS TIMESTAMP_LTZ(0)), CAST('2024-02-15 08:00:00' AS TIMESTAMP_LTZ(0)))) AS t(t1, t2);
+    result: |
+      | t1                  | t2                  | TIMESTAMPDIFF(MONTH, t1, t2) |
+      |---------------------|---------------------|------------------------------|
+      | 2024-01-31 08:00:00 | 2024-02-29 08:00:00 | 0                            |
+      | 2024-01-15 08:00:00 | 2024-02-15 08:00:00 | 1                            |

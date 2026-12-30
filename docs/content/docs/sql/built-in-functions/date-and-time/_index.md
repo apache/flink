@@ -26,16 +26,13 @@ under the License.
 
 # Date & Time Functions
 
-Date and time functions create, extract from, round, shift, format and convert values of the `DATE`, `TIME`, `TIMESTAMP` and `TIMESTAMP_LTZ` types, such as `EXTRACT`, `DATE_FORMAT` and `TIMESTAMPADD`. The functions that return the current date or time, such as `CURRENT_TIMESTAMP`, use the session [time zone]({{< ref "docs/sql/timezone" >}}). Except `CURRENT_ROW_TIMESTAMP`, they are evaluated for each row in streaming mode, but once per query in batch mode. The units that functions such as `EXTRACT` and `TIMESTAMPDIFF` take are listed [at the end](#time-interval-and-point-unit-specifiers).
+Date and time functions create, extract from, round, shift, format and convert values of the `DATE`, `TIME`, `TIMESTAMP` and `TIMESTAMP_LTZ` types, such as `EXTRACT`, `DATE_FORMAT` and `TIMESTAMPADD`. `LOCALTIME`, `LOCALTIMESTAMP`, `CURRENT_TIME` and `CURRENT_DATE` return the date or time in the session [time zone]({{< ref "docs/sql/timezone" >}}), while `CURRENT_TIMESTAMP`, `NOW()` and `CURRENT_ROW_TIMESTAMP()` return an instant that doesn't depend on the session time zone. The functions that return the current time are evaluated for each row in streaming mode and once per query in batch mode, except `CURRENT_ROW_TIMESTAMP()` and `UNIX_TIMESTAMP()`, which are evaluated for each row in both modes. The units that functions such as `EXTRACT` and `TIMESTAMPDIFF` take are listed [at the end](#time-interval-and-point-unit-specifiers).
 
 {{< sql_functions "temporal" >}}
 
 ## Time Interval and Point Unit Specifiers
 
-The following table lists specifiers for time interval and time point units. 
-
-For Table API, please use `_` for spaces (e.g., `DAY_TO_HOUR`).
-Plural works for SQL only. 
+The following table lists specifiers for time interval and time point units. Ranges such as `DAY TO HOUR` and plurals such as `DAYS` work only after the keyword `INTERVAL` in SQL, in literals and data types, not as the unit of a function such as `EXTRACT`.
 
 | Time Interval Unit       | Time Point Unit                |
 |:-------------------------|:-------------------------------|
@@ -57,13 +54,14 @@ Plural works for SQL only.
 | `MINUTE(S)`              | `MINUTE`                       |
 | `MINUTE(S) TO SECOND(S)` |                                |
 | `SECOND(S)`              | `SECOND`                       |
-| `MILLISECOND`            | `MILLISECOND`                  |
-| `MICROSECOND`            | `MICROSECOND`                  |
-| `NANOSECOND`             |                                |
+| `MILLISECOND`            | `MILLISECOND` _(SQL-only)_     |
+| `MICROSECOND`            | `MICROSECOND` _(SQL-only)_     |
+| `NANOSECOND`             | `NANOSECOND` _(SQL-only)_      |
 | `EPOCH`                  |                                |
 | `DOY` _(SQL-only)_       |                                |
 | `DOW` _(SQL-only)_       |                                |
-| `EPOCH` _(SQL-only)_     |                                |
+| `DAYOFYEAR` _(SQL-only)_ |                                |
+| `DAYOFWEEK` _(SQL-only)_ |                                |
 | `ISODOW` _(SQL-only)_    |                                |
 | `ISOYEAR` _(SQL-only)_   |                                |
 |                          | `SQL_TSI_YEAR` _(SQL-only)_    |
@@ -73,6 +71,6 @@ Plural works for SQL only.
 |                          | `SQL_TSI_DAY` _(SQL-only)_     |
 |                          | `SQL_TSI_HOUR` _(SQL-only)_    |
 |                          | `SQL_TSI_MINUTE` _(SQL-only)_  |
-|                          | `SQL_TSI_SECOND ` _(SQL-only)_ |
+|                          | `SQL_TSI_SECOND` _(SQL-only)_  |
 
 {{< top >}}

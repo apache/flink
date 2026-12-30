@@ -1,0 +1,189 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: INTERVAL literal
+summary: Returns an interval of years and months, or of days, hours, minutes and seconds, written as a string and a unit.
+
+syntax:
+  sql: |
+    INTERVAL 'str' qualifier
+    INTERVAL n unit
+  java: |
+    lit(n).years()
+    lit(n).year()
+    lit(n).quarters()
+    lit(n).quarter()
+    lit(n).months()
+    lit(n).month()
+    lit(n).weeks()
+    lit(n).week()
+    lit(n).days()
+    lit(n).day()
+    lit(n).hours()
+    lit(n).hour()
+    lit(n).minutes()
+    lit(n).minute()
+    lit(n).seconds()
+    lit(n).second()
+    lit(n).millis()
+    lit(n).milli()
+  python: |
+    lit(n).years
+    lit(n).year
+    lit(n).quarters
+    lit(n).quarter
+    lit(n).months
+    lit(n).month
+    lit(n).weeks
+    lit(n).week
+    lit(n).days
+    lit(n).day
+    lit(n).hours
+    lit(n).hour
+    lit(n).minutes
+    lit(n).minute
+    lit(n).seconds
+    lit(n).second
+    lit(n).millis
+    lit(n).milli
+
+arguments:
+  - name: str
+    type: A string literal
+    required: true
+    description: For the first form, the value in the format of `qualifier`, such as `'2-10'` for `YEAR TO MONTH`, `'10 05:30'` for `DAY TO MINUTE` or `'45.123'` for `SECOND`. A leading `-` makes the interval negative.
+  - name: qualifier
+    type: A unit or a range of units
+    required: true
+    description: For the first form, `YEAR`, `QUARTER`, `MONTH`, `WEEK`, `DAY`, `HOUR`, `MINUTE` or `SECOND`, or a range of them, `YEAR TO MONTH`, `DAY TO HOUR`, `DAY TO MINUTE`, `DAY TO SECOND`, `HOUR TO MINUTE`, `HOUR TO SECOND` or `MINUTE TO SECOND`. A unit can be plural, such as `DAYS`.
+  - name: "n"
+    type: An integer
+    required: true
+    description: For the second form and the Table API, the number of units. In SQL, a literal or a column. In the Table API, a number literal, not a column, and a fraction of it is cut, so `lit(1.5).hours()` is one hour.
+  - name: unit
+    type: A unit
+    required: true
+    description: For the second form, one of the units of `qualifier`, such as `DAY`.
+
+returns:
+  description: An interval. `YEAR`, `QUARTER`, `MONTH` and `YEAR TO MONTH` give a year-month interval, which counts months and prints as years and months, such as `+2-10`. The other units give a day-time interval, which counts milliseconds and prints as days and a time, such as `+10 05:30:15.123`.
+  nulls: Returns NULL if `n` is NULL.
+  type: "`INTERVAL MONTH` for a year-month interval and `INTERVAL SECOND(3)` for a day-time interval, NOT NULL unless `n` is nullable."
+
+notes:
+  - The first field of `str` has at most 2 digits, unless `qualifier` gives it a precision. `INTERVAL '100' DAY` fails the statement, and `INTERVAL '100' DAY(3)` works.
+  - An interval counts milliseconds at most. Digits of a second after the third are cut, so `INTERVAL '0.0005' SECOND` is zero.
+  - Add an interval to a `DATE`, `TIME`, `TIMESTAMP` or `TIMESTAMP_LTZ` with `+`, subtract it with `-`, and multiply it by an integer with `*`. Months and years added to a day that the target month doesn't have give the last day of that month, so `DATE '2024-01-31' + INTERVAL '1' MONTH` is `2024-02-29`.
+  - A `DATE` plus or minus a day-time interval stays a `DATE` and drops the part of the interval smaller than a day, so `DATE '2024-02-28' + INTERVAL '25' HOUR` is `2024-02-29` and `DATE '2024-02-28' - INTERVAL '1' HOUR` is `2024-02-28`. To get a timestamp, use `TIMESTAMPADD`, or cast the date to `TIMESTAMP` first.
+  - "Months and years on a `TIMESTAMP_LTZ` are counted on the UTC calendar, not in the session [time zone]({{< ref \"docs/sql/timezone\" >}}): in `Asia/Tokyo`, `2024-01-31 08:00:00` plus one month is `2024-03-01 08:00:00` instead of `2024-02-29 08:00:00`. Days and shorter units add elapsed time, so in `America/Los_Angeles`, `2024-03-09 12:00:00` plus one day is `2024-03-10 13:00:00`, 24 hours later across the change to daylight saving time."
+  - Multiplying an interval by a `DECIMAL`, a `FLOAT` or a `DOUBLE`, such as `1.5 * INTERVAL '1' HOUR`, and dividing an interval by a number fail the statement. Multiply a smaller unit by an integer instead, such as `90 * INTERVAL '1' MINUTE`.
+  - In the Table API, to take the number from a column, multiply the interval by it, such as `$("n").times(lit(1).days())` in Java or `col("n") * lit(1).days` in Python.
+
+see_also:
+  - {name: DATE literal, ref: date-and-time/date-literal}
+  - {name: TIME literal, ref: date-and-time/time-literal}
+  - {name: TIMESTAMP literal, ref: date-and-time/timestamp-literal}
+  - {name: TIMESTAMPADD, ref: date-and-time/timestampadd}
+  - {name: TIMESTAMPDIFF, ref: date-and-time/timestampdiff}
+
+examples:
+  - title: Year-month and day-time intervals
+    description: An interval prints in a normal form, so 14 months print as 1 year and 2 months, and 90 minutes as 1 hour and 30 minutes.
+    sql: |
+      SELECT
+        INTERVAL '2-10' YEAR TO MONTH AS `INTERVAL '2-10' YEAR TO MONTH`,
+        INTERVAL '14' MONTH AS `INTERVAL '14' MONTH`,
+        INTERVAL '10 05:30:15.123' DAY TO SECOND AS `INTERVAL '10 05:30:15.123' DAY TO SECOND`,
+        INTERVAL '90' MINUTE AS `INTERVAL '90' MINUTE`;
+    result: |
+      | INTERVAL '2-10' YEAR TO MONTH | INTERVAL '14' MONTH | INTERVAL '10 05:30:15.123' DAY TO SECOND | INTERVAL '90' MINUTE |
+      |-------------------------------|---------------------|------------------------------------------|----------------------|
+      | +2-10                         | +1-02               | +10 05:30:15.123                         | +0 01:30:00.000      |
+
+  - title: Add intervals to dates
+    description: A month added to January 31 gives the last day of February. Added hours keep the result a `DATE`, and only whole days of them count.
+    sql: |
+      SELECT d,
+        d + INTERVAL '1' MONTH AS `d + INTERVAL '1' MONTH`,
+        d - INTERVAL '1' YEAR AS `d - INTERVAL '1' YEAR`,
+        d + INTERVAL '25' HOUR AS `d + INTERVAL '25' HOUR`,
+        d - INTERVAL '1' HOUR AS `d - INTERVAL '1' HOUR`
+      FROM (VALUES (DATE '2024-01-31'), (DATE '2024-02-29'), (DATE '2024-03-15')) AS t(d);
+    result: |
+      | d          | d + INTERVAL '1' MONTH | d - INTERVAL '1' YEAR | d + INTERVAL '25' HOUR | d - INTERVAL '1' HOUR |
+      |------------|------------------------|-----------------------|------------------------|-----------------------|
+      | 2024-01-31 | 2024-02-29             | 2023-01-31            | 2024-02-01             | 2024-01-31            |
+      | 2024-02-29 | 2024-03-29             | 2023-02-28            | 2024-03-01             | 2024-02-29            |
+      | 2024-03-15 | 2024-04-15             | 2023-03-15            | 2024-03-16             | 2024-03-15            |
+
+  - title: Shift timestamps and times
+    description: A `TIME` wraps around midnight.
+    sql: |
+      SELECT ts, tod,
+        ts + INTERVAL '1 12' DAY TO HOUR AS `ts + INTERVAL '1 12' DAY TO HOUR`,
+        ts - INTERVAL '30' MINUTE AS `ts - INTERVAL '30' MINUTE`,
+        tod + INTERVAL '2' HOUR AS `tod + INTERVAL '2' HOUR`
+      FROM (VALUES
+        (TIMESTAMP '2024-02-28 18:00:00', TIME '09:00:00'),
+        (TIMESTAMP '2024-12-31 23:45:00', TIME '23:00:00')) AS t(ts, tod);
+    result: |
+      | ts                  | tod      | ts + INTERVAL '1 12' DAY TO HOUR | ts - INTERVAL '30' MINUTE | tod + INTERVAL '2' HOUR |
+      |---------------------|----------|----------------------------------|---------------------------|-------------------------|
+      | 2024-02-28 18:00:00 | 09:00:00 | 2024-03-01 06:00:00              | 2024-02-28 17:30:00       | 11:00:00                |
+      | 2024-12-31 23:45:00 | 23:00:00 | 2025-01-02 11:45:00              | 2024-12-31 23:15:00       | 01:00:00                |
+
+  - title: Take the number from a column
+    description: Both forms take a column. A NULL number gives NULL.
+    sql: |
+      SELECT n,
+        INTERVAL n DAY AS `INTERVAL n DAY`,
+        DATE '2024-01-31' + n * INTERVAL '1' MONTH AS `DATE '2024-01-31' + n * INTERVAL '1' MONTH`
+      FROM (VALUES (1), (-2), (CAST(NULL AS INT))) AS t(n);
+    result: |
+      | n    | INTERVAL n DAY  | DATE '2024-01-31' + n * INTERVAL '1' MONTH |
+      |------|-----------------|--------------------------------------------|
+      | 1    | +1 00:00:00.000 | 2024-02-29                                 |
+      | -2   | -2 00:00:00.000 | 2023-11-30                                 |
+      | NULL | NULL            | NULL                                       |
+
+  - title: Precision and sign
+    description: A first field of 3 digits needs a precision, a minus sign makes the interval negative, and digits of a second after the third are cut.
+    sql: |
+      SELECT
+        INTERVAL '100' DAY(3) AS `INTERVAL '100' DAY(3)`,
+        INTERVAL '-1-6' YEAR TO MONTH AS `INTERVAL '-1-6' YEAR TO MONTH`,
+        INTERVAL '1.9999' SECOND AS `INTERVAL '1.9999' SECOND`;
+    result: |
+      | INTERVAL '100' DAY(3) | INTERVAL '-1-6' YEAR TO MONTH | INTERVAL '1.9999' SECOND |
+      |-----------------------|-------------------------------|--------------------------|
+      | +100 00:00:00.000     | -1-06                         | +0 00:00:01.999          |
+
+  - title: Months on a TIMESTAMP_LTZ
+    description: In `Asia/Tokyo`, a month added to a `TIMESTAMP_LTZ` follows the UTC calendar, while the `TIMESTAMP` of the same wall-clock time gets the expected month.
+    sql: |
+      SET 'table.local-time-zone' = 'Asia/Tokyo';
+      SELECT ltz, ts,
+        ltz + INTERVAL '1' MONTH AS `ltz + INTERVAL '1' MONTH`,
+        ts + INTERVAL '1' MONTH AS `ts + INTERVAL '1' MONTH`
+      FROM (VALUES
+        (CAST('2024-01-31 08:00:00' AS TIMESTAMP_LTZ(0)), TIMESTAMP '2024-01-31 08:00:00'),
+        (CAST('2024-03-01 05:00:00' AS TIMESTAMP_LTZ(0)), TIMESTAMP '2024-03-01 05:00:00')) AS t(ltz, ts);
+    result: |
+      | ltz                 | ts                  | ltz + INTERVAL '1' MONTH | ts + INTERVAL '1' MONTH |
+      |---------------------|---------------------|--------------------------|-------------------------|
+      | 2024-01-31 08:00:00 | 2024-01-31 08:00:00 | 2024-03-01 08:00:00      | 2024-02-29 08:00:00     |
+      | 2024-03-01 05:00:00 | 2024-03-01 05:00:00 | 2024-03-30 05:00:00      | 2024-04-01 05:00:00     |

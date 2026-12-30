@@ -1,0 +1,128 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License
+
+name: CONVERT_TZ
+summary: Returns a date and time string converted from one time zone to another.
+
+syntax:
+  sql: CONVERT_TZ(str, from_tz, to_tz)
+  java: convertTz($("str"), fromTz, toTz)
+  python: convert_tz(col("str"), from_tz, to_tz)
+
+arguments:
+  - name: str
+    type: A character string
+    required: true
+    description: The date and time to convert, in the form `yyyy-MM-dd HH:mm:ss`.
+  - name: from_tz
+    type: A character string
+    required: true
+    description: The time zone of `str`, such as `America/Los_Angeles` or `GMT-08:00`.
+  - name: to_tz
+    type: A character string
+    required: true
+    description: The time zone to convert to, in the same forms as `from_tz`.
+
+returns:
+  description: The local date and time in `to_tz` at the moment that `str` denotes in `from_tz`, in the form `yyyy-MM-dd HH:mm:ss`.
+  nulls: Returns NULL if any argument is NULL, or if `str` doesn't start with a date and time in the form `yyyy-MM-dd HH:mm:ss`, such as a date alone or a date and time with a `T` between them.
+  type: "`STRING`, nullable."
+
+notes:
+  - A time zone is a region ID, such as `America/Los_Angeles`, which follows daylight saving time, or an offset in the form `GMT-08:00`. `PST` is the same as `America/Los_Angeles`, so it follows daylight saving time too.
+  - An unknown time zone is read as UTC instead of failing or returning NULL. This includes offsets written as `+08:00` or `UTC+8`, and misspelled IDs such as `Asia/Shangai`.
+  - Text after the seconds is ignored, so a fraction or an offset in `str` is dropped. An invalid date, such as `2024-02-30`, rolls over into the next month, `2024-03-01`.
+
+see_also:
+  - {name: DATE_FORMAT, ref: date-and-time/date-format}
+  - {name: FROM_UNIXTIME, ref: date-and-time/from-unixtime}
+  - {name: TO_TIMESTAMP_LTZ, ref: date-and-time/to-timestamp-ltz}
+
+examples:
+  - title: Convert between time zones
+    description: Convert UTC times to the local times in Los Angeles and in Tokyo.
+    sql: |
+      SELECT str,
+        CONVERT_TZ(str, 'UTC', 'America/Los_Angeles') AS `CONVERT_TZ(str, 'UTC', 'America/Los_Angeles')`,
+        CONVERT_TZ(str, 'UTC', 'Asia/Tokyo') AS `CONVERT_TZ(str, 'UTC', 'Asia/Tokyo')`
+      FROM (VALUES ('1970-01-01 00:00:00'), ('2024-07-01 12:00:00')) AS t(str);
+    result: |
+      | str                 | CONVERT_TZ(str, 'UTC', 'America/Los_Angeles') | CONVERT_TZ(str, 'UTC', 'Asia/Tokyo') |
+      |---------------------|-----------------------------------------------|--------------------------------------|
+      | 1970-01-01 00:00:00 | 1969-12-31 16:00:00                           | 1970-01-01 09:00:00                  |
+      | 2024-07-01 12:00:00 | 2024-07-01 05:00:00                           | 2024-07-01 21:00:00                  |
+
+  - title: Daylight saving time
+    description: A region ID and `PST` follow daylight saving time in July, while the offset `GMT-08:00` stays the same.
+    sql: |
+      SELECT str,
+        CONVERT_TZ(str, 'UTC', 'America/Los_Angeles') AS `CONVERT_TZ(str, 'UTC', 'America/Los_Angeles')`,
+        CONVERT_TZ(str, 'UTC', 'PST') AS `CONVERT_TZ(str, 'UTC', 'PST')`,
+        CONVERT_TZ(str, 'UTC', 'GMT-08:00') AS `CONVERT_TZ(str, 'UTC', 'GMT-08:00')`
+      FROM (VALUES ('2024-01-05 10:00:00'), ('2024-07-05 10:00:00')) AS t(str);
+    result: |
+      | str                 | CONVERT_TZ(str, 'UTC', 'America/Los_Angeles') | CONVERT_TZ(str, 'UTC', 'PST') | CONVERT_TZ(str, 'UTC', 'GMT-08:00') |
+      |---------------------|-----------------------------------------------|-------------------------------|-------------------------------------|
+      | 2024-01-05 10:00:00 | 2024-01-05 02:00:00                           | 2024-01-05 02:00:00           | 2024-01-05 02:00:00                 |
+      | 2024-07-05 10:00:00 | 2024-07-05 03:00:00                           | 2024-07-05 03:00:00           | 2024-07-05 02:00:00                 |
+
+  - title: An unknown time zone
+    description: The offsets `+08:00` and `UTC+8` and the misspelled `Asia/Shangai` are read as UTC, so the time doesn't change.
+    sql: |
+      SELECT str, tz,
+        CONVERT_TZ(str, 'UTC', tz) AS `CONVERT_TZ(str, 'UTC', tz)`
+      FROM (VALUES
+        ('2024-01-05 10:00:00', 'GMT+08:00'),
+        ('2024-01-05 10:00:00', '+08:00'),
+        ('2024-01-05 10:00:00', 'UTC+8'),
+        ('2024-01-05 10:00:00', 'Asia/Shanghai'),
+        ('2024-01-05 10:00:00', 'Asia/Shangai')) AS t(str, tz);
+    result: |
+      | str                 | tz            | CONVERT_TZ(str, 'UTC', tz) |
+      |---------------------|---------------|----------------------------|
+      | 2024-01-05 10:00:00 | GMT+08:00     | 2024-01-05 18:00:00        |
+      | 2024-01-05 10:00:00 | +08:00        | 2024-01-05 10:00:00        |
+      | 2024-01-05 10:00:00 | UTC+8         | 2024-01-05 10:00:00        |
+      | 2024-01-05 10:00:00 | Asia/Shanghai | 2024-01-05 18:00:00        |
+      | 2024-01-05 10:00:00 | Asia/Shangai  | 2024-01-05 10:00:00        |
+
+  - title: Strings that don't parse
+    description: "`CONVERT_TZ` returns NULL for a date alone, for a `T` between the date and the time, and for a NULL `str`."
+    sql: |
+      SELECT str,
+        CONVERT_TZ(str, 'UTC', 'Asia/Tokyo') AS `CONVERT_TZ(str, 'UTC', 'Asia/Tokyo')`
+      FROM (VALUES ('2024-01-05 10:20:30'), ('2024-01-05'), ('2024-01-05T10:20:30'), (CAST(NULL AS STRING))) AS t(str);
+    result: |
+      | str                 | CONVERT_TZ(str, 'UTC', 'Asia/Tokyo') |
+      |---------------------|--------------------------------------|
+      | 2024-01-05 10:20:30 | 2024-01-05 19:20:30                  |
+      | 2024-01-05          | NULL                                 |
+      | 2024-01-05T10:20:30 | NULL                                 |
+      | NULL                | NULL                                 |
+
+  - title: Fractions, offsets and invalid dates
+    description: The fraction and the offset are dropped, and February 30 rolls over to March 1.
+    sql: |
+      SELECT str,
+        CONVERT_TZ(str, 'UTC', 'Asia/Tokyo') AS `CONVERT_TZ(str, 'UTC', 'Asia/Tokyo')`
+      FROM (VALUES ('2024-01-05 10:20:30.789'), ('2024-01-05 10:20:30 +02:00'), ('2024-02-30 10:00:00')) AS t(str);
+    result: |
+      | str                        | CONVERT_TZ(str, 'UTC', 'Asia/Tokyo') |
+      |----------------------------|--------------------------------------|
+      | 2024-01-05 10:20:30.789    | 2024-01-05 19:20:30                  |
+      | 2024-01-05 10:20:30 +02:00 | 2024-01-05 19:20:30                  |
+      | 2024-02-30 10:00:00        | 2024-03-01 19:00:00                  |
