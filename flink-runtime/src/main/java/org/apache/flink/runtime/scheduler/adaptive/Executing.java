@@ -68,8 +68,10 @@ class Executing extends StateWithExecutionGraph
     private final StateTransitionManager stateTransitionManager;
     private final int rescaleOnFailedCheckpointCount;
     private final boolean activeCheckpointTriggerEnabled;
-    // only modifiable from the main thread
-    private boolean activeCheckpointTriggerScheduled;
+    // A savepoint may block the request even when no retry timer is scheduled.
+    // Both fields are owned by the scheduler main thread.
+    private boolean activeCheckpointRequested;
+    @Nullable private ScheduledFuture<?> activeCheckpointTrigger;
     // null indicates that there was no change event observed, yet
     @Nullable private AtomicInteger failedCheckpointCountdown;
 
@@ -205,39 +207,40 @@ class Executing extends StateWithExecutionGraph
             return;
         }
 
+        activeCheckpointRequested = true;
         final Optional<Duration> triggerDelay =
                 checkpointCoordinator.getActiveCheckpointTriggerDelay();
         if (triggerDelay.isEmpty()) {
             getLogger()
-                    .debug(
-                            "Skipping active checkpoint trigger for rescale: checkpoint already in progress.");
+                    .debug("Deferring active rescale checkpoint while a snapshot is in progress.");
             return;
         }
         scheduleActiveCheckpointTriggerRetry(triggerDelay.get());
     }
 
     private void scheduleActiveCheckpointTriggerRetry(Duration delay) {
-        if (activeCheckpointTriggerScheduled) {
+        if (activeCheckpointTrigger != null) {
             return;
         }
-        activeCheckpointTriggerScheduled = true;
         if (!delay.isZero()) {
             getLogger()
                     .debug(
                             "Min pause not satisfied, scheduling active checkpoint trigger retry in {} ms.",
                             delay.toMillis());
         }
-        context.runIfState(this, this::tryFireActiveCheckpointAfterRetry, delay);
+        activeCheckpointTrigger =
+                context.runIfState(this, this::tryFireActiveCheckpointAfterRetry, delay);
     }
 
     private void tryFireActiveCheckpointAfterRetry() {
-        activeCheckpointTriggerScheduled = false;
+        activeCheckpointTrigger = null;
 
         // Parallelism is the only guard re-evaluated here: it can change between the request
         // and the scheduled fire (e.g. resources changed again, or the parallelism was reverted
         // back to the current value while we waited for min-pause). The null check and
         // periodic-checkpoint config are invariants validated at request time.
         if (!parallelismChanged()) {
+            activeCheckpointRequested = false;
             getLogger()
                     .debug("Active checkpoint trigger for rescale dropped: parallelism unchanged.");
             return;
@@ -250,15 +253,14 @@ class Executing extends StateWithExecutionGraph
         final Optional<Duration> triggerDelay =
                 checkpointCoordinator.getActiveCheckpointTriggerDelay();
         if (triggerDelay.isEmpty()) {
-            getLogger()
-                    .debug(
-                            "Active checkpoint trigger for rescale dropped: checkpoint already in progress after retry.");
+            getLogger().debug("A snapshot is still in progress at the rescale checkpoint retry.");
         } else if (triggerDelay.get().isZero()) {
+            activeCheckpointRequested = false;
             fireActiveCheckpointTrigger(checkpointCoordinator);
         } else {
             getLogger()
                     .debug(
-                            "Active checkpoint trigger for rescale silently dropped: a periodic checkpoint completed while the trigger was scheduled.");
+                            "A snapshot completed while the rescale checkpoint trigger was scheduled.");
         }
     }
 
@@ -343,6 +345,7 @@ class Executing extends StateWithExecutionGraph
 
     @Override
     public void onLeave(Class<? extends State> newState) {
+        clearActiveCheckpointRequest();
         stateTransitionManager.close();
         super.onLeave(newState);
     }
@@ -384,12 +387,46 @@ class Executing extends StateWithExecutionGraph
     }
 
     @Override
+    public void onSavepointFinished(boolean completed) {
+        // A savepoint is not in the automatic recovery store. Recheck a previously requested
+        // checkpoint only after the coordinator has finished handling the savepoint.
+        if (!activeCheckpointRequested || getExecutionGraph().getState() != JobStatus.RUNNING) {
+            return;
+        }
+        final CheckpointCoordinator coordinator = getExecutionGraph().getCheckpointCoordinator();
+        if (coordinator != null) {
+            coordinator.scheduleRescaleRetryAfterSavepoint(
+                    context.getMainThreadExecutor(),
+                    () -> context.runIfState(this, this::retryAfterSavepoint));
+        }
+    }
+
+    private void retryAfterSavepoint() {
+        if (!activeCheckpointRequested || getExecutionGraph().getState() != JobStatus.RUNNING) {
+            return;
+        }
+        // A completed savepoint can move the end of the minimum pause.
+        clearActiveCheckpointRequest();
+        requestActiveCheckpointTrigger();
+    }
+
+    private void clearActiveCheckpointRequest() {
+        activeCheckpointRequested = false;
+        if (activeCheckpointTrigger != null) {
+            activeCheckpointTrigger.cancel(false);
+            activeCheckpointTrigger = null;
+        }
+    }
+
+    @Override
     public void onCompletedCheckpoint() {
+        clearActiveCheckpointRequest();
         triggerPotentialRescale();
     }
 
     @Override
     public void onFailedCheckpoint() {
+        clearActiveCheckpointRequest();
         if (this.failedCheckpointCountdown != null
                 && this.failedCheckpointCountdown.decrementAndGet() <= 0) {
             triggerPotentialRescale();

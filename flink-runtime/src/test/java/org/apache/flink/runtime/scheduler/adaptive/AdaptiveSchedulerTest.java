@@ -31,13 +31,16 @@ import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.events.Event;
 import org.apache.flink.events.EventBuilder;
 import org.apache.flink.metrics.Gauge;
+import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.checkpoint.CheckpointException;
 import org.apache.flink.runtime.checkpoint.CheckpointFailureReason;
 import org.apache.flink.runtime.checkpoint.CheckpointIDCounter;
+import org.apache.flink.runtime.checkpoint.CheckpointMetrics;
 import org.apache.flink.runtime.checkpoint.CheckpointStatsListener;
 import org.apache.flink.runtime.checkpoint.CheckpointsCleaner;
 import org.apache.flink.runtime.checkpoint.CompletedCheckpointStore;
 import org.apache.flink.runtime.checkpoint.NoOpCheckpointStatsTracker;
+import org.apache.flink.runtime.checkpoint.PendingCheckpoint;
 import org.apache.flink.runtime.checkpoint.StandaloneCheckpointIDCounter;
 import org.apache.flink.runtime.checkpoint.StandaloneCompletedCheckpointStore;
 import org.apache.flink.runtime.checkpoint.TestingCheckpointIDCounter;
@@ -80,6 +83,7 @@ import org.apache.flink.runtime.jobmaster.slotpool.DeclarativeSlotPool;
 import org.apache.flink.runtime.jobmaster.slotpool.DefaultAllocatedSlotPool;
 import org.apache.flink.runtime.jobmaster.slotpool.DefaultDeclarativeSlotPool;
 import org.apache.flink.runtime.messages.Acknowledge;
+import org.apache.flink.runtime.messages.checkpoint.AcknowledgeCheckpoint;
 import org.apache.flink.runtime.messages.checkpoint.DeclineCheckpoint;
 import org.apache.flink.runtime.metrics.MetricNames;
 import org.apache.flink.runtime.metrics.MetricRegistry;
@@ -116,13 +120,20 @@ import org.apache.flink.util.IterableUtils;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.concurrent.FutureUtils;
 
+import org.apache.flink.shaded.guava33.com.google.common.collect.Iterables;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
@@ -155,6 +166,7 @@ import static org.apache.flink.runtime.jobgraph.JobGraphTestUtils.streamingJobGr
 import static org.apache.flink.runtime.jobmaster.slotpool.SlotPoolTestUtils.createSlotOffersForResourceRequirements;
 import static org.apache.flink.runtime.jobmaster.slotpool.SlotPoolTestUtils.offerSlots;
 import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.enableCheckpointing;
+import static org.apache.flink.runtime.scheduler.SchedulerTestingUtils.setAllExecutionsToRunning;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1239,6 +1251,115 @@ public class AdaptiveSchedulerTest extends AdaptiveSchedulerTestBase {
                 });
 
         awaitJobReachingParallelism(taskManagerGateway, scheduler, scaledUpParallelism);
+    }
+
+    @ParameterizedTest
+    @Timeout(30)
+    @ValueSource(booleans = {true, false})
+    void testRescaleWaitsForCheckpointAfterSavepoint(
+            boolean completeSavepoint, @TempDir Path savepointDirectory) throws Exception {
+        final JobGraph jobGraph = createJobGraph();
+        // Keep the first periodic trigger out of the savepoint window, including after
+        // restarting the checkpoint scheduler as tasks enter RUNNING.
+        jobGraph.setSnapshotSettings(
+                new JobCheckpointingSettings(
+                        CheckpointCoordinatorConfiguration.builder()
+                                .setCheckpointInterval(Duration.ofHours(1).toMillis())
+                                .setCheckpointIntervalDuringBacklog(Duration.ofHours(1).toMillis())
+                                .setMinPauseBetweenCheckpoints(Duration.ofSeconds(2).toMillis())
+                                .setCheckpointTimeout(Duration.ofMinutes(1).toMillis())
+                                .build(),
+                        null));
+        final DefaultDeclarativeSlotPool slots =
+                createDeclarativeSlotPool(jobGraph.getJobID(), singleThreadMainThreadExecutor);
+        final int target = PARALLELISM - 1;
+        final Configuration config =
+                createConfigurationWithNoTimeouts()
+                        .set(
+                                JobManagerOptions.SCHEDULER_RESCALE_TRIGGER_MAX_DELAY,
+                                Duration.ofMinutes(2))
+                        .set(JobManagerOptions.SCHEDULER_RESCALE_TRIGGER_MAX_CHECKPOINT_FAILURES, 1)
+                        .set(
+                                JobManagerOptions
+                                        .SCHEDULER_RESCALE_TRIGGER_ACTIVE_CHECKPOINT_ENABLED,
+                                true);
+        scheduler =
+                prepareSchedulerWithNoTimeouts(jobGraph, slots)
+                        .setJobMasterConfiguration(config)
+                        .build();
+        final SubmissionBufferingTaskManagerGateway gateway =
+                createSubmissionBufferingTaskManagerGateway(PARALLELISM, scheduler);
+        startJobWithSlotsMatchingParallelism(scheduler, slots, gateway, PARALLELISM);
+        final List<TaskDeploymentDescriptor> tasks = gateway.waitForSubmissions(PARALLELISM);
+        runInMainThread(() -> setAllExecutionsToRunning(scheduler));
+        final Executing executing = (Executing) supplyInMainThread(scheduler::getState);
+        final CheckpointCoordinator coordinator =
+                executing.getExecutionGraph().getCheckpointCoordinator();
+        final CompletableFuture<String> savepoint =
+                supplyInMainThread(
+                        () ->
+                                scheduler.triggerSavepoint(
+                                        savepointDirectory.toString(),
+                                        false,
+                                        SavepointFormatType.CANONICAL));
+        CommonTestUtils.waitUntilCondition(
+                () ->
+                        coordinator.getNumberOfPendingCheckpoints() == 1
+                                && !coordinator.isTriggering(),
+                10L,
+                1000);
+        runInMainThread(
+                () ->
+                        scheduler.updateJobResourceRequirements(
+                                createRequirementsWithEqualLowerAndUpperParallelism(target)));
+        if (completeSavepoint) {
+            acknowledgeSnapshot(coordinator, tasks);
+            assertThat(savepoint.get(10, TimeUnit.SECONDS)).isNotEmpty();
+        } else {
+            coordinator.abortPendingCheckpoints(
+                    new CheckpointException(CheckpointFailureReason.CHECKPOINT_EXPIRED));
+            assertThatFuture(savepoint).eventuallyFailsWith(ExecutionException.class);
+        }
+
+        // A savepoint cannot supply the recovery state. Catch premature restarts even if
+        // the new graph reaches Executing before the test thread observes the transition.
+        CommonTestUtils.waitUntilCondition(
+                () ->
+                        supplyInMainThread(scheduler::getState) != executing
+                                || (coordinator.getNumberOfPendingCheckpoints() == 1
+                                        && !coordinator.isTriggering()),
+                10L,
+                1000);
+        assertThat(supplyInMainThread(scheduler::getState)).isSameAs(executing);
+        assertThat(coordinator.getNumberOfRetainedSuccessfulCheckpoints()).isZero();
+        final long checkpointId = acknowledgeSnapshot(coordinator, tasks);
+        awaitJobReachingParallelism(gateway, scheduler, target);
+        assertThat(
+                        supplyInMainThread(
+                                () ->
+                                        scheduler
+                                                .requestCheckpointStats()
+                                                .getLatestRestoredCheckpoint()
+                                                .getCheckpointId()))
+                .isEqualTo(checkpointId);
+    }
+
+    private static long acknowledgeSnapshot(
+            CheckpointCoordinator coordinator, List<TaskDeploymentDescriptor> tasks)
+            throws Exception {
+        final PendingCheckpoint pending =
+                Iterables.getOnlyElement(coordinator.getPendingCheckpoints().values());
+        for (TaskDeploymentDescriptor task : tasks) {
+            coordinator.receiveAcknowledgeMessage(
+                    new AcknowledgeCheckpoint(
+                            pending.getJobId(),
+                            task.getExecutionAttemptId(),
+                            pending.getCheckpointID(),
+                            new CheckpointMetrics(),
+                            null),
+                    "test");
+        }
+        return pending.getCheckpointID();
     }
 
     @Test

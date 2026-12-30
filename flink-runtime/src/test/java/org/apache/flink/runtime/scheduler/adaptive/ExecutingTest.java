@@ -26,6 +26,8 @@ import org.apache.flink.runtime.blob.BlobWriter;
 import org.apache.flink.runtime.blob.PermanentBlobKey;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinatorTestingUtils;
+import org.apache.flink.runtime.checkpoint.CheckpointException;
+import org.apache.flink.runtime.checkpoint.CheckpointFailureReason;
 import org.apache.flink.runtime.checkpoint.CheckpointScheduling;
 import org.apache.flink.runtime.client.JobExecutionException;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
@@ -82,6 +84,7 @@ import org.apache.flink.util.concurrent.ManuallyTriggeredScheduledExecutor;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
@@ -90,6 +93,7 @@ import org.slf4j.LoggerFactory;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -216,6 +220,30 @@ class ExecutingTest {
             assertThat(rescaleTriggered).isFalse();
             testInstance.onCompletedCheckpoint();
             assertThat(rescaleTriggered).isTrue();
+        }
+    }
+
+    @Test
+    void testSavepointsDoNotSatisfyOrResetTheRescaleFailureThreshold() throws Exception {
+        final AtomicInteger triggers = new AtomicInteger();
+        try (MockExecutingContext ctx = new MockExecutingContext()) {
+            final Executing executing =
+                    new ExecutingStateBuilder()
+                            .setStateTransitionManagerFactory(
+                                    ignored ->
+                                            TestingStateTransitionManager.withOnTriggerEventOnly(
+                                                    triggers::incrementAndGet))
+                            .setRescaleOnFailedCheckpointCount(2)
+                            .build(ctx);
+
+            executing.onNewResourceRequirements();
+            executing.onFailedCheckpoint();
+            executing.onSavepointFinished(false);
+            executing.onSavepointFinished(true);
+            assertThat(triggers).hasValue(0);
+
+            executing.onFailedCheckpoint();
+            assertThat(triggers).hasValue(1);
         }
     }
 
@@ -821,8 +849,10 @@ class ExecutingTest {
         }
     }
 
-    @Test
-    void testActiveCheckpointTriggerSkipsWhenCheckpointInProgress() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testActiveCheckpointTriggerWhileSnapshotInProgress(
+            boolean savepoint, @TempDir Path directory) throws Exception {
         try (MockExecutingContext ctx = new MockExecutingContext()) {
             MockExecutionJobVertex mejv = new MockExecutionJobVertex(MockExecutionVertex::new);
 
@@ -861,7 +891,12 @@ class ExecutingTest {
                             .setExecutionGraph(graph)
                             .setActiveCheckpointTriggerEnabled(true)
                             .build(ctx);
-            coordinator.triggerCheckpoint(false);
+            coordinator.startCheckpointScheduler();
+            if (savepoint) {
+                coordinator.triggerSavepoint(directory.toString(), SavepointFormatType.CANONICAL);
+            } else {
+                coordinator.triggerCheckpoint(false);
+            }
             checkpointTimer.triggerAll();
 
             int pendingBefore = coordinator.getNumberOfPendingCheckpoints();
@@ -883,6 +918,21 @@ class ExecutingTest {
                     .as(
                             "No additional checkpoint should be triggered when a checkpoint is already in progress")
                     .isEqualTo(pendingBefore);
+
+            coordinator.abortPendingCheckpoints(
+                    new CheckpointException(CheckpointFailureReason.CHECKPOINT_EXPIRED));
+            if (savepoint) {
+                exec.onSavepointFinished(false);
+            } else {
+                exec.onFailedCheckpoint();
+            }
+
+            // Only drain immediate coordinator work. The periodic timer never fires here.
+            checkpointTimer.triggerAll();
+            ctx.triggerExecutors();
+            checkpointTimer.triggerAll();
+            assertThat(coordinator.getNumberOfPendingCheckpoints()).isEqualTo(savepoint ? 1 : 0);
+            coordinator.shutdown();
         }
     }
 

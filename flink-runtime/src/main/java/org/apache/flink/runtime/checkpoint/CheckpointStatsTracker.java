@@ -95,6 +95,11 @@ public interface CheckpointStatsTracker {
      */
     void reportFailedCheckpointsWithoutInProgress();
 
+    /** Reports a savepoint that failed before its pending statistics were created. */
+    default void reportFailedSavepointWithoutInProgress() {
+        reportFailedCheckpointsWithoutInProgress();
+    }
+
     /**
      * Creates a new snapshot of the available stats.
      *

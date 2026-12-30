@@ -316,7 +316,11 @@ public class DefaultCheckpointStatsTracker implements CheckpointStatsTracker {
             logCheckpointStatistics(completed);
 
             if (checkpointStatsListener != null) {
-                checkpointStatsListener.onCompletedCheckpoint();
+                if (completed.getProperties().isSavepoint()) {
+                    checkpointStatsListener.onSavepointFinished(true);
+                } else {
+                    checkpointStatsListener.onCompletedCheckpoint();
+                }
             }
         } finally {
             statsReadWriteLock.unlock();
@@ -332,10 +336,7 @@ public class DefaultCheckpointStatsTracker implements CheckpointStatsTracker {
 
             dirty = true;
             logCheckpointStatistics(failed);
-
-            if (checkpointStatsListener != null) {
-                checkpointStatsListener.onFailedCheckpoint();
-            }
+            notifyFailedCheckpoint(failed.getProperties().isSavepoint());
         } finally {
             statsReadWriteLock.unlock();
         }
@@ -520,17 +521,34 @@ public class DefaultCheckpointStatsTracker implements CheckpointStatsTracker {
 
     @Override
     public void reportFailedCheckpointsWithoutInProgress() {
+        reportFailureWithoutInProgress(false);
+    }
+
+    @Override
+    public void reportFailedSavepointWithoutInProgress() {
+        reportFailureWithoutInProgress(true);
+    }
+
+    private void reportFailureWithoutInProgress(boolean savepoint) {
         statsReadWriteLock.lock();
         try {
             counts.incrementFailedCheckpointsWithoutInProgress();
 
             dirty = true;
 
-            if (checkpointStatsListener != null) {
-                checkpointStatsListener.onFailedCheckpoint();
-            }
+            notifyFailedCheckpoint(savepoint);
         } finally {
             statsReadWriteLock.unlock();
+        }
+    }
+
+    private void notifyFailedCheckpoint(boolean savepoint) {
+        if (checkpointStatsListener != null) {
+            if (savepoint) {
+                checkpointStatsListener.onSavepointFinished(false);
+            } else {
+                checkpointStatsListener.onFailedCheckpoint();
+            }
         }
     }
 
