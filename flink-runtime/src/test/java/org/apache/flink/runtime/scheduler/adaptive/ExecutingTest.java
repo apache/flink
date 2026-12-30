@@ -80,6 +80,8 @@ import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.clock.ManualClock;
 import org.apache.flink.util.concurrent.ManuallyTriggeredScheduledExecutor;
 
+import org.apache.flink.shaded.guava33.com.google.common.collect.Iterables;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -883,6 +885,52 @@ class ExecutingTest {
                     .as(
                             "No additional checkpoint should be triggered when a checkpoint is already in progress")
                     .isEqualTo(pendingBefore);
+        }
+    }
+
+    @Test
+    void testActiveCheckpointRetryAfterExecutionGraphFinishes() throws Exception {
+        try (MockExecutingContext ctx = new MockExecutingContext()) {
+            final ManuallyTriggeredScheduledExecutor checkpointTimer =
+                    new ManuallyTriggeredScheduledExecutor();
+            final CheckpointCoordinator coordinator =
+                    new CheckpointCoordinatorTestingUtils.CheckpointCoordinatorBuilder()
+                            .setTimer(checkpointTimer)
+                            .build(EXECUTOR_EXTENSION.getExecutor());
+            final MockExecutionJobVertex vertex =
+                    new MockExecutionJobVertex(MockExecutionVertex::new);
+            final MockExecutionGraph graph =
+                    new MockExecutionGraph(() -> Collections.singletonList(vertex)) {
+                        @Nullable
+                        @Override
+                        public CheckpointCoordinator getCheckpointCoordinator() {
+                            return getState().isTerminalState() ? null : coordinator;
+                        }
+                    };
+            ctx.setVertexParallelism(
+                    new VertexParallelism(
+                            Collections.singletonMap(
+                                    vertex.getJobVertexId(), vertex.getParallelism() + 1)));
+            final Executing executing =
+                    new ExecutingStateBuilder()
+                            .setExecutionGraph(graph)
+                            .setActiveCheckpointTriggerEnabled(true)
+                            .build(ctx);
+            ctx.triggerExecutors();
+            executing.requestActiveCheckpointTrigger();
+            final ManuallyTriggeredComponentMainThreadExecutor mainThread =
+                    (ManuallyTriggeredComponentMainThreadExecutor) ctx.getMainThreadExecutor();
+            final ScheduledFuture<?> retry =
+                    Iterables.getOnlyElement(mainThread.getActiveNonPeriodicScheduledTask());
+
+            // Run the retry before the scheduler processes the graph's termination notification.
+            ctx.setExpectFinished(
+                    finished -> assertThat(finished.getState()).isEqualTo(JobStatus.FINISHED));
+            graph.completeTerminationFuture(JobStatus.FINISHED);
+            ctx.assertNoStateTransition();
+            mainThread.triggerNonPeriodicScheduledTasks();
+            retry.get(0, TimeUnit.MILLISECONDS);
+            assertThat(checkpointTimer.numQueuedRunnables()).isZero();
         }
     }
 

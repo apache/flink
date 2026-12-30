@@ -233,20 +233,17 @@ class Executing extends StateWithExecutionGraph
     private void tryFireActiveCheckpointAfterRetry() {
         activeCheckpointTriggerScheduled = false;
 
-        // Parallelism is the only guard re-evaluated here: it can change between the request
-        // and the scheduled fire (e.g. resources changed again, or the parallelism was reverted
-        // back to the current value while we waited for min-pause). The null check and
-        // periodic-checkpoint config are invariants validated at request time.
+        // The graph can release its coordinator before the scheduler processes termination.
+        final CheckpointCoordinator checkpointCoordinator =
+                getExecutionGraph().getCheckpointCoordinator();
+        if (getExecutionGraph().getState() != JobStatus.RUNNING || checkpointCoordinator == null) {
+            return;
+        }
         if (!parallelismChanged()) {
             getLogger()
                     .debug("Active checkpoint trigger for rescale dropped: parallelism unchanged.");
             return;
         }
-        final CheckpointCoordinator checkpointCoordinator =
-                Preconditions.checkNotNull(
-                        getExecutionGraph().getCheckpointCoordinator(),
-                        "Checkpoint coordinator was non-null when the trigger was scheduled; "
-                                + "an Executing state never drops its coordinator.");
         final Optional<Duration> triggerDelay =
                 checkpointCoordinator.getActiveCheckpointTriggerDelay();
         if (triggerDelay.isEmpty()) {
