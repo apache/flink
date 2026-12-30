@@ -40,7 +40,7 @@ import org.apache.calcite.rel.metadata._
 import org.apache.calcite.rex.{RexCall, RexCallBinding, RexInputRef, RexNode}
 import org.apache.calcite.sql.{SqlKind, SqlOperatorBinding}
 import org.apache.calcite.sql.fun.{SqlCountAggFunction, SqlMinMaxAggFunction, SqlSumAggFunction, SqlSumEmptyIsZeroAggFunction}
-import org.apache.calcite.sql.fun.SqlStdOperatorTable.{AND, EQUALS, GREATER_THAN, GREATER_THAN_OR_EQUAL, IN, IS_NOT_NULL, IS_NOT_TRUE, IS_NULL, IS_TRUE, LESS_THAN, LESS_THAN_OR_EQUAL, NOT, NOT_EQUALS, NOT_IN, OR, SEARCH}
+import org.apache.calcite.sql.fun.SqlStdOperatorTable.{GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL}
 import org.apache.calcite.sql.validate.SqlMonotonicity
 import org.apache.calcite.sql.validate.SqlMonotonicity._
 import org.apache.calcite.util.Util
@@ -480,7 +480,13 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
       aggCallList.zipWithIndex.foreach {
         case (aggCall, idx) =>
           val index = groupCnt + idx
-          if (aggCall.getArgList.size() > 1) {
+          if (
+            aggCall.filterArg >= 0 &&
+            inputMonotonicity.fieldMonotonicities(aggCall.filterArg) != CONSTANT
+          ) {
+            // An update can remove a previously selected row from the aggregate.
+            fieldMonotonicities(index) = NOT_MONOTONIC
+          } else if (aggCall.getArgList.size() > 1) {
             fieldMonotonicities(index) = NOT_MONOTONIC
           } else if (aggCall.getArgList.size() == 1) {
             val childMono = inputMonotonicity.fieldMonotonicities(aggCall.getArgList.head)
@@ -703,29 +709,21 @@ class FlinkRelMdModifiedMonotonicity private extends MetadataHandler[ModifiedMon
       case rexCall: RexCall =>
         val operands = rexCall.getOperands.map(operand => removeAsAndCast(operand))
         rexCall.getOperator match {
-          case AND | OR =>
-            val left = isNeedRetract(operands(0), projects)
-            val right = isNeedRetract(operands(1), projects)
-            left || right
+          case GREATER_THAN | GREATER_THAN_OR_EQUAL
+              if operands.head.isInstanceOf[RexInputRef] && !isNeedRetract(operands(1), projects) =>
+            projects.exists {
+              case (inputRef, monotonicity) =>
+                inputRef == operands.head && monotonicity.unstrict() != INCREASING
+            }
 
-          case GREATER_THAN | GREATER_THAN_OR_EQUAL =>
-            projects
-              .find { case (inputRef, _) => operands.contains(inputRef) }
-              .exists { case (_, monotonicity) => monotonicity.unstrict() != INCREASING }
+          case LESS_THAN | LESS_THAN_OR_EQUAL
+              if operands.head.isInstanceOf[RexInputRef] && !isNeedRetract(operands(1), projects) =>
+            projects.exists {
+              case (inputRef, monotonicity) =>
+                inputRef == operands.head && monotonicity.unstrict() != DECREASING
+            }
 
-          case LESS_THAN | LESS_THAN_OR_EQUAL =>
-            projects
-              .find { case (inputRef, _) => operands.contains(inputRef) }
-              .exists { case (_, monotonicity) => monotonicity.unstrict() != DECREASING }
-
-          case SEARCH | IN | EQUALS | NOT_EQUALS | NOT_IN
-              if projects.exists(x => operands.contains(x._1)) =>
-            true
-
-          case NOT | IS_NOT_TRUE | IS_TRUE | IS_NOT_NULL | IS_NULL if operands.size() == 1 =>
-            isNeedRetract(operands.head, projects)
-
-          case _ => false
+          case _ => operands.exists(operand => isNeedRetract(operand, projects))
         }
 
       case _ => false
