@@ -2605,6 +2605,40 @@ Calc(select=[c, EXPR$1])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testProctimeWindowTVFWithIsNullOnComputedColumn[aggPhaseEnforcer=TWO_PHASE]">
+    <Resource name="sql">
+      <![CDATA[
+select window_start, window_end, count(*)
+from TABLE(TUMBLE(TABLE computed_view, DESCRIPTOR(proctime), INTERVAL '1' MINUTE))
+where k is null
+group by window_start, window_end
+]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{0, 1}], EXPR$2=[COUNT()])
++- LogicalProject(window_start=[$2], window_end=[$3])
+   +- LogicalFilter(condition=[IS NULL($0)])
+      +- LogicalTableFunctionScan(invocation=[TUMBLE(TABLE(#0), DESCRIPTOR(_UTF-16LE'proctime'), 60000:INTERVAL MINUTE)], rowType=[RecordType(INTEGER k, TIMESTAMP_LTZ(3) *PROCTIME* proctime, TIMESTAMP(3) window_start, TIMESTAMP(3) window_end, TIMESTAMP_LTZ(3) *PROCTIME* window_time)])
+         +- LogicalProject(k=[$0], proctime=[$1])
+            +- LogicalProject(k=[MOD($0, 3)], proctime=[$6])
+               +- LogicalWatermarkAssigner(rowtime=[rowtime], watermark=[-($5, 1000:INTERVAL SECOND)])
+                  +- LogicalProject(a=[$0], b=[$1], c=[$2], d=[$3], e=[$4], rowtime=[$5], proctime=[PROCTIME()])
+                     +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[window_start, window_end, EXPR$2])
++- WindowAggregate(window=[TUMBLE(time_col=[proctime], size=[1 min])], select=[COUNT(*) AS EXPR$2, start('w$) AS window_start, end('w$) AS window_end])
+   +- Exchange(distribution=[single])
+      +- Calc(select=[proctime], where=[MOD(a, 3) IS NULL])
+         +- WatermarkAssigner(rowtime=[rowtime], watermark=[(rowtime - 1000:INTERVAL SECOND)])
+            +- Calc(select=[a, PROCTIME() AS proctime, rowtime])
+               +- TableSourceScan(table=[[default_catalog, default_database, MyTable, project=[a, rowtime]]], fields=[a, rowtime])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testProctimeWindowTVFWithJoinWhenCantMerge[aggPhaseEnforcer=ONE_PHASE]">
     <Resource name="sql">
       <![CDATA[

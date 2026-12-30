@@ -1698,6 +1698,22 @@ class WindowAggregateTest(aggPhaseEnforcer: AggregatePhaseStrategy) extends Tabl
   }
 
   @TestTemplate
+  def testProctimeWindowTVFWithIsNullOnComputedColumn(): Unit = {
+    assumeThat(isTwoPhase).isTrue
+    // the pulled-up plan is estimated more expensive than the non-pulled-up one
+    util.tableEnv.executeSql(
+      "CREATE VIEW computed_view AS SELECT MOD(a, 3) AS k, proctime FROM MyTable")
+    util.verifyExecPlan(
+      """
+        |select window_start, window_end, count(*)
+        |from TABLE(TUMBLE(TABLE computed_view, DESCRIPTOR(proctime), INTERVAL '1' MINUTE))
+        |where k is null
+        |group by window_start, window_end
+        |""".stripMargin
+    )
+  }
+
+  @TestTemplate
   def testProctimeWindowTVFWithOverAggWhenCantMerge(): Unit = {
     util.verifyRelPlan(
       """
