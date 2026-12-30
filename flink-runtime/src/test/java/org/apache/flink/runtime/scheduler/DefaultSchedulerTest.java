@@ -780,6 +780,39 @@ public class DefaultSchedulerTest {
         assertThat(job.triggeredCheckpoints.take().f0).isEqualTo(job.sourceAttempt);
     }
 
+    @Test
+    void testCheckpointAbortedByFailoverOfUnrelatedRegionIsTriggeredAgain() throws Exception {
+        final JobVertex otherVertex = ExecutionGraphTestUtils.createNoOpVertex("other", 1);
+        final DeferredEndOfDataJob job = new DeferredEndOfDataJob(otherVertex);
+        final ExecutionAttemptID otherAttempt = job.getAttempt(otherVertex);
+        job.run(
+                () -> {
+                    transitionToRunning(job.scheduler, job.sourceAttempt);
+                    transitionToRunning(job.scheduler, job.sinkAttempt);
+                    transitionToRunning(job.scheduler, otherAttempt);
+                    job.scheduler.notifyEndOfData(job.sourceAttempt);
+                    job.scheduler.notifyEndOfData(otherAttempt);
+                });
+        final long abortedCheckpoint = job.triggeredCheckpoints.take().f1;
+
+        job.run(
+                () ->
+                        job.scheduler.updateTaskExecutionState(
+                                createFailedTaskExecutionState(otherAttempt)));
+        job.run(taskRestartExecutor::triggerScheduledTasks);
+        final ExecutionAttemptID restartedAttempt = job.getAttempt(otherVertex);
+        job.run(
+                () -> {
+                    transitionToRunning(job.scheduler, restartedAttempt);
+                    job.scheduler.notifyEndOfData(restartedAttempt);
+                });
+
+        waitUntilCondition(
+                () ->
+                        job.triggeredCheckpoints.stream()
+                                .anyMatch(checkpoint -> checkpoint.f1 > abortedCheckpoint));
+    }
+
     /**
      * A source that defers its EndOfData and a sink, with periodic checkpoints effectively off.
      * Records the checkpoints the scheduler triggers.
@@ -794,13 +827,15 @@ public class DefaultSchedulerTest {
         final BlockingQueue<Tuple2<ExecutionAttemptID, Long>> triggeredCheckpoints =
                 new LinkedBlockingQueue<>();
 
-        DeferredEndOfDataJob() throws Exception {
+        DeferredEndOfDataJob(JobVertex... otherVertices) throws Exception {
             final JobVertex source = ExecutionGraphTestUtils.createNoOpVertex("source", 1);
             final JobVertex sink = ExecutionGraphTestUtils.createNoOpVertex("sink", 1);
             connectNewDataSetAsInput(
                     sink, source, DistributionPattern.POINTWISE, ResultPartitionType.PIPELINED);
             source.getProducedDataSets().get(0).setEndOfDataDeferred(true);
-            jobGraph = JobGraphTestUtils.streamingJobGraph(source, sink);
+            final List<JobVertex> vertices = new ArrayList<>(Arrays.asList(source, sink));
+            vertices.addAll(Arrays.asList(otherVertices));
+            jobGraph = JobGraphTestUtils.streamingJobGraph(vertices.toArray(new JobVertex[0]));
             jobGraph.setSnapshotSettings(
                     new JobCheckpointingSettings(
                             CheckpointCoordinatorConfiguration.builder()
@@ -828,8 +863,12 @@ public class DefaultSchedulerTest {
                             scheduledExecutorService);
             scheduler = createSchedulerAndStartScheduling(jobGraph, mainThreadExecutor);
             checkpointCoordinator = getCheckpointCoordinator(scheduler);
-            sourceAttempt = supply(() -> getAttemptId(scheduler, source.getID(), 0));
-            sinkAttempt = supply(() -> getAttemptId(scheduler, sink.getID(), 0));
+            sourceAttempt = getAttempt(source);
+            sinkAttempt = getAttempt(sink);
+        }
+
+        ExecutionAttemptID getAttempt(JobVertex vertex) {
+            return supply(() -> getAttemptId(scheduler, vertex.getID(), 0));
         }
 
         void run(Runnable action) {

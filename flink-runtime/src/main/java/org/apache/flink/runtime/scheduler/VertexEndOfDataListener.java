@@ -185,7 +185,8 @@ public class VertexEndOfDataListener {
             JobVertexID jobVertexId = executionVertex.getJobVertexId();
             tasksReachedEndOfData.putIfAbsent(jobVertexId, new BitSet());
             tasksReachedEndOfData.get(jobVertexId).set(executionVertex.getSubtaskIndex(), false);
-            releasedDeferredEndOfData.remove(jobVertexId);
         }
+        // The failover aborted the pending checkpoints, so other vertices need a new one too.
+        releasedDeferredEndOfData.clear();
     }
 }
