@@ -385,8 +385,11 @@ class CsvRowDataSerDeSchemaTest {
         }
         assertThat(deserialize(builder, "2026-1-2").getInt(0))
                 .isEqualTo((int) LocalDate.of(2026, 1, 2).toEpochDay());
-        assertThatThrownBy(() -> deserialize(builder, "1500-02-29"))
-                .satisfies(anyCauseMatches("Fail to deserialize at field: d."));
+        for (String invalid :
+                List.of("1500-02-29", "+10000000-01-01", "2026-001-02", "2026-01-002")) {
+            assertThatThrownBy(() -> deserialize(builder, invalid))
+                    .satisfies(anyCauseMatches("Fail to deserialize at field: d."));
+        }
     }
 
     @Test
