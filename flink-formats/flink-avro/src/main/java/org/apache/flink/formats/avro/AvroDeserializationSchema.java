@@ -181,7 +181,37 @@ public class AvroDeserializationSchema<T> implements DeserializationSchema<T> {
             ((JsonDecoder) this.decoder).configure(inputStream);
         }
 
-        return datumReader.read(null, decoder);
+        try {
+            return datumReader.read(null, decoder);
+        } catch (IOException | RuntimeException e) {
+            // FLINK-34474: a failed read can leave data in the pooled decoder, so that
+            // subsequent reads return corrupted data even after the input buffer is reset.
+            resetDecoder(e);
+            throw e;
+        }
+    }
+
+    /**
+     * Discards a decoder that may have been left in an inconsistent state by a failed read.
+     *
+     * <p>Only the binary decoder needs resetting: it buffers bytes read ahead from the input
+     * stream, and a failed {@code read} can leave unconsumed bytes in that buffer even after the
+     * input stream buffer has been replaced (FLINK-34474). The JSON decoder is reconfigured for
+     * every message, which also resets its parser, so it starts from a clean state anyway.
+     *
+     * <p>If resetting fails, the failure is attached to the original deserialization error as a
+     * suppressed exception so that the root cause stays visible.
+     */
+    void resetDecoder(Throwable failure) {
+        if (encoding != AvroEncoding.BINARY) {
+            return;
+        }
+        try {
+            // Passing null as reuse discards the old decoder and the bytes it buffered.
+            this.decoder = DecoderFactory.get().binaryDecoder(inputStream, null);
+        } catch (RuntimeException resetFailure) {
+            failure.addSuppressed(resetFailure);
+        }
     }
 
     void checkAvroInitialized() throws IOException {

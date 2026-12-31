@@ -106,7 +106,14 @@ public class RegistryAvroDeserializationSchema<T> extends AvroDeserializationSch
             ((JsonDecoder) getDecoder()).configure(getInputStream());
         }
 
-        return datumReader.read(null, getDecoder());
+        try {
+            return datumReader.read(null, getDecoder());
+        } catch (IOException | RuntimeException e) {
+            // FLINK-34474: a failed read can leave data in the pooled decoder, so that
+            // subsequent reads return corrupted data even after the input buffer is reset.
+            resetDecoder(e);
+            throw e;
+        }
     }
 
     @Override
