@@ -249,6 +249,56 @@ class ProcTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
     }
 
     @Test
+    void testProcTimeLeftOuterJoinMatchesAtInclusiveUpperBound() throws Exception {
+        ProcTimeIntervalJoin joinProcessFunc =
+                new ProcTimeIntervalJoin(
+                        FlinkJoinType.LEFT, -5, 9, 0, rowType, rowType, joinFunction, -1L);
+        KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> testHarness =
+                createTestHarness(joinProcessFunc);
+        testHarness.open();
+
+        testHarness.setProcessingTime(10);
+        testHarness.processElement1(insertRecord(1L, "a"));
+        testHarness.setProcessingTime(15);
+        testHarness.processElement2(insertRecord(1L, "b"));
+
+        assertor.assertOutputEquals(
+                "The match at the inclusive upper bound must not be replaced by a pad.",
+                List.of(insertRecord(1L, "a", 1L, "b")),
+                testHarness.getOutput());
+
+        testHarness.getOutput().clear();
+        testHarness.setProcessingTime(16);
+        assertThat(testHarness.getOutput()).isEmpty();
+        testHarness.close();
+    }
+
+    @Test
+    void testProcTimeRightOuterJoinMatchesAtInclusiveUpperBound() throws Exception {
+        ProcTimeIntervalJoin joinProcessFunc =
+                new ProcTimeIntervalJoin(
+                        FlinkJoinType.RIGHT, -5, 9, 0, rowType, rowType, joinFunction, -1L);
+        KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> testHarness =
+                createTestHarness(joinProcessFunc);
+        testHarness.open();
+
+        testHarness.setProcessingTime(10);
+        testHarness.processElement2(insertRecord(1L, "b"));
+        testHarness.setProcessingTime(19);
+        testHarness.processElement1(insertRecord(1L, "a"));
+
+        assertor.assertOutputEquals(
+                "The match at the inclusive upper bound must not be replaced by a pad.",
+                List.of(insertRecord(1L, "a", 1L, "b")),
+                testHarness.getOutput());
+
+        testHarness.getOutput().clear();
+        testHarness.setProcessingTime(20);
+        assertThat(testHarness.getOutput()).isEmpty();
+        testHarness.close();
+    }
+
+    @Test
     void testDoesNotCacheRowsThatCanNeverMatch() throws Exception {
         // Only rows of an outer input are cached, to pad them with nulls when their window closes
         assertNullKeyRows(FlinkJoinType.INNER, 0);

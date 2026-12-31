@@ -239,7 +239,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(1L, "k1", null, null));
-        expectedOutput.add(new Watermark(7 - 9));
+        expectedOutput.add(new Watermark(7 - 10));
 
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
@@ -309,8 +309,8 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         List<Object> expectedOutput = new ArrayList<>();
         // The timestamp 14 is set with the triggered timer.
         expectedOutput.add(insertRecord(1L, "k1", null, null));
-        expectedOutput.add(new Watermark(5));
-        expectedOutput.add(new Watermark(9));
+        expectedOutput.add(new Watermark(-3));
+        expectedOutput.add(new Watermark(1));
         expectedOutput.add(insertRecord(2L, "k1", null, null));
         expectedOutput.add(insertRecord(20L, "k1", 25L, "k1"));
         expectedOutput.add(insertRecord(21L, "k1", 25L, "k1"));
@@ -320,7 +320,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         expectedOutput.add(insertRecord(50L, "k2", 41L, "k2"));
         // The timestamp 32 is set with the triggered timer.
         expectedOutput.add(insertRecord(19L, "k1", null, null));
-        expectedOutput.add(new Watermark(91));
+        expectedOutput.add(new Watermark(83));
 
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
@@ -388,10 +388,10 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         testHarness.processWatermark2(new Watermark(100));
 
         List<Object> expectedOutput = new ArrayList<>();
-        expectedOutput.add(new Watermark(5));
+        expectedOutput.add(new Watermark(-3));
         // The timestamp 18 is set with the triggered timer.
         expectedOutput.add(insertRecord(null, null, 1L, "k2"));
-        expectedOutput.add(new Watermark(9));
+        expectedOutput.add(new Watermark(1));
         expectedOutput.add(insertRecord(null, null, 2L, "k2"));
         expectedOutput.add(insertRecord(20L, "k1", 25L, "k1"));
         expectedOutput.add(insertRecord(21L, "k1", 25L, "k1"));
@@ -401,7 +401,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         expectedOutput.add(insertRecord(50L, "k2", 41L, "k2"));
         // The timestamp 56 is set with the triggered timer.
         expectedOutput.add(insertRecord(null, null, 39L, "k2"));
-        expectedOutput.add(new Watermark(91));
+        expectedOutput.add(new Watermark(83));
 
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
@@ -473,10 +473,10 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         List<Object> expectedOutput = new ArrayList<>();
         // The timestamp 14 is set with the triggered timer.
         expectedOutput.add(insertRecord(1L, "k1", null, null));
-        expectedOutput.add(new Watermark(5));
+        expectedOutput.add(new Watermark(-3));
         // The timestamp 18 is set with the triggered timer.
         expectedOutput.add(insertRecord(null, null, 1L, "k2"));
-        expectedOutput.add(new Watermark(9));
+        expectedOutput.add(new Watermark(1));
         expectedOutput.add(insertRecord(2L, "k1", null, null));
         expectedOutput.add(insertRecord(null, null, 2L, "k2"));
         expectedOutput.add(insertRecord(20L, "k1", 25L, "k1"));
@@ -489,7 +489,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         expectedOutput.add(insertRecord(19L, "k1", null, null));
         // The timestamp 56 is set with the triggered timer.
         expectedOutput.add(insertRecord(null, null, 39L, "k2"));
-        expectedOutput.add(new Watermark(91));
+        expectedOutput.add(new Watermark(83));
 
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
@@ -543,7 +543,9 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         testHarness.processWatermark2(new Watermark(100));
 
         List<Object> expectedOutput = new ArrayList<>(List.of(expectedRows));
-        expectedOutput.add(new Watermark(91));
+        long expectedMaxOutputDelay = joinType.isOuter() ? 17 : 9;
+        assertThat(joinProcessFunc.getMaxOutputDelay()).isEqualTo(expectedMaxOutputDelay);
+        expectedOutput.add(new Watermark(100L - expectedMaxOutputDelay));
         assertor.assertOutputEqualsSorted(
                 "output wrong for " + joinType, expectedOutput, testHarness.getOutput());
         assertThat(testHarness.numKeyedStateEntries()).isZero();
@@ -579,6 +581,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         testHarness.processWatermark2(new Watermark(100));
 
         List<Object> expectedOutput = new ArrayList<>();
+        assertThat(joinProcessFunc.getMaxOutputDelay()).isEqualTo(9);
         expectedOutput.add(insertRecord(1L, null, 1L, null));
         expectedOutput.add(new Watermark(91));
         assertor.assertOutputEqualsSorted("output wrong.", expectedOutput, testHarness.getOutput());
@@ -640,6 +643,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
                             VarCharType.STRING_TYPE
                         });
         List<Object> expectedOutput = new ArrayList<>();
+        assertThat(joinProcessFunc.getMaxOutputDelay()).isEqualTo(9);
         expectedOutput.add(insertRecord(1L, "a", null, 1L, "a", null));
         expectedOutput.add(new Watermark(91));
         compositeKeyAssertor.assertOutputEqualsSorted(
@@ -729,11 +733,11 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         expectedOutput.add(insertRecord(5L, "k1", null, null));
         // Intermediate watermark surfacing progress after firing the first timer, before the
         // drain is interrupted by the test's injected mail.
-        expectedOutput.add(new Watermark(5));
+        expectedOutput.add(new Watermark(4));
         expectedOutput.add(insertRecord(null, null, 6L, "k2"));
         expectedOutput.add(insertRecord(7L, "k3", null, null));
         expectedOutput.add(insertRecord(null, null, 8L, "k4"));
-        expectedOutput.add(new Watermark(endTime - allowedLateness - leftUpperBound));
+        expectedOutput.add(new Watermark(endTime - allowedLateness - leftUpperBound - 1));
         assertor.assertOutputEquals("Wrong output", expectedOutput, testHarness.getOutput());
 
         testHarness.close();
@@ -774,8 +778,8 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(10L, "k1", null, null));
-        expectedOutput.add(new Watermark(13 - 9));
-        expectedOutput.add(new Watermark(20 - 9));
+        expectedOutput.add(new Watermark(13 - 10));
+        expectedOutput.add(new Watermark(20 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -815,10 +819,10 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(10L, "k1", null, null));
-        expectedOutput.add(new Watermark(13 - 9));
+        expectedOutput.add(new Watermark(13 - 10));
         expectedOutput.add(updateBeforeRecord(10L, "k1", null, null));
         expectedOutput.add(updateAfterRecord(10L, "k1", 12L, "k1"));
-        expectedOutput.add(new Watermark(30 - 9));
+        expectedOutput.add(new Watermark(30 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -856,10 +860,10 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(null, null, 10L, "k1"));
-        expectedOutput.add(new Watermark(13 - 9));
+        expectedOutput.add(new Watermark(13 - 10));
         expectedOutput.add(updateBeforeRecord(null, null, 10L, "k1"));
         expectedOutput.add(updateAfterRecord(12L, "k1", 10L, "k1"));
-        expectedOutput.add(new Watermark(30 - 9));
+        expectedOutput.add(new Watermark(30 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -907,14 +911,14 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(10L, "k1", null, null));
-        expectedOutput.add(new Watermark(13 - 9));
+        expectedOutput.add(new Watermark(13 - 10));
         expectedOutput.add(updateBeforeRecord(10L, "k1", null, null));
         expectedOutput.add(updateAfterRecord(10L, "k1", 12L, "k1"));
         expectedOutput.add(insertRecord(null, null, 40L, "k1"));
-        expectedOutput.add(new Watermark(43 - 9));
+        expectedOutput.add(new Watermark(43 - 10));
         expectedOutput.add(updateBeforeRecord(null, null, 40L, "k1"));
         expectedOutput.add(updateAfterRecord(45L, "k1", 40L, "k1"));
-        expectedOutput.add(new Watermark(60 - 9));
+        expectedOutput.add(new Watermark(60 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -985,7 +989,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(10L, "k1", null, null));
-        expectedOutput.add(new Watermark(35 - 9));
+        expectedOutput.add(new Watermark(35 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -1025,11 +1029,11 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(10L, "k1", null, null));
-        expectedOutput.add(new Watermark(13 - 9));
+        expectedOutput.add(new Watermark(13 - 10));
         expectedOutput.add(updateBeforeRecord(10L, "k1", null, null));
         expectedOutput.add(updateAfterRecord(10L, "k1", 12L, "k1"));
         expectedOutput.add(insertRecord(40L, "k2", null, null));
-        expectedOutput.add(new Watermark(60 - 9));
+        expectedOutput.add(new Watermark(60 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -1069,11 +1073,11 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
 
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(insertRecord(10L, "k1", null, null));
-        expectedOutput.add(new Watermark(13 - 9));
+        expectedOutput.add(new Watermark(13 - 10));
         expectedOutput.add(updateBeforeRecord(10L, "k1", null, null));
         expectedOutput.add(updateAfterRecord(10L, "k1", 12L, "k1"));
         expectedOutput.add(insertRecord(10L, "k1", 14L, "k1"));
-        expectedOutput.add(new Watermark(30 - 9));
+        expectedOutput.add(new Watermark(30 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -1160,7 +1164,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         expectedOutput.add(insertRecord(10L, "k1", null, null));
         expectedOutput.add(updateBeforeRecord(10L, "k1", null, null));
         expectedOutput.add(updateAfterRecord(10L, "k1", 12L, "k1"));
-        expectedOutput.add(new Watermark(30 - 9));
+        expectedOutput.add(new Watermark(30 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }
@@ -1289,7 +1293,7 @@ class RowTimeIntervalJoinTest extends TimeIntervalStreamJoinTestBase {
         List<Object> expectedOutput = new ArrayList<>();
         expectedOutput.add(updateBeforeRecord(10L, "k1", null, null));
         expectedOutput.add(updateAfterRecord(10L, "k1", 12L, "k1"));
-        expectedOutput.add(new Watermark(30 - 9));
+        expectedOutput.add(new Watermark(30 - 10));
         assertor.assertOutputEquals("output wrong.", expectedOutput, testHarness.getOutput());
         testHarness.close();
     }

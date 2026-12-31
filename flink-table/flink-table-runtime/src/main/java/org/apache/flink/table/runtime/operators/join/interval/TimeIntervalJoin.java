@@ -54,15 +54,15 @@ import java.util.Map;
  */
 abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData, RowData, RowData> {
     private static final Logger LOGGER = LoggerFactory.getLogger(TimeIntervalJoin.class);
-    private final FlinkJoinType joinType;
+    protected final FlinkJoinType joinType;
     protected final long leftRelativeSize;
     protected final long rightRelativeSize;
 
     // Minimum interval by which state is cleaned up
-    private final long minCleanUpInterval;
+    protected final long minCleanUpInterval;
     protected final long allowedLateness;
-    private final InternalTypeInfo<RowData> leftType;
-    private final InternalTypeInfo<RowData> rightType;
+    protected final InternalTypeInfo<RowData> leftType;
+    protected final InternalTypeInfo<RowData> rightType;
     private final IntervalJoinFunction joinFunction;
     private transient OuterJoinPaddingUtil paddingUtil;
 
@@ -342,10 +342,8 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
                     scheduleEarlyFire(ctx, leftEarlyFireSchedule, timeForLeftRow);
                 }
             }
-            if (rightTimerState.value() == null) {
-                // Register a timer on the RIGHT stream to remove rows.
-                registerCleanUpTimer(ctx, timeForLeftRow, true);
-            }
+            // Register or advance the timer on the RIGHT stream to remove rows.
+            registerCleanUpTimer(ctx, timeForLeftRow, true);
         } else if (!emitted && joinType.isLeftOuter()) {
             // Emit a null padding result if the left row is not cached and successfully joined.
             collectPad(paddingUtil.padLeft(leftRow));
@@ -460,10 +458,8 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
                     scheduleEarlyFire(ctx, rightEarlyFireSchedule, timeForRightRow);
                 }
             }
-            if (leftTimerState.value() == null) {
-                // Register a timer on the LEFT stream to remove rows.
-                registerCleanUpTimer(ctx, timeForRightRow, false);
-            }
+            // Register or advance the timer on the LEFT stream to remove rows.
+            registerCleanUpTimer(ctx, timeForRightRow, false);
         } else if (!emitted && joinType.isRightOuter()) {
             // Emit a null padding result if the right row is not cached and successfully joined.
             collectPad(paddingUtil.padRight(rightRow));
@@ -643,16 +639,18 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
      */
     private void registerCleanUpTimer(Context ctx, long rowTime, boolean leftRow)
             throws IOException {
-        if (leftRow) {
-            long cleanUpTime =
-                    rowTime + leftRelativeSize + minCleanUpInterval + allowedLateness + 1;
+        long relativeSize = leftRow ? leftRelativeSize : rightRelativeSize;
+        long cleanUpTime = rowTime + relativeSize + minCleanUpInterval + allowedLateness + 1;
+        ValueState<Long> timerState = leftRow ? rightTimerState : leftTimerState;
+        Long registeredCleanUpTime = timerState.value();
+        if (registeredCleanUpTime == null || cleanUpTime < registeredCleanUpTime) {
+            if (registeredCleanUpTime != null) {
+                // Keep exactly one cleanup timer per key and side. Remaining rows receive their
+                // next earliest timer when the current one fires in removeExpiredRows.
+                deleteTimer(ctx, registeredCleanUpTime);
+            }
             registerTimer(ctx, cleanUpTime);
-            rightTimerState.update(cleanUpTime);
-        } else {
-            long cleanUpTime =
-                    rowTime + rightRelativeSize + minCleanUpInterval + allowedLateness + 1;
-            registerTimer(ctx, cleanUpTime);
-            leftTimerState.update(cleanUpTime);
+            timerState.update(cleanUpTime);
         }
     }
 
@@ -677,6 +675,10 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
             boolean removeLeft)
             throws Exception {
         Iterator<Map.Entry<Long, List<Tuple2<RowData, Boolean>>>> iterator = rowCache.iterator();
+
+        // The current timer has fired. Clear its state so the earliest remaining row can register
+        // the next cleanup time, which is normally later than the timer that just fired.
+        timerState.clear();
 
         long earliestTimestamp = -1L;
 
@@ -814,6 +816,8 @@ abstract class TimeIntervalJoin extends KeyedCoProcessFunction<RowData, RowData,
      * @param cleanupTime timestamp for the timer
      */
     abstract void registerTimer(Context ctx, long cleanupTime);
+
+    abstract void deleteTimer(Context ctx, long cleanupTime);
 
     @Override
     public boolean useInterruptibleTimers(ReadableConfig config) {

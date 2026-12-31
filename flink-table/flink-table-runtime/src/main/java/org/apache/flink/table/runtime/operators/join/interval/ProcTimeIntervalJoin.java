@@ -70,4 +70,9 @@ public final class ProcTimeIntervalJoin extends TimeIntervalJoin {
     void registerTimer(Context ctx, long cleanupTime) {
         ctx.timerService().registerProcessingTimeTimer(cleanupTime);
     }
+
+    @Override
+    void deleteTimer(Context ctx, long cleanupTime) {
+        ctx.timerService().deleteProcessingTimeTimer(cleanupTime);
+    }
 }
