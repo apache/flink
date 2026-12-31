@@ -57,6 +57,7 @@ import org.apache.flink.streaming.api.windowing.triggers.ContinuousEventTimeTrig
 import org.apache.flink.streaming.api.windowing.triggers.CountTrigger;
 import org.apache.flink.streaming.api.windowing.triggers.EventTimeTrigger;
 import org.apache.flink.streaming.api.windowing.triggers.ProcessingTimeTrigger;
+import org.apache.flink.streaming.api.windowing.triggers.ProcessingTimeoutTrigger;
 import org.apache.flink.streaming.api.windowing.triggers.PurgingTrigger;
 import org.apache.flink.streaming.api.windowing.triggers.Trigger;
 import org.apache.flink.streaming.api.windowing.triggers.TriggerResult;
@@ -2031,6 +2032,47 @@ class WindowOperatorTest {
                 new Tuple3ResultSortComparator());
 
         testHarness.close();
+    }
+
+    @ParameterizedTest(name = "Enable async state = {0}")
+    @ValueSource(booleans = {false, true})
+    void testProcessingTimeoutTriggerDoesNotFireOnWindowCleanup(boolean enableAsyncState)
+            throws Exception {
+        final TupleKeySelector keySelector = new TupleKeySelector();
+        final WindowOperatorBuilder<Tuple2<String, Integer>, String, TimeWindow> builder =
+                new WindowOperatorBuilder<>(
+                        TumblingEventTimeWindows.of(Duration.ofSeconds(1)),
+                        ProcessingTimeoutTrigger.of(EventTimeTrigger.create(), Duration.ofDays(1)),
+                        new ExecutionConfig(),
+                        STRING_INT_TUPLE,
+                        keySelector,
+                        BasicTypeInfo.STRING_TYPE_INFO);
+        builder.allowedLateness(Duration.ofSeconds(1));
+
+        final PassThroughWindowFunction<String, TimeWindow, Tuple2<String, Integer>> function =
+                new PassThroughWindowFunction<>();
+        try (OneInputStreamOperatorTestHarness<Tuple2<String, Integer>, Tuple2<String, Integer>>
+                harness =
+                        enableAsyncState
+                                ? createAsyncTestHarness(
+                                        builder.asyncReduce(new SumReducer(), function))
+                                : new KeyedOneInputStreamOperatorTestHarness<>(
+                                        builder.reduce(new SumReducer(), function),
+                                        keySelector,
+                                        BasicTypeInfo.STRING_TYPE_INFO)) {
+            harness.open();
+            harness.processElement(new StreamRecord<>(Tuple2.of("key", 1), 100));
+            harness.processWatermark(new Watermark(999));
+            harness.processElement(new StreamRecord<>(Tuple2.of("key", 2), 200));
+            harness.processWatermark(new Watermark(1999));
+
+            assertThat(harness.getOutput())
+                    .containsExactly(
+                            new StreamRecord<>(Tuple2.of("key", 1), 999),
+                            new Watermark(999),
+                            new StreamRecord<>(Tuple2.of("key", 3), 999),
+                            new Watermark(1999));
+        }
     }
 
     @ParameterizedTest(name = "Enable async state = {0}")
