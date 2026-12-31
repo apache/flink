@@ -2043,7 +2043,8 @@ public class TaskExecutor extends RpcEndpoint implements TaskExecutorGateway {
         }
 
         // free slots
-        final Set<AllocationID> allocationIds = taskSlotTable.getAllocationIdsPerJob(jobId);
+        final List<AllocationID> allocationIds =
+                new ArrayList<>(taskSlotTable.getAllocationIdsPerJob(jobId));
 
         if (!allocationIds.isEmpty()) {
             for (AllocationID allocationId : allocationIds) {

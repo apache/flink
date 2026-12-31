@@ -1500,6 +1500,14 @@ class TaskExecutorTest {
             InstanceID registrationId,
             OneShotLatch taskExecutorIsRegistered,
             CompletableFuture<Tuple3<InstanceID, SlotID, AllocationID>> availableSlotFuture) {
+        return createRmWithTmRegisterAndNotifySlotHooks(
+                registrationId, taskExecutorIsRegistered, availableSlotFuture::complete);
+    }
+
+    private TestingResourceManagerGateway createRmWithTmRegisterAndNotifySlotHooks(
+            InstanceID registrationId,
+            OneShotLatch taskExecutorIsRegistered,
+            Consumer<Tuple3<InstanceID, SlotID, AllocationID>> availableSlotConsumer) {
         final TestingResourceManagerGateway resourceManagerGateway =
                 new TestingResourceManagerGateway();
         resourceManagerLeaderRetriever.notifyListener(
@@ -1515,7 +1523,7 @@ class TaskExecutorTest {
                                         new ClusterInformation("localhost", 1234),
                                         null)));
 
-        resourceManagerGateway.setNotifySlotAvailableConsumer(availableSlotFuture::complete);
+        resourceManagerGateway.setNotifySlotAvailableConsumer(availableSlotConsumer);
 
         resourceManagerGateway.setSendSlotReportFunction(
                 ignored -> {
@@ -2594,11 +2602,22 @@ class TaskExecutorTest {
      */
     @Test
     void testReleaseOfJobResourcesIfJobMasterIsNotCorrect() throws Exception {
+        final TaskSlotTable<Task> taskSlotTable =
+                TaskSlotUtils.createTaskSlotTable(2, EXECUTOR_EXTENSION.getExecutor());
+        final CompletableFuture<JobLeaderListener> jobLeaderListenerFuture =
+                new CompletableFuture<>();
+        final CompletableFuture<JobID> removedJobFuture = new CompletableFuture<>();
+        final JobLeaderService jobLeaderService =
+                TestingJobLeaderService.newBuilder()
+                        .setStartConsumer(
+                                (ignoredAddress, ignoredRpcService, ignoredHaServices, listener) ->
+                                        jobLeaderListenerFuture.complete(listener))
+                        .setRemoveJobConsumer(removedJobFuture::complete)
+                        .build();
         final TaskManagerServices taskManagerServices =
                 new TaskManagerServicesBuilder()
-                        .setTaskSlotTable(
-                                TaskSlotUtils.createTaskSlotTable(
-                                        1, EXECUTOR_EXTENSION.getExecutor()))
+                        .setTaskSlotTable(taskSlotTable)
+                        .setJobLeaderService(jobLeaderService)
                         .build();
 
         final TestingTaskExecutorPartitionTracker taskExecutorPartitionTracker =
@@ -2613,23 +2632,13 @@ class TaskExecutorTest {
                 createTaskExecutor(
                         taskManagerServices, HEARTBEAT_SERVICES, taskExecutorPartitionTracker);
 
-        final TestingJobMasterGateway jobMasterGateway =
-                new TestingJobMasterGatewayBuilder()
-                        .setRegisterTaskManagerFunction(
-                                (ignoredJobId, ignoredTaskManagerRegistrationInformation) ->
-                                        CompletableFuture.completedFuture(
-                                                new JMTMRegistrationRejection("foobar")))
-                        .build();
-
-        rpc.registerGateway(jobMasterGateway.getAddress(), jobMasterGateway);
-
         final InstanceID registrationId = new InstanceID();
         final OneShotLatch taskExecutorIsRegistered = new OneShotLatch();
-        final CompletableFuture<Tuple3<InstanceID, SlotID, AllocationID>> availableSlotFuture =
-                new CompletableFuture<>();
+        final BlockingQueue<Tuple3<InstanceID, SlotID, AllocationID>> availableSlots =
+                new ArrayBlockingQueue<>(2);
         final TestingResourceManagerGateway resourceManagerGateway =
                 createRmWithTmRegisterAndNotifySlotHooks(
-                        registrationId, taskExecutorIsRegistered, availableSlotFuture);
+                        registrationId, taskExecutorIsRegistered, availableSlots::add);
 
         rpc.registerGateway(resourceManagerGateway.getAddress(), resourceManagerGateway);
 
@@ -2645,26 +2654,41 @@ class TaskExecutorTest {
 
             taskExecutorIsRegistered.await();
 
-            final AllocationID allocationId = new AllocationID();
-            final SlotID slotId = new SlotID(taskExecutor.getResourceID(), 0);
-
-            requestSlot(
-                    taskExecutorGateway,
-                    jobId,
-                    allocationId,
-                    slotId,
-                    ResourceProfile.UNKNOWN,
-                    jobMasterGateway.getAddress(),
-                    resourceManagerGateway.getFencingToken());
+            final AllocationID[] allocationIds = {new AllocationID(), new AllocationID()};
+            for (int i = 0; i < allocationIds.length; i++) {
+                requestSlot(
+                        taskExecutorGateway,
+                        jobId,
+                        allocationIds[i],
+                        new SlotID(taskExecutor.getResourceID(), i),
+                        ResourceProfile.UNKNOWN,
+                        "foobar",
+                        resourceManagerGateway.getFencingToken());
+            }
+            assertThat(taskSlotTable.getAllocationIdsPerJob(jobId)).hasSize(2);
 
             // The JobManager should reject the registration which should release all job resources
             // on the TaskExecutor
-            jobManagerLeaderRetriever.notifyListener(
-                    jobMasterGateway.getAddress(), jobMasterGateway.getFencingToken().toUUID());
+            jobLeaderListenerFuture
+                    .get(timeout.toMillis(), TimeUnit.MILLISECONDS)
+                    .jobManagerRejectedRegistration(
+                            jobId, "foobar", new JMTMRegistrationRejection("foobar"));
+            removedJobFuture.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
 
-            // the slot should be freed
-            assertThat(availableSlotFuture.get().f1).isEqualTo(slotId);
-            assertThat(availableSlotFuture.get().f2).isEqualTo(allocationId);
+            assertThat(
+                            List.of(
+                                    availableSlots.poll(timeout.toMillis(), TimeUnit.MILLISECONDS),
+                                    availableSlots.poll(timeout.toMillis(), TimeUnit.MILLISECONDS)))
+                    .containsExactlyInAnyOrder(
+                            Tuple3.of(
+                                    registrationId,
+                                    new SlotID(taskExecutor.getResourceID(), 0),
+                                    allocationIds[0]),
+                            Tuple3.of(
+                                    registrationId,
+                                    new SlotID(taskExecutor.getResourceID(), 1),
+                                    allocationIds[1]));
+            assertThat(taskSlotTable.getAllocationIdsPerJob(jobId)).isEmpty();
 
             // all job partitions should be released
             assertThatFuture(jobPartitionsReleaseFuture).eventuallySucceeds().isEqualTo(jobId);
