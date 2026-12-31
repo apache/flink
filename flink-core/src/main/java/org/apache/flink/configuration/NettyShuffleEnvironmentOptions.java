@@ -170,8 +170,7 @@ public class NettyShuffleEnvironmentOptions {
                                     + " config value.");
 
     /** The timeout for requesting buffers for each channel. */
-    @Documentation.ExcludeFromDocumentation(
-            "This option is purely implementation related, and may be removed as the implementation changes.")
+    @Documentation.Section(Documentation.Sections.ALL_TASK_MANAGER_NETWORK)
     public static final ConfigOption<Duration> NETWORK_BUFFERS_REQUEST_TIMEOUT =
             key("taskmanager.network.memory.buffers-request-timeout")
                     .durationType()
@@ -180,8 +179,8 @@ public class NettyShuffleEnvironmentOptions {
                             "taskmanager.network.memory.exclusive-buffers-request-timeout-ms")
                     .withDescription(
                             "The timeout for requesting buffers for each channel. Since the number of maximum buffers and "
-                                    + "the number of required buffers is not the same for local buffer pools, there may be deadlock cases that the upstream"
-                                    + "tasks have occupied all the buffers and the downstream tasks are waiting for the exclusive buffers. The timeout breaks"
+                                    + "the number of required buffers is not the same for local buffer pools, there may be deadlock cases that the upstream "
+                                    + "tasks have occupied all the buffers and the downstream tasks are waiting for the exclusive buffers. The timeout breaks "
                                     + "the tie by failing the request of exclusive buffers and ask users to increase the number of total buffers.");
 
     /** The option to configure the tiered factory creator remote class name for hybrid shuffle. */

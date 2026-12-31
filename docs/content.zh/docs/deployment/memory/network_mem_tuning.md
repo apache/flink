@@ -104,6 +104,10 @@ Flink 有多个本地缓冲区池 —— 每个输出和输入流对应一个。
 如果无法获得必须缓冲区，会导致任务失败。
 如果无法获得可选缓冲区，任务不会失败，但可能会降低性能。
 
+如果任务因 `Timeout triggered when requesting exclusive buffers` 失败，说明它没能在 [`taskmanager.network.memory.buffers-request-timeout`]({{< ref "docs/deployment/config" >}}#taskmanager-network-memory-buffers-request-timeout) 内获取到独占缓冲区。
+增大该超时时间只会让任务等待更长时间，并不会增加缓冲区。
+如果网络内存过小，请通过 [`taskmanager.memory.network.fraction`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-network-fraction)、[`taskmanager.memory.network.min`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-network-min) 和 [`taskmanager.memory.network.max`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-network-max) 增大网络内存。
+
 对于流作业，这个阈值的默认值是Integer.MAX_VALUE，对于批作业，默认值是1000。
 我们不建议用户更改这个阈值，除非用户有充分的理由修改它，并非常明确修改这个阈值带来的影响。
 这个阈值的配置选项是`taskmanager.network.memory.read-buffer.required-per-gate.max`。
