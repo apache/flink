@@ -502,7 +502,7 @@ Savepoints are compatible across Flink versions as indicated by the table below:
 savepoints. It does not cover compatibility of SQL operators or other Upper-level changes. In
 practice, provided there are no changes to Flink SQL semantics, this state format compatibility
 typically also ensures job-level compatibility. There is no such guarantee for Table API & SQL jobs that
-run without a compiled plan, see [Upgrading the Flink Version](#upgrading-the-flink-version).
+run without a compiled plan, see [Jobs That Run Without a Compiled Plan](#jobs-that-run-without-a-compiled-plan).
 
 State compatibility is not guaranteed between 1.x and 2.x, as stated in the
 [Flink 2.0 release notes](https://nightlies.apache.org/flink/flink-docs-release-2.0/release-notes/flink-2.0/#misc),
