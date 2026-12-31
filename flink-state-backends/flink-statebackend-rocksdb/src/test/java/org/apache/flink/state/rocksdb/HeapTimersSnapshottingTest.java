@@ -24,6 +24,7 @@ import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.runtime.checkpoint.CheckpointType;
 import org.apache.flink.runtime.checkpoint.OperatorSubtaskState;
 import org.apache.flink.runtime.checkpoint.SavepointType;
+import org.apache.flink.runtime.checkpoint.SnapshotType;
 import org.apache.flink.runtime.state.storage.FileSystemCheckpointStorage;
 import org.apache.flink.state.rocksdb.EmbeddedRocksDBStateBackend.PriorityQueueStateType;
 import org.apache.flink.streaming.api.functions.KeyedProcessFunction;
@@ -33,16 +34,18 @@ import org.apache.flink.util.Collector;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.File;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The tests verify that {@link PriorityQueueStateType#HEAP heap timers} are not serialized into raw
- * keyed operator state when taking a savepoint, but they are serialized for checkpoints. The heap
- * timers still need to be serialized into the raw operator state because of RocksDB incremental
- * checkpoints.
+ * keyed operator state when taking a canonical savepoint, but they are serialized for checkpoints
+ * and native savepoints. Those two consist of RocksDB files, which do not contain the heap timers.
  */
 class HeapTimersSnapshottingTest {
 
@@ -89,6 +92,49 @@ class HeapTimersSnapshottingTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("snapshotTypes")
+    void testTimersFireAfterRestore(SnapshotType snapshotType) throws Exception {
+        final OperatorSubtaskState state;
+        try (KeyedOneInputStreamOperatorTestHarness<Integer, Integer, Integer> testHarness =
+                getTestHarness()) {
+            configureHeapTimers(testHarness);
+            testHarness.open();
+            testHarness.processElement(0, 0L);
+            testHarness.processElement(1, 0L);
+            state =
+                    testHarness
+                            .snapshotWithLocalState(0L, 1L, snapshotType)
+                            .getJobManagerOwnedState();
+        }
+
+        try (KeyedOneInputStreamOperatorTestHarness<Integer, Integer, Integer> testHarness =
+                getTestHarness()) {
+            configureHeapTimers(testHarness);
+            testHarness.initializeState(state);
+            testHarness.open();
+            testHarness.processWatermark(0L);
+
+            assertThat(testHarness.extractOutputValues()).containsExactlyInAnyOrder(0, 1);
+        }
+    }
+
+    private static Stream<SnapshotType> snapshotTypes() {
+        return Stream.of(
+                CheckpointType.CHECKPOINT,
+                SavepointType.savepoint(SavepointFormatType.CANONICAL),
+                SavepointType.savepoint(SavepointFormatType.NATIVE),
+                SavepointType.terminate(SavepointFormatType.NATIVE));
+    }
+
+    private void configureHeapTimers(
+            KeyedOneInputStreamOperatorTestHarness<Integer, Integer, Integer> testHarness) {
+        EmbeddedRocksDBStateBackend backend = new EmbeddedRocksDBStateBackend();
+        backend.setPriorityQueueStateType(PriorityQueueStateType.HEAP);
+        testHarness.setStateBackend(backend);
+        testHarness.setCheckpointStorage(new FileSystemCheckpointStorage(temporaryFolder.toURI()));
+    }
+
     private KeyedOneInputStreamOperatorTestHarness<Integer, Integer, Integer> getTestHarness()
             throws Exception {
         return new KeyedOneInputStreamOperatorTestHarness<>(
@@ -98,6 +144,12 @@ class HeapTimersSnapshottingTest {
                             public void processElement(
                                     Integer value, Context ctx, Collector<Integer> out) {
                                 ctx.timerService().registerEventTimeTimer(0L);
+                            }
+
+                            @Override
+                            public void onTimer(
+                                    long timestamp, OnTimerContext ctx, Collector<Integer> out) {
+                                out.collect(ctx.getCurrentKey());
                             }
                         }),
                 (KeySelector<Integer, Integer>) value -> value,
