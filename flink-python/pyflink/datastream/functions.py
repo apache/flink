@@ -567,15 +567,6 @@ class ReduceFunctionWrapper(FunctionWrapper):
         return self._func(value1, value2)
 
 
-def _get_python_env():
-    """
-    An util function to get a python user defined function execution environment.
-    """
-    gateway = get_gateway()
-    exec_type = gateway.jvm.org.apache.flink.table.functions.python.PythonEnv.ExecType.PROCESS
-    return gateway.jvm.org.apache.flink.table.functions.python.PythonEnv(exec_type)
-
-
 class JavaFunctionWrapper(object):
     """
     A wrapper class that maintains a Function implemented in Java.
