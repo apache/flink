@@ -28,8 +28,6 @@ from pyflink.datastream import ProcessFunction
 from pyflink.datastream.output_tag import OutputTag
 from pyflink.java_gateway import get_gateway
 from pyflink.testing import (
-    PROCESS_MODE,
-    THREAD_MODE,
     LatencyMarker,
     ProcessFunctionTestHarness,
     RecordAttributes,
@@ -51,21 +49,19 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.execution_mode = os.environ.get("PYFLINK_HARNESS_TEST_EXECUTION_MODE", PROCESS_MODE)
+        cls.execution_mode = os.environ.get("PYFLINK_HARNESS_TEST_EXECUTION_MODE", "process")
+
+    def conf(self):
+        return Configuration().set_string("python.execution-mode", self.execution_mode)
 
     def test_rejects_unknown_execution_mode(self):
-        with self.assertRaisesRegex(ValueError, "execution_mode must be"):
-            ProcessFunctionTestHarness(EchoProcessFunction(), execution_mode="threaded")
-
-    def test_rejects_execution_mode_in_configuration(self):
-        conf = Configuration().set_string("python.execution-mode", THREAD_MODE)
-        with self.assertRaisesRegex(ValueError, r"python\.execution-mode"):
-            ProcessFunctionTestHarness(
-                EchoProcessFunction(), execution_mode=self.execution_mode, config=conf)
+        conf = Configuration().set_string("python.execution-mode", "threaded")
+        with self.assertRaisesRegex(ValueError, r"python\.execution-mode must be"):
+            ProcessFunctionTestHarness(EchoProcessFunction(), config=conf)
 
     def test_close_before_setup_releases_resources(self):
         harness = ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode)
+            EchoProcessFunction(), config=self.conf())
         self.addCleanup(harness.close)
         harness.close()
         java_harness = harness.java_harness
@@ -76,7 +72,7 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
 
     def test_close_after_setup_releases_resources(self):
         harness = ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode)
+            EchoProcessFunction(), config=self.conf())
         self.addCleanup(harness.close)
         java_harness = harness.java_harness
         self.assertIsNone(java_harness.getOperator())
@@ -100,7 +96,7 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
 
         row_type = Types.ROW_NAMED(["value", "timestamp"], [Types.LONG(), Types.LONG()])
         with ProcessFunctionTestHarness(
-            Split(), Types.LONG(), row_type, [odd], execution_mode=self.execution_mode
+            Split(), Types.LONG(), row_type, [odd], config=self.conf()
         ) as harness:
             self.assertEqual(harness.extract_side_output(odd), [])
             harness.process_elements([(2, 10), (3, 11), (4, 1 << 40)])
@@ -117,7 +113,7 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
                              expected + [Watermark(1 << 40), WatermarkStatus.IDLE])
             self.assertEqual(harness.get_current_watermark(), 1 << 40)
             # Embedded operators emit side records without timestamps.
-            side_record = StreamRecord(3, None if self.execution_mode == THREAD_MODE else 11)
+            side_record = StreamRecord(3, None if self.execution_mode == "thread" else 11)
             self.assertEqual(harness.extract_side_output(odd), [side_record])
             self.assertEqual(harness.extract_side_output(OutputTag("unused", Types.LONG())), [])
             harness.clear_output()
@@ -137,7 +133,7 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
                 yield Row(value=value)
 
         values = [Row(value="row"), {"value": (1, b"bytes", None)}, b"\x80\x04raw", None]
-        harness = ProcessFunctionTestHarness(WrapValue(), execution_mode=self.execution_mode)
+        harness = ProcessFunctionTestHarness(WrapValue(), config=self.conf())
         harness.process_elements([])
         with harness as opened:
             self.assertIs(harness, opened)
@@ -153,14 +149,14 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
     def test_extracts_default_pickled_dict(self):
         payload = {"value": 7}
         with ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode
+            EchoProcessFunction(), config=self.conf()
         ) as harness:
             harness.process_element(payload, timestamp=7)
             self.assertEqual(harness.extract_output_records(), [StreamRecord(payload, 7)])
 
     def test_watermark_status_and_record_attributes_are_forwarded(self):
         with ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode
+            EchoProcessFunction(), config=self.conf()
         ) as harness:
             attributes = RecordAttributes(backlog=True)
             harness.process_watermark_status(WatermarkStatus.IDLE)
@@ -169,7 +165,7 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
 
     def test_extract_output_converts_internal_events(self):
         with ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode
+            EchoProcessFunction(), config=self.conf()
         ) as harness:
             jvm = get_gateway().jvm
             operator_id = jvm.org.apache.flink.runtime.jobgraph.OperatorID()
@@ -197,13 +193,13 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
 
         with self.assertRaisesRegex(Py4JJavaError, "only supported on a keyed stream"):
             with ProcessFunctionTestHarness(
-                RegisterTimer(), input_type=Types.LONG(), execution_mode=self.execution_mode
+                RegisterTimer(), input_type=Types.LONG(), config=self.conf()
             ) as harness:
                 harness.process_element(1)
 
     def test_processing_time_and_timer_counts(self):
         with ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode
+            EchoProcessFunction(), config=self.conf()
         ) as harness:
             harness.set_processing_time(100)
             harness.advance_processing_time(20)
@@ -216,12 +212,12 @@ class ProcessFunctionTestHarnessTests(PyFlinkTestCase):
                 harness.num_processing_time_timers()
 
     def test_end_input_completes_pending_work(self):
-        conf = Configuration().set_string("python.fn-execution.bundle.size", "10")
+        conf = self.conf().set_string("python.fn-execution.bundle.size", "10")
         with ProcessFunctionTestHarness(
-            EchoProcessFunction(), execution_mode=self.execution_mode, config=conf
+            EchoProcessFunction(), config=conf
         ) as harness:
             harness.process_element("buffered", 19)
-            if self.execution_mode == PROCESS_MODE:
+            if self.execution_mode == "process":
                 self.assertEqual(harness.extract_output_values(), [])
             harness.end_input()
             self.assertEqual(harness.extract_output_records(), [StreamRecord("buffered", 19)])
@@ -232,7 +228,7 @@ class ProcessFunctionTestHarnessThreadModeTests(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "Thread mode requires pemja")
     def test_thread_mode_in_fresh_gateway(self):
         test_case = f"{__name__}.{ProcessFunctionTestHarnessTests.__name__}"
-        env = dict(os.environ, PYFLINK_HARNESS_TEST_EXECUTION_MODE=THREAD_MODE)
+        env = dict(os.environ, PYFLINK_HARNESS_TEST_EXECUTION_MODE="thread")
         result = subprocess.run(
             [sys.executable, "-m", "unittest", test_case],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)

@@ -40,8 +40,8 @@ from pyflink.java_gateway import get_gateway
 from pyflink.serializers import PickleSerializer
 from pyflink.util.java_utils import get_j_env_configuration
 
-PROCESS_MODE = "process"
-THREAD_MODE = "thread"
+_PROCESS_MODE = "process"
+_THREAD_MODE = "thread"
 _EXECUTION_MODE_OPTION = "python.execution-mode"
 
 _environment = None
@@ -116,13 +116,14 @@ class _BaseTestHarness(ABC):
         self,
         output_type: Optional[TypeInformation],
         side_output_tags: Optional[Sequence[OutputTag]],
-        execution_mode: str,
         config: Optional[Configuration],
     ) -> None:
-        if execution_mode not in (THREAD_MODE, PROCESS_MODE):
-            raise ValueError("execution_mode must be 'thread' or 'process'")
-        if config is not None and config.contains_key(_EXECUTION_MODE_OPTION):
-            raise ValueError("Pass python.execution-mode through the execution_mode argument")
+        execution_mode = (
+            config.get_string(_EXECUTION_MODE_OPTION, _THREAD_MODE)
+            if config is not None else _THREAD_MODE)
+        if execution_mode not in (_THREAD_MODE, _PROCESS_MODE):
+            raise ValueError(
+                "python.execution-mode must be 'thread' or 'process', got '%s'" % execution_mode)
 
         self._output_type = output_type if output_type is not None else Types.PICKLED_BYTE_ARRAY()
         self._side_output_tags = tuple(side_output_tags or ())
@@ -163,7 +164,7 @@ class _BaseTestHarness(ABC):
         conf.set_string("python.fn-execution.bundle.size", "1")
         if config is not None:
             conf.add_all(config)
-        if self._execution_mode == THREAD_MODE:
+        if self._execution_mode == _THREAD_MODE:
             # Pemja embeds a separate interpreter that needs the test runner's import paths.
             paths = conf.get_string("python.pythonpath", "").split(os.pathsep)
             paths = [path for path in paths if path]
@@ -322,10 +323,9 @@ class _OneInputTestHarness(_BaseTestHarness):
         input_type: Optional[TypeInformation],
         output_type: Optional[TypeInformation],
         side_output_tags: Optional[Sequence[OutputTag]],
-        execution_mode: str,
         config: Optional[Configuration],
     ) -> None:
-        super().__init__(output_type, side_output_tags, execution_mode, config)
+        super().__init__(output_type, side_output_tags, config)
         self._input_type = input_type if input_type is not None else Types.PICKLED_BYTE_ARRAY()
 
     def _create_java_harness(
@@ -416,8 +416,8 @@ class ProcessFunctionTestHarness(_OneInputTestHarness):
 
     Input and output default to pickled Python values. Register side output tags at
     construction so the operator can route yields of ``(output_tag, value)``. Timestamps
-    and watermarks are in milliseconds. Use ``execution_mode=PROCESS_MODE`` to run the
-    function through the Beam runner.
+    and watermarks are in milliseconds. The function runs in thread mode by default. Set
+    ``python.execution-mode`` to ``process`` in ``config`` to run it through the Beam runner.
     """
 
     def __init__(
@@ -426,12 +426,11 @@ class ProcessFunctionTestHarness(_OneInputTestHarness):
         input_type: Optional[TypeInformation] = None,
         output_type: Optional[TypeInformation] = None,
         side_output_tags: Optional[Sequence[OutputTag]] = None,
-        execution_mode: str = THREAD_MODE,
         config: Optional[Configuration] = None,
     ) -> None:
         if not isinstance(func, ProcessFunction):
             raise TypeError("func must be a ProcessFunction")
-        super().__init__(input_type, output_type, side_output_tags, execution_mode, config)
+        super().__init__(input_type, output_type, side_output_tags, config)
         self._func = func
         self._create_harness(config)
 
@@ -443,6 +442,7 @@ class ProcessFunctionTestHarness(_OneInputTestHarness):
         jvm = get_gateway().jvm
         j_function = create_j_data_stream_python_function_info(
             self._func, UserDefinedDataStreamFunction.PROCESS)
-        operator_class = (jvm.EmbeddedPythonProcessOperator if self._execution_mode == THREAD_MODE
-                          else jvm.ExternalPythonProcessOperator)
+        operator_class = (
+            jvm.EmbeddedPythonProcessOperator if self._execution_mode == _THREAD_MODE
+            else jvm.ExternalPythonProcessOperator)
         return operator_class(j_config, j_function, j_input, j_output)

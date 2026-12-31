@@ -17,8 +17,6 @@
 #################################################################################
 
 from pyflink.testing.harness import (
-    PROCESS_MODE,
-    THREAD_MODE,
     LatencyMarker,
     OutputElement,
     ProcessFunctionTestHarness,
@@ -30,8 +28,6 @@ from pyflink.testing.harness import (
 )
 
 __all__ = [
-    "PROCESS_MODE",
-    "THREAD_MODE",
     "LatencyMarker",
     "OutputElement",
     "ProcessFunctionTestHarness",
