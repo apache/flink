@@ -101,6 +101,20 @@ class RowBasedOperationTests(object):
                 (11, 11, 3, {"a": 11, "again": 11, "b": 91}),
                 (12, 12, 3, {"a": 12, "again": 12, "b": 92})])
 
+    def test_chained_map_uses_outer_field_names(self):
+        table = self.t_env.from_elements([(11, 91)], ["a", "b"])
+        projected = table.select(table.a.alias("b"), table.b.alias("a"))
+        identity = udf(lambda row: row, result_type=DataTypes.ROW([
+            DataTypes.FIELD("b", DataTypes.BIGINT()),
+            DataTypes.FIELD("a", DataTypes.BIGINT())]))
+        check = udf(lambda row: Row(row[0], row.a), result_type=DataTypes.ROW([
+            DataTypes.FIELD("by_index", DataTypes.BIGINT()),
+            DataTypes.FIELD("by_name", DataTypes.BIGINT())]))
+
+        result = projected.map(identity).alias("a", "b").map(check)
+        with result.execute().collect() as rows:
+            self.assertEqual([tuple(row) for row in rows], [(11, 11)])
+
     def test_map_with_pandas_udf(self):
         t = self.t_env.from_elements(
             [(1, Row(2, 3)), (2, Row(1, 3)), (1, Row(5, 4)), (1, Row(8, 6)), (2, Row(3, 4))],
@@ -319,6 +333,25 @@ class BatchRowBasedOperationITTests(RowBasedOperationTests, PyFlinkBatchTableTes
 
 
 class StreamRowBasedOperationITTests(RowBasedOperationTests, PyFlinkStreamTableTestCase):
+    def test_chained_map_respects_declared_output_order(self):
+        table = self.t_env.from_elements([(11, 91)], ["a", "b"])
+        row_type = DataTypes.ROW([DataTypes.FIELD("a", DataTypes.BIGINT()),
+                                  DataTypes.FIELD("b", DataTypes.BIGINT())])
+
+        @udf(result_type=row_type)
+        def emit(row):
+            return Row(b=row.b, a=row.a)
+
+        @udf(result_type=row_type)
+        def read(row):
+            return Row(row.a, row.b)
+
+        emit_columns = udf(lambda a, b: Row(b=b, a=a), result_type="ROW<a BIGINT, b BIGINT>")
+        for upstream in (emit, emit_columns(table.a, table.b)):
+            with self.subTest(upstream=type(upstream).__name__):
+                with table.map(upstream).map(read).execute().collect() as rows:
+                    self.assertEqual([tuple(row) for row in rows], [(11, 91)])
+
     def test_map_reuses_udf_for_column_and_row_inputs(self):
         table = self.t_env.from_elements([("ab",)], ["s"])
 

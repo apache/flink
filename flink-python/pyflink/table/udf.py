@@ -25,7 +25,7 @@ from typing import Union, List, Type, Callable, TypeVar, Generic, Iterable, Opti
 from pyflink.java_gateway import get_gateway
 from pyflink.metrics import MetricGroup
 from pyflink.table import Expression
-from pyflink.table.types import DataType, _to_java_data_type
+from pyflink.table.types import DataType, RowType, _to_java_data_type
 from pyflink.util import java_utils
 from pyflink.util.api_stability_decorators import PublicEvolving, Internal
 
@@ -441,9 +441,22 @@ class PandasAggregateFunctionWrapper(object):
 
 @dataclass(frozen=True)
 class _RowInputFunction:
-    """Keep the logical input names separate from the user's serialization logic."""
+    """Keep the declared row schemas separate from the user's serialization logic."""
     function: UserDefinedFunction
-    field_names: List[str]
+    field_names: Optional[List[str]]
+    output_field_names: Optional[List[str]] = None
+
+
+def _row_output_names(result_type: Union[DataType, str]) -> Optional[List[str]]:
+    if isinstance(result_type, RowType):
+        return result_type.field_names()
+    if isinstance(result_type, str) and result_type.lstrip().upper().startswith("ROW"):
+        jvm = get_gateway().jvm
+        logical_type = jvm.org.apache.flink.table.types.logical.utils.LogicalTypeParser.parse(
+            result_type, jvm.Thread.currentThread().getContextClassLoader())
+        if logical_type.getTypeRoot().name() == "ROW":
+            return list(logical_type.getFieldNames())
+    return None
 
 
 @Internal()
@@ -463,7 +476,6 @@ class UserDefinedFunctionWrapper(object):
                 .format(type(func)))
 
         if input_types is not None:
-            from pyflink.table.types import RowType
             if isinstance(input_types, RowType):
                 input_types = input_types.field_types()
             elif isinstance(input_types, (DataType, str)):
@@ -546,8 +558,12 @@ class UserDefinedFunctionWrapper(object):
             func = self._func
             if not isinstance(self._func, UserDefinedFunction):
                 func = self._create_delegate_function()
-            if self._row_field_names is not None:
-                func = _RowInputFunction(func, self._row_field_names)
+            # A column call can also produce the row consumed by a fused Table.map.
+            output_names = None
+            if self._func_type == "general" and isinstance(self, UserDefinedScalarFunctionWrapper):
+                output_names = _row_output_names(self._result_type)
+            if self._row_field_names is not None or output_names is not None:
+                func = _RowInputFunction(func, self._row_field_names, output_names)
 
             import cloudpickle
             serialized_func = cloudpickle.dumps(func)
@@ -657,7 +673,6 @@ class UserDefinedTableFunctionWrapper(UserDefinedFunctionWrapper):
         super(UserDefinedTableFunctionWrapper, self).__init__(
             func, input_types, "general", deterministic, name)
 
-        from pyflink.table.types import RowType
         if isinstance(result_types, RowType):
             # DataTypes.ROW([DataTypes.FIELD("f0", DataTypes.INT()),
             #               DataTypes.FIELD("f1", DataTypes.BIGINT())])
