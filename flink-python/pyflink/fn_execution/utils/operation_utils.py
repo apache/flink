@@ -143,17 +143,18 @@ def _project_row(row, offsets, field_names=None):
 
 
 def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False,
-                                  one_arg_optimization=False, input_row_is_shared=True)\
+                                  one_arg_optimization=False, input_row_is_shared=True,
+                                  input_field_names=None)\
         -> Tuple[str, Dict, List]:
     """
     Extracts user-defined-function from the proto representation of a
     :class:`UserDefinedFunction`.
 
-    :param user_defined_function_proto: the proto representation of the Python
+    :param user_defined_function_proto: the proto representation of the Python UDF
     :param pandas_udaf: whether the user_defined_function_proto is pandas udaf
     :param one_arg_optimization: whether the optimization enabled
     :param input_row_is_shared: whether other functions can contribute input columns
-    :class:`UserDefinedFunction`
+    :param input_field_names: field names assigned by the input decoder
     """
 
     def _next_func_num():
@@ -251,7 +252,7 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
             variable_dict[fields] = field_names
             if is_prefix and not input_row_is_shared:
                 row_arg = "value"
-                if field_names is not None:
+                if field_names is not None and field_names != input_field_names:
                     # Only an unshared row can be relabeled in place.
                     variable_dict['_set_row_field_names'] = _set_row_field_names
                     row_arg = f"_set_row_field_names(value, {fields})"

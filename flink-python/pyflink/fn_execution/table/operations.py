@@ -131,9 +131,11 @@ class BaseOperation(Operation):
 
 
 class ScalarFunctionOperation(BaseOperation):
-    def __init__(self, serialized_fn, one_arg_optimization=False, one_result_optimization=False):
+    def __init__(self, serialized_fn, one_arg_optimization=False, one_result_optimization=False,
+                 input_field_names=None):
         self._one_arg_optimization = one_arg_optimization
         self._one_result_optimization = one_result_optimization
+        self._input_field_names = input_field_names
         super(ScalarFunctionOperation, self).__init__(serialized_fn)
 
     def generate_func(self, serialized_fn):
@@ -146,7 +148,8 @@ class ScalarFunctionOperation(BaseOperation):
         udf_infos = [
             operation_utils.extract_user_defined_function(
                 udf, one_arg_optimization=one_arg_optimization,
-                input_row_is_shared=len(serialized_fn.udfs) > 1)
+                input_row_is_shared=len(serialized_fn.udfs) > 1,
+                input_field_names=self._input_field_names)
             for udf in serialized_fn.udfs]
 
         variable_dict = {}

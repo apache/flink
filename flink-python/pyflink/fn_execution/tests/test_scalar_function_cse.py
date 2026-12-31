@@ -30,7 +30,7 @@ import cloudpickle
 
 from pyflink.fn_execution import flink_fn_execution_pb2
 from pyflink.fn_execution.table.operations import ScalarFunctionOperation
-from pyflink.table.udf import DelegatingScalarFunction
+from pyflink.table.udf import DelegatingScalarFunction, _RowInputFunction
 
 
 def _make_udf_payload(func):
@@ -189,6 +189,22 @@ class TestScalarFunctionCse(unittest.TestCase):
         self.assertEqual(reordered.c, 33)
         self.assertEqual(reordered.get_row_kind(), RowKind.UPDATE_AFTER)
         self.assertIs(unchanged, row)
+
+    def test_map_skips_relabeling_when_input_names_match(self):
+        from pyflink.common import Row
+
+        function = _RowInputFunction(DelegatingScalarFunction(lambda row: row), ["a", "b"])
+        proto = _make_udf_proto(cloudpickle.dumps(function), [_input_offset(0), _input_offset(1)])
+        proto.takes_row_as_input = True
+        serialized_fn = _build_serialized_fn([proto])
+
+        direct = ScalarFunctionOperation(serialized_fn, input_field_names=["a", "b"])
+        self.assertNotIn("_set_row_field_names", direct._generated_code)
+        row = Row(a=11, b=91)
+        self.assertIs(direct.func(row)[0], row)
+
+        renamed = ScalarFunctionOperation(serialized_fn, input_field_names=["b", "a"])
+        self.assertEqual(renamed.func(Row(b=11, a=91))[0].a, 11)
 
     def test_nested_row_input_projects_flattened_sequences(self):
         def nested(offsets, one_arg_optimization=False):
