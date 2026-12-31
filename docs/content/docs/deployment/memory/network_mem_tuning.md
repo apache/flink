@@ -109,6 +109,10 @@ The remaining, if any, is optional.
 Not obtaining required buffers will lead to task failures.
 A task will not fail if it cannot obtain optional buffers, but may suffer a performance reduction.
 
+If a task fails with `Timeout triggered when requesting exclusive buffers`, it could not obtain its exclusive buffers within [`taskmanager.network.memory.buffers-request-timeout`]({{< ref "docs/deployment/config" >}}#taskmanager-network-memory-buffers-request-timeout).
+Increasing this timeout only makes the task wait longer for buffers, it does not add any.
+If the network memory is too small, increase it with [`taskmanager.memory.network.fraction`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-network-fraction), [`taskmanager.memory.network.min`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-network-min) and [`taskmanager.memory.network.max`]({{< ref "docs/deployment/config" >}}#taskmanager-memory-network-max).
+
 The default value for this threshold is `Integer.MAX_VALUE` for streaming workloads, and `1000` for batch workloads.
 We do not recommend users to change this threshold, unless the user has good reasons and knows what he/she is doing well.
 The relevant configuration option is `taskmanager.network.memory.read-buffer.required-per-gate.max`.

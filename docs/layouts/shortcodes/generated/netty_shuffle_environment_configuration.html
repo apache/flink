@@ -63,6 +63,12 @@
             <td>The option is used to configure the base path of remote storage for hybrid shuffle. The shuffle data will be stored in remote storage when the disk space is not enough. Note: If this option is not configured the remote storage will be disabled.</td>
         </tr>
         <tr>
+            <td><h5>taskmanager.network.memory.buffers-request-timeout</h5></td>
+            <td style="word-wrap: break-word;">30 s</td>
+            <td>Duration</td>
+            <td>The timeout for requesting buffers for each channel. Since the number of maximum buffers and the number of required buffers is not the same for local buffer pools, there may be deadlock cases that the upstream tasks have occupied all the buffers and the downstream tasks are waiting for the exclusive buffers. The timeout breaks the tie by failing the request of exclusive buffers and ask users to increase the number of total buffers.</td>
+        </tr>
+        <tr>
             <td><h5>taskmanager.network.memory.read-buffer.required-per-gate.max</h5></td>
             <td style="word-wrap: break-word;">(none)</td>
             <td>Integer</td>
