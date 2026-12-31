@@ -47,9 +47,12 @@ import org.apache.flink.util.Preconditions;
 import javax.annotation.Nullable;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /** Serializer for {@link RowData}. */
@@ -389,6 +392,16 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
     public static final class RowDataSerializerSnapshot implements TypeSerializerSnapshot<RowData> {
         private static final int CURRENT_VERSION = 4;
 
+        /**
+         * Names Flink derives from a position: {@code f0} (unnamed ROW fields), {@code _c0}
+         * (unnamed Table API expressions), {@code _1} (unnamed PyFlink tuple fields), and planner
+         * names such as {@code EXPR$0}, {@code $f0} or {@code w0$o0}. The Table API also joins the
+         * names of a ROW and its field with {@code $}, so {@code p$f0} is positional but {@code
+         * p$x1} is not.
+         */
+        private static final Pattern POSITIONAL_NAME =
+                Pattern.compile("(.*\\$)?(f|_c?)\\d+|.*\\$(_|o|g_)?\\d+(_\\d+)*");
+
         private LogicalType[] types;
         private @Nullable String[] fieldNames;
         private NestedSerializersSnapshotDelegate nestedSerializersSnapshotDelegate;
@@ -526,7 +539,11 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
 
                 return intermediateResult.getFinalResult();
             }
-            return resolveEvolution(oldRowDataSerializerSnapshot);
+            TypeSerializerSchemaCompatibility<RowData> evolution =
+                    resolveEvolution(oldRowDataSerializerSnapshot);
+            return !evolution.isIncompatible() && addsGeneratedName(oldRowDataSerializerSnapshot)
+                    ? TypeSerializerSchemaCompatibility.incompatible()
+                    : evolution;
         }
 
         private boolean hasSameLayoutAs(RowDataSerializerSnapshot oldSnapshot) {
@@ -602,7 +619,8 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
             int[] oldToNew = buildNameMapping(oldSnapshot.fieldNames, this.fieldNames);
             int[] newToOld = buildNameMapping(this.fieldNames, oldSnapshot.fieldNames);
 
-            // (A) Every new-only field (no matching old field) must be nullable.
+            // (A) Every new-only field (no matching old field) must be nullable. Its name is
+            //     checked in addsGeneratedName.
             for (int newPos = 0; newPos < newToOld.length; newPos++) {
                 if (newToOld[newPos] == -1 && !types[newPos].isNullable()) {
                     return TypeSerializerSchemaCompatibility.incompatible();
@@ -697,6 +715,65 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                     && oldType.isNullable() == newType.isNullable();
         }
 
+        /**
+         * Whether a field that exists only in the new row, at any level, has a generated name. Such
+         * a name does not identify a field: changing {@code ROW(a, b)} to {@code ROW(a, x, b)} only
+         * adds {@code EXPR$2} at the end, so matching by name would store {@code b} under {@code
+         * x}.
+         *
+         * <p>This is separate from {@link #checkNameBasedEvolution} because {@link
+         * #checkNestedRowEvolution} also uses that check to find out whether a ROW may have moved,
+         * and a generated name does not rule that out.
+         */
+        private boolean addsGeneratedName(RowDataSerializerSnapshot oldSnapshot) {
+            TypeSerializerSnapshot<?>[] oldNested =
+                    oldSnapshot.nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots();
+            TypeSerializerSnapshot<?>[] newNested =
+                    nestedSerializersSnapshotDelegate.getNestedSerializerSnapshots();
+            int[] newToOld = buildPositionMapping(oldSnapshot.fieldNames, fieldNames, types.length);
+            for (int newPos = 0; newPos < newToOld.length; newPos++) {
+                int oldPos = newToOld[newPos];
+                if (oldPos == -1) {
+                    if (isGeneratedName(fieldNames[newPos], oldSnapshot.fieldNames)) {
+                        return true;
+                    }
+                } else if (newNested[newPos] instanceof RowDataSerializerSnapshot
+                        && ((RowDataSerializerSnapshot) newNested[newPos])
+                                .addsGeneratedName((RowDataSerializerSnapshot) oldNested[oldPos])) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean isGeneratedName(String addedName, String[] oldNames) {
+            if (POSITIONAL_NAME.matcher(addedName).matches()) {
+                return true;
+            }
+            // The planner names repeated columns of a join v, v0, v1 and so on, and the state holds
+            // those that are selected. An added name that continues such a numbering may belong to
+            // an old column whose number has shifted. Numbers without v or v0 are taken as the
+            // user's own, such as col1 and col2. Every split counts: col10 may be a second col1.
+            List<String> old = Arrays.asList(oldNames);
+            for (int split = addedName.length() - 1;
+                    split > 0 && Character.isDigit(addedName.charAt(split));
+                    split--) {
+                String base = addedName.substring(0, split);
+                String number = addedName.substring(split);
+                if (number.length() > 1 && number.startsWith("0")) {
+                    continue;
+                }
+                String previous =
+                        number.equals("0")
+                                ? base
+                                : base + new BigInteger(number).subtract(BigInteger.ONE);
+                if (old.contains(previous) && (old.contains(base) || old.contains(base + "0"))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         @Override
         public RowData migrate(
                 TypeSerializerSnapshot<RowData> oldSerializerSnapshot, RowData value) {
@@ -724,7 +801,11 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
                 RowData oldData, RowDataSerializer oldSerializer, RowDataSerializer newSerializer) {
             GenericRowData newData = new GenericRowData(newSerializer.getArity());
             newData.setRowKind(oldData.getRowKind());
-            int[] positions = buildPositionMapping(oldSerializer, newSerializer);
+            int[] positions =
+                    buildPositionMapping(
+                            oldSerializer.getFieldNames(),
+                            newSerializer.getFieldNames(),
+                            newSerializer.getArity());
             for (int newPos = 0; newPos < newSerializer.getArity(); newPos++) {
                 int oldPos = positions[newPos];
                 if (oldPos != -1 && !oldData.isNullAt(oldPos)) {
@@ -746,17 +827,16 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData>
 
         // positions[newPos] = matching old position, or -1 for an added field.
         private static int[] buildPositionMapping(
-                RowDataSerializer oldSerializer, RowDataSerializer newSerializer) {
-            if (oldSerializer.getFieldNames() != null && newSerializer.getFieldNames() != null) {
+                @Nullable String[] oldNames, @Nullable String[] newNames, int newArity) {
+            if (oldNames != null && newNames != null) {
                 // Already indexed by new position, one entry per new field.
-                return buildNameMapping(
-                        newSerializer.getFieldNames(), oldSerializer.getFieldNames());
+                return buildNameMapping(newNames, oldNames);
             }
             // If either side has no names, only a row whose fields all kept their positions is
             // compatible, so both arities are equal. Such a row is remapped when a nested ROW
             // evolved, when enabling or disabling TTL on restore turns compatibleAsIs into a
             // migration, or when it is a structured type in an evolved row.
-            return IntStream.range(0, newSerializer.getArity()).toArray();
+            return IntStream.range(0, newArity).toArray();
         }
 
         // mapping[i] = index in toNames of the field named fromNames[i], or -1 if absent.

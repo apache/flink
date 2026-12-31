@@ -43,9 +43,13 @@ import org.apache.flink.types.RowKind;
 import org.apache.flink.util.InstantiationUtil;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.stream.IntStream;
 
 import static org.apache.flink.api.common.serialization.SerializerConfigImpl.STATE_SCHEMA_EVOLUTION_ENABLED;
 import static org.apache.flink.table.data.StringData.fromString;
@@ -381,6 +385,96 @@ class RowDataSerializerSchemaEvolutionTest {
                         row(new String[] {"id", "arr"}, new IntType(), new ArrayType(oldElement)));
 
         assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    // ------------------------------------------------------------------------
+    //  Generated field names
+    // ------------------------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"EXPR$2", "$f12", "f2", "_c2", "_2", "w0$o2", "w0$o0_0", "p$_0", "p$f0"})
+    void addedFieldWithGeneratedNameIsIncompatible(String generatedName) throws IOException {
+        RowDataSerializerSnapshot oldSnap = oldSnapshot(intRow("id"));
+        RowDataSerializerSnapshot newSnap = newSnapshot(intRow("id", generatedName));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    /** Changing {@code ROW(a, b)} to {@code ROW(a, x, b)} only adds {@code EXPR$2} at the end. */
+    @Test
+    void nestedFieldWithGeneratedNameIsIncompatible() throws IOException {
+        RowDataSerializerSnapshot oldSnap =
+                oldSnapshot(row(new String[] {"r"}, intRow("EXPR$0", "EXPR$1")));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(new String[] {"r"}, intRow("EXPR$0", "EXPR$1", "EXPR$2")));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    @Test
+    void nestedFieldWithGeneratedNameIsIncompatibleWithVersion3Snapshot() throws IOException {
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(row(new String[] {"r"}, intRow("EXPR$0", "EXPR$1")));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(new String[] {"r"}, intRow("EXPR$0", "EXPR$1", "EXPR$2")));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    /**
+     * A join numbers a repeated column name, so one more input with that column shifts the numbers
+     * after it. The state holds only the selected columns, so an earlier number or the plain name
+     * may be missing. {@code col10} may be the second {@code col1}.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "id,v | id,v,v0",
+                "id,v0 | id,v0,v1",
+                "id,v,v1 | id,v,v1,v2",
+                "id,v,v9 | id,v,v9,v10",
+                "id,col1 | id,col1,col10"
+            })
+    void addedFieldNumberedAsDuplicateIsIncompatible(String oldNames, String newNames)
+            throws IOException {
+        RowDataSerializerSnapshot oldSnap = oldSnapshot(intRow(oldNames.split(",")));
+        RowDataSerializerSnapshot newSnap = newSnapshot(intRow(newNames.split(",")));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
+    /**
+     * An unchanged generated name does not block a named field, and neither a trailing number nor a
+     * {@code $} alone makes a name generated. Without {@code v1}, {@code v2} does not continue the
+     * numbering of {@code v}. Without {@code col} or {@code col0}, {@code col1} and {@code col2}
+     * are the user's own numbering. The Table API names field {@code x1} of {@code p} {@code p$x1}.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "id,EXPR$1 | id,city,EXPR$1 | 1,,2",
+                "id,v | id,v2,v | 1,,2",
+                "id,x | id,v,v0,x | 1,,,2",
+                "id,col1,col2 | id,col1,col2,col3 | 1,2,3,",
+                "id,v | id,p$x1,v | 1,,2"
+            })
+    void addedNamedFieldIsMigrated(String oldNames, String newNames, String migratedValues)
+            throws IOException {
+        RowDataSerializerSnapshot oldSnap = oldSnapshot(intRow(oldNames.split(",")));
+        RowDataSerializerSnapshot newSnap = newSnapshot(intRow(newNames.split(",")));
+        Object[] oldValues = IntStream.rangeClosed(1, oldNames.split(",").length).boxed().toArray();
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isCompatibleAfterMigration())
+                .isTrue();
+        assertThat(newSnap.migrate(oldSnap, GenericRowData.of(oldValues)))
+                .isEqualTo(
+                        GenericRowData.of(
+                                Arrays.stream(migratedValues.split(",", -1))
+                                        .map(v -> v.isEmpty() ? null : Integer.valueOf(v))
+                                        .toArray()));
     }
 
     // ------------------------------------------------------------------------
@@ -728,6 +822,22 @@ class RowDataSerializerSchemaEvolutionTest {
                 .isTrue();
     }
 
+    /**
+     * The old {@code p} may be the new {@code q}, whose added field has a generated name. Such a
+     * name never lets a field migrate, but it does not rule out that the row moved either.
+     */
+    @Test
+    void nestedRowThatFitsAnotherFieldByGeneratedNameIsIncompatibleWithVersion3Snapshot()
+            throws IOException {
+        String[] names = {"p", "q"};
+        RowDataSerializerSnapshot oldSnap =
+                version3Snapshot(row(names, intRow("a"), intRow("a", "f0")));
+        RowDataSerializerSnapshot newSnap =
+                newSnapshot(row(names, intRow("a", "city"), intRow("a", "f0")));
+
+        assertThat(newSnap.resolveSchemaCompatibility(oldSnap).isIncompatible()).isTrue();
+    }
+
     /** The RAW field keeps its type, so only its own snapshot shows that it changed. */
     @Test
     void reconfiguredRawLeafNextToEvolvedRowIsIncompatibleWithVersion3Snapshot()
@@ -802,6 +912,12 @@ class RowDataSerializerSchemaEvolutionTest {
 
     private static RowType row(String[] names, LogicalType... types) {
         return RowType.of(types, names);
+    }
+
+    private static RowType intRow(String... names) {
+        LogicalType[] types = new LogicalType[names.length];
+        Arrays.fill(types, new IntType());
+        return row(names, types);
     }
 
     private static SerializerConfig config(boolean schemaEvolutionEnabled) {
