@@ -93,9 +93,11 @@ class FlattenRowDataConverter(DataConverter):
 
 class RowDataConverter(DataConverter):
 
-    def __init__(self, field_data_converters: List[DataConverter], field_names: List[str]):
+    def __init__(self, field_data_converters: List[DataConverter], field_names: List[str],
+                 *, output_by_name: bool = True):
         self._field_data_converters = field_data_converters
         self._field_names = field_names
+        self._output_by_name = output_by_name
 
     def to_internal(self, value) -> IN:
         if value is None:
@@ -113,7 +115,11 @@ class RowDataConverter(DataConverter):
         if value is None:
             return None
 
-        values = value._values
+        # Avoid Row.__getattr__ and an AttributeError for positional rows.
+        if self._output_by_name and '_fields' in vars(value):
+            values = value.get_fields_by_names(self._field_names)
+        else:
+            values = value._values
         fields = tuple([self._field_data_converters[i].to_external(values[i])
                         for i in range(len(values))])
         return value.get_row_kind().value, fields
@@ -230,9 +236,11 @@ def from_type_info_proto(type_info):
     if type_name == type_info_name.PICKLED_BYTES:
         return PickleDataConverter()
     elif type_name == type_info_name.ROW:
+        # DataStream's Types.ROW generates names such as f0 for positional fields.
         return RowDataConverter(
             [from_type_info_proto(f.field_type) for f in type_info.row_type_info.fields],
-            [f.field_name for f in type_info.row_type_info.fields])
+            [f.field_name for f in type_info.row_type_info.fields],
+            output_by_name=False)
     elif type_name == type_info_name.TUPLE:
         return TupleDataConverter(
             [from_type_info_proto(field_type)

@@ -24,6 +24,18 @@ from pyflink.fn_execution import flink_fn_execution_pb2 as proto
 
 
 class EmbeddedConvertersTests(unittest.TestCase):
+    def test_datastream_row_output_remains_positional(self):
+        with mock.patch.dict("sys.modules", {"pemja": SimpleNamespace(findClass=lambda _: None)}):
+            from pyflink.fn_execution.embedded.converters import from_type_info_proto
+
+        row_type = proto.TypeInfo(type_name=proto.TypeInfo.ROW)
+        for name in ("f0", "f1"):
+            field = row_type.row_type_info.fields.add(field_name=name)
+            field.field_type.type_name = proto.TypeInfo.INT
+
+        converter = from_type_info_proto(row_type)
+        self.assertEqual(converter.to_external(Row(a=11, b=91)), (0, (11, 91)))
+
     def test_row_schema_converter_preserves_field_names(self):
         with mock.patch.dict("sys.modules", {"pemja": SimpleNamespace(findClass=lambda _: None)}):
             from pyflink.fn_execution.embedded.converters import from_row_schema_proto

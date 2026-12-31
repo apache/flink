@@ -429,6 +429,17 @@ class EmbeddedThreadRowBasedOperationITTests(PyFlinkBatchTableTestCase):
         super(EmbeddedThreadRowBasedOperationITTests, cls).setUpClass()
         cls.t_env.get_config().set("python.execution-mode", "thread")
 
+    def test_map_returns_projected_row_in_output_order(self):
+        table = self.t_env.from_elements([(11, 91)], ["a", "b"])
+        projected = table.select(table.a, table.a.alias("again"), table.b)
+        identity = udf(lambda row: row, result_type=DataTypes.ROW([
+            DataTypes.FIELD("a", DataTypes.BIGINT()),
+            DataTypes.FIELD("b", DataTypes.BIGINT()),
+            DataTypes.FIELD("again", DataTypes.BIGINT())]))
+
+        with projected.map(identity).execute().collect() as rows:
+            self.assertEqual([tuple(row) for row in rows], [(11, 91, 11)])
+
     def test_map_accesses_input_fields_by_name(self):
         t = self.t_env.from_elements(
             [(2, 4), (0, 0)],
