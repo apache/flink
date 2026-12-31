@@ -19,7 +19,7 @@ package org.apache.calcite.sql.type;
 import org.apache.calcite.rel.type.RelDataTypeSystem;
 import org.apache.calcite.sql.SqlCollation;
 import org.apache.calcite.util.SerializableCharset;
-import org.checkerframework.checker.nullness.qual.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.Charset;
 
@@ -78,15 +78,14 @@ public class BasicSqlType extends AbstractSqlType {
      */
     public BasicSqlType(RelDataTypeSystem typeSystem, SqlTypeName typeName, int precision) {
         this(typeSystem, typeName, false, precision, SCALE_NOT_SPECIFIED, null, null);
-        checkPrecScale(typeName, true, false);
     }
 
     /**
-     * Constructs a type with precision/length and scale.
+     * Constructs a type with precision/length and nullability.
      *
      * @param typeSystem Type system
      * @param typeName Type name
-     * @param isNullable nullable
+     * @param isNullable Whether the type is nullable
      * @param precision Precision (called length for some types)
      */
     public BasicSqlType(

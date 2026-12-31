@@ -54,7 +54,7 @@ import org.apache.calcite.sql.validate.SqlValidatorUtil;
 import org.apache.calcite.util.ImmutableBitSet;
 import org.apache.calcite.util.Litmus;
 import org.apache.calcite.util.Util;
-import org.checkerframework.checker.nullness.qual.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -72,7 +72,7 @@ import static org.apache.calcite.sql.type.SqlTypeUtil.fromMeasure;
  *   <li>Added in FLINK-34057, FLINK-34058, FLINK-34312: Lines 465 ~ 482
  * </ol>
  */
-class AggConverter implements SqlVisitor<Void> {
+class AggConverter implements SqlVisitor<@Nullable Void> {
     private final SqlToRelConverter.Blackboard bb;
     private final Map<String, String> nameMap;
 
@@ -141,6 +141,10 @@ class AggConverter implements SqlVisitor<Void> {
      * @param bb Blackboard
      * @param scope Scope of a SELECT that has a GROUP BY
      */
+    static AggConverter create(SqlToRelConverter.Blackboard bb, AggregatingSelectScope scope) {
+        return create(bb, scope, scope.getValidator());
+    }
+
     static AggConverter create(
             SqlToRelConverter.Blackboard bb, AggregatingSelectScope scope, SqlValidator validator) {
         // Collect all expressions used in the select list so that aggregate
@@ -229,7 +233,7 @@ class AggConverter implements SqlVisitor<Void> {
     }
 
     @Override
-    public Void visit(SqlIdentifier id) {
+    public @Nullable Void visit(SqlIdentifier id) {
         if (isMeasureExpr(id)) {
             final SqlCall call = SqlInternalOperators.AGG_M2V.createCall(SqlParserPos.ZERO, id);
             final SqlValidator validator = bb.getValidator();
@@ -243,33 +247,33 @@ class AggConverter implements SqlVisitor<Void> {
     }
 
     @Override
-    public Void visit(SqlNodeList nodeList) {
+    public @Nullable Void visit(SqlNodeList nodeList) {
         nodeList.forEach(this::visitNode);
         return null;
     }
 
     @Override
-    public Void visit(SqlLiteral lit) {
+    public @Nullable Void visit(SqlLiteral lit) {
         return null;
     }
 
     @Override
-    public Void visit(SqlDataTypeSpec type) {
+    public @Nullable Void visit(SqlDataTypeSpec type) {
         return null;
     }
 
     @Override
-    public Void visit(SqlDynamicParam param) {
+    public @Nullable Void visit(SqlDynamicParam param) {
         return null;
     }
 
     @Override
-    public Void visit(SqlIntervalQualifier intervalQualifier) {
+    public @Nullable Void visit(SqlIntervalQualifier intervalQualifier) {
         return null;
     }
 
     @Override
-    public Void visit(SqlCall call) {
+    public @Nullable Void visit(SqlCall call) {
         switch (call.getKind()) {
             case FILTER:
             case IGNORE_NULLS:

@@ -25,7 +25,7 @@ import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.sql.validate.SqlValidatorUtil;
 import org.apache.calcite.util.Pair;
 import org.apache.calcite.util.Util;
-import org.checkerframework.checker.nullness.qual.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -44,7 +44,7 @@ public class SqlMapValueConstructor extends SqlMultisetValueConstructor {
         // END FLINK MODIFICATION
     }
 
-    @SuppressWarnings("argument.type.incompatible")
+    @SuppressWarnings("NullAway")
     @Override
     public RelDataType inferReturnType(SqlOperatorBinding opBinding) {
         Pair<@Nullable RelDataType, @Nullable RelDataType> type =

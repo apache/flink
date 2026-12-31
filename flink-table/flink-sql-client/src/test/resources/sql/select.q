@@ -379,7 +379,7 @@ SELECT --;
 
 ELECT 1;
 [ERROR] Could not execute SQL statement. Reason:
-org.apache.flink.table.api.SqlParserException: SQL parse failed. Non-query expression encountered in illegal context. From line 1, column 1 to line 1, column 5:
+org.apache.flink.table.api.SqlParserException: SQL parse failed. Invalid SQL statement: query or other statement expected. From line 1, column 1 to line 1, column 5:
     ELECT 1;
     ^^^^^
 !error
@@ -388,7 +388,7 @@ org.apache.flink.table.api.SqlParserException: SQL parse failed. Non-query expre
 comment
 */  ELECT 1;
 [ERROR] Could not execute SQL statement. Reason:
-org.apache.flink.table.api.SqlParserException: SQL parse failed. Non-query expression encountered in illegal context. From line 3, column 5 to line 3, column 9:
+org.apache.flink.table.api.SqlParserException: SQL parse failed. Invalid SQL statement: query or other statement expected. From line 3, column 5 to line 3, column 9:
     */  ELECT 1;
         ^^^^^
 !error

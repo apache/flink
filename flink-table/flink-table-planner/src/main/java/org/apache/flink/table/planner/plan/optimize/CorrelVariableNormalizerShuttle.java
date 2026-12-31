@@ -23,6 +23,7 @@ import com.google.common.collect.ImmutableSet;
 import org.apache.calcite.rel.RelNode;
 import org.apache.calcite.rel.RelShuttleImpl;
 import org.apache.calcite.rel.core.CorrelationId;
+import org.apache.calcite.rel.core.TableFunctionScan;
 import org.apache.calcite.rel.logical.LogicalCorrelate;
 import org.apache.calcite.rel.logical.LogicalFilter;
 import org.apache.calcite.rel.logical.LogicalJoin;
@@ -72,7 +73,7 @@ public final class CorrelVariableNormalizerShuttle extends RelShuttleImpl {
     }
 
     @Override
-    public RelNode visit(RelNode relNode) {
+    public RelNode visit(TableFunctionScan relNode) {
         if (relNode instanceof LogicalTableFunctionScan && relNode.getInputs().isEmpty()) {
             // visitChild applies the RexShuttle while walking RelNode inputs. A zero-input table
             // function scan is a leaf, but unlike a regular TableScan it can still contain RexNodes
