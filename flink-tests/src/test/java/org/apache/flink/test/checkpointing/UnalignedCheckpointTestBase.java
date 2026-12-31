@@ -53,6 +53,7 @@ import org.apache.flink.configuration.StateRecoveryOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.core.io.InputStatus;
 import org.apache.flink.core.io.SimpleVersionedSerializer;
+import org.apache.flink.core.testutils.CommonTestUtils;
 import org.apache.flink.runtime.shuffle.ShuffleServiceOptions;
 import org.apache.flink.runtime.state.FunctionInitializationContext;
 import org.apache.flink.runtime.state.FunctionSnapshotContext;
@@ -86,6 +87,8 @@ import javax.annotation.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.management.BufferPoolMXBean;
+import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -96,6 +99,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -127,6 +131,12 @@ public abstract class UnalignedCheckpointTestBase extends TestLogger {
 
     private static final long HEADER = 0xABCDEAFCL << 32;
     private static final long HEADER_MASK = 0xFFFFFFFFL << 32;
+
+    /** Direct memory usage above which {@link #reclaimDirectMemory()} runs. */
+    private static final long DIRECT_MEMORY_HIGH_WATER_MARK = 600L << 20;
+
+    /** Level {@link #reclaimDirectMemory()} drains back down to. */
+    private static final long DIRECT_MEMORY_LOW_WATER_MARK = 300L << 20;
 
     @Rule public final TemporaryFolder temp = new TemporaryFolder();
 
@@ -199,11 +209,41 @@ public abstract class UnalignedCheckpointTestBase extends TestLogger {
             }
         } finally {
             miniCluster.after();
+            if (getUsedDirectMemory() > DIRECT_MEMORY_HIGH_WATER_MARK) {
+                reclaimDirectMemory();
+            }
         }
         if (settings.generateCheckpoint) {
             return TestUtils.getMostRecentCompletedCheckpoint(checkpointDir);
         }
         return null;
+    }
+
+    /**
+     * Network buffers of a torn-down MiniCluster are direct memory that is returned only when the
+     * GC collects the backing {@code DirectByteBuffer}, which these tests create too little heap
+     * pressure to trigger on their own (FLINK-41248).
+     */
+    private static void reclaimDirectMemory() throws InterruptedException {
+        // The GC only makes the closed TaskManagers' buffers unreachable; the JDK frees the native
+        // memory just after, on the reference handler thread.
+        System.gc();
+        try {
+            CommonTestUtils.waitUtil(
+                    () -> getUsedDirectMemory() <= DIRECT_MEMORY_LOW_WATER_MARK,
+                    Duration.ofSeconds(10),
+                    Duration.ofMillis(50),
+                    "Direct memory was not released");
+        } catch (TimeoutException e) {
+            LOG.warn("Direct memory still at {} bytes after GC.", getUsedDirectMemory());
+        }
+    }
+
+    private static long getUsedDirectMemory() {
+        return ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
+                .filter(pool -> "direct".equals(pool.getName()))
+                .mapToLong(BufferPoolMXBean::getMemoryUsed)
+                .sum();
     }
 
     private StreamGraph getStreamGraph(UnalignedSettings settings, Configuration conf) {
