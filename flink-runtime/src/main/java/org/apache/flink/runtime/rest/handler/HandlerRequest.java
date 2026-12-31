@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.rest.handler;
 
 import org.apache.flink.annotation.VisibleForTesting;
+import org.apache.flink.runtime.rest.messages.ConversionException;
 import org.apache.flink.runtime.rest.messages.MessageParameter;
 import org.apache.flink.runtime.rest.messages.MessageParameters;
 import org.apache.flink.runtime.rest.messages.MessagePathParameter;
@@ -156,6 +157,11 @@ public class HandlerRequest<R extends RequestBody> {
                     Collection<File> uploadedFiles)
                     throws HandlerRequestException {
 
+        try {
+            messageParameters.validateParameters(receivedPathParameters, receivedQueryParameters);
+        } catch (ConversionException e) {
+            throw new HandlerRequestException(e.getMessage(), e);
+        }
         resolvePathParameters(messageParameters, receivedPathParameters);
         resolveQueryParameters(messageParameters, receivedQueryParameters);
 

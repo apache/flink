@@ -25,17 +25,18 @@ import org.apache.flink.runtime.rest.messages.MessageQueryParameter;
 /** {@link MessageQueryParameter} for selecting job vertices when aggregating subtask metrics. */
 public class JobVerticesFilterQueryParameter extends MessageQueryParameter<JobVertexID> {
 
+    public static final int MAX_VERTICES = 100;
+
     public JobVerticesFilterQueryParameter() {
         super("vertices", MessageParameterRequisiteness.MANDATORY);
     }
 
     @Override
     public JobVertexID convertStringToValue(String value) throws ConversionException {
-        try {
-            return JobVertexID.fromHexString(value);
-        } catch (IllegalArgumentException iae) {
-            throw new ConversionException("Not a valid job vertex ID: " + value, iae);
+        if (!AggregatedSubtaskMetricsBatchParameters.isValidId(value)) {
+            throw new ConversionException("Expected a 32-character hexadecimal job vertex ID.");
         }
+        return JobVertexID.fromHexString(value);
     }
 
     @Override
@@ -45,6 +46,8 @@ public class JobVerticesFilterQueryParameter extends MessageQueryParameter<JobVe
 
     @Override
     public String getDescription() {
-        return "Comma-separated list of 32-character hexadecimal strings to select specific job vertices.";
+        return "Comma-separated list of up to "
+                + MAX_VERTICES
+                + " job vertex IDs (32 hexadecimal characters each), counted before deduplication.";
     }
 }

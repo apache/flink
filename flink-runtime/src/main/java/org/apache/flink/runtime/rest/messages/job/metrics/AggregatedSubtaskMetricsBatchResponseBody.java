@@ -22,154 +22,127 @@ import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.rest.messages.ResponseBody;
 import org.apache.flink.runtime.rest.messages.json.JobVertexIDDeserializer;
 import org.apache.flink.runtime.rest.messages.json.JobVertexIDSerializer;
-import org.apache.flink.util.Preconditions;
 
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonCreator;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonIgnore;
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonProperty;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonGenerator;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonParser;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.type.TypeReference;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.DeserializationContext;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.SerializerProvider;
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.annotation.JsonValue;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.deser.std.StdDeserializer;
-import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ser.std.StdSerializer;
 
-import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
-import java.util.Objects;
 
-/** Response body for batch aggregated subtask metrics grouped by job vertex. */
-@JsonSerialize(using = AggregatedSubtaskMetricsBatchResponseBody.Serializer.class)
-@JsonDeserialize(using = AggregatedSubtaskMetricsBatchResponseBody.Deserializer.class)
-public class AggregatedSubtaskMetricsBatchResponseBody implements ResponseBody {
+/** Aggregated metric values, in the order of the requested vertices. */
+@JsonIgnoreProperties({"first", "last"})
+public class AggregatedSubtaskMetricsBatchResponseBody
+        extends ArrayList<AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics>
+        implements ResponseBody {
 
-    private final Collection<VertexAggregatedMetrics> metricsByVertex;
+    private static final long serialVersionUID = 1L;
 
-    public AggregatedSubtaskMetricsBatchResponseBody(
-            Collection<VertexAggregatedMetrics> metricsByVertex) {
-        this.metricsByVertex =
-                new ArrayList<>(
-                        Preconditions.checkNotNull(
-                                metricsByVertex, "metricsByVertex must not be null"));
-    }
-
+    @Override
     @JsonIgnore
-    public Collection<VertexAggregatedMetrics> getMetricsByVertex() {
-        return metricsByVertex;
+    public boolean isEmpty() {
+        return super.isEmpty();
     }
 
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null || getClass() != o.getClass()) {
-            return false;
-        }
-        AggregatedSubtaskMetricsBatchResponseBody that =
-                (AggregatedSubtaskMetricsBatchResponseBody) o;
-        return Objects.equals(metricsByVertex, that.metricsByVertex);
-    }
+    /** Whether the metric store has subtask data for a vertex. */
+    public enum VertexStatus {
+        OK("ok"),
+        NO_DATA("noData");
 
-    @Override
-    public int hashCode() {
-        return Objects.hash(metricsByVertex);
-    }
+        private final String value;
 
-    /** JSON serializer for {@link AggregatedSubtaskMetricsBatchResponseBody}. */
-    public static class Serializer
-            extends StdSerializer<AggregatedSubtaskMetricsBatchResponseBody> {
-
-        private static final long serialVersionUID = 1L;
-
-        protected Serializer() {
-            super(AggregatedSubtaskMetricsBatchResponseBody.class);
+        VertexStatus(String value) {
+            this.value = value;
         }
 
-        @Override
-        public void serialize(
-                AggregatedSubtaskMetricsBatchResponseBody response,
-                JsonGenerator jsonGenerator,
-                SerializerProvider serializerProvider)
-                throws IOException {
-            jsonGenerator.writeObject(response.getMetricsByVertex());
+        @JsonValue
+        public String getValue() {
+            return value;
         }
     }
 
-    /** JSON deserializer for {@link AggregatedSubtaskMetricsBatchResponseBody}. */
-    public static class Deserializer
-            extends StdDeserializer<AggregatedSubtaskMetricsBatchResponseBody> {
+    /** Result of aggregating one metric over the available subtasks. */
+    public enum MetricStatus {
+        OK("ok"),
+        MISSING("missing"),
+        NON_NUMERIC("nonNumeric");
 
-        private static final long serialVersionUID = 1L;
+        private final String value;
 
-        protected Deserializer() {
-            super(AggregatedSubtaskMetricsBatchResponseBody.class);
+        MetricStatus(String value) {
+            this.value = value;
         }
 
-        @Override
-        public AggregatedSubtaskMetricsBatchResponseBody deserialize(
-                JsonParser jsonParser, DeserializationContext deserializationContext)
-                throws IOException {
-            return new AggregatedSubtaskMetricsBatchResponseBody(
-                    jsonParser.readValueAs(new TypeReference<List<VertexAggregatedMetrics>>() {}));
+        @JsonValue
+        public String getValue() {
+            return value;
         }
     }
 
     /** Aggregated metrics for one job vertex. */
-    public static class VertexAggregatedMetrics {
-
-        private static final String FIELD_NAME_VERTEX_ID = "vertexId";
-        private static final String FIELD_NAME_METRICS = "metrics";
-
-        @JsonProperty(value = FIELD_NAME_VERTEX_ID, required = true)
+    public static final class VertexAggregatedMetrics {
+        @JsonProperty(value = "vertexId", required = true)
         @JsonSerialize(using = JobVertexIDSerializer.class)
         @JsonDeserialize(using = JobVertexIDDeserializer.class)
         private final JobVertexID vertexId;
 
-        @JsonProperty(value = FIELD_NAME_METRICS, required = true)
-        private final Collection<AggregatedMetric> metrics;
+        @JsonProperty(value = "status", required = true)
+        private final VertexStatus status;
+
+        @JsonProperty(value = "metrics", required = true)
+        private final List<MetricValue> metrics;
 
         @JsonCreator
         public VertexAggregatedMetrics(
-                @JsonProperty(value = FIELD_NAME_VERTEX_ID, required = true) JobVertexID vertexId,
-                @JsonProperty(value = FIELD_NAME_METRICS, required = true)
-                        Collection<AggregatedMetric> metrics) {
-            this.vertexId = Preconditions.checkNotNull(vertexId, "vertexId must not be null");
-            this.metrics =
-                    new ArrayList<>(
-                            Preconditions.checkNotNull(metrics, "metrics must not be null"));
+                @JsonProperty(value = "vertexId", required = true) JobVertexID vertexId,
+                @JsonProperty(value = "status", required = true) VertexStatus status,
+                @JsonProperty(value = "metrics", required = true) List<MetricValue> metrics) {
+            this.vertexId = vertexId;
+            this.status = status;
+            this.metrics = metrics;
         }
 
-        @JsonIgnore
         public JobVertexID getVertexId() {
             return vertexId;
         }
 
-        @JsonIgnore
-        public Collection<AggregatedMetric> getMetrics() {
+        public VertexStatus getStatus() {
+            return status;
+        }
+
+        public List<MetricValue> getMetrics() {
             return metrics;
         }
+    }
 
-        @Override
-        public boolean equals(Object o) {
-            if (this == o) {
-                return true;
-            }
-            if (o == null || getClass() != o.getClass()) {
-                return false;
-            }
-            VertexAggregatedMetrics that = (VertexAggregatedMetrics) o;
-            return Objects.equals(vertexId, that.vertexId) && Objects.equals(metrics, that.metrics);
+    /** A requested metric with aggregation fields only when the status is ok. */
+    public static final class MetricValue extends AggregatedMetric {
+        @JsonProperty(value = "status", required = true)
+        private final MetricStatus status;
+
+        @JsonCreator
+        public MetricValue(
+                @JsonProperty(value = "id", required = true) String id,
+                @JsonProperty(value = "status", required = true) MetricStatus status,
+                @JsonProperty("min") Double min,
+                @JsonProperty("max") Double max,
+                @JsonProperty("avg") Double avg,
+                @JsonProperty("sum") Double sum,
+                @JsonProperty("skew") Double skew) {
+            super(id, min, max, avg, sum, skew);
+            this.status = status;
         }
 
-        @Override
-        public int hashCode() {
-            return Objects.hash(vertexId, metrics);
+        public MetricValue(String id, MetricStatus status) {
+            this(id, status, null, null, null, null, null);
+        }
+
+        public MetricStatus getStatus() {
+            return status;
         }
     }
 }

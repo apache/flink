@@ -22,11 +22,14 @@ import org.apache.flink.docs.util.Utils;
 import org.apache.flink.runtime.rest.util.DocumentingDispatcherRestEndpoint;
 import org.apache.flink.runtime.rest.versioning.RuntimeRestAPIVersion;
 
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.parameters.Parameter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 
 import static org.apache.flink.docs.rest.RuntimeOpenApiSpecGenerator.RUNTIME_OPEN_API_TITLE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,52 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>This acts as a freshness check to ensure the documentation stays in sync with the code.
  */
 class RuntimeOpenRestAPIDocsCompletenessITCase {
+
+    @Test
+    void testBatchMetricQueryParameters() throws Exception {
+        final OpenAPI api =
+                OpenApiSpecGenerator.createDocumentation(
+                        RUNTIME_OPEN_API_TITLE,
+                        new DocumentingDispatcherRestEndpoint(),
+                        RuntimeRestAPIVersion.V1);
+        final String path = "/jobs/{jobid}/vertices/subtasks/metrics/";
+        for (String endpoint : List.of("names", "values")) {
+            final List<Parameter> parameters =
+                    api.getPaths().get(path + endpoint).getGet().getParameters();
+            assertThat(parameters)
+                    .filteredOn(parameter -> "query".equals(parameter.getIn()))
+                    .allSatisfy(
+                            parameter -> {
+                                assertThat(parameter.getStyle())
+                                        .isEqualTo(Parameter.StyleEnum.FORM);
+                                assertThat(parameter.getExplode()).isFalse();
+                                assertThat(parameter.getSchema().getType()).isEqualTo("array");
+                                assertThat(parameter.getSchema().getMinItems()).isEqualTo(1);
+                            });
+            final Parameter vertices = parameter(parameters, "vertices");
+            assertThat(vertices.getRequired()).isTrue();
+            assertThat(vertices.getSchema().getMaxItems()).isEqualTo(100);
+            assertThat(vertices.getSchema().getItems().get$ref())
+                    .isEqualTo("#/components/schemas/JobVertexID");
+            if (endpoint.equals("values")) {
+                assertThat(parameter(parameters, "get").getRequired()).isTrue();
+                assertThat(parameter(parameters, "get").getSchema().getItems().getType())
+                        .isEqualTo("string");
+                assertThat(parameter(parameters, "agg").getSchema().getItems().get$ref())
+                        .isEqualTo("#/components/schemas/AggregationMode");
+            } else {
+                assertThat(parameter(parameters, "regex").getSchema().getItems().getType())
+                        .isEqualTo("string");
+            }
+        }
+    }
+
+    private static Parameter parameter(List<Parameter> parameters, String name) {
+        return parameters.stream()
+                .filter(parameter -> name.equals(parameter.getName()))
+                .findFirst()
+                .orElseThrow();
+    }
 
     @Test
     void testRuntimeRestApiDocsUpToDate(@TempDir Path tempDir) throws Exception {

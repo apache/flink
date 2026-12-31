@@ -4998,7 +4998,7 @@ Using 'curl' you can upload a jar via 'curl -X POST -H "Expect:" -F "jarfile=@pa
       <td class="text-left">Response code: <code>200 OK</code></td>
     </tr>
     <tr>
-      <td colspan="2">Provides batch access to aggregated subtask metric names.</td>
+      <td colspan="2">Lists matching subtask metric IDs per vertex. Status noData indicates no subtask stores.</td>
     </tr>
     <tr>
       <td colspan="2">Path parameters</td>
@@ -5017,7 +5017,7 @@ Using 'curl' you can upload a jar via 'curl -X POST -H "Expect:" -F "jarfile=@pa
       <td colspan="2">
         <ul>
 <li><code>regex</code> (optional): Comma-separated list of Java regular expressions to filter metric names by full match.</li>
-<li><code>vertices</code> (mandatory): Comma-separated list of 32-character hexadecimal strings to select specific job vertices.</li>
+<li><code>vertices</code> (mandatory): Comma-separated list of up to 100 job vertex IDs (32 hexadecimal characters each), counted before deduplication.</li>
         </ul>
       </td>
     </tr>
@@ -5036,7 +5036,36 @@ Using 'curl' you can upload a jar via 'curl -X POST -H "Expect:" -F "jarfile=@pa
           <details>
           <summary>Response</summary>
           <pre><code>{
-  "type" : "any"
+  "type" : "array",
+  "items" : {
+    "type" : "object",
+    "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsNamesResponseBody:VertexMetricNames",
+    "properties" : {
+      "metrics" : {
+        "type" : "array",
+        "required" : true,
+        "items" : {
+          "type" : "object",
+          "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsNamesResponseBody:MetricName",
+          "properties" : {
+            "id" : {
+              "type" : "string",
+              "required" : true
+            }
+          }
+        }
+      },
+      "status" : {
+        "type" : "string",
+        "required" : true,
+        "enum" : [ "ok", "noData" ]
+      },
+      "vertexId" : {
+        "type" : "any",
+        "required" : true
+      }
+    }
+  }
 }</code></pre>
         </label>
       </td>
@@ -5053,7 +5082,7 @@ Using 'curl' you can upload a jar via 'curl -X POST -H "Expect:" -F "jarfile=@pa
       <td class="text-left">Response code: <code>200 OK</code></td>
     </tr>
     <tr>
-      <td colspan="2">Provides batch access to aggregated subtask metric values.</td>
+      <td colspan="2">Aggregates requested metrics per vertex. Only metrics with status ok include aggregation fields. Missing or non-finite values are reported as missing or nonNumeric.</td>
     </tr>
     <tr>
       <td colspan="2">Path parameters</td>
@@ -5071,9 +5100,9 @@ Using 'curl' you can upload a jar via 'curl -X POST -H "Expect:" -F "jarfile=@pa
     <tr>
       <td colspan="2">
         <ul>
-<li><code>get</code> (optional): Comma-separated list of string values to select specific metrics.</li>
 <li><code>agg</code> (optional): Comma-separated list of aggregation modes which should be calculated. Available aggregations are: "min, max, sum, avg, skew".</li>
-<li><code>vertices</code> (mandatory): Comma-separated list of 32-character hexadecimal strings to select specific job vertices.</li>
+<li><code>vertices</code> (mandatory): Comma-separated list of up to 100 job vertex IDs (32 hexadecimal characters each), counted before deduplication.</li>
+<li><code>get</code> (mandatory): Comma-separated list of string values to select specific metrics.</li>
         </ul>
       </td>
     </tr>
@@ -5092,7 +5121,56 @@ Using 'curl' you can upload a jar via 'curl -X POST -H "Expect:" -F "jarfile=@pa
           <details>
           <summary>Response</summary>
           <pre><code>{
-  "type" : "any"
+  "type" : "array",
+  "items" : {
+    "type" : "object",
+    "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsBatchResponseBody:VertexAggregatedMetrics",
+    "properties" : {
+      "metrics" : {
+        "type" : "array",
+        "required" : true,
+        "items" : {
+          "type" : "object",
+          "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsBatchResponseBody:MetricValue",
+          "properties" : {
+            "avg" : {
+              "type" : "number"
+            },
+            "id" : {
+              "type" : "string",
+              "required" : true
+            },
+            "max" : {
+              "type" : "number"
+            },
+            "min" : {
+              "type" : "number"
+            },
+            "skew" : {
+              "type" : "number"
+            },
+            "status" : {
+              "type" : "string",
+              "required" : true,
+              "enum" : [ "ok", "missing", "nonNumeric" ]
+            },
+            "sum" : {
+              "type" : "number"
+            }
+          }
+        }
+      },
+      "status" : {
+        "type" : "string",
+        "required" : true,
+        "enum" : [ "ok", "noData" ]
+      },
+      "vertexId" : {
+        "type" : "any",
+        "required" : true
+      }
+    }
+  }
 }</code></pre>
         </label>
       </td>

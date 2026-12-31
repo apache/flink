@@ -29,7 +29,7 @@ import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseSt
 public class AggregatedSubtaskMetricsNamesHeaders
         implements RuntimeMessageHeaders<
                 EmptyRequestBody,
-                AggregatedSubtaskMetricsBatchResponseBody,
+                AggregatedSubtaskMetricsNamesResponseBody,
                 AggregatedSubtaskMetricsNamesParameters> {
 
     private static final AggregatedSubtaskMetricsNamesHeaders INSTANCE =
@@ -43,8 +43,8 @@ public class AggregatedSubtaskMetricsNamesHeaders
     }
 
     @Override
-    public Class<AggregatedSubtaskMetricsBatchResponseBody> getResponseClass() {
-        return AggregatedSubtaskMetricsBatchResponseBody.class;
+    public Class<AggregatedSubtaskMetricsNamesResponseBody> getResponseClass() {
+        return AggregatedSubtaskMetricsNamesResponseBody.class;
     }
 
     @Override
@@ -73,6 +73,6 @@ public class AggregatedSubtaskMetricsNamesHeaders
 
     @Override
     public String getDescription() {
-        return "Provides batch access to aggregated subtask metric names.";
+        return "Lists matching subtask metric IDs per vertex. Status noData indicates no subtask stores.";
     }
 }

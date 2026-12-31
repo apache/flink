@@ -31,10 +31,13 @@ import org.apache.flink.runtime.rest.handler.async.AsynchronousOperationStatusMe
 import org.apache.flink.runtime.rest.messages.EmptyRequestBody;
 import org.apache.flink.runtime.rest.messages.EmptyResponseBody;
 import org.apache.flink.runtime.rest.messages.MessageHeaders;
+import org.apache.flink.runtime.rest.messages.MessageParameters;
 import org.apache.flink.runtime.rest.messages.MessagePathParameter;
 import org.apache.flink.runtime.rest.messages.MessageQueryParameter;
 import org.apache.flink.runtime.rest.messages.TriggerId;
 import org.apache.flink.runtime.rest.messages.job.JobSubmitHeaders;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchParameters;
+import org.apache.flink.runtime.rest.messages.job.metrics.JobVerticesFilterQueryParameter;
 import org.apache.flink.runtime.rest.messages.json.SerializedThrowableSerializer;
 import org.apache.flink.runtime.rest.util.DocumentingRestEndpoint;
 import org.apache.flink.runtime.rest.versioning.RestAPIVersion;
@@ -336,8 +339,8 @@ public class OpenApiSpecGenerator {
     private static void setParameters(
             final Operation operation, final MessageHeaders<?, ?, ?> spec) {
         List<Parameter> parameters = new ArrayList<>();
-        for (MessagePathParameter<?> pathParameter :
-                spec.getUnresolvedMessageParameters().getPathParameters()) {
+        final MessageParameters messageParameters = spec.getUnresolvedMessageParameters();
+        for (MessagePathParameter<?> pathParameter : messageParameters.getPathParameters()) {
             parameters.add(
                     new Parameter()
                             .name(pathParameter.getKey())
@@ -346,16 +349,25 @@ public class OpenApiSpecGenerator {
                             .description(pathParameter.getDescription())
                             .schema(getSchema(getParameterType(pathParameter))));
         }
-        for (MessageQueryParameter<?> queryParameter :
-                spec.getUnresolvedMessageParameters().getQueryParameters()) {
-            parameters.add(
+        for (MessageQueryParameter<?> queryParameter : messageParameters.getQueryParameters()) {
+            final Parameter parameter =
                     new Parameter()
                             .name(queryParameter.getKey())
                             .in("query")
                             .required(queryParameter.isMandatory())
                             .description(queryParameter.getDescription())
                             .schema(getSchema(getParameterType(queryParameter)))
-                            .style(Parameter.StyleEnum.FORM));
+                            .style(Parameter.StyleEnum.FORM);
+            if (messageParameters instanceof AggregatedSubtaskMetricsBatchParameters) {
+                final ArraySchema array = new ArraySchema();
+                array.setItems(parameter.getSchema());
+                array.setMinItems(1);
+                if (queryParameter instanceof JobVerticesFilterQueryParameter) {
+                    array.setMaxItems(JobVerticesFilterQueryParameter.MAX_VERTICES);
+                }
+                parameter.schema(array).explode(false);
+            }
+            parameters.add(parameter);
         }
         if (!parameters.isEmpty()) {
             operation.parameters(parameters);

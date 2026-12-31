@@ -21,6 +21,8 @@ package org.apache.flink.runtime.rest.messages;
 import org.apache.flink.util.Preconditions;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 
 /** This class defines the path/query {@link MessageParameter}s that can be used for a request. */
 public abstract class MessageParameters {
@@ -40,6 +42,11 @@ public abstract class MessageParameters {
      * @return collection of all supported message query parameters
      */
     public abstract Collection<MessageQueryParameter<?>> getQueryParameters();
+
+    /** Validates decoded parameters before conversion or removal of unknown keys. */
+    public void validateParameters(
+            Map<String, String> pathParameters, Map<String, List<String>> queryParameters)
+            throws ConversionException {}
 
     /**
      * Returns whether all mandatory parameters have been resolved.

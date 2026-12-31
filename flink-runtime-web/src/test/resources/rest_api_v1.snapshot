@@ -3870,7 +3870,36 @@
       "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:EmptyRequestBody"
     },
     "response" : {
-      "type" : "any"
+      "type" : "array",
+      "items" : {
+        "type" : "object",
+        "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsNamesResponseBody:VertexMetricNames",
+        "properties" : {
+          "vertexId" : {
+            "type" : "any",
+            "required" : true
+          },
+          "status" : {
+            "type" : "string",
+            "required" : true,
+            "enum" : [ "ok", "noData" ]
+          },
+          "metrics" : {
+            "type" : "array",
+            "required" : true,
+            "items" : {
+              "type" : "object",
+              "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsNamesResponseBody:MetricName",
+              "properties" : {
+                "id" : {
+                  "type" : "string",
+                  "required" : true
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }, {
     "url" : "/jobs/:jobid/vertices/subtasks/metrics/values",
@@ -3888,7 +3917,7 @@
         "mandatory" : true
       }, {
         "key" : "get",
-        "mandatory" : false
+        "mandatory" : true
       }, {
         "key" : "agg",
         "mandatory" : false
@@ -3899,7 +3928,56 @@
       "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:EmptyRequestBody"
     },
     "response" : {
-      "type" : "any"
+      "type" : "array",
+      "items" : {
+        "type" : "object",
+        "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsBatchResponseBody:VertexAggregatedMetrics",
+        "properties" : {
+          "vertexId" : {
+            "type" : "any",
+            "required" : true
+          },
+          "status" : {
+            "type" : "string",
+            "required" : true,
+            "enum" : [ "ok", "noData" ]
+          },
+          "metrics" : {
+            "type" : "array",
+            "required" : true,
+            "items" : {
+              "type" : "object",
+              "id" : "urn:jsonschema:org:apache:flink:runtime:rest:messages:job:metrics:AggregatedSubtaskMetricsBatchResponseBody:MetricValue",
+              "properties" : {
+                "id" : {
+                  "type" : "string",
+                  "required" : true
+                },
+                "status" : {
+                  "type" : "string",
+                  "required" : true,
+                  "enum" : [ "ok", "missing", "nonNumeric" ]
+                },
+                "min" : {
+                  "type" : "number"
+                },
+                "max" : {
+                  "type" : "number"
+                },
+                "avg" : {
+                  "type" : "number"
+                },
+                "sum" : {
+                  "type" : "number"
+                },
+                "skew" : {
+                  "type" : "number"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }, {
     "url" : "/jobs/:jobid/vertices/:vertexid",

@@ -39,7 +39,7 @@ class AggregatedSubtaskMetricsBatchHeadersTest {
                 .isEqualTo("/jobs/:" + JobIDPathParameter.KEY + "/vertices/subtasks/metrics/names");
         assertThat(headers.getRequestClass()).isEqualTo(EmptyRequestBody.class);
         assertThat(headers.getResponseClass())
-                .isEqualTo(AggregatedSubtaskMetricsBatchResponseBody.class);
+                .isEqualTo(AggregatedSubtaskMetricsNamesResponseBody.class);
     }
 
     @Test

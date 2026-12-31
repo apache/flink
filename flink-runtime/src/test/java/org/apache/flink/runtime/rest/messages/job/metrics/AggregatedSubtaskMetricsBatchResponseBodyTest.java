@@ -20,6 +20,10 @@ package org.apache.flink.runtime.rest.messages.job.metrics;
 
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.rest.messages.RestResponseMarshallingTestBase;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.MetricStatus;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.MetricValue;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.VertexStatus;
 import org.apache.flink.runtime.rest.util.RestMapperUtils;
 import org.apache.flink.testutils.junit.extensions.parameterized.NoOpTestExtension;
 
@@ -29,7 +33,7 @@ import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.ObjectMap
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
-import java.util.Collections;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,12 +59,13 @@ class AggregatedSubtaskMetricsBatchResponseBodyTest
     protected void assertOriginalEqualsToUnmarshalled(
             AggregatedSubtaskMetricsBatchResponseBody expected,
             AggregatedSubtaskMetricsBatchResponseBody actual) {
-        assertThat(actual.getMetricsByVertex()).hasSize(1);
+        assertThat(actual).hasSize(1);
 
         final AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics vertexMetrics =
-                actual.getMetricsByVertex().iterator().next();
+                actual.iterator().next();
         assertThat(vertexMetrics.getVertexId()).isEqualTo(VERTEX_ID);
-        assertThat(vertexMetrics.getMetrics()).hasSize(1);
+        assertThat(vertexMetrics.getStatus()).isEqualTo(VertexStatus.OK);
+        assertThat(vertexMetrics.getMetrics()).hasSize(2);
 
         final AggregatedMetric metric = vertexMetrics.getMetrics().iterator().next();
         assertThat(metric.getId()).isEqualTo(METRIC_ID);
@@ -79,16 +84,23 @@ class AggregatedSubtaskMetricsBatchResponseBodyTest
         assertThat(rootNode.isArray()).isTrue();
         assertThat(rootNode).hasSize(1);
         assertThat(rootNode.get(0).has("vertexId")).isTrue();
-        assertThat(rootNode.get(0).has("metrics")).isTrue();
+        assertThat(rootNode.get(0).get("status").asText()).isEqualTo("ok");
+        assertThat(rootNode.at("/0/metrics/0/status").asText()).isEqualTo("ok");
+        assertThat(rootNode.at("/0/metrics/1/status").asText()).isEqualTo("missing");
+        assertThat(rootNode.at("/0/metrics/1").size()).isEqualTo(2);
     }
 
     private static AggregatedSubtaskMetricsBatchResponseBody createResponse() {
-        return new AggregatedSubtaskMetricsBatchResponseBody(
-                Collections.singletonList(
-                        new AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics(
-                                VERTEX_ID,
-                                Collections.singletonList(
-                                        new AggregatedMetric(
-                                                METRIC_ID, 1.0, 3.0, 2.0, 4.0, null)))));
+        final AggregatedSubtaskMetricsBatchResponseBody response =
+                new AggregatedSubtaskMetricsBatchResponseBody();
+        response.add(
+                new VertexAggregatedMetrics(
+                        VERTEX_ID,
+                        VertexStatus.OK,
+                        List.of(
+                                new MetricValue(
+                                        METRIC_ID, MetricStatus.OK, 1.0, 3.0, 2.0, 4.0, null),
+                                new MetricValue("missing", MetricStatus.MISSING))));
+        return response;
     }
 }

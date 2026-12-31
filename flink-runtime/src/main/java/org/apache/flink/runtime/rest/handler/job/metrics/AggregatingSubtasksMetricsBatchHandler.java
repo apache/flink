@@ -27,13 +27,17 @@ import org.apache.flink.runtime.rest.handler.legacy.metrics.MetricFetcher;
 import org.apache.flink.runtime.rest.handler.legacy.metrics.MetricStore;
 import org.apache.flink.runtime.rest.messages.EmptyRequestBody;
 import org.apache.flink.runtime.rest.messages.JobIDPathParameter;
+import org.apache.flink.runtime.rest.messages.ResponseBody;
 import org.apache.flink.runtime.rest.messages.RuntimeMessageHeaders;
-import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedMetric;
-import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedMetricsResponseBody;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchParameters;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.VertexStatus;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsNamesHeaders;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsNamesParameters;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsNamesResponseBody;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsNamesResponseBody.MetricName;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsNamesResponseBody.VertexMetricNames;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsValuesHeaders;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsValuesParameters;
 import org.apache.flink.runtime.rest.messages.job.metrics.JobVerticesFilterQueryParameter;
@@ -49,7 +53,6 @@ import org.apache.flink.shaded.netty4.io.netty.handler.codec.http.HttpResponseSt
 import javax.annotation.Nonnull;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -68,7 +71,9 @@ public class AggregatingSubtasksMetricsBatchHandler {
 
     /** Handler for batch aggregated subtask metric name discovery. */
     public static class NamesHandler
-            extends AbstractBatchSubtasksMetricsHandler<AggregatedSubtaskMetricsNamesParameters> {
+            extends AbstractBatchSubtasksMetricsHandler<
+                    AggregatedSubtaskMetricsNamesResponseBody,
+                    AggregatedSubtaskMetricsNamesParameters> {
 
         public NamesHandler(
                 GatewayRetriever<? extends RestfulGateway> leaderRetriever,
@@ -86,30 +91,30 @@ public class AggregatingSubtasksMetricsBatchHandler {
         }
 
         @Override
-        AggregatedSubtaskMetricsBatchResponseBody handleBatchRequest(
-                MetricStore store, JobID jobId, HandlerRequest<EmptyRequestBody> request)
+        AggregatedSubtaskMetricsNamesResponseBody handleBatchRequest(
+                JobID jobId, List<JobVertexID> vertexIds, HandlerRequest<EmptyRequestBody> request)
                 throws RestHandlerException {
             final List<Pattern> patterns =
                     compilePatterns(request.getQueryParameter(MetricsRegexFilterParameter.class));
-            final List<JobVertexID> vertexIds = getVertexIds(request);
-            final Collection<AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics>
-                    metricsByVertex = new ArrayList<>(vertexIds.size());
-
+            final MetricStore store = updateMetricStore();
+            final AggregatedSubtaskMetricsNamesResponseBody response =
+                    new AggregatedSubtaskMetricsNamesResponseBody();
             for (JobVertexID vertexId : vertexIds) {
-                final Collection<AggregatedMetric> metrics =
-                        AggregatedMetricsStoreHelper.getAvailableMetrics(
-                                        getSubtaskMetricStores(store, jobId, vertexId))
-                                .stream()
+                final Collection<? extends MetricStore.ComponentMetricStore> stores =
+                        getSubtaskMetricStores(store, jobId, vertexId);
+                final List<MetricName> names =
+                        AggregatedMetricsStoreHelper.getAvailableMetrics(stores).stream()
                                 .filter(metric -> matchesAny(metric, patterns))
                                 .sorted()
-                                .map(AggregatedMetric::new)
+                                .map(MetricName::new)
                                 .collect(Collectors.toList());
-                metricsByVertex.add(
-                        new AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics(
-                                vertexId, metrics));
+                response.add(
+                        new VertexMetricNames(
+                                vertexId,
+                                stores.isEmpty() ? VertexStatus.NO_DATA : VertexStatus.OK,
+                                names));
             }
-
-            return new AggregatedSubtaskMetricsBatchResponseBody(metricsByVertex);
+            return response;
         }
 
         private static List<Pattern> compilePatterns(Collection<String> regex)
@@ -130,7 +135,9 @@ public class AggregatingSubtasksMetricsBatchHandler {
 
     /** Handler for batch aggregated subtask metric values. */
     public static class ValuesHandler
-            extends AbstractBatchSubtasksMetricsHandler<AggregatedSubtaskMetricsValuesParameters> {
+            extends AbstractBatchSubtasksMetricsHandler<
+                    AggregatedSubtaskMetricsBatchResponseBody,
+                    AggregatedSubtaskMetricsValuesParameters> {
 
         public ValuesHandler(
                 GatewayRetriever<? extends RestfulGateway> leaderRetriever,
@@ -149,38 +156,41 @@ public class AggregatingSubtasksMetricsBatchHandler {
 
         @Override
         AggregatedSubtaskMetricsBatchResponseBody handleBatchRequest(
-                MetricStore store, JobID jobId, HandlerRequest<EmptyRequestBody> request)
+                JobID jobId, List<JobVertexID> vertexIds, HandlerRequest<EmptyRequestBody> request)
                 throws RestHandlerException {
             final List<MetricsAggregationParameter.AggregationMode> aggregations =
                     request.getQueryParameter(MetricsAggregationParameter.class);
             final List<String> requestedMetrics =
-                    request.getQueryParameter(MetricsFilterParameter.class);
-            final List<JobVertexID> vertexIds = getVertexIds(request);
-            final Collection<AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics>
-                    metricsByVertex = new ArrayList<>(vertexIds.size());
-
-            for (JobVertexID vertexId : vertexIds) {
-                final AggregatedMetricsResponseBody aggregatedMetrics =
-                        AggregatedMetricsStoreHelper.getAggregatedMetricValues(
-                                getSubtaskMetricStores(store, jobId, vertexId),
-                                requestedMetrics,
-                                aggregations);
-                metricsByVertex.add(
-                        new AggregatedSubtaskMetricsBatchResponseBody.VertexAggregatedMetrics(
-                                vertexId, aggregatedMetrics.getMetrics()));
+                    request.getQueryParameter(MetricsFilterParameter.class).stream()
+                            .distinct()
+                            .collect(Collectors.toList());
+            if (requestedMetrics.isEmpty()) {
+                throw new RestHandlerException(
+                        "At least one metric must be specified.", HttpResponseStatus.BAD_REQUEST);
             }
-
-            return new AggregatedSubtaskMetricsBatchResponseBody(metricsByVertex);
+            final MetricStore store = updateMetricStore();
+            final AggregatedSubtaskMetricsBatchResponseBody response =
+                    new AggregatedSubtaskMetricsBatchResponseBody();
+            for (JobVertexID vertexId : vertexIds) {
+                final Collection<? extends MetricStore.ComponentMetricStore> stores =
+                        getSubtaskMetricStores(store, jobId, vertexId);
+                response.add(
+                        stores.isEmpty()
+                                ? new VertexAggregatedMetrics(
+                                        vertexId, VertexStatus.NO_DATA, Collections.emptyList())
+                                : new VertexAggregatedMetrics(
+                                        vertexId,
+                                        VertexStatus.OK,
+                                        AggregatedMetricsStoreHelper.getBatchMetricValues(
+                                                stores, requestedMetrics, aggregations)));
+            }
+            return response;
         }
     }
 
     private abstract static class AbstractBatchSubtasksMetricsHandler<
-                    P extends AggregatedSubtaskMetricsBatchParameters>
-            extends AbstractRestHandler<
-                    RestfulGateway,
-                    EmptyRequestBody,
-                    AggregatedSubtaskMetricsBatchResponseBody,
-                    P> {
+                    R extends ResponseBody, P extends AggregatedSubtaskMetricsBatchParameters>
+            extends AbstractRestHandler<RestfulGateway, EmptyRequestBody, R, P> {
 
         private final Executor executor;
         private final MetricFetcher fetcher;
@@ -189,9 +199,7 @@ public class AggregatingSubtasksMetricsBatchHandler {
                 GatewayRetriever<? extends RestfulGateway> leaderRetriever,
                 Duration timeout,
                 Map<String, String> responseHeaders,
-                RuntimeMessageHeaders<
-                                EmptyRequestBody, AggregatedSubtaskMetricsBatchResponseBody, P>
-                        messageHeaders,
+                RuntimeMessageHeaders<EmptyRequestBody, R, P> messageHeaders,
                 Executor executor,
                 MetricFetcher fetcher) {
             super(leaderRetriever, timeout, responseHeaders, messageHeaders);
@@ -200,16 +208,30 @@ public class AggregatingSubtasksMetricsBatchHandler {
         }
 
         @Override
-        protected CompletableFuture<AggregatedSubtaskMetricsBatchResponseBody> handleRequest(
+        protected CompletableFuture<R> handleRequest(
                 @Nonnull HandlerRequest<EmptyRequestBody> request, @Nonnull RestfulGateway gateway)
                 throws RestHandlerException {
             return CompletableFuture.supplyAsync(
                     () -> {
                         try {
-                            fetcher.update();
+                            final List<JobVertexID> vertexIds =
+                                    request.getQueryParameter(
+                                            JobVerticesFilterQueryParameter.class);
+                            if (vertexIds.isEmpty()) {
+                                throw new RestHandlerException(
+                                        "At least one job vertex must be specified.",
+                                        HttpResponseStatus.BAD_REQUEST);
+                            }
+                            if (vertexIds.size() > JobVerticesFilterQueryParameter.MAX_VERTICES) {
+                                throw new RestHandlerException(
+                                        "At most "
+                                                + JobVerticesFilterQueryParameter.MAX_VERTICES
+                                                + " vertex IDs are allowed.",
+                                        HttpResponseStatus.BAD_REQUEST);
+                            }
                             return handleBatchRequest(
-                                    fetcher.getMetricStore(),
                                     request.getPathParameter(JobIDPathParameter.class),
+                                    vertexIds.stream().distinct().collect(Collectors.toList()),
                                     request);
                         } catch (RestHandlerException e) {
                             throw new CompletionException(e);
@@ -224,20 +246,13 @@ public class AggregatingSubtasksMetricsBatchHandler {
                     executor);
         }
 
-        abstract AggregatedSubtaskMetricsBatchResponseBody handleBatchRequest(
-                MetricStore store, JobID jobId, HandlerRequest<EmptyRequestBody> request)
+        abstract R handleBatchRequest(
+                JobID jobId, List<JobVertexID> vertexIds, HandlerRequest<EmptyRequestBody> request)
                 throws RestHandlerException;
 
-        final List<JobVertexID> getVertexIds(HandlerRequest<EmptyRequestBody> request)
-                throws RestHandlerException {
-            final List<JobVertexID> vertexIds =
-                    request.getQueryParameter(JobVerticesFilterQueryParameter.class);
-            if (vertexIds.isEmpty()) {
-                throw new RestHandlerException(
-                        "At least one job vertex must be specified.",
-                        HttpResponseStatus.BAD_REQUEST);
-            }
-            return vertexIds;
+        final MetricStore updateMetricStore() {
+            fetcher.update();
+            return fetcher.getMetricStore();
         }
     }
 

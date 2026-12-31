@@ -21,6 +21,8 @@ package org.apache.flink.runtime.rest.handler.job.metrics;
 import org.apache.flink.runtime.rest.handler.legacy.metrics.MetricStore;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedMetric;
 import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedMetricsResponseBody;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.MetricStatus;
+import org.apache.flink.runtime.rest.messages.job.metrics.AggregatedSubtaskMetricsBatchResponseBody.MetricValue;
 import org.apache.flink.runtime.rest.messages.job.metrics.MetricsAggregationParameter;
 import org.apache.flink.util.CollectionUtil;
 import org.apache.flink.util.Preconditions;
@@ -33,7 +35,6 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 
@@ -73,40 +74,88 @@ final class AggregatedMetricsStoreHelper {
             Collection<? extends MetricStore.ComponentMetricStore> stores,
             List<String> requestedMetrics,
             List<MetricsAggregationParameter.AggregationMode> requestedAggregations) {
-        final MetricAccumulatorFactory requestedAggregationsFactories =
+        final MetricAccumulatorFactory factory =
                 createMetricAccumulatorFactory(requestedAggregations);
-
-        Collection<AggregatedMetric> aggregatedMetrics = new ArrayList<>(requestedMetrics.size());
-        for (String requestedMetric : requestedMetrics) {
-            final Collection<Double> values = new ArrayList<>(stores.size());
+        final List<AggregatedMetric> results = new ArrayList<>(requestedMetrics.size());
+        for (String id : requestedMetrics) {
             try {
-                for (MetricStore.ComponentMetricStore store : stores) {
-                    String stringValue = store.metrics.get(requestedMetric);
-                    if (stringValue != null) {
-                        values.add(Double.valueOf(stringValue));
-                    }
+                final List<Double> values = getValues(stores, id);
+                if (values.isEmpty()) {
+                    // The single-vertex endpoint returns an empty list if any metric is absent.
+                    return new AggregatedMetricsResponseBody(Collections.emptyList());
                 }
-            } catch (NumberFormatException nfe) {
-                LOG.warn(
-                        "The metric {} is not numeric and can't be aggregated.",
-                        requestedMetric,
-                        nfe);
-                // metric is not numeric so we can't perform aggregations => ignore it
-                continue;
-            }
-            if (!values.isEmpty()) {
-
-                Iterator<Double> valuesIterator = values.iterator();
-                MetricAccumulator acc =
-                        requestedAggregationsFactories.get(requestedMetric, valuesIterator.next());
-                valuesIterator.forEachRemaining(acc::add);
-
-                aggregatedMetrics.add(acc.get());
-            } else {
-                return new AggregatedMetricsResponseBody(Collections.emptyList());
+                results.add(aggregate(factory, id, values));
+            } catch (NumberFormatException e) {
+                LOG.warn("The metric {} is not numeric and can't be aggregated.", id, e);
             }
         }
-        return new AggregatedMetricsResponseBody(aggregatedMetrics);
+        return new AggregatedMetricsResponseBody(results);
+    }
+
+    static List<MetricValue> getBatchMetricValues(
+            Collection<? extends MetricStore.ComponentMetricStore> stores,
+            List<String> requestedMetrics,
+            List<MetricsAggregationParameter.AggregationMode> requestedAggregations) {
+        final MetricAccumulatorFactory factory =
+                createMetricAccumulatorFactory(requestedAggregations);
+        final List<MetricValue> results = new ArrayList<>(requestedMetrics.size());
+        for (String id : requestedMetrics) {
+            final List<Double> values;
+            try {
+                values = getValues(stores, id);
+            } catch (NumberFormatException e) {
+                results.add(new MetricValue(id, MetricStatus.NON_NUMERIC));
+                continue;
+            }
+            if (values.isEmpty()) {
+                results.add(new MetricValue(id, MetricStatus.MISSING));
+            } else if (values.stream().anyMatch(value -> !Double.isFinite(value))) {
+                results.add(new MetricValue(id, MetricStatus.NON_NUMERIC));
+            } else {
+                final AggregatedMetric metric = aggregate(factory, id, values);
+                results.add(
+                        isFinite(metric.getMin())
+                                        && isFinite(metric.getMax())
+                                        && isFinite(metric.getAvg())
+                                        && isFinite(metric.getSum())
+                                        && isFinite(metric.getSkew())
+                                ? new MetricValue(
+                                        id,
+                                        MetricStatus.OK,
+                                        metric.getMin(),
+                                        metric.getMax(),
+                                        metric.getAvg(),
+                                        metric.getSum(),
+                                        metric.getSkew())
+                                : new MetricValue(id, MetricStatus.NON_NUMERIC));
+            }
+        }
+        return results;
+    }
+
+    private static boolean isFinite(@Nullable Double value) {
+        return value == null || Double.isFinite(value);
+    }
+
+    private static List<Double> getValues(
+            Collection<? extends MetricStore.ComponentMetricStore> stores, String id) {
+        final List<Double> values = new ArrayList<>(stores.size());
+        for (MetricStore.ComponentMetricStore store : stores) {
+            final String value = store.metrics.get(id);
+            if (value != null) {
+                values.add(Double.valueOf(value));
+            }
+        }
+        return values;
+    }
+
+    private static AggregatedMetric aggregate(
+            MetricAccumulatorFactory factory, String id, List<Double> values) {
+        final MetricAccumulator accumulator = factory.get(id, values.get(0));
+        for (int i = 1; i < values.size(); i++) {
+            accumulator.add(values.get(i));
+        }
+        return accumulator.get();
     }
 
     private static MetricAccumulatorFactory createMetricAccumulatorFactory(

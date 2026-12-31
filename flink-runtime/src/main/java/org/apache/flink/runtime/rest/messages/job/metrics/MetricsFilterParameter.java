@@ -31,7 +31,15 @@ public class MetricsFilterParameter extends MessageQueryParameter<String> {
     private static final String QUERY_PARAMETER_NAME = "get";
 
     public MetricsFilterParameter() {
-        super(QUERY_PARAMETER_NAME, MessageParameterRequisiteness.OPTIONAL);
+        this(false);
+    }
+
+    MetricsFilterParameter(boolean mandatory) {
+        super(
+                QUERY_PARAMETER_NAME,
+                mandatory
+                        ? MessageParameterRequisiteness.MANDATORY
+                        : MessageParameterRequisiteness.OPTIONAL);
     }
 
     @Override

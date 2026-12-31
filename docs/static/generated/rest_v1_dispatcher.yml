@@ -1239,7 +1239,8 @@ paths:
                 $ref: "#/components/schemas/LogUrlResponse"
   /jobs/{jobid}/vertices/subtasks/metrics/names:
     get:
-      description: Provides batch access to aggregated subtask metric names.
+      description: Lists matching subtask metric IDs per vertex. Status noData indicates
+        no subtask stores.
       operationId: getAggregatedSubtaskMetricsNames
       parameters:
       - name: jobid
@@ -1250,30 +1251,43 @@ paths:
           $ref: "#/components/schemas/JobID"
       - name: vertices
         in: query
-        description: Comma-separated list of 32-character hexadecimal strings to select
-          specific job vertices.
+        description: "Comma-separated list of up to 100 job vertex IDs (32 hexadecimal\
+          \ characters each), counted before deduplication."
         required: true
         style: form
+        explode: false
         schema:
-          $ref: "#/components/schemas/JobVertexID"
+          maxItems: 100
+          minItems: 1
+          type: array
+          items:
+            $ref: "#/components/schemas/JobVertexID"
       - name: regex
         in: query
         description: Comma-separated list of Java regular expressions to filter metric
           names by full match.
         required: false
         style: form
+        explode: false
         schema:
-          type: string
+          minItems: 1
+          type: array
+          items:
+            type: string
       responses:
         "200":
           description: The request was successful.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AggregatedSubtaskMetricsBatchResponseBody"
+                type: array
+                items:
+                  $ref: "#/components/schemas/VertexMetricNames"
   /jobs/{jobid}/vertices/subtasks/metrics/values:
     get:
-      description: Provides batch access to aggregated subtask metric values.
+      description: Aggregates requested metrics per vertex. Only metrics with status
+        ok include aggregation fields. Missing or non-finite values are reported as
+        missing or nonNumeric.
       operationId: getAggregatedSubtaskMetricsValues
       parameters:
       - name: jobid
@@ -1284,34 +1298,49 @@ paths:
           $ref: "#/components/schemas/JobID"
       - name: vertices
         in: query
-        description: Comma-separated list of 32-character hexadecimal strings to select
-          specific job vertices.
+        description: "Comma-separated list of up to 100 job vertex IDs (32 hexadecimal\
+          \ characters each), counted before deduplication."
         required: true
         style: form
+        explode: false
         schema:
-          $ref: "#/components/schemas/JobVertexID"
+          maxItems: 100
+          minItems: 1
+          type: array
+          items:
+            $ref: "#/components/schemas/JobVertexID"
       - name: get
         in: query
         description: Comma-separated list of string values to select specific metrics.
-        required: false
+        required: true
         style: form
+        explode: false
         schema:
-          type: string
+          minItems: 1
+          type: array
+          items:
+            type: string
       - name: agg
         in: query
         description: "Comma-separated list of aggregation modes which should be calculated.\
           \ Available aggregations are: \"min, max, sum, avg, skew\"."
         required: false
         style: form
+        explode: false
         schema:
-          $ref: "#/components/schemas/AggregationMode"
+          minItems: 1
+          type: array
+          items:
+            $ref: "#/components/schemas/AggregationMode"
       responses:
         "200":
           description: The request was successful.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AggregatedSubtaskMetricsBatchResponseBody"
+                type: array
+                items:
+                  $ref: "#/components/schemas/VertexAggregatedMetrics"
   /jobs/{jobid}/vertices/{vertexid}:
     get:
       description: "Returns details for a task, with a summary for each of its subtasks."
@@ -1967,7 +1996,13 @@ components:
     AggregatedMetricsResponseBody:
       type: object
     AggregatedSubtaskMetricsBatchResponseBody:
-      type: object
+      type: array
+      items:
+        $ref: "#/components/schemas/VertexAggregatedMetrics"
+    AggregatedSubtaskMetricsNamesResponseBody:
+      type: array
+      items:
+        $ref: "#/components/schemas/VertexMetricNames"
     AggregatedTaskDetailsInfo:
       type: object
       properties:
@@ -3218,6 +3253,44 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Metric"
+    MetricName:
+      required:
+      - id
+      type: object
+      properties:
+        id:
+          type: string
+    MetricStatus:
+      type: string
+      enum:
+      - ok
+      - missing
+      - nonNumeric
+    MetricValue:
+      required:
+      - id
+      - status
+      type: object
+      properties:
+        avg:
+          type: number
+          format: double
+        id:
+          type: string
+        max:
+          type: number
+          format: double
+        min:
+          type: number
+          format: double
+        skew:
+          type: number
+          format: double
+        status:
+          $ref: "#/components/schemas/MetricStatus"
+        sum:
+          type: number
+          format: double
     MultipleApplicationsDetails:
       type: object
       properties:
@@ -4060,6 +4133,21 @@ components:
           type: string
         value:
           type: string
+    VertexAggregatedMetrics:
+      required:
+      - metrics
+      - status
+      - vertexId
+      type: object
+      properties:
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricValue"
+        status:
+          $ref: "#/components/schemas/VertexStatus"
+        vertexId:
+          $ref: "#/components/schemas/JobVertexID"
     VertexBackPressureLevel:
       type: string
       enum:
@@ -4079,6 +4167,21 @@ components:
         endTimestamp:
           type: integer
           format: int64
+    VertexMetricNames:
+      required:
+      - metrics
+      - status
+      - vertexId
+      type: object
+      properties:
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricName"
+        status:
+          $ref: "#/components/schemas/VertexStatus"
+        vertexId:
+          $ref: "#/components/schemas/JobVertexID"
     VertexParallelismInformation:
       type: object
       properties:
@@ -4116,3 +4219,8 @@ components:
         sufficientParallelism:
           type: integer
           format: int32
+    VertexStatus:
+      type: string
+      enum:
+      - ok
+      - noData

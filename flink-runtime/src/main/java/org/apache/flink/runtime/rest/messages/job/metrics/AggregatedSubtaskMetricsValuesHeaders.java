@@ -73,6 +73,6 @@ public class AggregatedSubtaskMetricsValuesHeaders
 
     @Override
     public String getDescription() {
-        return "Provides batch access to aggregated subtask metric values.";
+        return "Aggregates requested metrics per vertex. Only metrics with status ok include aggregation fields. Missing or non-finite values are reported as missing or nonNumeric.";
     }
 }

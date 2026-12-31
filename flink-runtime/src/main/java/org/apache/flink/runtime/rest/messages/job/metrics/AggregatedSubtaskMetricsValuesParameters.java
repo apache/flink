@@ -29,7 +29,7 @@ public class AggregatedSubtaskMetricsValuesParameters
         extends AggregatedSubtaskMetricsBatchParameters {
 
     private final JobVerticesFilterQueryParameter vertices = new JobVerticesFilterQueryParameter();
-    private final MetricsFilterParameter metrics = new MetricsFilterParameter();
+    private final MetricsFilterParameter metrics = new MetricsFilterParameter(true);
     private final MetricsAggregationParameter aggs = new MetricsAggregationParameter();
 
     @Override
