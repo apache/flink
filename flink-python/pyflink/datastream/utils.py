@@ -15,7 +15,6 @@
 #  See the License for the specific language governing permissions and
 # limitations under the License.
 ################################################################################
-import ast
 import datetime
 import pickle
 from abc import abstractmethod
@@ -96,7 +95,7 @@ def pickled_bytes_to_python_obj(data, type_info):
         elif type_info == Types.SQL_TIMESTAMP():
             return type_info.from_internal_type(int(data.timestamp() * 10 ** 6))
         elif type_info == Types.FLOAT():
-            return type_info.from_internal_type(ast.literal_eval(data))
+            return type_info.from_internal_type(float(data))
         elif isinstance(type_info,
                         (BasicArrayTypeInfo, PrimitiveArrayTypeInfo, ObjectArrayTypeInfo)):
             element_type = type_info._element_type

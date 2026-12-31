@@ -811,6 +811,13 @@ class StreamTableEnvironmentTests(PyFlinkStreamTableTestCase):
             self.assertEqual([Row(Row(None, ['row']), [None, 7], {'key': None}, None)],
                              list(rows))
 
+    def test_collect_non_finite_float(self):
+        result = self.t_env.execute_sql(
+            "SELECT CAST('NaN' AS FLOAT), CAST('Infinity' AS FLOAT), CAST('-Infinity' AS FLOAT)")
+        with result.collect() as rows:
+            # NaN is not equal to itself, so compare the string form.
+            self.assertEqual([['nan', 'inf', '-inf']], [[str(v) for v in row] for row in rows])
+
     def test_collect_timestamp_ignores_local_time_zone(self):
         patcher = patch.dict(os.environ, {'TZ': 'America/Los_Angeles'})
         patcher.start()

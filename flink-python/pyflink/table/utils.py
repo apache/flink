@@ -15,7 +15,6 @@
 #  See the License for the specific language governing permissions and
 # limitations under the License.
 ################################################################################
-import ast
 from functools import cache
 
 from pyflink.common.types import RowKind
@@ -313,7 +312,7 @@ def pickled_bytes_to_python_converter(data, field_type: DataType):
                          pickled_bytes_to_python_converter(v, value_type))
                         for k, v in zip_kv)
         elif isinstance(field_type, FloatType):
-            return field_type.from_sql_type(ast.literal_eval(data))
+            return field_type.from_sql_type(float(data))
         elif isinstance(field_type, ArrayType):
             element_type = field_type.element_type
             elements = []
