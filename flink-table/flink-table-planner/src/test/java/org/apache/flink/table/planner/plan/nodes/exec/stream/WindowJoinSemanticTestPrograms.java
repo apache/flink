@@ -23,10 +23,7 @@ import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
 
-/**
- * Semantic {@link TableTestProgram} definitions for a window aggregate placed on top of a {@link
- * StreamExecWindowJoin}.
- */
+/** Semantic {@link TableTestProgram} definitions for {@link StreamExecWindowJoin}. */
 public class WindowJoinSemanticTestPrograms {
 
     // window W1 = [00:00, 00:15), two left rows, one right row -> matched on both sides
@@ -64,6 +61,60 @@ public class WindowJoinSemanticTestPrograms {
                     .addSchema(SOURCE_SCHEMA)
                     .producedValues(SOURCE_TWO_DATA)
                     .build();
+
+    private static TableTestProgram windowJoinWithAdditionalEquality(
+            String boundary, boolean ordersFirst, int expectedId) {
+        final var start = java.time.LocalDateTime.of(2026, 1, 1, 10, 0);
+        final String orders = "TUMBLE(TABLE orders, DESCRIPTOR(ts), INTERVAL '10' SECOND) o";
+        final String shipments = "TUMBLE(TABLE shipments, DESCRIPTOR(ts), INTERVAL '10' SECOND) s";
+        final String join =
+                ordersFirst ? orders + " JOIN " + shipments : shipments + " JOIN " + orders;
+        final String equality = "o." + boundary + " = s.promised_at";
+        return TableTestProgram.of(
+                        "window-join-" + (ordersFirst ? "left-" : "right-") + boundary,
+                        "validates that a window join preserves " + equality)
+                .setupTableSource(
+                        SourceTestStep.newBuilder("orders")
+                                .addSchema("id INT", "ts TIMESTAMP(3)", "WATERMARK FOR ts AS ts")
+                                .producedValues(
+                                        Row.of(1, start.plusSeconds(1)),
+                                        Row.of(2, start.plusSeconds(2)),
+                                        Row.of(3, start.plusSeconds(3)))
+                                .build())
+                .setupTableSource(
+                        SourceTestStep.newBuilder("shipments")
+                                .addSchema(
+                                        "id INT",
+                                        "ts TIMESTAMP(3)",
+                                        "promised_at TIMESTAMP(3)",
+                                        "WATERMARK FOR ts AS ts")
+                                .producedValues(
+                                        Row.of(1, start.plusSeconds(1), start),
+                                        Row.of(2, start.plusSeconds(2), start.plusSeconds(10)),
+                                        Row.of(3, start.plusSeconds(3), start.plusSeconds(20)))
+                                .build())
+                .setupTableSink(
+                        SinkTestStep.newBuilder("sink_t")
+                                .addSchema("id INT")
+                                .consumedValues(Row.of(expectedId))
+                                .build())
+                .runSql(
+                        "INSERT INTO sink_t SELECT o.id FROM "
+                                + join
+                                + " ON o.window_start = s.window_start AND o.window_end = s.window_end"
+                                + " AND o.id = s.id AND "
+                                + equality)
+                .build();
+    }
+
+    static final TableTestProgram WINDOW_JOIN_LEFT_START =
+            windowJoinWithAdditionalEquality("window_start", true, 1);
+    static final TableTestProgram WINDOW_JOIN_RIGHT_START =
+            windowJoinWithAdditionalEquality("window_start", false, 1);
+    static final TableTestProgram WINDOW_JOIN_LEFT_END =
+            windowJoinWithAdditionalEquality("window_end", true, 2);
+    static final TableTestProgram WINDOW_JOIN_RIGHT_END =
+            windowJoinWithAdditionalEquality("window_end", false, 2);
 
     private static String windowAggregateOnWindowJoin(String joinType, String windowSide) {
         return String.format(

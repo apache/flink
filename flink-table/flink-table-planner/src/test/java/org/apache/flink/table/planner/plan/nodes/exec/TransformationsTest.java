@@ -49,6 +49,7 @@ import org.apache.flink.table.planner.factories.TableFactoryHarness.ScanSourceBa
 import org.apache.flink.table.planner.lineage.TableSourceLineageVertex;
 import org.apache.flink.table.planner.utils.JsonTestUtils;
 import org.apache.flink.table.runtime.operators.values.ValuesSource;
+import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.util.Collector;
 
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
@@ -308,6 +309,26 @@ class TransformationsTest {
                         "\\d+_my-source",
                         "T\\[\\d+\\]",
                         "\\[\\d+\\]\\:TableSourceScan\\(table=\\[\\[default_catalog, default_database, T\\]\\], fields=\\[i\\]\\)"));
+    }
+
+    @Test
+    void testWindowJoinWithAdditionalEqualityKeepsStateKey() {
+        final StreamTableEnvironment env =
+                StreamTableEnvironment.create(StreamExecutionEnvironment.getExecutionEnvironment());
+        env.executeSql(
+                "CREATE TABLE T (id INT, ts TIMESTAMP(3), promised_at TIMESTAMP(3), "
+                        + "WATERMARK FOR ts AS ts) WITH ('connector' = 'values')");
+        final Table table =
+                env.sqlQuery(
+                        "SELECT l.id FROM TUMBLE(TABLE T, DESCRIPTOR(ts), INTERVAL '10' SECOND) l "
+                                + "JOIN TUMBLE(TABLE T, DESCRIPTOR(ts), INTERVAL '10' SECOND) r "
+                                + "ON l.window_start = r.window_start AND l.window_end = r.window_end "
+                                + "AND l.id = r.id AND l.window_start = r.promised_at");
+
+        final Transformation<?> join = toLeaf(env.toChangelogStream(table).getTransformation());
+        assertThat(join).isInstanceOf(TwoInputTransformation.class);
+        assertThat(((TwoInputTransformation<?, ?, ?>) join).getStateKeyType())
+                .isEqualTo(InternalTypeInfo.ofFields(DataTypes.INT().getLogicalType()));
     }
 
     /**
