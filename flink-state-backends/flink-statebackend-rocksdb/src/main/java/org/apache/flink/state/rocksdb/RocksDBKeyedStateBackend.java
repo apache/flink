@@ -27,11 +27,13 @@ import org.apache.flink.api.common.typeutils.TypeSerializerSnapshot;
 import org.apache.flink.api.common.typeutils.base.MapSerializer;
 import org.apache.flink.api.common.typeutils.base.MapSerializerSnapshot;
 import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.core.fs.ICloseableRegistry;
 import org.apache.flink.core.memory.DataInputDeserializer;
 import org.apache.flink.core.memory.DataOutputSerializer;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
+import org.apache.flink.runtime.checkpoint.SavepointType;
 import org.apache.flink.runtime.checkpoint.SnapshotType;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
@@ -1150,8 +1152,15 @@ public class RocksDBKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
 
     @Override
     public boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
+        // Only canonical savepoints write heap timers as part of the managed keyed state. Native
+        // savepoints consist of RocksDB files, which do not contain them.
         return priorityQueueFactory instanceof HeapPriorityQueueSetFactory
-                && !checkpointType.isSavepoint();
+                && !isCanonicalSavepoint(checkpointType);
+    }
+
+    private static boolean isCanonicalSavepoint(SnapshotType snapshotType) {
+        return snapshotType.isSavepoint()
+                && ((SavepointType) snapshotType).getFormatType() == SavepointFormatType.CANONICAL;
     }
 
     @Override

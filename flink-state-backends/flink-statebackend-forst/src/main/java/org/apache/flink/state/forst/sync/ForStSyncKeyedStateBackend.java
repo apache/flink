@@ -1022,8 +1022,9 @@ public class ForStSyncKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> 
 
     @Override
     public boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
-        return priorityQueueFactory instanceof HeapPriorityQueueSetFactory
-                && !checkpointType.isSavepoint();
+        // Checkpoints and native savepoints, the only supported savepoint format, consist of ForSt
+        // files, which do not contain heap timers.
+        return priorityQueueFactory instanceof HeapPriorityQueueSetFactory;
     }
 
     @Override
