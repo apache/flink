@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.state;
 
 import org.apache.flink.api.common.state.CheckpointListener;
+import org.apache.flink.runtime.checkpoint.SnapshotType;
 
 import javax.annotation.Nonnull;
 
@@ -46,4 +47,13 @@ public interface CheckpointableKeyedStateBackend<K>
      */
     @Nonnull
     SavepointResources<K> savepoint() throws Exception;
+
+    // TODO remove this once heap-based timers are working with RocksDB incremental snapshots!
+    /**
+     * Whether timers have to be written to the raw keyed state, because the snapshots of this state
+     * backend do not contain them.
+     */
+    default boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
+        return false;
+    }
 }

@@ -647,6 +647,12 @@ public class ChangelogKeyedStateBackend<K>
         return keyedStateBackend.savepoint();
     }
 
+    @Override
+    public boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
+        // The change log alone is not enough, a materialization truncates it.
+        return keyedStateBackend.requiresLegacySynchronousTimerSnapshots(checkpointType);
+    }
+
     // -------------------- CheckpointListener --------------------------------
     @Override
     public void notifyCheckpointComplete(long checkpointId) throws Exception {

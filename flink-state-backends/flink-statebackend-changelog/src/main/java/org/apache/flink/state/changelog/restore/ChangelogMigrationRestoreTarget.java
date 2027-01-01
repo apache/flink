@@ -23,6 +23,7 @@ import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.core.memory.DataOutputView;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
+import org.apache.flink.runtime.checkpoint.SnapshotType;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.CheckpointableKeyedStateBackend;
@@ -228,6 +229,11 @@ public class ChangelogMigrationRestoreTarget<K> implements ChangelogRestoreTarge
             @Override
             public SavepointResources<K> savepoint() throws Exception {
                 return keyedStateBackend.savepoint();
+            }
+
+            @Override
+            public boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
+                return keyedStateBackend.requiresLegacySynchronousTimerSnapshots(checkpointType);
             }
 
             @Override
