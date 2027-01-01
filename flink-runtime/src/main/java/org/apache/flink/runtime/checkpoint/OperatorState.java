@@ -72,6 +72,9 @@ public class OperatorState implements CompositeStateHandle {
      */
     private final int maxParallelism;
 
+    /** Lets global checkpoints skip dependency traversal without scanning every subtask. */
+    private int referencedSubtasks;
+
     public OperatorState(
             @Nullable String operatorName,
             @Nullable String operatorUid,
@@ -129,8 +132,19 @@ public class OperatorState implements CompositeStateHandle {
                             + " exceeds the maximum number of sub tasks "
                             + operatorSubtaskStates.size());
         } else {
-            operatorSubtaskStates.put(subtaskIndex, subtaskState);
+            final OperatorSubtaskState previous =
+                    operatorSubtaskStates.put(subtaskIndex, subtaskState);
+            if (previous != null && previous.getRefCheckpointId().isPresent()) {
+                referencedSubtasks--;
+            }
+            if (subtaskState.getRefCheckpointId().isPresent()) {
+                referencedSubtasks++;
+            }
         }
+    }
+
+    boolean hasReferencedState() {
+        return referencedSubtasks > 0;
     }
 
     public OperatorSubtaskState getState(int subtaskIndex) {
@@ -147,6 +161,13 @@ public class OperatorState implements CompositeStateHandle {
 
     public void setCoordinatorState(@Nullable ByteStreamStateHandle coordinatorState) {
         checkState(this.coordinatorState == null, "coordinator state already set");
+        this.coordinatorState = coordinatorState;
+    }
+
+    /**
+     * Replaces the initial snapshot with the coordinator's corrected snapshot for a regional cut.
+     */
+    void overwriteCoordinatorState(@Nullable ByteStreamStateHandle coordinatorState) {
         this.coordinatorState = coordinatorState;
     }
 

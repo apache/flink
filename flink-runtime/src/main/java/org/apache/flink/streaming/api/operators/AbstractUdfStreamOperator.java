@@ -26,6 +26,7 @@ import org.apache.flink.api.common.functions.Function;
 import org.apache.flink.api.common.functions.RichFunction;
 import org.apache.flink.api.common.functions.util.FunctionUtils;
 import org.apache.flink.api.common.state.CheckpointListener;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ReadableConfig;
@@ -141,6 +142,28 @@ public abstract class AbstractUdfStreamOperator<OUT, F extends Function>
 
         if (userFunction instanceof CheckpointListener) {
             ((CheckpointListener) userFunction).notifyCheckpointComplete(checkpointId);
+        }
+    }
+
+    @Override
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info)
+            throws Exception {
+        // The listener default calls notifyCheckpointComplete virtually, which would deliver
+        // both the legacy and regional callbacks to the same user function.
+        super.notifyCheckpointComplete(checkpointId);
+
+        if (userFunction instanceof CheckpointListener) {
+            ((CheckpointListener) userFunction)
+                    .notifyRegionalCheckpointComplete(checkpointId, info);
+        }
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId) {
+        super.notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId);
+        if (userFunction instanceof CheckpointListener) {
+            ((CheckpointListener) userFunction)
+                    .notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId);
         }
     }
 

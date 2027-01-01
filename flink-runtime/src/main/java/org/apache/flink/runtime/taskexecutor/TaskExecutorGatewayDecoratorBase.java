@@ -20,6 +20,7 @@ package org.apache.flink.runtime.taskexecutor;
 
 import org.apache.flink.api.common.ApplicationID;
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.configuration.ThreadDumpMode;
 import org.apache.flink.runtime.blob.TransientBlobKey;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
@@ -45,6 +46,8 @@ import org.apache.flink.runtime.rest.messages.ThreadDumpInfo;
 import org.apache.flink.runtime.webmonitor.threadinfo.ThreadInfoSamplesRequest;
 import org.apache.flink.types.SerializableOptional;
 import org.apache.flink.util.SerializedValue;
+
+import javax.annotation.Nullable;
 
 import java.time.Duration;
 import java.util.Collection;
@@ -142,12 +145,16 @@ public class TaskExecutorGatewayDecoratorBase implements TaskExecutorGateway {
             ExecutionAttemptID executionAttemptID,
             long completedCheckpointId,
             long completedCheckpointTimestamp,
-            long lastSubsumedCheckpointId) {
+            long lastSubsumedCheckpointId,
+            @Nullable RegionalCheckpointInfo regionalInfo,
+            long fallbackCheckpointId) {
         return originalGateway.confirmCheckpoint(
                 executionAttemptID,
                 completedCheckpointId,
                 completedCheckpointTimestamp,
-                lastSubsumedCheckpointId);
+                lastSubsumedCheckpointId,
+                regionalInfo,
+                fallbackCheckpointId);
     }
 
     @Override

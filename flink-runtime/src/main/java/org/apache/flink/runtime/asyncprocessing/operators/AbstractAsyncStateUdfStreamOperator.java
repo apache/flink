@@ -24,6 +24,7 @@ import org.apache.flink.api.common.functions.DefaultOpenContext;
 import org.apache.flink.api.common.functions.Function;
 import org.apache.flink.api.common.functions.util.FunctionUtils;
 import org.apache.flink.api.common.state.CheckpointListener;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.runtime.asyncprocessing.declare.DeclarationContext;
 import org.apache.flink.runtime.state.StateInitializationContext;
@@ -137,6 +138,26 @@ public abstract class AbstractAsyncStateUdfStreamOperator<OUT, F extends Functio
 
         if (userFunction instanceof CheckpointListener) {
             ((CheckpointListener) userFunction).notifyCheckpointComplete(checkpointId);
+        }
+    }
+
+    @Override
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info)
+            throws Exception {
+        super.notifyCheckpointComplete(checkpointId);
+
+        if (userFunction instanceof CheckpointListener) {
+            ((CheckpointListener) userFunction)
+                    .notifyRegionalCheckpointComplete(checkpointId, info);
+        }
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId) {
+        super.notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId);
+        if (userFunction instanceof CheckpointListener) {
+            ((CheckpointListener) userFunction)
+                    .notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId);
         }
     }
 

@@ -37,7 +37,10 @@ public class SourceCoordinatorSerdeUtils {
     public static final int VERSION_0 = 0;
     public static final int VERSION_1 = 1;
 
-    /** The current source coordinator serde version. */
+    /** Original enumerator snapshot followed by the assignments to return on recovery. */
+    static final int VERSION_2 = 2;
+
+    /** Global checkpoints and savepoints keep their existing format. */
     private static final int CURRENT_VERSION = VERSION_1;
 
     /** Private constructor for utility class. */
@@ -51,10 +54,22 @@ public class SourceCoordinatorSerdeUtils {
     /** Read and verify the serde version. */
     static int readAndVerifyCoordinatorSerdeVersion(DataInputStream in) throws IOException {
         int version = in.readInt();
-        if (version > CURRENT_VERSION) {
+        if (version < VERSION_0 || version > VERSION_2) {
             throw new IOException("Unsupported source coordinator serde version " + version);
         }
         return version;
+    }
+
+    static byte[] withReturnedSplits(byte[] original, byte[] assignments) throws IOException {
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                DataOutputStream out = new DataOutputViewStreamWrapper(bytes)) {
+            out.writeInt(VERSION_2);
+            out.write(original, Integer.BYTES, original.length - Integer.BYTES);
+            out.writeInt(assignments.length);
+            out.write(assignments);
+            out.flush();
+            return bytes.toByteArray();
+        }
     }
 
     static byte[] readBytes(DataInputStream in, int size) throws IOException {

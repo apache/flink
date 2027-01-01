@@ -54,6 +54,7 @@ import org.apache.flink.runtime.state.StatePartitionStreamProvider;
 import org.apache.flink.runtime.state.StateSnapshotContext;
 import org.apache.flink.runtime.state.StateSnapshotContextSynchronousImpl;
 import org.apache.flink.util.CloseableIterable;
+import org.apache.flink.util.FlinkRuntimeException;
 import org.apache.flink.util.IOUtils;
 
 import org.apache.flink.shaded.guava33.com.google.common.io.Closer;
@@ -351,6 +352,16 @@ public class StreamOperatorStateHandler {
 
         if (asyncKeyedStateBackend != null) {
             asyncKeyedStateBackend.notifyCheckpointComplete(checkpointId);
+        }
+    }
+
+    void notifyRegionalCheckpointFallback(long checkpointId) {
+        // Only the backend's new snapshot is aborted. User functions get the fallback callback.
+        try {
+            notifyCheckpointAborted(checkpointId);
+        } catch (Exception e) {
+            throw new FlinkRuntimeException(
+                    "Could not abort the local snapshot for checkpoint " + checkpointId, e);
         }
     }
 

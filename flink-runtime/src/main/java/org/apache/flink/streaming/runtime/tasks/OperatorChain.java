@@ -19,6 +19,7 @@
 package org.apache.flink.streaming.runtime.tasks;
 
 import org.apache.flink.annotation.VisibleForTesting;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.metrics.Counter;
@@ -348,9 +349,20 @@ public abstract class OperatorChain<OUT, OP extends StreamOperator<OUT>>
 
     public abstract void notifyCheckpointComplete(long checkpointId) throws Exception;
 
+    public abstract void notifyRegionalCheckpointComplete(
+            long checkpointId, RegionalCheckpointInfo info) throws Exception;
+
     public abstract void notifyCheckpointAborted(long checkpointId) throws Exception;
 
     public abstract void notifyCheckpointSubsumed(long checkpointId) throws Exception;
+
+    /**
+     * Propagates {@link
+     * org.apache.flink.api.common.state.CheckpointListener#notifyRegionalCheckpointFallback(long,
+     * long)} to all operators in the chain.
+     */
+    public abstract void notifyRegionalCheckpointFallback(
+            long checkpointId, long fallbackCheckpointId) throws Exception;
 
     public abstract void snapshotState(
             Map<OperatorID, OperatorSnapshotFutures> operatorSnapshotsInProgress,

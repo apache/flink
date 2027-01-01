@@ -404,6 +404,16 @@ public class StreamGraph implements Pipeline, ExecutionPlan {
                         .setCreateDirectoriesOnJobStart(
                                 jobConfiguration.get(
                                         CheckpointingOptions.CREATE_DIRECTORIES_ON_JOB_START))
+                        .setRegionalCheckpointEnabled(
+                                jobConfiguration.get(
+                                        CheckpointingOptions.REGIONAL_CHECKPOINT_ENABLED))
+                        .setRegionalMaxFailureRatio(
+                                jobConfiguration.get(
+                                        CheckpointingOptions.REGIONAL_CHECKPOINT_MAX_FAILURE_RATIO))
+                        .setRegionalMaxConsecutiveFailures(
+                                jobConfiguration.get(
+                                        CheckpointingOptions
+                                                .REGIONAL_CHECKPOINT_MAX_CONSECUTIVE_FAILURES))
                         .build(),
                 serializedStateBackend,
                 getJobConfiguration()

@@ -21,6 +21,7 @@ import org.apache.flink.annotation.Internal;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.operators.MailboxExecutor;
 import org.apache.flink.api.common.operators.ProcessingTimeService.ProcessingTimeCallback;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.configuration.Configuration;
@@ -1823,6 +1824,36 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
                 String.format("checkpoint %d subsumed", checkpointId));
     }
 
+    @Override
+    public Future<Void> notifyRegionalCheckpointCompleteAsync(
+            long checkpointId, RegionalCheckpointInfo info) {
+        return notifyCheckpointOperation(
+                () -> notifyCheckpointComplete(checkpointId, info),
+                String.format("regional checkpoint %d complete", checkpointId));
+    }
+
+    @Override
+    public Future<Void> notifyRegionalCheckpointFallbackAsync(
+            long checkpointId, long fallbackCheckpointId) {
+        return notifyCheckpointOperation(
+                () -> notifyRegionalCheckpointFallback(checkpointId, fallbackCheckpointId),
+                String.format(
+                        "regional checkpoint %d fallback to %d",
+                        checkpointId, fallbackCheckpointId));
+    }
+
+    private void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId)
+            throws Exception {
+        // An abort notification can later repeat the latest completed checkpoint ID. Never
+        // translate such a replay into a commit for a task that fell back.
+        if (checkpointId <= latestReportCheckpointId) {
+            return;
+        }
+        latestReportCheckpointId = checkpointId;
+        subtaskCheckpointCoordinator.notifyRegionalCheckpointFallback(
+                checkpointId, fallbackCheckpointId, operatorChain, this::isRunning);
+    }
+
     private Future<Void> notifyCheckpointOperation(
             RunnableWithException runnable, String description) {
         CompletableFuture<Void> result = new CompletableFuture<>();
@@ -1843,6 +1874,11 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
     }
 
     private void notifyCheckpointComplete(long checkpointId) throws Exception {
+        notifyCheckpointComplete(checkpointId, null);
+    }
+
+    private void notifyCheckpointComplete(long checkpointId, @Nullable RegionalCheckpointInfo info)
+            throws Exception {
         LOG.debug("Notify checkpoint {} complete on task {}", checkpointId, getName());
 
         if (checkpointId <= latestReportCheckpointId) {
@@ -1851,8 +1887,13 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
 
         latestReportCheckpointId = checkpointId;
 
-        subtaskCheckpointCoordinator.notifyCheckpointComplete(
-                checkpointId, operatorChain, this::isRunning);
+        if (info == null) {
+            subtaskCheckpointCoordinator.notifyCheckpointComplete(
+                    checkpointId, operatorChain, this::isRunning);
+        } else {
+            subtaskCheckpointCoordinator.notifyRegionalCheckpointComplete(
+                    checkpointId, info, operatorChain, this::isRunning);
+        }
         if (isRunning) {
             if (isCurrentSyncSavepoint(checkpointId)) {
                 finalCheckpointCompleted.complete(null);

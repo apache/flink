@@ -49,6 +49,10 @@ public class SplitAssignmentTracker<SplitT extends SourceSplit> {
     // The mapping is [SubtaskId -> LinkedHashSet[SourceSplits]].
     private Map<Integer, LinkedHashSet<SplitT>> uncheckpointedAssignments;
 
+    // These splits are still owned by live readers but absent from the latest restored reader
+    // state.
+    private Map<Integer, LinkedHashSet<SplitT>> fallbackAssignments = new HashMap<>();
+
     public SplitAssignmentTracker() {
         this.assignmentsByCheckpointId = new TreeMap<>();
         this.uncheckpointedAssignments = new HashMap<>();
@@ -95,6 +99,41 @@ public class SplitAssignmentTracker<SplitT extends SourceSplit> {
      */
     public void onCheckpointComplete(long checkpointId) {
         assignmentsByCheckpointId.entrySet().removeIf(entry -> entry.getKey() <= checkpointId);
+        fallbackAssignments.clear();
+    }
+
+    /** Returns a copy of assignments missing from the fallback readers at the original barrier. */
+    Map<Integer, LinkedHashSet<SplitT>> assignmentsToReturn(
+            long checkpointId, Set<Integer> subtasks) {
+        Map<Integer, LinkedHashSet<SplitT>> result = new HashMap<>();
+        collectAssignments(fallbackAssignments, subtasks, result);
+        assignmentsByCheckpointId.forEach(
+                (id, assignments) -> {
+                    if (id <= checkpointId) {
+                        collectAssignments(assignments, subtasks, result);
+                    }
+                });
+        return result;
+    }
+
+    private void collectAssignments(
+            Map<Integer, LinkedHashSet<SplitT>> assignments,
+            Set<Integer> subtasks,
+            Map<Integer, LinkedHashSet<SplitT>> result) {
+        assignments.forEach(
+                (reader, splits) -> {
+                    if (subtasks.contains(reader)) {
+                        result.computeIfAbsent(reader, ignored -> new LinkedHashSet<>())
+                                .addAll(splits);
+                    }
+                });
+    }
+
+    void onRegionalCheckpointComplete(long checkpointId, Set<Integer> fallbackReaders) {
+        Map<Integer, LinkedHashSet<SplitT>> remaining =
+                assignmentsToReturn(checkpointId, fallbackReaders);
+        onCheckpointComplete(checkpointId);
+        fallbackAssignments = remaining;
     }
 
     /**
@@ -121,6 +160,7 @@ public class SplitAssignmentTracker<SplitT extends SourceSplit> {
             int subtaskId, long restoredCheckpointId) {
         final ArrayList<SplitT> splits = new ArrayList<>();
 
+        removeFromAssignment(subtaskId, fallbackAssignments, splits);
         for (final Map.Entry<Long, Map<Integer, LinkedHashSet<SplitT>>> entry :
                 assignmentsByCheckpointId.entrySet()) {
             if (entry.getKey() > restoredCheckpointId) {

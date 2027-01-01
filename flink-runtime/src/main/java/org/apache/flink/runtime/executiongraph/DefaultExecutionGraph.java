@@ -26,6 +26,7 @@ import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.common.accumulators.Accumulator;
 import org.apache.flink.api.common.accumulators.AccumulatorHelper;
+import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.execution.DefaultJobExecutionStatusEvent;
 import org.apache.flink.core.execution.JobStatusChangedListener;
@@ -127,6 +128,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.apache.flink.runtime.executiongraph.ExecutionGraphUtils.isAnyOutputBlocking;
+import static org.apache.flink.util.Preconditions.checkArgument;
 import static org.apache.flink.util.Preconditions.checkNotNull;
 import static org.apache.flink.util.Preconditions.checkState;
 
@@ -474,6 +476,30 @@ public class DefaultExecutionGraph implements ExecutionGraph, InternalExecutionG
         checkState(state == JobStatus.CREATED, "Job must be in CREATED state");
         checkState(checkpointCoordinator == null, "checkpointing already enabled");
 
+        LOG.info(
+                "Regional checkpoints for job {}: enabled={}, max failure ratio={}, max consecutive failures={}.",
+                getJobID(),
+                chkConfig.isRegionalCheckpointEnabled(),
+                chkConfig.getRegionalMaxFailureRatio(),
+                chkConfig.getRegionalMaxConsecutiveFailures());
+        if (chkConfig.isRegionalCheckpointEnabled()) {
+            checkArgument(
+                    !StateBackendLoader.isChangelogStateBackend(checkpointStateBackend),
+                    "Regional checkpoints do not support the changelog state backend.");
+            checkArgument(
+                    !getJobConfiguration().get(CheckpointingOptions.FILE_MERGING_ENABLED),
+                    "Regional checkpoints do not support checkpoint file merging.");
+            checkArgument(
+                    !chkConfig.isUnalignedCheckpointsEnabled()
+                            || getJobConfiguration()
+                                            .get(
+                                                    CheckpointingOptions
+                                                            .UNALIGNED_MAX_SUBTASKS_PER_CHANNEL_STATE_FILE)
+                                    == 1,
+                    "Regional checkpoints require %s to be 1 for unaligned checkpoints.",
+                    CheckpointingOptions.UNALIGNED_MAX_SUBTASKS_PER_CHANNEL_STATE_FILE.key());
+        }
+
         final Collection<OperatorCoordinatorCheckpointContext> operatorCoordinators =
                 buildOpCoordinatorCheckpointContexts();
 
@@ -526,6 +552,7 @@ public class DefaultExecutionGraph implements ExecutionGraph, InternalExecutionG
                         failureManager,
                         createCheckpointPlanCalculator(
                                 chkConfig.isEnableCheckpointsAfterTasksFinish()),
+                        getSchedulingTopology(),
                         checkpointStatsTracker);
 
         // register the master hooks on the checkpoint coordinator

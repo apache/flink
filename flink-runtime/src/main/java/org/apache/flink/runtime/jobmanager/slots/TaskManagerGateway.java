@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.jobmanager.slots;
 
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.clusterframework.types.AllocationID;
 import org.apache.flink.runtime.deployment.TaskDeploymentDescriptor;
@@ -31,6 +32,8 @@ import org.apache.flink.runtime.operators.coordination.OperatorEvent;
 import org.apache.flink.runtime.rpc.RpcTimeout;
 import org.apache.flink.runtime.taskexecutor.TaskExecutorOperatorEventGateway;
 import org.apache.flink.util.SerializedValue;
+
+import javax.annotation.Nullable;
 
 import java.time.Duration;
 import java.util.Set;
@@ -90,18 +93,29 @@ public interface TaskManagerGateway extends TaskExecutorOperatorEventGateway {
      * Notify the given task about a completed checkpoint and the last subsumed checkpoint id if
      * possible.
      *
+     * <p>When {@code fallbackCheckpointId} is not {@link
+     * org.apache.flink.runtime.checkpoint.CheckpointStoreUtil#INVALID_CHECKPOINT_ID}, this
+     * notification indicates a regional checkpoint completion where this task's region fell back to
+     * the given historical checkpoint.
+     *
      * @param executionAttemptID identifying the task
      * @param jobId identifying the job to which the task belongs
      * @param completedCheckpointId of the completed checkpoint
      * @param completedTimestamp of the completed checkpoint
-     * @param lastSubsumedCheckpointId of the last subsumed checkpoint id,
+     * @param lastSubsumedCheckpointId of the last subsumed checkpoint id
+     * @param regionalInfo checkpoint context for healthy tasks in regional mode, otherwise null
+     * @param fallbackCheckpointId the historical checkpoint id this task fell back to, or {@link
+     *     org.apache.flink.runtime.checkpoint.CheckpointStoreUtil#INVALID_CHECKPOINT_ID} for normal
+     *     completion
      */
     void notifyCheckpointOnComplete(
             ExecutionAttemptID executionAttemptID,
             JobID jobId,
             long completedCheckpointId,
             long completedTimestamp,
-            long lastSubsumedCheckpointId);
+            long lastSubsumedCheckpointId,
+            @Nullable RegionalCheckpointInfo regionalInfo,
+            long fallbackCheckpointId);
 
     /**
      * Notify the given task about a aborted checkpoint.

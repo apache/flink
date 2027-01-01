@@ -18,6 +18,7 @@
 
 package org.apache.flink.api.connector.source.mocks;
 
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.connector.source.ReaderOutput;
 import org.apache.flink.api.connector.source.SourceEvent;
 import org.apache.flink.api.connector.source.SourceReader;
@@ -27,9 +28,11 @@ import javax.annotation.concurrent.GuardedBy;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -39,6 +42,8 @@ public class MockSourceReader implements SourceReader<Integer, MockSourceSplit> 
     private final List<MockSourceSplit> assignedSplits = new ArrayList<>();
     private final List<SourceEvent> receivedSourceEvents = new ArrayList<>();
     private final List<Long> completedCheckpoints = new ArrayList<>();
+    private final Map<Long, RegionalCheckpointInfo> regionalCheckpoints = new HashMap<>();
+    private final Map<Long, Long> checkpointFallbacks = new HashMap<>();
     private final List<Long> abortedCheckpoints = new ArrayList<>();
     private final boolean markIdleOnNoSplits;
     private final boolean usePerSplitOutputs;
@@ -197,6 +202,16 @@ public class MockSourceReader implements SourceReader<Integer, MockSourceSplit> 
     }
 
     @Override
+    public void notifyRegionalCheckpointComplete(long checkpointId, RegionalCheckpointInfo info) {
+        regionalCheckpoints.put(checkpointId, info);
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId) {
+        checkpointFallbacks.put(checkpointId, fallbackCheckpointId);
+    }
+
+    @Override
     public void notifyCheckpointAborted(long checkpointId) {
         abortedCheckpoints.add(checkpointId);
     }
@@ -248,6 +263,14 @@ public class MockSourceReader implements SourceReader<Integer, MockSourceSplit> 
 
     public List<Long> getCompletedCheckpoints() {
         return completedCheckpoints;
+    }
+
+    public Map<Long, RegionalCheckpointInfo> getRegionalCheckpoints() {
+        return regionalCheckpoints;
+    }
+
+    public Map<Long, Long> getCheckpointFallbacks() {
+        return checkpointFallbacks;
     }
 
     public List<Long> getAbortedCheckpoints() {

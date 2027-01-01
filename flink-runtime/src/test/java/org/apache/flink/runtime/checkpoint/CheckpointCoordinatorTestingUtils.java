@@ -19,6 +19,7 @@
 package org.apache.flink.runtime.checkpoint;
 
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.core.fs.FSDataInputStream;
 import org.apache.flink.core.fs.Path;
@@ -564,7 +565,9 @@ public class CheckpointCoordinatorTestingUtils {
                 JobID jobId,
                 long completedCheckpointId,
                 long completedTimestamp,
-                long lastSubsumedCheckpointId) {
+                long lastSubsumedCheckpointId,
+                @Nullable RegionalCheckpointInfo regionalInfo,
+                long fallbackCheckpointId) {
             notifiedCompletedCheckpoints
                     .computeIfAbsent(attemptId, k -> new ArrayList<>())
                     .add(new NotifiedCheckpoint(jobId, completedCheckpointId, completedTimestamp));
@@ -907,6 +910,7 @@ public class CheckpointCoordinatorTestingUtils {
                     timer,
                     failureManager,
                     checkpointPlanCalculator,
+                    executionGraph.getSchedulingTopology(),
                     clock,
                     checkpointStatsTracker,
                     vertexFinishedStateCheckerFactory);

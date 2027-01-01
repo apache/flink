@@ -127,6 +127,11 @@ public class PendingCheckpoint implements Checkpoint {
 
     private int numAcknowledgedTasks;
 
+    // Declines only belong to tasks that are still outstanding. A late ack must not undo one.
+    private Set<ExecutionAttemptID> declinedTasks = Collections.emptySet();
+    private boolean hasFinishedOperators;
+    @Nullable private RegionalCheckpointPlan regionalPlan;
+
     private boolean disposed;
 
     private boolean discarded;
@@ -233,6 +238,78 @@ public class PendingCheckpoint implements Checkpoint {
 
     public List<MasterState> getMasterStates() {
         return masterStates;
+    }
+
+    boolean declineTask(ExecutionAttemptID attempt) {
+        if (!notYetAcknowledgedTasks.containsKey(attempt) || regionalPlan != null) {
+            return false;
+        }
+        if (declinedTasks.isEmpty()) {
+            declinedTasks = new HashSet<>();
+        }
+        return declinedTasks.add(attempt);
+    }
+
+    boolean canUseRegionalCheckpoint() {
+        return !props.isSavepoint()
+                && !hasFinishedOperators
+                && checkpointPlan.getFinishedTasks().isEmpty();
+    }
+
+    boolean isReadyForRegionalCheckpoint() {
+        return regionalPlan == null
+                && !declinedTasks.isEmpty()
+                && declinedTasks.size() == notYetAcknowledgedTasks.size()
+                && areCoordinatorsFullyAcknowledged()
+                && areMasterStatesFullyAcknowledged()
+                && targetLocation != null;
+    }
+
+    Set<ExecutionAttemptID> getDeclinedTasks() {
+        return Collections.unmodifiableSet(declinedTasks);
+    }
+
+    @Nullable
+    RegionalCheckpointPlan getRegionalPlan() {
+        return regionalPlan;
+    }
+
+    void setRegionalPlan(RegionalCheckpointPlan plan) {
+        checkState(isReadyForRegionalCheckpoint());
+        regionalPlan = plan;
+    }
+
+    /**
+     * Replaces all subtasks of each failed region, including siblings that already acknowledged.
+     */
+    Map<ExecutionAttemptID, TaskStateSnapshot> applyRegionalPlan() {
+        synchronized (lock) {
+            checkState(!disposed && regionalPlan != null);
+            regionalPlan.applyCorrections(operatorStates);
+            Map<ExecutionAttemptID, TaskStateSnapshot> discarded = new HashMap<>();
+            for (Execution task : checkpointPlan.getTasksToWaitFor()) {
+                ExecutionVertex vertex = task.getVertex();
+                TaskStateSnapshot replacement = regionalPlan.getReplacements().get(vertex);
+                if (replacement == null) {
+                    continue;
+                }
+                int index = vertex.getParallelSubtaskIndex();
+                for (OperatorIDPair pair : vertex.getJobVertex().getOperatorIDs()) {
+                    OperatorID id = pair.getGeneratedOperatorID();
+                    OperatorState current = operatorStates.get(id);
+                    if (current != null && current.getState(index) != null) {
+                        discarded
+                                .computeIfAbsent(
+                                        task.getAttemptId(), ignored -> new TaskStateSnapshot())
+                                .putSubtaskStateByOperatorID(id, current.getState(index));
+                    }
+                    updateOperatorState(vertex, replacement, pair);
+                }
+            }
+            numAcknowledgedTasks += notYetAcknowledgedTasks.size();
+            notYetAcknowledgedTasks.clear();
+            return discarded;
+        }
     }
 
     public boolean isFullyAcknowledged() {
@@ -367,11 +444,16 @@ public class PendingCheckpoint implements Checkpoint {
     @Nullable
     private CompletedCheckpointStats toCompletedCheckpointStats(
             CompletedCheckpointStorageLocation finalizedLocation) {
-        return pendingCheckpointStats != null
-                ? pendingCheckpointStats.toCompletedCheckpointStats(
-                        finalizedLocation.getExternalPointer(),
-                        finalizedLocation.getMetadataHandle().getStateSize())
-                : null;
+        if (pendingCheckpointStats == null) {
+            return null;
+        }
+        PendingCheckpointStats stats =
+                regionalPlan == null
+                        ? pendingCheckpointStats
+                        : pendingCheckpointStats.withFallbacks(regionalPlan.getReplacements());
+        return stats.toCompletedCheckpointStats(
+                finalizedLocation.getExternalPointer(),
+                finalizedLocation.getMetadataHandle().getStateSize());
     }
 
     /**
@@ -392,6 +474,10 @@ public class PendingCheckpoint implements Checkpoint {
                 return TaskAcknowledgeResult.DISCARDED;
             }
 
+            if (declinedTasks.contains(executionAttemptId)) {
+                return TaskAcknowledgeResult.UNKNOWN;
+            }
+
             final ExecutionVertex vertex = notYetAcknowledgedTasks.remove(executionAttemptId);
 
             if (vertex == null) {
@@ -406,6 +492,7 @@ public class PendingCheckpoint implements Checkpoint {
 
             long ackTimestamp = System.currentTimeMillis();
             if (operatorSubtaskStates != null && operatorSubtaskStates.isTaskDeployedAsFinished()) {
+                hasFinishedOperators = true;
                 checkpointPlan.reportTaskFinishedOnRestore(vertex);
             } else {
                 for (OperatorIDPair operatorIDPair : vertex.getJobVertex().getOperatorIDs()) {
@@ -413,6 +500,7 @@ public class PendingCheckpoint implements Checkpoint {
                 }
 
                 if (operatorSubtaskStates != null && operatorSubtaskStates.isTaskFinished()) {
+                    hasFinishedOperators = true;
                     checkpointPlan.reportTaskHasFinishedOperators(vertex);
                 }
             }

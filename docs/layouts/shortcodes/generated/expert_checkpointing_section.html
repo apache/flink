@@ -27,6 +27,24 @@
             <td>The minimum size of state data files. All state chunks smaller than that are stored inline in the root checkpoint metadata file. The max memory threshold for this configuration is 1MB.</td>
         </tr>
         <tr>
+            <td><h5>execution.checkpointing.region.enabled</h5></td>
+            <td style="word-wrap: break-word;">false</td>
+            <td>Boolean</td>
+            <td>Allows a checkpoint to reuse the last completed state of failed pipelined regions. Enable this only for independent regions connected by pointwise edges, where state from different checkpoints can safely be combined. A successful global checkpoint is required after startup or restore. Savepoints always require all tasks to succeed.</td>
+        </tr>
+        <tr>
+            <td><h5>execution.checkpointing.region.max-consecutive-failures</h5></td>
+            <td style="word-wrap: break-word;">2</td>
+            <td>Integer</td>
+            <td>Maximum number of consecutive completed checkpoints that may reuse historical state. Once this limit is reached, a successful global checkpoint is required before another fallback. Set this to 0 to prevent fallback.</td>
+        </tr>
+        <tr>
+            <td><h5>execution.checkpointing.region.max-failure-ratio</h5></td>
+            <td style="word-wrap: break-word;">0.3</td>
+            <td>Double</td>
+            <td>Maximum fraction of pipelined regions that may fall back in one checkpoint, from 0 to 1 inclusive. At least one region must succeed. For example, two regions require a value of at least 0.5 to tolerate one failed region.</td>
+        </tr>
+        <tr>
             <td><h5>execution.checkpointing.write-buffer-size</h5></td>
             <td style="word-wrap: break-word;">4096</td>
             <td>Integer</td>

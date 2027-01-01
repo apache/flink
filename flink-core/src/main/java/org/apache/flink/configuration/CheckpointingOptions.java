@@ -311,6 +311,48 @@ public class CheckpointingOptions {
                                     + "covers keyed state backends (including both the EmbeddedRocksDBStateBackend and the HashMapStateBackend).");
 
     // ------------------------------------------------------------------------
+    //  Options related to regional checkpoint
+    // ------------------------------------------------------------------------
+
+    @Experimental
+    @Documentation.Section(Documentation.Sections.EXPERT_CHECKPOINTING)
+    public static final ConfigOption<Boolean> REGIONAL_CHECKPOINT_ENABLED =
+            ConfigOptions.key("execution.checkpointing.region.enabled")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription(
+                            "Allows a checkpoint to reuse the last completed state of failed "
+                                    + "pipelined regions. Enable this only for independent regions "
+                                    + "connected by pointwise edges, where state from different "
+                                    + "checkpoints can safely be combined. A successful global "
+                                    + "checkpoint is required after startup or restore. Savepoints "
+                                    + "always require all tasks to succeed.");
+
+    @Experimental
+    @Documentation.Section(Documentation.Sections.EXPERT_CHECKPOINTING)
+    public static final ConfigOption<Double> REGIONAL_CHECKPOINT_MAX_FAILURE_RATIO =
+            ConfigOptions.key("execution.checkpointing.region.max-failure-ratio")
+                    .doubleType()
+                    .defaultValue(0.3)
+                    .withDescription(
+                            "Maximum fraction of pipelined regions that may fall back in one "
+                                    + "checkpoint, from 0 to 1 inclusive. At least one region must "
+                                    + "succeed. For example, two regions require a value of at least "
+                                    + "0.5 to tolerate one failed region.");
+
+    @Experimental
+    @Documentation.Section(Documentation.Sections.EXPERT_CHECKPOINTING)
+    public static final ConfigOption<Integer> REGIONAL_CHECKPOINT_MAX_CONSECUTIVE_FAILURES =
+            ConfigOptions.key("execution.checkpointing.region.max-consecutive-failures")
+                    .intType()
+                    .defaultValue(2)
+                    .withDescription(
+                            "Maximum number of consecutive completed checkpoints that may reuse "
+                                    + "historical state. Once this limit is reached, a successful "
+                                    + "global checkpoint is required before another fallback. "
+                                    + "Set this to 0 to prevent fallback.");
+
+    // ------------------------------------------------------------------------
     //  Options related to file merging
     // ------------------------------------------------------------------------
 

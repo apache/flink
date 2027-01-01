@@ -19,6 +19,7 @@ limitations under the License.
 package org.apache.flink.streaming.api.operators;
 
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.api.connector.source.SourceEvent;
 import org.apache.flink.api.connector.source.mocks.MockSourceReader;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplit;
@@ -68,6 +69,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import static java.util.Collections.singletonMap;
@@ -237,6 +239,23 @@ class SourceOperatorTest {
         operator.snapshotState(new StateSnapshotContextSynchronousImpl(100L, 100L));
         operator.notifyCheckpointComplete(100L);
         assertThat(mockSourceReader.getCompletedCheckpoints().get(0)).isEqualTo(100L);
+    }
+
+    @TestTemplate
+    void testRegionalNotificationsReachSourceReader() throws Exception {
+        operator.initializeState(context.createStateContext());
+        operator.open();
+        RegionalCheckpointInfo info =
+                new RegionalCheckpointInfo(singletonMap(1L, Set.of("operator#0")));
+
+        operator.notifyRegionalCheckpointComplete(2L, info);
+        operator.notifyRegionalCheckpointFallback(3L, 2L);
+
+        assertThat(mockSourceReader.getRegionalCheckpoints()).containsOnlyKeys(2L);
+        assertThat(mockSourceReader.getRegionalCheckpoints().get(2L)).isSameAs(info);
+        assertThat(mockSourceReader.getCheckpointFallbacks()).isEqualTo(singletonMap(3L, 2L));
+        assertThat(mockSourceReader.getCompletedCheckpoints()).isEmpty();
+        assertThat(mockSourceReader.getAbortedCheckpoints()).isEmpty();
     }
 
     @TestTemplate

@@ -20,6 +20,7 @@ package org.apache.flink.runtime.taskexecutor;
 
 import org.apache.flink.api.common.ApplicationID;
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.configuration.ThreadDumpMode;
 import org.apache.flink.runtime.blob.BlobServer;
 import org.apache.flink.runtime.blob.TransientBlobKey;
@@ -48,6 +49,8 @@ import org.apache.flink.runtime.shuffle.PartitionWithMetrics;
 import org.apache.flink.runtime.taskmanager.Task;
 import org.apache.flink.types.SerializableOptional;
 import org.apache.flink.util.SerializedValue;
+
+import javax.annotation.Nullable;
 
 import java.time.Duration;
 import java.util.Collection;
@@ -154,17 +157,30 @@ public interface TaskExecutorGateway
      * Confirm a checkpoint for the given task. The checkpoint is identified by the checkpoint ID
      * and the checkpoint timestamp.
      *
+     * <p>When {@code fallbackCheckpointId} is not {@link
+     * org.apache.flink.runtime.checkpoint.CheckpointStoreUtil#INVALID_CHECKPOINT_ID}, this
+     * notification indicates that a regional checkpoint has completed but this task's region fell
+     * back to the given historical checkpoint. The task should invoke {@code
+     * notifyRegionalCheckpointFallback} to clean up stale local state, instead of the normal {@code
+     * notifyCheckpointComplete} path.
+     *
      * @param executionAttemptID identifying the task
      * @param completedCheckpointId unique id for the completed checkpoint
      * @param completedCheckpointTimestamp is the timestamp when the checkpoint has been initiated
      * @param lastSubsumedCheckpointId unique id for the checkpoint to be subsumed
+     * @param regionalInfo checkpoint context for healthy tasks in regional mode, otherwise null
+     * @param fallbackCheckpointId the historical checkpoint id this task fell back to, or {@link
+     *     org.apache.flink.runtime.checkpoint.CheckpointStoreUtil#INVALID_CHECKPOINT_ID} if this is
+     *     a normal (non-regional-fallback) completion
      * @return Future acknowledge if the checkpoint has been successfully confirmed
      */
     CompletableFuture<Acknowledge> confirmCheckpoint(
             ExecutionAttemptID executionAttemptID,
             long completedCheckpointId,
             long completedCheckpointTimestamp,
-            long lastSubsumedCheckpointId);
+            long lastSubsumedCheckpointId,
+            @Nullable RegionalCheckpointInfo regionalInfo,
+            long fallbackCheckpointId);
 
     /**
      * Abort a checkpoint for the given task. The checkpoint is identified by the checkpoint ID and

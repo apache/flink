@@ -19,6 +19,7 @@ package org.apache.flink.streaming.runtime.tasks;
 
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.annotation.VisibleForTesting;
+import org.apache.flink.api.common.state.RegionalCheckpointInfo;
 import org.apache.flink.runtime.checkpoint.CheckpointMetaData;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.channel.ChannelStateWriter;
@@ -39,6 +40,8 @@ import org.apache.flink.util.SerializedValue;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import javax.annotation.Nullable;
 
 import java.io.IOException;
 import java.util.List;
@@ -139,10 +142,20 @@ public class RegularOperatorChain<OUT, OP extends StreamOperator<OUT>>
 
     @Override
     public void notifyCheckpointComplete(long checkpointId) throws Exception {
+        notifyRegionalCheckpointComplete(checkpointId, null);
+    }
+
+    @Override
+    public void notifyRegionalCheckpointComplete(
+            long checkpointId, @Nullable RegionalCheckpointInfo info) throws Exception {
         Exception previousException = null;
         for (StreamOperatorWrapper<?, ?> operatorWrapper : getAllOperators(true)) {
             try {
-                operatorWrapper.notifyCheckpointComplete(checkpointId);
+                if (info == null) {
+                    operatorWrapper.notifyCheckpointComplete(checkpointId);
+                } else {
+                    operatorWrapper.notifyRegionalCheckpointComplete(checkpointId, info);
+                }
             } catch (Exception e) {
                 previousException = ExceptionUtils.firstOrSuppressed(e, previousException);
             }
@@ -156,6 +169,21 @@ public class RegularOperatorChain<OUT, OP extends StreamOperator<OUT>>
         for (StreamOperatorWrapper<?, ?> operatorWrapper : getAllOperators(true)) {
             try {
                 operatorWrapper.getStreamOperator().notifyCheckpointAborted(checkpointId);
+            } catch (Exception e) {
+                previousException = ExceptionUtils.firstOrSuppressed(e, previousException);
+            }
+        }
+        ExceptionUtils.tryRethrowException(previousException);
+    }
+
+    @Override
+    public void notifyRegionalCheckpointFallback(long checkpointId, long fallbackCheckpointId)
+            throws Exception {
+        Exception previousException = null;
+        for (StreamOperatorWrapper<?, ?> operatorWrapper : getAllOperators(true)) {
+            try {
+                operatorWrapper.notifyRegionalCheckpointFallback(
+                        checkpointId, fallbackCheckpointId);
             } catch (Exception e) {
                 previousException = ExceptionUtils.firstOrSuppressed(e, previousException);
             }

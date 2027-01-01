@@ -500,6 +500,7 @@ class CheckpointCoordinatorMasterHooksTest {
                         new ExecutionGraphCheckpointPlanCalculatorContext(graph),
                         graph.getVerticesTopologically(),
                         false),
+                graph.getSchedulingTopology(),
                 new DefaultCheckpointStatsTracker(
                         1, UnregisteredMetricGroups.createUnregisteredJobManagerJobMetricGroup()));
     }

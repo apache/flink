@@ -18,12 +18,16 @@
 
 package org.apache.flink.runtime.checkpoint;
 
+import org.apache.flink.runtime.executiongraph.ExecutionVertex;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 
 import javax.annotation.Nullable;
 
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import static java.util.stream.Collectors.toConcurrentMap;
 
@@ -224,6 +228,65 @@ public class PendingCheckpointStats extends AbstractCheckpointStats {
         } else {
             return false;
         }
+    }
+
+    /**
+     * Rebuilds the aggregate from exactly the state in the completed checkpoint. Replacing a
+     * sibling that had already acknowledged must neither double count it nor keep its old size.
+     */
+    PendingCheckpointStats withFallbacks(Map<ExecutionVertex, TaskStateSnapshot> replacements) {
+        Map<JobVertexID, Integer> parallelism = new HashMap<>();
+        taskStats.forEach((id, stats) -> parallelism.put(id, stats.getNumberOfSubtasks()));
+        PendingCheckpointStats result =
+                new PendingCheckpointStats(checkpointId, triggerTimestamp, props, parallelism);
+        Map<JobVertexID, SubtaskStateStats[]> byVertex = new HashMap<>();
+        taskStats.forEach((id, stats) -> byVertex.put(id, stats.getSubtaskStats().clone()));
+        long now = System.currentTimeMillis();
+        replacements.forEach(
+                (vertex, snapshot) -> {
+                    int index = vertex.getParallelSubtaskIndex();
+                    long origin =
+                            snapshot.getSubtaskStateMappings().stream()
+                                    .mapToLong(
+                                            entry ->
+                                                    entry.getValue()
+                                                            .getRefCheckpointId()
+                                                            .getAsLong())
+                                    .min()
+                                    .getAsLong();
+                    byVertex.get(vertex.getJobvertexId())[index] =
+                            new SubtaskStateStats(
+                                    index,
+                                    now,
+                                    0L,
+                                    snapshot.getStateSize(),
+                                    -1L,
+                                    -1L,
+                                    -1L,
+                                    -1L,
+                                    -1L,
+                                    -1L,
+                                    false,
+                                    true,
+                                    origin);
+                });
+        byVertex.forEach(
+                (id, stats) -> {
+                    for (SubtaskStateStats subtask : stats) {
+                        if (subtask != null) {
+                            result.reportSubtaskStats(id, subtask);
+                        }
+                    }
+                });
+        // Traversal order is unrelated to acknowledgement order.
+        result.latestAcknowledgedSubtask =
+                result.taskStats.values().stream()
+                        .flatMap(task -> Arrays.stream(task.getSubtaskStats()))
+                        .filter(Objects::nonNull)
+                        .filter(SubtaskStateStats::isCompleted)
+                        .max(Comparator.comparingLong(SubtaskStateStats::getAckTimestamp))
+                        .orElse(null);
+        return result;
     }
 
     CompletedCheckpointStats toCompletedCheckpointStats(String externalPointer, long metadataSize) {

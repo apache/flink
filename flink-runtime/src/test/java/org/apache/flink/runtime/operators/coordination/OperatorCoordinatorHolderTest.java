@@ -155,6 +155,20 @@ class OperatorCoordinatorHolderTest {
     }
 
     @Test
+    void regionalFallbackReleasesBlockedEvents() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.notifyRegionalCheckpointFallback(123L, 122L);
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
     void acknowledgeCheckpointEventReleasesBlockedEvents() throws Exception {
         final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
         final OperatorCoordinatorHolder holder =
@@ -614,6 +628,7 @@ class OperatorCoordinatorHolderTest {
                                 },
                                 IteratorChain::new,
                                 false),
+                        null,
                         NoOpCheckpointStatsTracker.INSTANCE));
         holder.start();
 
