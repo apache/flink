@@ -186,6 +186,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
@@ -1457,7 +1458,12 @@ public class TaskExecutor extends RpcEndpoint implements TaskExecutorGateway {
             if (task.getExecutionState() == ExecutionState.FAILED) {
                 final Throwable cause = task.getFailureCause();
                 if (cause != null) {
-                    return reportFailedTask(rejection, cause, ioExecutor);
+                    // Half of the ask timeout leaves time for the reply to reach the caller.
+                    return reportFailedTask(
+                            rejection,
+                            cause,
+                            ioExecutor,
+                            taskManagerConfiguration.getRpcTimeout().dividedBy(2));
                 }
             }
             return FutureUtils.completedExceptionally(rejection);
@@ -1469,17 +1475,26 @@ public class TaskExecutor extends RpcEndpoint implements TaskExecutorGateway {
 
     @VisibleForTesting
     static CompletableFuture<Acknowledge> reportFailedTask(
-            TaskNotRunningException rejection, Throwable cause, Executor executor) {
+            TaskNotRunningException rejection,
+            Throwable cause,
+            Executor executor,
+            Duration timeout) {
         // The reply can precede the final state update. Keep user serialization off the RPC thread.
-        return CompletableFuture.completedFuture(cause)
-                .thenApplyAsync(SerializedThrowable::new, executor)
+        // A busy executor must not turn the rejection into an ask timeout on the caller: loss
+        // tolerance depends on the rejection, so the wait is bounded.
+        return FutureUtils.orTimeout(
+                        CompletableFuture.completedFuture(cause)
+                                .thenApplyAsync(SerializedThrowable::new, executor),
+                        timeout.toMillis(),
+                        TimeUnit.MILLISECONDS,
+                        null)
                 .handle(
                         (serialized, error) -> {
                             if (error == null) {
                                 rejection.initCause(serialized);
                             } else {
                                 // Loss tolerance depends on the rejection even if serialization
-                                // fails or the executor rejects the submission.
+                                // fails or times out, or the executor rejects the submission.
                                 ExceptionUtils.rethrowIfFatalErrorOrOOM(
                                         ExceptionUtils.stripCompletionException(error));
                             }

@@ -165,6 +165,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -319,7 +320,10 @@ class TaskExecutorTest {
         assertThatThrownBy(
                         () ->
                                 TaskExecutor.reportFailedTask(
-                                                rejection, failure, Executors.directExecutor())
+                                                rejection,
+                                                failure,
+                                                Executors.directExecutor(),
+                                                timeout)
                                         .get())
                 .hasCause(rejection);
         assertThatThrownBy(
@@ -329,10 +333,55 @@ class TaskExecutorTest {
                                                 new Exception(),
                                                 command -> {
                                                     throw new RejectedExecutionException();
-                                                })
+                                                },
+                                                timeout)
                                         .get())
                 .hasCause(rejection);
         assertThat(rejection).hasNoCause();
+    }
+
+    @Test
+    void busyExecutorFallsBackToTaskRejection() {
+        final TaskNotRunningException rejection = new TaskNotRunningException("failed");
+
+        assertThatThrownBy(
+                        () ->
+                                TaskExecutor.reportFailedTask(
+                                                rejection,
+                                                new Exception(),
+                                                command -> {},
+                                                Duration.ofMillis(1))
+                                        .get())
+                .hasCause(rejection);
+        assertThat(rejection).hasNoCause();
+    }
+
+    @Test
+    void failureCauseIsSerializedOnTheGivenExecutor() {
+        final TaskNotRunningException rejection = new TaskNotRunningException("failed");
+        final AtomicBoolean serialized = new AtomicBoolean();
+        final Exception failure =
+                new Exception("application failure") {
+                    @Override
+                    public StackTraceElement[] getStackTrace() {
+                        serialized.set(true);
+                        return super.getStackTrace();
+                    }
+                };
+        final List<Runnable> queued = new ArrayList<>();
+
+        final CompletableFuture<Acknowledge> result =
+                TaskExecutor.reportFailedTask(rejection, failure, queued::add, timeout);
+
+        assertThat(result).isNotDone();
+        assertThat(serialized).isFalse();
+
+        queued.forEach(Runnable::run);
+
+        assertThat(serialized).isTrue();
+        assertThatThrownBy(result::get)
+                .hasCause(rejection)
+                .hasRootCauseInstanceOf(SerializedThrowable.class);
     }
 
     @Test

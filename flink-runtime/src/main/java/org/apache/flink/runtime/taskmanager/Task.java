@@ -299,7 +299,7 @@ public class Task
     private final Object failureLock = new Object();
 
     /** The observed exception, in case the task execution failed. */
-    private volatile Throwable failureCause;
+    private Throwable failureCause;
 
     /** Initialized from the Flink configuration. May also be set at the ExecutionConfig */
     private long taskCancellationInterval;

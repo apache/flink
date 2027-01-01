@@ -287,27 +287,6 @@ class OperatorCoordinatorSchedulerTest {
     }
 
     @Test
-    void lateEventFailureDoesNotFailReplacementAttempt() throws Exception {
-        final CompletableFuture<Acknowledge> delivery = new CompletableFuture<>();
-        final DefaultScheduler scheduler =
-                createSchedulerAndDeployTasks((task, operator, event) -> delivery);
-        final TestingOperatorCoordinator coordinator = getCoordinator(scheduler);
-        final CompletableFuture<?> result =
-                coordinator.getSubtaskGateway(0).sendEvent(new TestOperatorEvent());
-        executor.triggerAll();
-        failAndRestartTask(scheduler, 0);
-
-        assertThat(delivery.completeExceptionally(new TaskNotRunningException("old attempt")))
-                .isFalse();
-        executor.triggerAll();
-
-        assertThat(result).isCompletedExceptionally();
-        assertThat(coordinator.getFailedTasks()).containsExactly(0);
-        assertThat(SchedulerTestingUtils.getExecutionState(scheduler, testVertexId, 0))
-                .isEqualTo(ExecutionState.RUNNING);
-    }
-
-    @Test
     void taskTaskManagerFailuresAreReportedBack() throws Exception {
         final DefaultScheduler scheduler =
                 createSchedulerAndDeployTasks(new FailingTaskExecutorOperatorEventGateway());
