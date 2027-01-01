@@ -106,6 +106,12 @@ class TestChangeLoggerKv<State> implements KvStateChangeLogger<State, String> {
     }
 
     @Override
+    public void valueElementAdded(
+            Object key, ThrowingConsumer<DataOutputView, IOException> dataSerializer, String ns) {
+        stateElementAdded = true;
+    }
+
+    @Override
     public void valueElementAddedOrUpdated(
             ThrowingConsumer<DataOutputView, IOException> dataSerializer, String ns) {
         stateElementChanged = true;

@@ -20,6 +20,7 @@ package org.apache.flink.state.changelog;
 import org.apache.flink.api.common.typeutils.base.StringSerializer;
 import org.apache.flink.core.memory.DataOutputView;
 import org.apache.flink.runtime.state.KeyGroupedInternalPriorityQueue;
+import org.apache.flink.runtime.state.Keyed;
 import org.apache.flink.util.CloseableIterator;
 import org.apache.flink.util.function.FunctionWithException;
 import org.apache.flink.util.function.ThrowingConsumer;
@@ -81,7 +82,7 @@ public class ChangelogPqStateTest {
     public void testAddAllRecorded() throws Exception {
         testRecorded(
                 emptyList(),
-                state -> state.addAll(singletonList("x")),
+                state -> state.addAll(singletonList((Keyed<String>) () -> "x")),
                 logger -> assertTrue(logger.stateElementAdded));
     }
 
@@ -158,6 +159,12 @@ public class ChangelogPqStateTest {
         @Override
         public void valueElementAdded(
                 ThrowingConsumer<DataOutputView, IOException> dataSerializer, Void ns) {
+            stateElementAdded = true;
+        }
+
+        @Override
+        public void valueElementAdded(
+                Object key, ThrowingConsumer<DataOutputView, IOException> dataSerializer, Void ns) {
             stateElementAdded = true;
         }
 

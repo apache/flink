@@ -63,6 +63,14 @@ public interface StateChangeLogger<Value, Namespace> extends Closeable {
             ThrowingConsumer<DataOutputView, IOException> dataSerializer, Namespace ns)
             throws IOException;
 
+    /**
+     * State element added for the given key instead of the current key, such as a timer that is
+     * restored before there is a current key.
+     */
+    void valueElementAdded(
+            Object key, ThrowingConsumer<DataOutputView, IOException> dataSerializer, Namespace ns)
+            throws IOException;
+
     /** State element added or updated, such as put into a map. */
     void valueElementAddedOrUpdated(
             ThrowingConsumer<DataOutputView, IOException> dataSerializer, Namespace ns)

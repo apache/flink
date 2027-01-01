@@ -20,6 +20,7 @@ package org.apache.flink.state.changelog;
 import org.apache.flink.core.memory.DataOutputSerializer;
 import org.apache.flink.core.memory.DataOutputView;
 import org.apache.flink.runtime.state.InternalKeyContext;
+import org.apache.flink.runtime.state.KeyGroupRangeAssignment;
 import org.apache.flink.runtime.state.RegisteredKeyValueStateBackendMetaInfo;
 import org.apache.flink.runtime.state.RegisteredPriorityQueueStateBackendMetaInfo;
 import org.apache.flink.runtime.state.RegisteredStateMetaInfoBase;
@@ -112,6 +113,15 @@ abstract class AbstractStateChangeLogger<Key, Value, Ns>
     }
 
     @Override
+    public void valueElementAdded(
+            Object key, ThrowingConsumer<DataOutputView, IOException> dataSerializer, Ns ns)
+            throws IOException {
+        int keyGroup =
+                KeyGroupRangeAssignment.assignToKeyGroup(key, keyContext.getNumberOfKeyGroups());
+        log(keyGroup, ADD_ELEMENT, dataSerializer, ns);
+    }
+
+    @Override
     public void valueElementAddedOrUpdated(
             ThrowingConsumer<DataOutputView, IOException> dataSerializer, Ns ns)
             throws IOException {
@@ -146,9 +156,17 @@ abstract class AbstractStateChangeLogger<Key, Value, Ns>
             @Nullable ThrowingConsumer<DataOutputView, IOException> dataWriter,
             Ns ns)
             throws IOException {
+        log(keyContext.getCurrentKeyGroupIndex(), op, dataWriter, ns);
+    }
+
+    private void log(
+            int keyGroup,
+            StateChangeOperation op,
+            @Nullable ThrowingConsumer<DataOutputView, IOException> dataWriter,
+            Ns ns)
+            throws IOException {
         logMetaIfNeeded();
-        stateChangelogWriter.append(
-                keyContext.getCurrentKeyGroupIndex(), serialize(op, ns, dataWriter));
+        stateChangelogWriter.append(keyGroup, serialize(op, ns, dataWriter));
     }
 
     private void logMetaIfNeeded() throws IOException {
