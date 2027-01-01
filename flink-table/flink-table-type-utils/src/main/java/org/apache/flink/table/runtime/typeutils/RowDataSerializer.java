@@ -45,7 +45,6 @@ import javax.annotation.Nullable;
 
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.stream.IntStream;
 
 /** Serializer for {@link RowData}. */
@@ -413,18 +412,13 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData> {
             return intermediateResult.getFinalResult();
         }
 
-        // Fields are read by position, so after a reorder each value would be read under another
-        // field's name. A rename can permute the names too while every value stays in place, e.g.
-        // [y, k, y0] to [y0, k, y] when the planner renames a duplicate join column. Names alone
-        // cannot tell the two apart, so both are rejected. Any other name difference is accepted as
-        // a possible rename.
+        // Fields are read by position, so a reorder would return values under the wrong names.
         private static boolean isReordered(
                 @Nullable String[] oldNames, @Nullable String[] newNames) {
             return oldNames != null
                     && newNames != null
                     && !Arrays.equals(oldNames, newNames)
-                    && new HashSet<>(Arrays.asList(oldNames))
-                            .equals(new HashSet<>(Arrays.asList(newNames)));
+                    && Arrays.asList(oldNames).containsAll(Arrays.asList(newNames));
         }
 
         /** Returns the logical types stored in this snapshot. */
