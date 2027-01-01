@@ -48,17 +48,18 @@ public class IncrementMapFunction implements MapFunction<Long, Long> {
 ```
 
 It is very easy to unit test such a function with your favorite testing framework by passing suitable arguments and verifying the output.
+The examples on this page use JUnit 5 and AssertJ, which both come with `flink-test-utils`.
         
 ```java
-public class IncrementMapFunctionTest {
+class IncrementMapFunctionTest {
 
     @Test
-    public void testIncrement() throws Exception {
+    void testIncrement() throws Exception {
         // instantiate your function
         IncrementMapFunction incrementer = new IncrementMapFunction();
 
         // call the methods that you have implemented
-        assertEquals(3L, incrementer.map(2L));
+        assertThat(incrementer.map(2L)).isEqualTo(3L);
     }
 }
 ```
@@ -66,10 +67,10 @@ public class IncrementMapFunctionTest {
 Similarly, a user-defined function which uses an `org.apache.flink.util.Collector` (e.g. a `FlatMapFunction` or `ProcessFunction`) can be easily tested by providing a mock object instead of a real collector.  A `FlatMapFunction` with the same functionality as the `IncrementMapFunction` could be unit tested as follows.
 
 ```java
-public class IncrementFlatMapFunctionTest {
+class IncrementFlatMapFunctionTest {
 
     @Test
-    public void testIncrement() throws Exception {
+    void testIncrement() throws Exception {
         // instantiate your function
         IncrementFlatMapFunction incrementer = new IncrementFlatMapFunction();
 
@@ -101,12 +102,12 @@ Now, the test harnesses can be used to push records and watermarks into your use
 
 ```java
 
-public class StatefulFlatMapTest {
+class StatefulFlatMapTest {
     private OneInputStreamOperatorTestHarness<Long, Long> testHarness;
     private StatefulFlatMap statefulFlatMapFunction;
 
-    @Before
-    public void setupTestHarness() throws Exception {
+    @BeforeEach
+    void setupTestHarness() throws Exception {
 
         //instantiate user-defined function
         statefulFlatMapFunction = new StatefulFlatMapFunction();
@@ -122,7 +123,7 @@ public class StatefulFlatMapTest {
     }
 
     @Test
-    public void testingStatefulFlatMapFunction() throws Exception {
+    void testingStatefulFlatMapFunction() throws Exception {
 
         // push (timestamped) elements into the operator (and hence the user-defined function)
         testHarness.processElement(2L, 100L);
@@ -134,10 +135,10 @@ public class StatefulFlatMapTest {
         testHarness.setProcessingTime(100L);
 
         //retrieve list of emitted records for assertions
-        assertThat(testHarness.getOutput(), containsInExactlyThisOrder(3L));
+        assertThat(testHarness.extractOutputValues()).containsExactly(3L);
 
         //retrieve list of records emitted to a specific side output for assertions (ProcessFunction only)
-        //assertThat(testHarness.getSideOutput(new OutputTag<>("invalidRecords")), hasSize(0))
+        //assertThat(testHarness.getSideOutput(new OutputTag<Long>("invalidRecords") {})).isNullOrEmpty();
     }
 }
 
@@ -147,12 +148,12 @@ public class StatefulFlatMapTest {
 
 ```java
 
-public class StatefulFlatMapFunctionTest {
+class StatefulFlatMapFunctionTest {
     private KeyedOneInputStreamOperatorTestHarness<String, Long, Long> testHarness;
     private StatefulFlatMap statefulFlatMapFunction;
 
-    @Before
-    public void setupTestHarness() throws Exception {
+    @BeforeEach
+    void setupTestHarness() throws Exception {
 
         //instantiate user-defined function
         statefulFlatMapFunction = new StatefulFlatMapFunction();
@@ -195,10 +196,10 @@ public static class PassThroughProcessFunction extends ProcessFunction<Integer, 
 It is very easy to unit test such a function with `ProcessFunctionTestHarnesses` by passing suitable arguments and verifying the output.
 
 ```java
-public class PassThroughProcessFunctionTest {
+class PassThroughProcessFunctionTest {
 
     @Test
-    public void testPassThrough() throws Exception {
+    void testPassThrough() throws Exception {
 
         //instantiate user-defined function
         PassThroughProcessFunction processFunction = new PassThroughProcessFunction();
@@ -211,7 +212,7 @@ public class PassThroughProcessFunctionTest {
         harness.processElement(1, 10);
 
         //retrieve list of emitted records for assertions
-        assertEquals(harness.extractOutputValues(), Collections.singletonList(1));
+        assertThat(harness.extractOutputValues()).containsExactly(1);
     }
 }
 ```
@@ -220,12 +221,11 @@ For more examples on how to use the `ProcessFunctionTestHarnesses` in order to t
 
 ## Testing Flink Jobs
 
-### JUnit Rule `MiniClusterWithClientResource`
+### JUnit 5 Extension `MiniClusterExtension`
 
-Apache Flink provides a JUnit rule called `MiniClusterWithClientResource` for testing complete jobs against a local, embedded mini cluster.
-called `MiniClusterWithClientResource`.
+Apache Flink provides a JUnit 5 extension called `MiniClusterExtension` for testing complete jobs against a local, embedded mini cluster.
 
-To use `MiniClusterWithClientResource` one additional dependency (test scoped) is needed.
+To use `MiniClusterExtension` one additional dependency (test scoped) is needed.
 
 {{< artifact flink-test-utils withTestScope >}}
 
@@ -244,18 +244,18 @@ public class IncrementMapFunction implements MapFunction<Long, Long> {
 A simple pipeline using this `MapFunction` can now be tested in a local Flink cluster as follows.
 
 ```java
-public class ExampleIntegrationTest {
+class ExampleIntegrationTest {
 
-     @ClassRule
-     public static MiniClusterWithClientResource flinkCluster =
-         new MiniClusterWithClientResource(
-             new MiniClusterResourceConfiguration.Builder()
-                 .setNumberSlotsPerTaskManager(2)
-                 .setNumberTaskManagers(1)
-                 .build());
+    @RegisterExtension
+    private static final MiniClusterExtension MINI_CLUSTER_EXTENSION =
+        new MiniClusterExtension(
+            new MiniClusterResourceConfiguration.Builder()
+                .setNumberSlotsPerTaskManager(2)
+                .setNumberTaskManagers(1)
+                .build());
 
     @Test
-    public void testIncrementPipeline() throws Exception {
+    void testIncrementPipeline() throws Exception {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 
         // configure your test environment
@@ -273,7 +273,7 @@ public class ExampleIntegrationTest {
         env.execute();
 
         // verify your results
-        assertTrue(CollectSink.values.containsAll(List.of(2L, 22L, 23L)));
+        assertThat(CollectSink.values).containsExactlyInAnyOrder(2L, 22L, 23L);
     }
 
     // create a testing sink
@@ -301,7 +301,7 @@ public class ExampleIntegrationTest {
 }
 ```
 
-A few remarks on integration testing with `MiniClusterWithClientResource`:
+A few remarks on integration testing with `MiniClusterExtension`:
 
 * In order not to copy your whole pipeline code from production to test, make sources and sinks pluggable in your production code and inject special test sources and test sinks in your tests.
 
@@ -313,7 +313,7 @@ Alternatively, you could write the data to files in a temporary directory with y
 
 * It is recommended to always test your pipelines locally with a parallelism > 1 to identify bugs which only surface for the pipelines executed in parallel.
 
-* Prefer `@ClassRule` over `@Rule` so that multiple tests can share the same Flink cluster. Doing so saves a significant amount of time since the startup and shutdown of Flink clusters usually dominate the execution time of the actual tests.
+* Register `MiniClusterExtension` as a `static` field. All tests in the class then share the same Flink cluster, which saves a significant amount of time since the startup and shutdown of Flink clusters usually dominate the execution time of the actual tests.
 
 * If your pipeline contains custom state handling, you can test its correctness by enabling checkpointing and restarting the job within the mini cluster. For this, you need to trigger a failure by throwing an exception from (a test-only) user-defined function in your pipeline.
 
