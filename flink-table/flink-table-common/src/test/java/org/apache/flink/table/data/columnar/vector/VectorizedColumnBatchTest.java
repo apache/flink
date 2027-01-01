@@ -35,7 +35,6 @@ import org.apache.flink.table.utils.DateTimeUtils;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
@@ -135,8 +134,6 @@ class VectorizedColumnBatchTest {
         HeapBytesVector vector10 = new HeapBytesVector(VECTOR_SIZE);
         {
             int nanosecond = 123456789;
-            int start = 0;
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
             for (int i = 0; i < VECTOR_SIZE; i++) {
                 byte[] bytes = new byte[12];
                 long l = i * 1000000000L + nanosecond; // i means second
@@ -150,12 +147,8 @@ class VectorizedColumnBatchTest {
                     n >>>= 8;
                 }
 
-                vector10.start[i] = start;
-                vector10.length[i] = 12;
-                start += 12;
-                out.write(bytes);
+                vector10.appendBytes(i, bytes, 0, 12);
             }
-            vector10.buffer = out.toByteArray();
         }
 
         TimestampColumnVector col10 =
