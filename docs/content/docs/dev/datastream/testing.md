@@ -64,7 +64,7 @@ class IncrementMapFunctionTest {
 }
 ```
 
-Similarly, a user-defined function which uses an `org.apache.flink.util.Collector` (e.g. a `FlatMapFunction` or `ProcessFunction`) can be easily tested by providing a mock object instead of a real collector.  A `FlatMapFunction` with the same functionality as the `IncrementMapFunction` could be unit tested as follows.
+Similarly, a user-defined function which uses an `org.apache.flink.util.Collector` (e.g. a `FlatMapFunction` or `ProcessFunction`) can be easily tested by providing a `Collector` that adds the records to a list. A `FlatMapFunction` with the same functionality as the `IncrementMapFunction` could be unit tested as follows.
 
 ```java
 class IncrementFlatMapFunctionTest {
@@ -74,13 +74,23 @@ class IncrementFlatMapFunctionTest {
         // instantiate your function
         IncrementFlatMapFunction incrementer = new IncrementFlatMapFunction();
 
-        Collector<Integer> collector = mock(Collector.class);
+        // collect the emitted records in a list
+        List<Long> output = new ArrayList<>();
+        Collector<Long> collector = new Collector<>() {
+            @Override
+            public void collect(Long record) {
+                output.add(record);
+            }
+
+            @Override
+            public void close() {}
+        };
 
         // call the methods that you have implemented
         incrementer.flatMap(2L, collector);
 
-        //verify collector was called with the right output
-        Mockito.verify(collector, times(1)).collect(3L);
+        // verify the emitted records
+        assertThat(output).containsExactly(3L);
     }
 }
 ```

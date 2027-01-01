@@ -66,7 +66,7 @@ class IncrementMapFunctionTest {
 }
 ```
 
-类似地，对于使用 `org.apache.flink.util.Collector` 的用户自定义函数（例如`FlatMapFunction` 或者 `ProcessFunction`），可以通过提供模拟对象而不是真正的 collector 来轻松测试。具有与 `IncrementMapFunction` 相同功能的 `FlatMapFunction` 可以按照以下方式进行单元测试。
+类似地，对于使用 `org.apache.flink.util.Collector` 的用户自定义函数（例如`FlatMapFunction` 或者 `ProcessFunction`），可以通过提供一个将记录添加到列表中的 `Collector` 来轻松测试。具有与 `IncrementMapFunction` 相同功能的 `FlatMapFunction` 可以按照以下方式进行单元测试。
 
 ```java
 class IncrementFlatMapFunctionTest {
@@ -76,13 +76,23 @@ class IncrementFlatMapFunctionTest {
         // instantiate your function
         IncrementFlatMapFunction incrementer = new IncrementFlatMapFunction();
 
-        Collector<Integer> collector = mock(Collector.class);
+        // collect the emitted records in a list
+        List<Long> output = new ArrayList<>();
+        Collector<Long> collector = new Collector<>() {
+            @Override
+            public void collect(Long record) {
+                output.add(record);
+            }
+
+            @Override
+            public void close() {}
+        };
 
         // call the methods that you have implemented
         incrementer.flatMap(2L, collector);
 
-        //verify collector was called with the right output
-        Mockito.verify(collector, times(1)).collect(3L);
+        // verify the emitted records
+        assertThat(output).containsExactly(3L);
     }
 }
 ```
