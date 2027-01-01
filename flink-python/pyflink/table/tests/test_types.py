@@ -23,6 +23,7 @@ import pickle
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import pyarrow as pa
 
@@ -882,6 +883,19 @@ class DataTypeConvertTests(PyFlinkTestCase):
         converted_python_types = [_from_java_data_type(item) for item in java_types]
 
         self.assertEqual(test_types, converted_python_types)
+
+    def test_gateway_calls_do_not_depend_on_type(self):
+        def count_gateway_calls(data_type):
+            j_data_type = _to_java_data_type(data_type)
+            client = get_gateway()._gateway_client
+            with mock.patch.object(client, 'send_command', wraps=client.send_command) as send:
+                self.assertEqual(data_type, _from_java_data_type(j_data_type))
+            # py4j releases Java objects with memory commands when Python collects them.
+            return sum(not call.args[0].startswith('m\n') for call in send.call_args_list)
+
+        self.assertEqual(
+            1, len({count_gateway_calls(data_type) for data_type in [
+                DataTypes.DATE(), DataTypes.BOOLEAN(), DataTypes.BIGINT(), DataTypes.DOUBLE()]}))
 
     def test_atomic_type_with_data_type_with_parameters(self):
         gateway = get_gateway()
