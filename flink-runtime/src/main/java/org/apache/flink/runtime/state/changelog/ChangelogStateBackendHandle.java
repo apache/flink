@@ -135,15 +135,21 @@ public interface ChangelogStateBackendHandle
             if (originKeyedStateHandle instanceof ChangelogStateBackendHandle) {
                 return (ChangelogStateBackendHandle) originKeyedStateHandle;
             } else {
+                long checkpointId =
+                        originKeyedStateHandle instanceof CheckpointBoundKeyedStateHandle
+                                ? ((CheckpointBoundKeyedStateHandle) originKeyedStateHandle)
+                                        .getCheckpointId()
+                                : 0L;
+                // Use the checkpoint ID as the materialization ID. The delegated backend is
+                // restored with this checkpoint ID and receives materialization IDs as checkpoint
+                // IDs afterwards. An incremental backend only moves its base forward for a greater
+                // ID, so the next materialization ID must be greater than this checkpoint ID.
                 return new ChangelogStateBackendHandle.ChangelogStateBackendHandleImpl(
                         singletonList(castToAbsolutePath(originKeyedStateHandle)),
                         emptyList(),
                         originKeyedStateHandle.getKeyGroupRange(),
-                        originKeyedStateHandle instanceof CheckpointBoundKeyedStateHandle
-                                ? ((CheckpointBoundKeyedStateHandle) originKeyedStateHandle)
-                                        .getCheckpointId()
-                                : 0L,
-                        0L,
+                        checkpointId,
+                        checkpointId,
                         0L);
             }
         }
