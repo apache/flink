@@ -21,6 +21,7 @@ package org.apache.flink.streaming.runtime.translators;
 import org.apache.flink.annotation.Internal;
 import org.apache.flink.api.common.ExecutionConfig;
 import org.apache.flink.api.connector.source.SourceSplit;
+import org.apache.flink.api.connector.source.util.ratelimit.DynamicRateLimitParams;
 import org.apache.flink.streaming.api.graph.SimpleTransformationTranslator;
 import org.apache.flink.streaming.api.graph.StreamGraph;
 import org.apache.flink.streaming.api.graph.TransformationTranslator;
@@ -69,12 +70,28 @@ public class SourceTransformationTranslator<OUT, SplitT extends SourceSplit, Enu
         final String slotSharingGroup = context.getSlotSharingGroup();
         final int transformationId = transformation.getId();
         final ExecutionConfig executionConfig = streamGraph.getExecutionConfig();
+        final DynamicRateLimitParams configuredRateLimitParams =
+                transformation
+                        .getDynamicRateLimitParams()
+                        .orElseGet(
+                                () ->
+                                        DynamicRateLimitParams.fromConfiguration(
+                                                streamGraph.getJobConfiguration()));
+        // The coordinator context cannot reach the checkpoint coordinator, so the checkpoint
+        // interval is resolved here, where the checkpoint config is known. Without it the
+        // coordinator would never use the min / target / max duration band.
+        final DynamicRateLimitParams dynamicRateLimitParams =
+                configuredRateLimitParams.isEnabled()
+                        ? configuredRateLimitParams.withCheckpointIntervalMillis(
+                                streamGraph.getCheckpointConfig().getCheckpointInterval())
+                        : configuredRateLimitParams;
 
         SourceOperatorFactory<OUT> operatorFactory =
                 new SourceOperatorFactory<>(
                         transformation.getSource(),
                         transformation.getWatermarkStrategy(),
-                        emitProgressiveWatermarks);
+                        emitProgressiveWatermarks,
+                        dynamicRateLimitParams);
 
         operatorFactory.setChainingStrategy(transformation.getChainingStrategy());
         operatorFactory.setCoordinatorListeningID(transformation.getCoordinatorListeningID());

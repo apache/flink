@@ -46,4 +46,11 @@ public interface SourceReaderMetricGroup extends OperatorMetricGroup {
      * <p>Note that not every source can report this metric in an plausible and efficient way.
      */
     void setPendingRecordsGauge(Gauge<Long> pendingRecordsGauge);
+
+    /**
+     * Sets an optional gauge for the rate limit (records per second) currently applied to this
+     * source subtask. Should only be set when a rate limiter is configured; the gauge may report
+     * {@code NaN} if the rate is unknown.
+     */
+    void setCurrentRateLimitGauge(Gauge<Double> currentRateLimitGauge);
 }

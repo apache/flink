@@ -94,6 +94,11 @@ public class InternalSourceReaderMetricGroup extends ProxyMetricGroup<MetricGrou
     }
 
     @Override
+    public void setCurrentRateLimitGauge(Gauge<Double> currentRateLimitGauge) {
+        gauge(MetricNames.CURRENT_RATE_LIMIT_METRIC, currentRateLimitGauge);
+    }
+
+    @Override
     public OperatorIOMetricGroup getIOMetricGroup() {
         return operatorIOMetricGroup;
     }
@@ -160,7 +165,11 @@ public class InternalSourceReaderMetricGroup extends ProxyMetricGroup<MetricGrou
         return isIdling() ? idleStartTime : clock.absoluteTimeMillis();
     }
 
-    long getEmitTimeLag() {
+    /**
+     * Returns the emit time lag in milliseconds, or {@link #UNDEFINED} if no record had a
+     * timestamp.
+     */
+    public long getEmitTimeLag() {
         return lastEventTime != TimestampAssigner.NO_TIMESTAMP
                 ? getLastEmitTime() - lastEventTime
                 : UNDEFINED;
