@@ -20,13 +20,13 @@
 name = "pyflink-docs"
 version = "0.1.0"
 description = "Sphinx documentation build for PyFlink"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 
 [dependency-groups]
 dev = [
-    "Sphinx==7.4.7",
+    "Sphinx==9.1.1",
     "Docutils==0.21.2",
-    "pydata_sphinx_theme==0.16.1",
+    "pydata_sphinx_theme==0.23.0",
     "sphinx_mdinclude==0.6.2",
     "sphinx-intl==2.3.2",
 ]
