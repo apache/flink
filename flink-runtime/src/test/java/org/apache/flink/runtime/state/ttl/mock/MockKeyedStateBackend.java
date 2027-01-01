@@ -102,6 +102,8 @@ public class MockKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
 
     private final Map<String, StateSnapshotTransformer<Object>> stateSnapshotFilters;
 
+    private final boolean supportsObjectLevelValueMigration;
+
     MockKeyedStateBackend(
             TypeSerializer<K> keySerializer,
             ClassLoader userCodeClassLoader,
@@ -113,7 +115,8 @@ public class MockKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
             Map<String, StateSnapshotTransformer<Object>> stateSnapshotFilters,
             CloseableRegistry cancelStreamRegistry,
             InternalKeyContext<K> keyContext,
-            MockSnapshotSupplier snapshotSupplier) {
+            MockSnapshotSupplier snapshotSupplier,
+            boolean supportsObjectLevelValueMigration) {
         super(
                 keySerializer,
                 userCodeClassLoader,
@@ -126,6 +129,12 @@ public class MockKeyedStateBackend<K> extends AbstractKeyedStateBackend<K> {
         this.stateValues = stateValues;
         this.stateSnapshotFilters = stateSnapshotFilters;
         this.snapshotSupplier = snapshotSupplier;
+        this.supportsObjectLevelValueMigration = supportsObjectLevelValueMigration;
+    }
+
+    @Override
+    public boolean supportsObjectLevelValueMigration() {
+        return supportsObjectLevelValueMigration;
     }
 
     @Override
