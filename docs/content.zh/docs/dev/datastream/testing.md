@@ -104,7 +104,7 @@ class IncrementFlatMapFunctionTest {
 ```java
 
 class StatefulFlatMapTest {
-    private KeyedOneInputStreamOperatorTestHarness<Long, Long> testHarness;
+    private OneInputStreamOperatorTestHarness<Long, Long> testHarness;
     private StatefulFlatMap statefulFlatMapFunction;
 
     @BeforeEach
@@ -150,7 +150,7 @@ class StatefulFlatMapTest {
 ```java
 
 class StatefulFlatMapFunctionTest {
-    private OneInputStreamOperatorTestHarness<String, Long, Long> testHarness;
+    private KeyedOneInputStreamOperatorTestHarness<String, Long, Long> testHarness;
     private StatefulFlatMap statefulFlatMapFunction;
 
     @BeforeEach
