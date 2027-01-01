@@ -59,13 +59,14 @@ Example:
     >>>             col("b").stddev_samp.alias("k"),
     >>>             col("b").var_pop.alias("l"),
     >>>             col("b").var_samp.alias("m"),
-    >>>             col("b").collect.alias("n"))
+    >>>             col("b").collect.alias("n"),
+    >>>             col("b").mode.alias("o"))
 
 .. seealso:: :py:attr:`~Expression.sum`, :py:attr:`~Expression.sum0`, :py:attr:`~Expression.min`,
              :py:attr:`~Expression.max`, :py:attr:`~Expression.count`, :py:attr:`~Expression.avg`,
              :py:attr:`~Expression.stddev_pop`, :py:attr:`~Expression.stddev_samp`,
              :py:attr:`~Expression.var_pop`, :py:attr:`~Expression.var_samp`,
-             :py:attr:`~Expression.collect`
+             :py:attr:`~Expression.collect`, :py:attr:`~Expression.mode`
 """
 
 _math_log_doc = """
@@ -182,6 +183,10 @@ def _make_aggregation_doc():
         Expression.var_pop: "Returns the population standard variance of an expression.",
         Expression.var_samp: "Returns the sample variance of a given expression.",
         Expression.collect: "Returns multiset aggregate of a given expression.",
+        Expression.mode: "Returns the most frequent value in a group of values. If there are "
+                         "multiple values that appear the same number of times, one of them will "
+                         "be returned. NULL values are ignored. If there is no non-null value, "
+                         "NULL is returned.",
     }
 
     for func, op_desc in aggregation_funcs.items():
@@ -805,6 +810,10 @@ class Expression(Generic[T]):
     @property
     def max(self) -> 'Expression':
         return _unary_op("max")(self)
+
+    @property
+    def mode(self) -> 'Expression':
+        return _unary_op("mode")(self)
 
     @property
     def count(self) -> 'Expression':

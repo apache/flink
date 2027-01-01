@@ -19,7 +19,11 @@
 package org.apache.flink.table.planner.functions;
 
 import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.Table;
 import org.apache.flink.table.api.TableRuntimeException;
+import org.apache.flink.table.api.config.AggregatePhaseStrategy;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
+import org.apache.flink.table.api.config.OptimizerConfigOptions;
 import org.apache.flink.types.Row;
 
 import java.time.Duration;
@@ -32,6 +36,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import static org.apache.flink.table.api.DataTypes.ARRAY;
@@ -46,6 +52,7 @@ import static org.apache.flink.table.api.DataTypes.TIME;
 import static org.apache.flink.table.api.DataTypes.TIMESTAMP;
 import static org.apache.flink.table.api.DataTypes.TIMESTAMP_LTZ;
 import static org.apache.flink.table.api.Expressions.$;
+import static org.apache.flink.types.RowKind.DELETE;
 import static org.apache.flink.types.RowKind.INSERT;
 
 /** Tests for built-in ARRAY_AGG aggregation functions. */
@@ -60,6 +67,28 @@ class MiscAggFunctionITCase extends BuiltInAggregateFunctionTestBase {
 
     @Override
     Stream<TestSpec> getTestCaseSpecs() {
+        final List<Row> modeChangelog =
+                List.of(
+                        Row.ofKind(INSERT, "A", 1),
+                        Row.ofKind(INSERT, "A", 1),
+                        Row.ofKind(INSERT, "A", 2),
+                        Row.ofKind(DELETE, "A", 2),
+                        Row.ofKind(INSERT, "B", 1),
+                        Row.ofKind(INSERT, "B", 1),
+                        Row.ofKind(INSERT, "B", 2),
+                        Row.ofKind(DELETE, "B", 1),
+                        Row.ofKind(DELETE, "B", 1),
+                        Row.ofKind(DELETE, "C", 1),
+                        Row.ofKind(DELETE, "C", 1),
+                        Row.ofKind(INSERT, "C", 1),
+                        Row.ofKind(INSERT, "C", 1),
+                        Row.ofKind(INSERT, "C", 1),
+                        Row.ofKind(INSERT, "C", 2),
+                        Row.ofKind(INSERT, "C", 2));
+        final Function<Table, String> modeSql =
+                source -> "SELECT f0, MODE(f1) FROM " + source + " GROUP BY f0";
+        final TableApiAggSpec modeTableApi =
+                TableApiAggSpec.groupBySelect(List.of($("f0")), $("f0"), $("f1").mode());
         return Stream.of(
                 TestSpec.forExpression("SINGLE_VALUE")
                         .withSource(
@@ -269,7 +298,30 @@ class MiscAggFunctionITCase extends BuiltInAggregateFunctionTestBase {
                                                 fromLocalTZ("1900-09-24T22:34:56.1"),
                                                 Period.of(0, 3, 0),
                                                 Duration.of(123, ChronoUnit.MINUTES),
-                                                new Integer[] {7, 8, 9}))));
+                                                new Integer[] {7, 8, 9}))),
+                TestSpec.forExpression("MODE with retractions")
+                        .withSource(ROW(STRING(), INT()), modeChangelog)
+                        .testResult(
+                                modeSql,
+                                modeTableApi,
+                                ROW(STRING(), INT()),
+                                List.of(Row.of("A", 1), Row.of("B", 2), Row.of("C", 1))),
+                TestSpec.forExpression("MODE with retractions in TWO_PHASE")
+                        .withConfiguration(
+                                ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ENABLED, Boolean.TRUE)
+                        .withConfiguration(ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_SIZE, 1L)
+                        .withConfiguration(
+                                ExecutionConfigOptions.TABLE_EXEC_MINIBATCH_ALLOW_LATENCY,
+                                Duration.ofMillis(100))
+                        .withConfiguration(
+                                OptimizerConfigOptions.TABLE_OPTIMIZER_AGG_PHASE_STRATEGY,
+                                AggregatePhaseStrategy.TWO_PHASE)
+                        .withSource(ROW(STRING(), INT()), modeChangelog)
+                        .testResult(
+                                modeSql,
+                                modeTableApi,
+                                ROW(STRING(), INT()),
+                                List.of(Row.of("A", 1), Row.of("B", 2), Row.of("C", 2))));
     }
 
     private static Instant fromLocalTZ(String str) {

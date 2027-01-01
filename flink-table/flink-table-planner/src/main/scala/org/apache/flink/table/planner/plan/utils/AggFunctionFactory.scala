@@ -172,6 +172,8 @@ class AggFunctionFactory(
             createWelfordM2AggFunction(argTypes)
           case BuiltInFunctionDefinitions.PERCENTILE =>
             createPercentileAggFunction(argTypes)
+          case BuiltInFunctionDefinitions.MODE =>
+            new ModeAggFunction(argTypes(0))
           case BuiltInFunctionDefinitions.BITMAP_BUILD_AGG =>
             createBitmapBuildAggFunction(argTypes, index)
           case BuiltInFunctionDefinitions.BITMAP_BUILD_CARDINALITY_AGG =>

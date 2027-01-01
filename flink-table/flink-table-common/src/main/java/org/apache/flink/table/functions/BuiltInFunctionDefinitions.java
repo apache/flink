@@ -1107,6 +1107,15 @@ public final class BuiltInFunctionDefinitions {
                             TypeStrategies.aggArg0(LogicalTypeMerging::findAvgAggType, true))
                     .build();
 
+    public static final BuiltInFunctionDefinition MODE =
+            BuiltInFunctionDefinition.newBuilder()
+                    .name("MODE")
+                    .kind(AGGREGATE)
+                    .inputTypeStrategy(sequence(List.of("expr"), List.of(ANY)))
+                    .outputTypeStrategy(TypeStrategies.aggArg0(t -> t, true))
+                    .runtimeProvided()
+                    .build();
+
     public static final BuiltInFunctionDefinition VAR_POP =
             BuiltInFunctionDefinition.newBuilder()
                     .name("varPop")
