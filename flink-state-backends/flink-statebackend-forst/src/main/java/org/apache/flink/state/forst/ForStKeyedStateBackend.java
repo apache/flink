@@ -569,6 +569,10 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
             if (this.disposed) {
                 return;
             }
+            // Cancel unfinished snapshots first. resourceGuard.close() below waits for their
+            // leases, and a snapshot that never runs only releases its lease when it is cancelled.
+            IOUtils.closeQuietly(cancelStreamRegistry);
+
             // This call will block until all clients that still acquire access to the ForSt
             // instance
             // have released it,
@@ -629,9 +633,13 @@ public class ForStKeyedStateBackend<K> implements AsyncKeyedStateBackend<K> {
         return optionsContainer.getPathContainer().getRemoteBasePath();
     }
 
+    /**
+     * Cancels unfinished snapshots but keeps the database open: the task canceler calls this while
+     * the task thread may still access state. {@link #dispose()} releases the database.
+     */
     @Override
     public void close() throws IOException {
-        dispose();
+        cancelStreamRegistry.close();
     }
 
     @Nonnull

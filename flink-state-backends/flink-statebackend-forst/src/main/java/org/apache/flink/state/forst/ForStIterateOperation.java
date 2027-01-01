@@ -19,9 +19,12 @@
 package org.apache.flink.state.forst;
 
 import org.forstdb.RocksDB;
+import org.forstdb.RocksIterator;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -41,20 +44,25 @@ public class ForStIterateOperation implements ForStDBOperation {
 
     private final Runnable subProcessFinished;
 
+    /** The open iterators, which outlive this operation if they are handed off with a page. */
+    private final Set<RocksIterator> openIterators;
+
     ForStIterateOperation(
             RocksDB db, List<ForStDBIterRequest<?, ?, ?, ?, ?>> batchRequest, Executor executor) {
-        this(db, batchRequest, executor, null);
+        this(db, batchRequest, executor, null, ConcurrentHashMap.newKeySet());
     }
 
     ForStIterateOperation(
             RocksDB db,
             List<ForStDBIterRequest<?, ?, ?, ?, ?>> batchRequest,
             Executor executor,
-            Runnable subProcessFinished) {
+            Runnable subProcessFinished,
+            Set<RocksIterator> openIterators) {
         this.db = db;
         this.batchRequest = batchRequest;
         this.executor = executor;
         this.subProcessFinished = subProcessFinished;
+        this.openIterators = openIterators;
     }
 
     @Override
@@ -70,16 +78,13 @@ public class ForStIterateOperation implements ForStDBOperation {
                         // todo: config read options
                         try {
                             if (error.get() == null) {
-                                request.process(db, CACHE_SIZE_LIMIT);
+                                request.process(db, CACHE_SIZE_LIMIT, openIterators);
                             } else {
-                                request.completeStateFutureExceptionally(
-                                        "Error when execute ForStDb iterate operation",
-                                        error.get());
+                                failRequest(request, error.get());
                             }
                         } catch (Exception e) {
                             error.set(e);
-                            request.completeStateFutureExceptionally(
-                                    "Error when execute ForStDb iterate operation", e);
+                            failRequest(request, e);
                             future.completeExceptionally(e);
                         } finally {
                             if (counter.decrementAndGet() == 0
@@ -93,6 +98,22 @@ public class ForStIterateOperation implements ForStDBOperation {
                     });
         }
         return future;
+    }
+
+    /**
+     * Closes the request's native iterator on its owning worker thread and completes its state
+     * future exceptionally.
+     */
+    private void failRequest(ForStDBIterRequest<?, ?, ?, ?, ?> request, Throwable failure) {
+        try {
+            request.close(openIterators);
+        } catch (Throwable closeFailure) {
+            if (closeFailure != failure) {
+                failure.addSuppressed(closeFailure);
+            }
+        }
+        request.completeStateFutureExceptionally(
+                "Error when execute ForStDb iterate operation", failure);
     }
 
     @Override

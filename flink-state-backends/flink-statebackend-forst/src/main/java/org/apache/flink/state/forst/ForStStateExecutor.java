@@ -22,20 +22,23 @@ import org.apache.flink.runtime.asyncprocessing.AsyncRequestContainer;
 import org.apache.flink.runtime.asyncprocessing.StateExecutor;
 import org.apache.flink.runtime.asyncprocessing.StateRequest;
 import org.apache.flink.state.forst.fs.cache.FileBasedCache;
+import org.apache.flink.util.IOUtils;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
 import org.apache.flink.util.concurrent.FutureUtils;
 
 import org.forstdb.RocksDB;
+import org.forstdb.RocksIterator;
 import org.forstdb.WriteOptions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -74,6 +77,13 @@ public class ForStStateExecutor implements StateExecutor {
     private final WriteOptions writeOptions;
 
     private Throwable executionError;
+
+    /**
+     * The open iterators of iterate requests, including those handed off with a partial page. The
+     * next page may never be requested, so {@link #shutdown()} closes the remaining ones once all
+     * workers have stopped.
+     */
+    private final Set<RocksIterator> openIterators = ConcurrentHashMap.newKeySet();
 
     /** The ongoing sub-processes count. */
     private final AtomicLong ongoing;
@@ -186,7 +196,11 @@ public class ForStStateExecutor implements StateExecutor {
                     if (!iterRequests.isEmpty()) {
                         ForStIterateOperation iterOperations =
                                 new ForStIterateOperation(
-                                        db, iterRequests, readThreads, ongoing::decrementAndGet);
+                                        db,
+                                        iterRequests,
+                                        readThreads,
+                                        ongoing::decrementAndGet,
+                                        openIterators);
                         // sub process count should -1, since we have added 1 on top.
                         ongoing.addAndGet(iterOperations.subProcessCount() - 1);
                         futures.add(iterOperations.process());
@@ -216,14 +230,6 @@ public class ForStStateExecutor implements StateExecutor {
                                     coordinatorThread)
                             .exceptionally(
                                     e -> {
-                                        try {
-                                            for (ForStDBIterRequest<?, ?, ?, ?, ?> iterRequest :
-                                                    iterRequests) {
-                                                iterRequest.close();
-                                            }
-                                        } catch (IOException ioException) {
-                                            LOG.error("Close iterRequests fail", ioException);
-                                        }
                                         executionError = e;
                                         resultFuture.completeExceptionally(e);
                                         return null;
@@ -260,7 +266,8 @@ public class ForStStateExecutor implements StateExecutor {
                                 Collections.singletonList(
                                         (ForStDBIterRequest<?, ?, ?, ?, ?>) forstRequest),
                                 directExecutor,
-                                null);
+                                null,
+                                openIterators);
             } else if (forstRequest instanceof ForStDBPutRequest) {
                 operation =
                         new ForStWriteBatchOperation(
@@ -305,15 +312,27 @@ public class ForStStateExecutor implements StateExecutor {
         if (!sharedWriteThread) {
             shutdownAndWait(writeThreads);
         }
+        IOUtils.closeAllQuietly(openIterators);
+        openIterators.clear();
         LOG.info("Shutting down the ForStStateExecutor.");
     }
 
     private void shutdownAndWait(ExecutorService executorService) {
+        boolean interrupted = false;
+        executorService.shutdown();
         try {
-            executorService.shutdown();
-            while (!executorService.awaitTermination(60, TimeUnit.SECONDS)) {}
-        } catch (InterruptedException e) {
-            executorService.shutdownNow();
+            while (!executorService.isTerminated()) {
+                try {
+                    executorService.awaitTermination(60, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    executorService.shutdownNow();
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
