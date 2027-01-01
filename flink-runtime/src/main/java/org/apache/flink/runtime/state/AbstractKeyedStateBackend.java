@@ -26,7 +26,6 @@ import org.apache.flink.api.common.state.StateDescriptor;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
-import org.apache.flink.runtime.checkpoint.SnapshotType;
 import org.apache.flink.runtime.state.internal.InternalKvState;
 import org.apache.flink.runtime.state.metrics.LatencyTrackingStateConfig;
 import org.apache.flink.runtime.state.metrics.MetricsTrackingStateFactory;
@@ -455,11 +454,6 @@ public abstract class AbstractKeyedStateBackend<K>
     @VisibleForTesting
     public int numKeyValueStatesByName() {
         return keyValueStatesByName.size();
-    }
-
-    // TODO remove this once heap-based timers are working with RocksDB incremental snapshots!
-    public boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
-        return false;
     }
 
     public InternalKeyContext<K> getKeyContext() {

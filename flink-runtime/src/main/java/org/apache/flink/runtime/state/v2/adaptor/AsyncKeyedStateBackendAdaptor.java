@@ -30,7 +30,6 @@ import org.apache.flink.runtime.asyncprocessing.StateRequest;
 import org.apache.flink.runtime.asyncprocessing.StateRequestHandler;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.SnapshotType;
-import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.AsyncKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.CheckpointableKeyedStateBackend;
@@ -194,11 +193,7 @@ public class AsyncKeyedStateBackendAdaptor<K> implements AsyncKeyedStateBackend<
 
     @Override
     public boolean requiresLegacySynchronousTimerSnapshots(SnapshotType checkpointType) {
-        if (keyedStateBackend instanceof AbstractKeyedStateBackend) {
-            return ((AbstractKeyedStateBackend) keyedStateBackend)
-                    .requiresLegacySynchronousTimerSnapshots(checkpointType);
-        }
-        return false;
+        return keyedStateBackend.requiresLegacySynchronousTimerSnapshots(checkpointType);
     }
 
     @Override

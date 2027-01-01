@@ -35,7 +35,6 @@ import org.apache.flink.runtime.checkpoint.CheckpointFailureReason;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.SavepointType;
 import org.apache.flink.runtime.checkpoint.SnapshotType;
-import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.AsyncKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.CheckpointableKeyedStateBackend;
@@ -246,10 +245,8 @@ public class StreamOperatorStateHandler {
                             keyedStateBackend != null,
                             "keyedStateBackend should be available with timeServiceManager");
                     requiresLegacyRawKeyedStateSnapshots =
-                            keyedStateBackend instanceof AbstractKeyedStateBackend
-                                    && ((AbstractKeyedStateBackend<?>) keyedStateBackend)
-                                            .requiresLegacySynchronousTimerSnapshots(
-                                                    checkpointOptions.getCheckpointType());
+                            keyedStateBackend.requiresLegacySynchronousTimerSnapshots(
+                                    checkpointOptions.getCheckpointType());
                 }
                 if (requiresLegacyRawKeyedStateSnapshots) {
                     checkState(
