@@ -344,9 +344,7 @@ public class RocksDBKeyedStateBackendBuilder<K> extends AbstractKeyedStateBacken
 
         RocksDbTtlCompactFiltersManager ttlCompactFiltersManager =
                 new RocksDbTtlCompactFiltersManager(
-                        ttlTimeProvider,
-                        optionsContainer.getQueryTimeAfterNumEntries(),
-                        optionsContainer.getPeriodicCompactionTime());
+                        ttlTimeProvider, optionsContainer.getQueryTimeAfterNumEntries());
 
         ResourceGuard rocksDBResourceGuard = new ResourceGuard();
         RocksDBSnapshotStrategyBase<K, ?> checkpointStrategy = null;
