@@ -175,6 +175,13 @@ public class ChangelogMigrationRestoreTarget<K> implements ChangelogRestoreTarge
                 throws IOException {}
 
         @Override
+        public void valueElementAdded(
+                Object key,
+                ThrowingConsumer<DataOutputView, IOException> dataSerializer,
+                Namespace ns)
+                throws IOException {}
+
+        @Override
         public void valueElementAddedOrUpdated(
                 ThrowingConsumer<DataOutputView, IOException> dataSerializer, Namespace ns)
                 throws IOException {}

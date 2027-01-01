@@ -19,7 +19,9 @@
 package org.apache.flink.state.changelog;
 
 import org.apache.flink.api.common.typeutils.TypeSerializer;
+import org.apache.flink.core.memory.DataOutputView;
 import org.apache.flink.runtime.state.KeyGroupedInternalPriorityQueue;
+import org.apache.flink.runtime.state.Keyed;
 import org.apache.flink.state.changelog.restore.ChangelogApplierFactory;
 import org.apache.flink.state.changelog.restore.StateChangeApplier;
 import org.apache.flink.util.CloseableIterator;
@@ -32,7 +34,6 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.Set;
 
-import static java.util.Collections.singletonList;
 import static org.apache.flink.util.Preconditions.checkNotNull;
 
 /**
@@ -79,7 +80,11 @@ public class ChangelogKeyGroupedPriorityQueue<T>
     @Override
     public boolean add(T toAdd) {
         boolean changed = delegatedPriorityQueue.add(toAdd);
-        logAddition(singletonList(toAdd));
+        try {
+            logger.valueElementAdded(out -> serializeAddition(toAdd, out), null);
+        } catch (IOException e) {
+            ExceptionUtils.rethrow(e);
+        }
         return changed;
     }
 
@@ -103,22 +108,23 @@ public class ChangelogKeyGroupedPriorityQueue<T>
     @Override
     public void addAll(@Nullable Collection<? extends T> toAdd) {
         delegatedPriorityQueue.addAll(toAdd);
-        logAddition(toAdd);
-    }
-
-    private void logAddition(Collection<? extends T> toAdd) {
         try {
-            logger.valueElementAdded(
-                    out -> {
-                        out.writeInt(toAdd.size());
-                        for (T x : toAdd) {
-                            serializer.serialize(x, out);
-                        }
-                    },
-                    null);
+            for (T element : toAdd) {
+                // timers are restored without a current key
+                logger.valueElementAdded(
+                        ((Keyed<?>) element).getKey(),
+                        out -> serializeAddition(element, out),
+                        null);
+            }
         } catch (IOException e) {
             ExceptionUtils.rethrow(e);
         }
+    }
+
+    private void serializeAddition(T element, DataOutputView out) throws IOException {
+        // number of elements
+        out.writeInt(1);
+        serializer.serialize(element, out);
     }
 
     @Override
