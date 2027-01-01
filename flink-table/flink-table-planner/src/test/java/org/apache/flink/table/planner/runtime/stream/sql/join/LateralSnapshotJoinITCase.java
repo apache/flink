@@ -180,6 +180,46 @@ public class LateralSnapshotJoinITCase extends StreamingWithStateTestBase {
         assertThat((Integer) byProbeId.get(probeCount - 1).getField(1)).isEqualTo(4);
     }
 
+    @TestTemplate
+    void testUpsertUpdateWithLaterRowTimeIsVisibleAtomically() {
+        // The ChangelogNormalize of the upsert build source emits the update of key a as
+        // -U(a, 1, 00:00:01) and +U(a, 2, 00:00:50). The build watermark lags the row-time by 30 s,
+        // so the update's watermark (00:00:20) passes the -U's row-time but not the +U's. The
+        // build source sleeps after each row, so throttled probes are processed while the
+        // watermark is between both row-times. Each probe must find a version of key a.
+        final int probeCount = 40;
+        final List<Row> probes =
+                IntStream.range(0, probeCount)
+                        .mapToObj(i -> Row.of("a", i, ts(String.format("00:00:%02d", i))))
+                        .collect(Collectors.toList());
+        createProbe(probes, 100L);
+        createUpsertBuild(
+                Arrays.asList(
+                        Row.ofKind(RowKind.INSERT, "a", 1, ts("00:00:01")),
+                        // watermark 00:00:10 flips to the JOIN phase
+                        Row.ofKind(RowKind.INSERT, FLIP_TRIGGER_KEY, 0, ts("00:00:40")),
+                        Row.ofKind(RowKind.UPDATE_AFTER, "a", 2, ts("00:00:50")),
+                        // watermark 00:01:00 passes the +U's row-time
+                        Row.ofKind(RowKind.INSERT, "__wm_trigger__", 0, ts("00:01:30"))),
+                1000L,
+                "bts - INTERVAL '30' SECOND");
+
+        final String query =
+                "SELECT probe.pv, s.bv FROM probe JOIN LATERAL SNAPSHOT("
+                        + "input => TABLE b, on_time => DESCRIPTOR(bts), "
+                        + MID_FLIP
+                        + ") AS s ON probe.pk = s.bk";
+        assertThat(tEnv().explainSql(query)).contains("ChangelogNormalize");
+
+        final List<Row> byProbeId = sortedByProbeId(collect(query));
+
+        assertThat(byProbeId)
+                .extracting(r -> r.<Integer>getFieldAs(0))
+                .containsExactlyElementsOf(
+                        IntStream.range(0, probeCount).boxed().collect(Collectors.toList()));
+        assertMonotonicVersions(byProbeId);
+    }
+
     // ------------------------------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------------------------------
@@ -235,13 +275,17 @@ public class LateralSnapshotJoinITCase extends StreamingWithStateTestBase {
     }
 
     private void createUpsertBuild(List<Row> data, long sleepMillis) {
+        createUpsertBuild(data, sleepMillis, "bts");
+    }
+
+    private void createUpsertBuild(List<Row> data, long sleepMillis, String watermarkExpr) {
         final String id = TestValuesTableFactory.registerData(data);
         final Schema schema =
                 Schema.newBuilder()
                         .column("bk", DataTypes.STRING().notNull())
                         .column("bv", DataTypes.INT())
                         .column("bts", DataTypes.TIMESTAMP(3))
-                        .watermark("bts", "bts")
+                        .watermark("bts", watermarkExpr)
                         .primaryKey("bk")
                         .build();
         tEnv().createTable(

@@ -303,14 +303,10 @@ class LateralSnapshotJoinOperatorTest {
         }
     }
 
-    // --------------------------------------------- row-time gated build-change application
+    // --------------------------------------------- watermark gated build-change application
 
     @Test
-    void buildChangeDeferredUntilWatermarkReachesItsRowtime() throws Exception {
-        // Atomicity guarantee: a -U/+U pair sharing a row-time above the watermark must not be
-        // split when the build watermark advances between the two records (e.g. another build input
-        // channel raising the combined watermark). With row-time gating the retraction stays
-        // buffered until the watermark reaches the pair's row-time, so it is never applied alone.
+    void buildChangesAreAppliedOnceWatermarkAdvancedRegardlessOfRowtime() throws Exception {
         LateralSnapshotJoinOperator op = newOperator(false, 1L, null, null);
         try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
                 newHarness(op)) {
@@ -318,70 +314,158 @@ class LateralSnapshotJoinOperatorTest {
             addBuildWm(h, 50L); // flip to JOIN; build wm = 50
             assertPhase(op, Phase.JOIN);
 
-            // -U buffered at tag 50, then the watermark advances to 150 (past the tag, below the
-            // pair's row-time 200), then +U arrives. The retraction must NOT be flushed alone.
-            addBuildChange(h, updateBeforeRecord("k1", "x", 200L));
-            addBuildWm(h, 150L);
-            addBuildChange(h, updateAfterRecord("k1", "y", 200L));
-            // additional insert to be kept in the buffer and applied later
-            addBuildChange(h, insertRecord("k1", "z", 300L));
+            // Row-times far above the watermark do not delay the changes.
+            addBuildChange(h, insertRecord("k1", "x", 200L));
+            addBuildChange(h, insertRecord("k1", "y", 300L));
+            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(2);
+            assertThat(bufferedAtWmFor(h, op, "k1")).isEqualTo(50L);
 
-            // Both halves still buffered together; the retraction was not applied (it would have
-            // counted as an unmatched retraction against the empty build table).
-            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(3);
-            assertThat(buildTableForKey(h, op, "k1")).isEmpty();
-
-            // Once the watermark reaches the pair's row-time, both halves apply together.
-            addBuildWm(h, 200L);
+            addBuildWm(h, 60L);
             addProbeRecord(h, 1L, "k1", "p");
             assertThat(buildTableForKey(h, op, "k1"))
-                    .containsExactlyInAnyOrderEntriesOf(Map.of("y", 1L));
-            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(1);
-            assertThat(bufferedAtWmFor(h, op, "k1")).isEqualTo(200L);
-
-            // apply the final insert.
-            addBuildWm(h, 400L);
-            addProbeRecord(h, 1L, "k1", "p2");
-            assertThat(buildTableForKey(h, op, "k1"))
-                    .containsExactlyInAnyOrderEntriesOf(Map.of("y", 1L, "z", 1L));
+                    .containsExactlyInAnyOrderEntriesOf(Map.of("x", 1L, "y", 1L));
             assertThat(bufferedChangesForKey(h, op, "k1")).isEmpty();
             assertThat(bufferedAtWmFor(h, op, "k1")).isNull();
         }
     }
 
+    /**
+     * A ChangelogNormalize emits an update as a -U with the previous row, including its old
+     * row-time, and a +U with the new row-time. The halves of such a pair must become visible
+     * together, even if the build watermark has passed only the -U's row-time. Otherwise a probe
+     * finds neither version of the row.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void joinPhaseUpdatePairWithDifferentRowTimesIsVisibleAtomically(boolean leftOuter)
+            throws Exception {
+        LateralSnapshotJoinOperator op = newOperator(leftOuter, 100L, null, null);
+        try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
+                newHarness(op)) {
+            h.open();
+            addBuildChange(h, insertRecord("k1", "vOld", 10L));
+            addBuildWm(h, 100L); // flip; build WM = 100
+            addProbeRecord(h, 1L, "k1", "p-init");
+
+            // The -U's row-time is below the next build WM, the +U's is above it.
+            addBuildChange(h, updateBeforeRecord("k1", "vOld", 10L));
+            addProbeRecord(h, 2L, "k1", "p-between");
+            addBuildChange(h, updateAfterRecord("k1", "vNew", 150L));
+            addProbeRecord(h, 3L, "k1", "p-mid");
+
+            addBuildWm(h, 110L);
+            addProbeRecord(h, 4L, "k1", "p-after-wm");
+
+            addBuildWm(h, 200L);
+            addProbeRecord(h, 5L, "k1", "p-late");
+
+            stripWatermarksAndStatusesFromOutput(h);
+            JOINED_ASSERTOR.shouldEmitAll(
+                    h,
+                    row(1L, "k1", "p-init", "k1", "vOld", 10L),
+                    row(2L, "k1", "p-between", "k1", "vOld", 10L),
+                    row(3L, "k1", "p-mid", "k1", "vOld", 10L),
+                    row(4L, "k1", "p-after-wm", "k1", "vNew", 150L),
+                    row(5L, "k1", "p-late", "k1", "vNew", 150L));
+        }
+    }
+
+    /**
+     * An update that changes the join key retracts the row from one key and adds it to another.
+     * Once the build watermark has advanced past the arrival of the update, the row must be visible
+     * under the new key, even if the watermark has not reached the +U's row-time yet.
+     */
     @Test
-    void wmFlipAppliesOnlyDueBuildChanges() throws Exception {
-        // A watermark flip materializes build changes only up to loadCompletedTime; changes with a
-        // row-time above it stay buffered and are applied later as the watermark advances.
+    void joinPhaseJoinKeyChangingUpdateIsVisibleUnderNewKeyAfterWatermark() throws Exception {
         LateralSnapshotJoinOperator op = newOperator(false, 100L, null, null);
         try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
                 newHarness(op)) {
             h.open();
-            addBuildChange(h, insertRecord("k1", "due", 50L)); // row-time <= loadCompletedTime
-            addBuildChange(h, insertRecord("k1", "future", 200L)); // row-time > loadCompletedTime
+            addBuildChange(h, insertRecord("k1", "v", 10L));
+            addBuildWm(h, 100L); // flip; build WM = 100
+            addProbeRecord(h, 1L, "k1", "p-init");
+
+            addBuildChange(h, updateBeforeRecord("k1", "v", 10L));
+            addBuildChange(h, updateAfterRecord("k2", "v", 150L));
+
+            addBuildWm(h, 110L);
+            addProbeRecord(h, 2L, "k1", "p-old-key");
+            addProbeRecord(h, 3L, "k2", "p-new-key");
+
+            stripWatermarksAndStatusesFromOutput(h);
+            JOINED_ASSERTOR.shouldEmitAll(
+                    h,
+                    row(1L, "k1", "p-init", "k1", "v", 10L),
+                    row(3L, "k2", "p-new-key", "k2", "v", 150L));
+        }
+    }
+
+    /**
+     * Known limitation: the halves of an update are only applied together if no build watermark
+     * advance is processed between them. That can happen if the pair is split across two network
+     * buffers and a watermark of another input channel is processed in between. The -U is then
+     * applied one watermark advance before the +U, and a probe in between finds neither row.
+     */
+    @Test
+    void updatePairSplitByWatermarkAdvanceIsAppliedInTwoSteps() throws Exception {
+        LateralSnapshotJoinOperator op = newOperator(false, 1L, null, null);
+        try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
+                newHarness(op)) {
+            h.open();
+            addBuildChange(h, insertRecord("k1", "x", 10L));
+            addBuildWm(h, 50L); // flip to JOIN; build wm = 50
+            addProbeRecord(h, 1L, "k1", "p-init");
+
+            addBuildChange(h, updateBeforeRecord("k1", "x", 10L));
+            addBuildWm(h, 150L);
+            addBuildChange(h, updateAfterRecord("k1", "y", 200L)); // applies the -U alone
+            assertThat(buildTableForKey(h, op, "k1")).isEmpty();
+            addProbeRecord(h, 2L, "k1", "p-gap");
+
+            addBuildWm(h, 160L);
+            addProbeRecord(h, 3L, "k1", "p-after"); // applies the +U change
+
+            stripWatermarksAndStatusesFromOutput(h);
+            JOINED_ASSERTOR.shouldEmitAll(
+                    h,
+                    row(1L, "k1", "p-init", "k1", "x", 10L),
+                    row(3L, "k1", "p-after", "k1", "y", 200L));
+        }
+    }
+
+    @Test
+    void wmFlipAppliesAllBuildChangesThatArrivedBeforeTheFlip() throws Exception {
+        // The flip applies every change that arrived before the flipping watermark, including
+        // changes whose row-time is after loadCompletedTime.
+        LateralSnapshotJoinOperator op = newOperator(false, 100L, null, null);
+        try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
+                newHarness(op)) {
+            h.open();
+            addBuildChange(h, insertRecord("k1", "before", 50L)); // row-time <= loadCompletedTime
+            addBuildChange(h, insertRecord("k1", "after", 200L)); // row-time > loadCompletedTime
             addProbeRecord(h, 1L, "k1", "p"); // buffered during LOAD
             addProbeWm(h, 80L); // lets the flip fire the per-key drain
 
             addBuildWm(h, 100L); // flip to JOIN at loadCompletedTime
             assertPhase(op, Phase.JOIN);
             assertThat(buildTableForKey(h, op, "k1"))
-                    .containsExactlyInAnyOrderEntriesOf(Map.of("due", 1L));
-            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(1); // future still buffered
-
-            // The future change is applied once the watermark reaches its row-time.
-            addBuildWm(h, 200L);
-            addProbeRecord(h, 2L, "k1", "p2");
-            assertThat(buildTableForKey(h, op, "k1"))
-                    .containsExactlyInAnyOrderEntriesOf(Map.of("due", 1L, "future", 1L));
+                    .containsExactlyInAnyOrderEntriesOf(Map.of("before", 1L, "after", 1L));
             assertThat(bufferedChangesForKey(h, op, "k1")).isEmpty();
+
+            stripWatermarksAndStatusesFromOutput(h);
+            JOINED_ASSERTOR.shouldEmitAll(
+                    h,
+                    row(1L, "k1", "p", "k1", "before", 50L),
+                    row(1L, "k1", "p", "k1", "after", 200L));
         }
     }
 
     @Test
     void idleFlipWithoutWatermarkForceAppliesBufferedChanges() throws Exception {
         // When the flip is triggered by the idle timeout and no build watermark was ever seen
-        // (currentBuildSideWm == MIN_VALUE), there is nothing to gate on, so buffered changes are
-        // force-applied regardless of row-time. Otherwise the build table would stay empty forever.
+        // (currentBuildSideWm == MIN_VALUE), buffered changes would never see a watermark advance.
+        // They are force-applied on the next access, otherwise the build table would stay empty
+        // forever.
         LateralSnapshotJoinOperator op = newOperator(false, 1000L, 100L, null);
         try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
                 newHarness(op)) {
@@ -392,8 +476,7 @@ class LateralSnapshotJoinOperatorTest {
             h.setProcessingTime(100); // idle timeout fires the flip
             assertPhase(op, Phase.JOIN);
 
-            // No watermark to gate on: the change is force-applied on the next access despite its
-            // row-time being ahead of the (absent) watermark.
+            // No build watermark seen: the change is force-applied on the next access.
             addProbeRecord(h, 1L, "k1", "p");
             assertThat(buildTableForKey(h, op, "k1"))
                     .containsExactlyInAnyOrderEntriesOf(Map.of("r", 1L));
@@ -1156,52 +1239,44 @@ class LateralSnapshotJoinOperatorTest {
     }
 
     /**
-     * Exercises the state-backend-dependent build-change drain on both an unordered (heap) and a
-     * sorted (RocksDB) backend. Build changes are buffered out of row-time order; when the
-     * watermark advances only partway, the due changes must be applied and the not-yet-due ones
-     * left buffered. On heap this uses the collect-and-sort path; on RocksDB the sorted-iteration +
-     * early-break path — neither may skip a due row-time nor apply a not-yet-due one.
+     * Exercises the state-backend-dependent build-change drain on both an unordered (heap,
+     * collect-and-sort) and a sorted (RocksDB, sorted iteration) backend. Changes buffered out of
+     * row-time order are all applied once the watermark advanced, and each retraction is applied
+     * after the accumulation it retracts, which shares its row-time bucket.
      */
     @ParameterizedTest(name = "backend={0}")
     @MethodSource("stateBackends")
-    void drainsDueBuildChangesByRowTimeOrder(StateBackend backend) throws Exception {
+    void drainsAllBufferedBuildChangesInRowTimeOrder(StateBackend backend) throws Exception {
         LateralSnapshotJoinOperator op = newOperator(false, 1L, null, null);
         try (KeyedTwoInputStreamOperatorTestHarness<RowData, RowData, RowData, RowData> h =
                 newHarness(op)) {
             h.setStateBackend(backend);
             h.open();
-            // Only RocksDB is a sorted backend, which selects the skip-sort + early-break path.
+            // Only RocksDB is a sorted backend, which selects the skip-sort path.
             assertThat(op.isSortedStateBackend())
                     .isEqualTo(backend instanceof EmbeddedRocksDBStateBackend);
 
             addBuildWm(h, 5L); // flip to JOIN (loadCompletedTime = 1); build wm = 5
             assertPhase(op, Phase.JOIN);
 
-            // Buffer inserts for k1 out of row-time order (all above the current wm of 5).
+            // Buffer changes for k1 out of row-time order (all above the current wm of 5).
             addBuildChange(h, insertRecord("k1", "v50", 50L));
             addBuildChange(h, insertRecord("k1", "v10", 10L));
             addBuildChange(h, insertRecord("k1", "v40", 40L));
             addBuildChange(h, insertRecord("k1", "v20", 20L));
+            addBuildChange(h, deleteRecord("k1", "v40", 40L));
             addBuildChange(h, insertRecord("k1", "v30", 30L));
-            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(5);
+            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(6);
             assertThat(buildTableForKey(h, op, "k1")).isEmpty();
 
-            // Advance the build wm to 30 and touch k1: row-times 10/20/30 are due, 40/50 are not.
-            addBuildWm(h, 30L);
+            addBuildWm(h, 6L);
             addProbeRecord(h, 1L, "k1", "p1");
             assertThat(buildTableForKey(h, op, "k1"))
-                    .containsExactlyInAnyOrderEntriesOf(Map.of("v10", 1L, "v20", 1L, "v30", 1L));
-            assertThat(bufferedChangesForKey(h, op, "k1")).hasSize(2); // v40@40, v50@50
-            assertThat(bufferedAtWmFor(h, op, "k1")).isEqualTo(30);
-
-            // Advancing past their row-times applies the remaining changes.
-            addBuildWm(h, 100L);
-            addProbeRecord(h, 2L, "k1", "p2");
-            assertThat(buildTableForKey(h, op, "k1"))
                     .containsExactlyInAnyOrderEntriesOf(
-                            Map.of("v10", 1L, "v20", 1L, "v30", 1L, "v40", 1L, "v50", 1L));
+                            Map.of("v10", 1L, "v20", 1L, "v30", 1L, "v50", 1L));
             assertThat(bufferedChangesForKey(h, op, "k1")).isEmpty();
             assertThat(bufferedAtWmFor(h, op, "k1")).isNull();
+            assertThat(op.getNumUnmatchedBuildRetractions().getCount()).isZero();
         }
     }
 
@@ -1806,12 +1881,12 @@ class LateralSnapshotJoinOperatorTest {
             assertThat(bufferedChangesForKey(h, opC, "k1")).hasSize(1);
             assertThat(probeBufferKeys(h)).containsExactly("k2");
 
-            // During LOAD the current build WM is still MIN_VALUE, so the recovered buffer (tagged
-            // at the pre-restore WM) is not drained; the new change is appended to it.
+            // The recovered buffer is tagged with the pre-restore WM, which differs from the
+            // restarted build WM (MIN_VALUE), so it is drained before the new change is buffered.
             addBuildChange(h, insertRecord("k1", "v2", 2L));
-            assertThat(bufferedChangesForKey(h, opC, "k1")).hasSize(2);
+            assertThat(bufferedChangesForKey(h, opC, "k1")).hasSize(1);
             assertThat(buildTableForKey(h, opC, "k1"))
-                    .containsExactlyInAnyOrderEntriesOf(Map.of("v1", 1L));
+                    .containsExactlyInAnyOrderEntriesOf(Map.of("v1", 2L));
 
             // Trigger flip
             addBuildWm(h, 100L);
