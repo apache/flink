@@ -20,6 +20,7 @@ package org.apache.flink.table.planner.plan.nodes.physical.stream
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory
 import org.apache.flink.table.planner.plan.nodes.exec.{ExecNode, InputProperty}
 import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecUnion
+import org.apache.flink.table.planner.plan.utils.ChangelogPlanUtils
 import org.apache.flink.table.planner.utils.ShortcutUtils.unwrapTableConfig
 
 import org.apache.calcite.plan.{RelOptCluster, RelTraitSet}
@@ -59,6 +60,8 @@ class StreamPhysicalUnion(
     new StreamExecUnion(
       unwrapTableConfig(this),
       getInputs.map(_ => InputProperty.DEFAULT),
+      getInputs.map(
+        input => ChangelogPlanUtils.getChangelogMode(input.asInstanceOf[StreamPhysicalRel]).get),
       FlinkTypeFactory.toLogicalRowType(getRowType),
       getRelDetailedDescription)
   }

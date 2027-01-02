@@ -236,8 +236,11 @@ public abstract class ExecNodeBase<T> implements ExecNode<T> {
      *       (see {@code BatchPhysicalCalcBase#satisfyTraits}), or a stream Calc after a temporal
      *       sort on processing time only, which translates to its input transformation.
      * </ul>
+     *
+     * <p>Composite transformations that do not create a downstream operator can override this
+     * method when a singleton edge on one input does not constrain the composite output.
      */
-    private static boolean hasSingletonExchangeInput(Transformation<?> transformation) {
+    protected boolean hasSingletonExchangeInput(Transformation<?> transformation) {
         for (Transformation<?> input : transformation.getInputs()) {
             final boolean isSingletonExchange =
                     input instanceof PartitionTransformation

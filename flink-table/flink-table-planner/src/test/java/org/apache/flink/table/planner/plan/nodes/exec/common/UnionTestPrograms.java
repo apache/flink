@@ -18,10 +18,12 @@
 
 package org.apache.flink.table.planner.plan.nodes.exec.common;
 
+import org.apache.flink.table.planner.plan.nodes.exec.stream.StreamExecUnion;
 import org.apache.flink.table.test.program.SinkTestStep;
 import org.apache.flink.table.test.program.SourceTestStep;
 import org.apache.flink.table.test.program.TableTestProgram;
 import org.apache.flink.types.Row;
+import org.apache.flink.types.RowKind;
 
 import java.time.LocalDateTime;
 
@@ -153,5 +155,38 @@ public class UnionTestPrograms {
                                     .build())
                     .runSql(
                             "INSERT INTO sink_t1_union_all_t2 (SELECT * FROM source_t1 where a >=3) UNION ALL (select * from source_t2 where a <= 3)")
+                    .build();
+
+    public static final TableTestProgram UNION_ALL_WITH_UPDATING_INPUT =
+            TableTestProgram.of(
+                            "union-all-with-updating-input",
+                            "validates union all with an updating input")
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("insert_source")
+                                    .addSchema("shop INT", "n INT")
+                                    .addOption("scan.parallelism", "4")
+                                    .producedBeforeRestore(Row.of(1, 10))
+                                    .build())
+                    .setupTableSource(
+                            SourceTestStep.newBuilder("updating_source")
+                                    .addSchema("shop INT PRIMARY KEY NOT ENFORCED", "n INT")
+                                    .addOption("scan.parallelism", "1")
+                                    .addOption("changelog-mode", "I,UB,UA,D")
+                                    .producedBeforeRestore(Row.of(100, 5))
+                                    .producedAfterRestore(
+                                            Row.ofKind(RowKind.UPDATE_BEFORE, 100, 5),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, 100, 6))
+                                    .build())
+                    .setupTableSink(
+                            SinkTestStep.newBuilder("union_sink")
+                                    .addSchema("shop INT", "n INT")
+                                    .consumedBeforeRestore(Row.of(1, 10), Row.of(100, 5))
+                                    .consumedAfterRestore(
+                                            Row.ofKind(RowKind.UPDATE_BEFORE, 100, 5),
+                                            Row.ofKind(RowKind.UPDATE_AFTER, 100, 6))
+                                    .build())
+                    .runSql(
+                            "INSERT INTO union_sink SELECT shop, n FROM insert_source "
+                                    + "UNION ALL SELECT shop, n FROM updating_source")
                     .build();
 }
