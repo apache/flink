@@ -1022,6 +1022,13 @@ class BinaryStringDataTest {
                     .isEqualTo(DecimalData.fromBigDecimal(new BigDecimal(str), precision, scale));
         }
 
+        @ParameterizedTest(name = "{0}: {1}")
+        @MethodSource("invalidDecimalCases")
+        void rejectsInvalidDecimal(Mode mode, String input) {
+            assertThatThrownBy(() -> toDecimal(fromString(mode, input), 10, 2))
+                    .isInstanceOf(NumberFormatException.class);
+        }
+
         @ParameterizedTest(name = "{0} -> DECIMAL({1},{2})")
         @MethodSource("decimalRowCases")
         void toDecimalFromBinaryRow(String str, int precision, int scale) {
@@ -1088,6 +1095,11 @@ class BinaryStringDataTest {
 
         private Stream<Arguments> decimalRowCases() {
             return DECIMAL_CASES.stream().map(c -> arguments(c.str, c.precision, c.scale));
+        }
+
+        private Stream<Arguments> invalidDecimalCases() {
+            return withModes(
+                    "12a", "1.5%", "1e2x", "a", ".", "a1", "-", "+", "", "12e", "12e+", "1.2.3");
         }
 
         private Stream<Arguments> positiveInfinityCases() {
