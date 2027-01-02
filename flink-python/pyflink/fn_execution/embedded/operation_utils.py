@@ -47,29 +47,32 @@ def parse_function_proto(proto):
     return serialized_fn
 
 
-def row_data_converter_from_coder_proto(proto, one_arg_optimization=False):
+def row_data_converter_from_coder_proto(proto, one_arg_optimization=False,
+                                        local_time_zone=None):
     coder = parse_coder_proto(proto)
     if coder.HasField("row_type"):
-        return from_row_schema_proto(coder.row_type.schema)
-    return from_schema_proto(coder.flatten_row_type.schema, one_arg_optimization)
+        return from_row_schema_proto(coder.row_type.schema, local_time_zone)
+    return from_schema_proto(coder.flatten_row_type.schema, one_arg_optimization, local_time_zone)
 
 
 def create_scalar_operation_from_proto(proto,
                                        input_coder_info,
                                        output_coder_into,
                                        one_arg_optimization=False,
-                                       one_result_optimization=False):
+                                       one_result_optimization=False,
+                                       local_time_zone=None):
     from pyflink.fn_execution.table.operations import ScalarFunctionOperation
 
     serialized_fn = parse_function_proto(proto)
 
     input_data_converter = row_data_converter_from_coder_proto(
-        input_coder_info, one_arg_optimization)
+        input_coder_info, one_arg_optimization, local_time_zone)
 
     output_data_converter = (
         from_schema_proto(
             parse_coder_proto(output_coder_into).flatten_row_type.schema,
-            one_result_optimization))
+            one_result_optimization,
+            local_time_zone))
 
     scalar_operation = ScalarFunctionOperation(
         serialized_fn, one_arg_optimization, one_result_optimization)
@@ -85,15 +88,18 @@ def create_scalar_operation_from_proto(proto,
     return scalar_operation
 
 
-def create_table_operation_from_proto(proto, input_coder_info, output_coder_into):
+def create_table_operation_from_proto(proto, input_coder_info, output_coder_into,
+                                      local_time_zone=None):
     from pyflink.fn_execution.table.operations import TableFunctionOperation
 
     serialized_fn = parse_function_proto(proto)
 
     input_data_converter = (
-        from_schema_proto(parse_coder_proto(input_coder_info).flatten_row_type.schema))
+        from_schema_proto(parse_coder_proto(input_coder_info).flatten_row_type.schema,
+                          local_time_zone=local_time_zone))
     output_data_converter = (
-        from_schema_proto(parse_coder_proto(output_coder_into).flatten_row_type.schema))
+        from_schema_proto(parse_coder_proto(output_coder_into).flatten_row_type.schema,
+                          local_time_zone=local_time_zone))
 
     table_operation = TableFunctionOperation(serialized_fn)
 

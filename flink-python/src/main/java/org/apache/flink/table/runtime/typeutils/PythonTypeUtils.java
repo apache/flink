@@ -33,6 +33,7 @@ import org.apache.flink.table.data.ArrayData;
 import org.apache.flink.table.data.DecimalData;
 import org.apache.flink.table.data.MapData;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.table.data.util.DataFormatConverters;
 import org.apache.flink.table.runtime.typeutils.serializers.python.ArrayDataSerializer;
 import org.apache.flink.table.runtime.typeutils.serializers.python.DecimalDataSerializer;
@@ -69,6 +70,7 @@ import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Time;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -627,6 +629,42 @@ public final class PythonTypeUtils {
     }
 
     /**
+     * TIMESTAMP_LTZ is passed to PemJa as microseconds since the epoch, because PemJa converts
+     * datetime values through java.sql.Timestamp and drops the time zone. Python converts the
+     * microseconds to and from a datetime in the session time zone. The intermediate class is
+     * Instant, the conversion class that the ARRAY, MAP and ROW converters use for elements.
+     */
+    public static final class LocalZonedTimestampDataConverter
+            extends DataConverter<TimestampData, Instant, Long> {
+
+        private final int precision;
+
+        LocalZonedTimestampDataConverter(int precision) {
+            super(new DataFormatConverters.InstantConverter(precision));
+            this.precision = precision;
+        }
+
+        @Override
+        Instant toInternalImpl(Long value) {
+            if (value == null) {
+                return null;
+            }
+            // Like the process-mode coder, keep only the milliseconds for a precision up to 3.
+            long micros = precision <= 3 ? Math.floorDiv(value, 1_000L) * 1_000L : value;
+            return Instant.ofEpochSecond(
+                    Math.floorDiv(micros, 1_000_000L), Math.floorMod(micros, 1_000_000L) * 1_000L);
+        }
+
+        @Override
+        Long toExternalImpl(Instant value) {
+            if (value == null) {
+                return null;
+            }
+            return value.getEpochSecond() * 1_000_000L + value.getNano() / 1_000L;
+        }
+    }
+
+    /**
      * RowData will be converted to the Object Array [RowKind(as Long Object), Field Values(as
      * Object Array)].
      */
@@ -848,9 +886,7 @@ public final class PythonTypeUtils {
 
         @Override
         public DataConverter visit(LocalZonedTimestampType localZonedTimestampType) {
-            return new IdentityDataConverter<>(
-                    new DataFormatConverters.TimestampConverter(
-                            localZonedTimestampType.getPrecision()));
+            return new LocalZonedTimestampDataConverter(localZonedTimestampType.getPrecision());
         }
 
         @SuppressWarnings("unchecked")

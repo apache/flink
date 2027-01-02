@@ -89,7 +89,7 @@ public class EmbeddedPythonTableFunctionOperator extends AbstractEmbeddedStatele
         //
         // proto = xxx
         // table_operation = create_table_operation_from_proto(
-        //      proto, input_coder_proto, output_coder_proto)
+        //      proto, input_coder_proto, output_coder_proto, local_time_zone)
         // table_operation.open()
 
         interpreter.exec(
@@ -107,6 +107,8 @@ public class EmbeddedPythonTableFunctionOperator extends AbstractEmbeddedStatele
                                 udfOutputType, FlinkFnApi.CoderInfoDescriptor.Mode.MULTIPLE, false)
                         .toByteArray());
 
+        interpreter.set("local_time_zone", getLocalTimeZone());
+
         interpreter.set(
                 "proto",
                 ProtoUtils.createUserDefinedFunctionsProto(
@@ -120,7 +122,8 @@ public class EmbeddedPythonTableFunctionOperator extends AbstractEmbeddedStatele
                 "table_operation = create_table_operation_from_proto("
                         + "proto,"
                         + "input_coder_proto,"
-                        + "output_coder_proto)");
+                        + "output_coder_proto,"
+                        + "local_time_zone)");
 
         // invoke the open method of table_operation which calls
         // the open method of the user-defined table function.
