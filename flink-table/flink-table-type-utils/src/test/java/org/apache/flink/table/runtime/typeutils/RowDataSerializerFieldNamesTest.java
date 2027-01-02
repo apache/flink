@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Tests for the top-level field names carried by {@link RowDataSerializer} and the V4 {@link
  * RowDataSerializerSnapshot} format that persists them unconditionally. These assert metadata
- * (field names, snapshot version, V3 backward compatibility, compatibility invariance) rather than
+ * (field names, snapshot version, V3 backward compatibility, schema compatibility) rather than
  * per-record serialization round trips, which are covered by {@link RowDataSerializerTest}.
  */
 class RowDataSerializerFieldNamesTest {
@@ -165,6 +165,66 @@ class RowDataSerializerFieldNamesTest {
                         rowType(new String[] {"x", "y"}, new IntType(), new BigIntType()));
 
         assertThat(compatibility.isCompatibleAsIs()).isTrue();
+    }
+
+    @Test
+    void reorderedSameTypedFieldsAreIncompatible() throws IOException {
+        TypeSerializerSnapshot<RowData> oldSnapshot =
+                roundTrip(
+                        InternalSerializers.create(
+                                        rowType(
+                                                new String[] {"a", "b"},
+                                                new IntType(),
+                                                new IntType()))
+                                .snapshotConfiguration());
+        TypeSerializerSnapshot<RowData> newSnapshot =
+                InternalSerializers.create(
+                                rowType(new String[] {"b", "a"}, new IntType(), new IntType()))
+                        .snapshotConfiguration();
+
+        assertThat(newSnapshot.resolveSchemaCompatibility(oldSnapshot).isIncompatible()).isTrue();
+    }
+
+    @Test
+    void renameThatShiftsAnotherNameRemainsCompatible() {
+        TypeSerializerSchemaCompatibility<RowData> compatibility =
+                resolve(
+                        rowType(
+                                new String[] {"w", "k", "y"},
+                                new IntType(),
+                                new IntType(),
+                                new IntType()),
+                        rowType(
+                                new String[] {"y", "k", "y0"},
+                                new IntType(),
+                                new IntType(),
+                                new IntType()));
+
+        assertThat(compatibility.isCompatibleAsIs()).isTrue();
+    }
+
+    @Test
+    void unnamedOldSnapshotRemainsCompatibleWithNamedFields() {
+        TypeSerializerSnapshot<RowData> oldSnapshot =
+                new RowDataSerializer(new IntType(), new IntType()).snapshotConfiguration();
+        TypeSerializerSnapshot<RowData> newSnapshot =
+                InternalSerializers.create(
+                                rowType(new String[] {"a", "b"}, new IntType(), new IntType()))
+                        .snapshotConfiguration();
+
+        assertThat(newSnapshot.resolveSchemaCompatibility(oldSnapshot).isCompatibleAsIs()).isTrue();
+    }
+
+    @Test
+    void namedOldSnapshotRemainsCompatibleWithUnnamedFields() {
+        TypeSerializerSnapshot<RowData> oldSnapshot =
+                InternalSerializers.create(
+                                rowType(new String[] {"a", "b"}, new IntType(), new IntType()))
+                        .snapshotConfiguration();
+        TypeSerializerSnapshot<RowData> newSnapshot =
+                new RowDataSerializer(new IntType(), new IntType()).snapshotConfiguration();
+
+        assertThat(newSnapshot.resolveSchemaCompatibility(oldSnapshot).isCompatibleAsIs()).isTrue();
     }
 
     @Test

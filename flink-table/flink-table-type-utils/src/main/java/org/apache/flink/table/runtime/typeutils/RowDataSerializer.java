@@ -391,6 +391,10 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData> {
                 return TypeSerializerSchemaCompatibility.incompatible();
             }
 
+            if (isReordered(oldRowDataSerializerSnapshot.fieldNames, fieldNames)) {
+                return TypeSerializerSchemaCompatibility.incompatible();
+            }
+
             CompositeTypeSerializerUtil.IntermediateCompatibilityResult<RowData>
                     intermediateResult =
                             CompositeTypeSerializerUtil.constructIntermediateCompatibilityResult(
@@ -406,6 +410,15 @@ public class RowDataSerializer extends AbstractRowDataSerializer<RowData> {
             }
 
             return intermediateResult.getFinalResult();
+        }
+
+        // Fields are read by position, so a reorder would return values under the wrong names.
+        private static boolean isReordered(
+                @Nullable String[] oldNames, @Nullable String[] newNames) {
+            return oldNames != null
+                    && newNames != null
+                    && !Arrays.equals(oldNames, newNames)
+                    && Arrays.asList(oldNames).containsAll(Arrays.asList(newNames));
         }
 
         /** Returns the logical types stored in this snapshot. */
