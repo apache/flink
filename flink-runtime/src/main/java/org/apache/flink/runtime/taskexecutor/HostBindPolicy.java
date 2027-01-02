@@ -18,6 +18,8 @@
 
 package org.apache.flink.runtime.taskexecutor;
 
+import java.util.Locale;
+
 /** A host binding address mechanism policy. */
 enum HostBindPolicy {
     NAME,
@@ -25,12 +27,12 @@ enum HostBindPolicy {
 
     @Override
     public String toString() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 
     public static HostBindPolicy fromString(String configValue) {
         try {
-            return HostBindPolicy.valueOf(configValue.toUpperCase());
+            return HostBindPolicy.valueOf(configValue.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Unknown host bind policy: " + configValue);
         }
