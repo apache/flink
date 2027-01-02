@@ -32,13 +32,20 @@ import org.apache.flink.table.types.extraction.ExtractionUtils
 import org.apache.flink.table.types.logical.LogicalType
 import org.apache.flink.table.types.utils.TypeConversions.fromLegacyInfoToDataType
 
+import org.apache.calcite.rex.{RexCall, RexProgram}
+
 /**
  * Generates a call to user-defined [[ScalarFunction]].
  *
+ * @param call
+ *   the call of the function
+ * @param rexProgram
+ *   the program that the operands of the call may refer to, can be null
  * @param scalarFunction
  *   user-defined [[ScalarFunction]] that might be overloaded
  */
-class ScalarFunctionCallGen(scalarFunction: ScalarFunction) extends CallGenerator {
+class ScalarFunctionCallGen(call: RexCall, rexProgram: RexProgram, scalarFunction: ScalarFunction)
+  extends CallGenerator {
 
   override def generate(
       ctx: CodeGeneratorContext,
@@ -114,7 +121,10 @@ class ScalarFunctionCallGen(scalarFunction: ScalarFunction) extends CallGenerato
       func: ScalarFunction): Array[GeneratedExpression] = {
     // get the expanded parameter types
     var paramClasses = getEvalMethodSignature(func, operands.map(_.resultType).toArray)
-    prepareFunctionArgs(ctx, operands, paramClasses, func.getParameterTypes(paramClasses))
+    val operandsFromUdf = BridgingFunctionGenUtil.findOperandsFromUdf(call, rexProgram)
+    val callOperands =
+      BridgingFunctionGenUtil.copyArgumentsIfNeeded(ctx, operands, paramClasses, operandsFromUdf)
+    prepareFunctionArgs(ctx, callOperands, paramClasses, func.getParameterTypes(paramClasses))
   }
 
   def genToInternalIfNeeded(ctx: CodeGeneratorContext, t: DataType, term: String): String = {

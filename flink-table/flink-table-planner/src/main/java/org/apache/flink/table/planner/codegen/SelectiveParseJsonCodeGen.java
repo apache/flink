@@ -18,12 +18,9 @@
 
 package org.apache.flink.table.planner.codegen;
 
-import org.apache.flink.table.functions.BuiltInFunctionDefinition;
 import org.apache.flink.table.functions.BuiltInFunctionDefinitions;
 import org.apache.flink.table.functions.FunctionDefinition;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
-import org.apache.flink.table.planner.functions.utils.ScalarSqlFunction;
-import org.apache.flink.table.planner.functions.utils.TableSqlFunction;
 import org.apache.flink.table.planner.utils.ShortcutUtils;
 import org.apache.flink.table.runtime.functions.VariantPathReader;
 import org.apache.flink.table.types.logical.LogicalType;
@@ -37,7 +34,6 @@ import org.apache.calcite.rex.RexLocalRef;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.rex.RexProgram;
 import org.apache.calcite.sql.SqlKind;
-import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.commons.lang3.ArrayUtils;
 
@@ -281,21 +277,12 @@ final class SelectiveParseJsonCodeGen {
     // the result, such as in ARRAY<VARIANT>, would keep the parsed dictionary, and a user-defined
     // function could read the dictionary.
     private static boolean readsValueOnly(RexCall call) {
-        return !hasVariant(call) && !isUserDefined(call.getOperator());
+        return !hasVariant(call) && !ShortcutUtils.isUserDefined(call.getOperator());
     }
 
     private static boolean hasVariant(RexCall call) {
         return LogicalTypeChecks.hasNested(
                 FlinkTypeFactory.toLogicalType(call.getType()), t -> t.is(LogicalTypeRoot.VARIANT));
-    }
-
-    private static boolean isUserDefined(SqlOperator operator) {
-        final FunctionDefinition definition = ShortcutUtils.unwrapFunctionDefinition(operator);
-        if (definition != null) {
-            return !(definition instanceof BuiltInFunctionDefinition);
-        }
-        // legacy user-defined functions
-        return operator instanceof ScalarSqlFunction || operator instanceof TableSqlFunction;
     }
 
     @Nullable

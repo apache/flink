@@ -21,6 +21,7 @@ package org.apache.flink.table.planner.runtime.stream.sql;
 import org.apache.flink.api.common.serialization.SerializerConfigImpl;
 import org.apache.flink.api.java.typeutils.runtime.kryo.KryoSerializer;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.core.fs.Path;
 import org.apache.flink.table.annotation.ArgumentHint;
 import org.apache.flink.table.annotation.DataTypeHint;
@@ -28,6 +29,7 @@ import org.apache.flink.table.annotation.FunctionHint;
 import org.apache.flink.table.annotation.HintFlag;
 import org.apache.flink.table.annotation.InputGroup;
 import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.EnvironmentSettings;
 import org.apache.flink.table.api.Table;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.TableResult;
@@ -40,6 +42,7 @@ import org.apache.flink.table.catalog.CatalogFunction;
 import org.apache.flink.table.catalog.DataTypeFactory;
 import org.apache.flink.table.catalog.ObjectPath;
 import org.apache.flink.table.connector.source.LookupTableSource;
+import org.apache.flink.table.data.GenericArrayData;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.data.StringData;
@@ -76,6 +79,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.lang.invoke.MethodHandle;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -1419,6 +1423,69 @@ public class FunctionITCase extends StreamingTestBase {
                                 + "java.lang.String eval(java.lang.String)");
     }
 
+    @ParameterizedTest
+    @MethodSource("queriesKeepingArgument")
+    void testScalarFunctionKeepsArgumentInBatch(String query) {
+        assertKeepsArgument(EnvironmentSettings.inBatchMode(), query);
+    }
+
+    @ParameterizedTest
+    @MethodSource("queriesKeepingArgument")
+    void testScalarFunctionKeepsArgumentInStreaming(String query) {
+        assertKeepsArgument(EnvironmentSettings.inStreamingMode(), query);
+    }
+
+    private static Stream<String> queriesKeepingArgument() {
+        return Stream.of(
+                "SELECT KeepFirst(s) FROM ReusedBuffer()",
+                "SELECT KeepFirst(a) FROM ReusedBuffer()",
+                "SELECT KeepFirstStrings(a) FROM ReusedBuffer()",
+                "SELECT KeepFirstBytes(b) FROM ReusedBuffer()",
+                "SELECT KeepFirst(PassThrough(s)) FROM ReusedBuffer()",
+                "SELECT KeepFirst(COALESCE(s, 'x')) FROM ReusedBuffer()",
+                "SELECT LegacyKeepFirst(s) FROM ReusedBuffer()",
+                "SELECT KeepFirstObject(o) FROM ReusedObject() AS T(o)");
+    }
+
+    private static void assertKeepsArgument(EnvironmentSettings settings, String query) {
+        final TableEnvironment env = TableEnvironment.create(settings);
+        // batch always reuses objects, streaming only with this option
+        env.getConfig().set(PipelineOptions.OBJECT_REUSE, true);
+        env.createTemporarySystemFunction("ReusedBuffer", ReusedBufferFunction.class);
+        env.createTemporarySystemFunction("ReusedObject", ReusedObjectFunction.class);
+        env.createTemporarySystemFunction("KeepFirst", KeepFirstFunction.class);
+        env.createTemporarySystemFunction("KeepFirstStrings", KeepFirstStringsFunction.class);
+        env.createTemporarySystemFunction("KeepFirstBytes", KeepFirstBytesFunction.class);
+        env.createTemporarySystemFunction("KeepFirstObject", KeepFirstObjectFunction.class);
+        env.createTemporarySystemFunction("PassThrough", PassThroughFunction.class);
+        env.registerFunction("LegacyKeepFirst", new LegacyKeepFirstFunction());
+
+        final List<Row> result = CollectionUtil.iteratorToList(env.executeSql(query).collect());
+
+        assertThat(result).containsExactly(Row.of("aaa"), Row.of("aaa"), Row.of("aaa"));
+    }
+
+    @ParameterizedTest(name = "legacy = {0}")
+    @ValueSource(booleans = {true, false})
+    void testNestedScalarFunctionsPassSameObject(boolean legacy) {
+        tEnv().createTemporarySystemFunction("ReusedBuffer", ReusedBufferFunction.class);
+        if (legacy) {
+            tEnv().registerFunction("CreateObject", new CreateObjectFunction());
+            tEnv().registerFunction("IsSameObject", new IsSameObjectFunction());
+        } else {
+            tEnv().createTemporarySystemFunction("CreateObject", CreateObjectFunction.class);
+            tEnv().createTemporarySystemFunction("IsSameObject", IsSameObjectFunction.class);
+        }
+
+        final List<Row> result =
+                CollectionUtil.iteratorToList(
+                        tEnv().executeSql(
+                                        "SELECT IsSameObject(CreateObject(s)) FROM ReusedBuffer()")
+                                .collect());
+
+        assertThat(result).containsExactly(Row.of(true), Row.of(true), Row.of(true));
+    }
+
     @Test
     void testRowTableFunction() throws Exception {
         final List<Row> sourceData =
@@ -2218,6 +2285,131 @@ public class FunctionITCase extends StreamingTestBase {
 
         public String eval(String s, Integer... i2) {
             return "(STRING, INT...)";
+        }
+    }
+
+    /** Emits strings that share one buffer, like a source that reuses its memory. */
+    @FunctionHint(
+            output =
+                    @DataTypeHint(
+                            value = "ROW<s STRING, a ARRAY<STRING>, b ARRAY<BYTES>>",
+                            bridgedTo = RowData.class))
+    public static class ReusedBufferFunction extends TableFunction<RowData> {
+        public void eval() {
+            final byte[] buffer = new byte[3];
+            for (String s : List.of("aaa", "bbb", "ccc")) {
+                System.arraycopy(s.getBytes(StandardCharsets.UTF_8), 0, buffer, 0, buffer.length);
+                final StringData reused = StringData.fromBytes(buffer);
+                collect(
+                        GenericRowData.of(
+                                reused,
+                                new GenericArrayData(new StringData[] {reused}),
+                                new GenericArrayData(new byte[][] {buffer})));
+            }
+        }
+    }
+
+    /** Returns the argument of the first call. */
+    public static class KeepFirstFunction extends ScalarFunction {
+        private StringData first;
+
+        public @DataTypeHint("STRING") StringData eval(@DataTypeHint("STRING") StringData s) {
+            if (first == null) {
+                first = s;
+            }
+            return first;
+        }
+
+        public @DataTypeHint("STRING") StringData eval(
+                @DataTypeHint("ARRAY<STRING>") StringData[] array) {
+            return eval(array[0]);
+        }
+    }
+
+    /** Returns the argument of the first call, for the old type extraction. */
+    public static class LegacyKeepFirstFunction extends ScalarFunction {
+        private StringData first;
+
+        public String eval(StringData s) {
+            if (first == null) {
+                first = s;
+            }
+            // toString() would cache the value of the first call
+            return new String(first.toBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Returns the first element of the first array. */
+    public static class KeepFirstStringsFunction extends ScalarFunction {
+        private String[] first;
+
+        public String eval(String[] array) {
+            if (first == null) {
+                first = array;
+            }
+            return first[0];
+        }
+    }
+
+    /** Returns the first element of the first array. */
+    public static class KeepFirstBytesFunction extends ScalarFunction {
+        private byte[] first;
+
+        public String eval(@DataTypeHint("ARRAY<BYTES>") byte[][] array) {
+            if (first == null) {
+                first = array[0];
+            }
+            return new String(first, StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Returns its argument. */
+    public static class PassThroughFunction extends ScalarFunction {
+        public @DataTypeHint("STRING") StringData eval(@DataTypeHint("STRING") StringData s) {
+            return s;
+        }
+    }
+
+    /** Emits the same object for each row. */
+    @FunctionHint(output = @DataTypeHint(value = "RAW", bridgedTo = String[].class))
+    public static class ReusedObjectFunction extends TableFunction<String[]> {
+        public void eval() {
+            final String[] reused = new String[1];
+            for (String s : List.of("aaa", "bbb", "ccc")) {
+                reused[0] = s;
+                collect(reused);
+            }
+        }
+    }
+
+    /** Returns the content of the first object. */
+    public static class KeepFirstObjectFunction extends ScalarFunction {
+        private String[] first;
+
+        public String eval(@DataTypeHint(value = "RAW", bridgedTo = String[].class) String[] o) {
+            if (first == null) {
+                first = o;
+            }
+            return first[0];
+        }
+    }
+
+    /** Creates an object and remembers it for {@link IsSameObjectFunction}. */
+    public static class CreateObjectFunction extends ScalarFunction {
+        private static volatile StringBuilder last;
+
+        public @DataTypeHint(value = "RAW", bridgedTo = StringBuilder.class) StringBuilder eval(
+                String s) {
+            last = new StringBuilder(s);
+            return last;
+        }
+    }
+
+    /** Checks that the argument is the object created by {@link CreateObjectFunction}. */
+    public static class IsSameObjectFunction extends ScalarFunction {
+        public boolean eval(
+                @DataTypeHint(value = "RAW", bridgedTo = StringBuilder.class) StringBuilder o) {
+            return o == CreateObjectFunction.last;
         }
     }
 

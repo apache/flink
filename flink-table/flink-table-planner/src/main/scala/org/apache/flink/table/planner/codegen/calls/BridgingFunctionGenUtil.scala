@@ -40,8 +40,10 @@ import org.apache.flink.table.planner.delegation.PlannerBase
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction
 import org.apache.flink.table.planner.functions.inference.OperatorBindingCallContext
 import org.apache.flink.table.planner.utils.JavaScalaConversionUtil.toScala
+import org.apache.flink.table.planner.utils.ShortcutUtils
 import org.apache.flink.table.runtime.collector.WrappingCollector
 import org.apache.flink.table.runtime.functions.DefaultExpressionEvaluator
+import org.apache.flink.table.runtime.functions.scalar.BuiltInScalarFunction
 import org.apache.flink.table.runtime.generated.GeneratedFunction
 import org.apache.flink.table.runtime.operators.correlate.async.DelegatingAsyncTableResultFuture
 import org.apache.flink.table.types.DataType
@@ -55,7 +57,7 @@ import org.apache.flink.table.types.utils.DataTypeUtils
 import org.apache.flink.table.types.utils.DataTypeUtils.{isInternal, validateInputDataType, validateOutputDataType}
 import org.apache.flink.util.Preconditions
 
-import org.apache.calcite.rex.{RexCall, RexCallBinding, RexProgram}
+import org.apache.calcite.rex.{RexCall, RexCallBinding, RexLocalRef, RexNode, RexProgram}
 
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
@@ -83,7 +85,8 @@ object BridgingFunctionGenUtil {
       udf: UserDefinedFunction,
       functionName: String,
       skipIfArgsNull: Boolean,
-      udfMetricName: Option[String] = None): GeneratedExpression = {
+      udfMetricName: Option[String] = None,
+      operandsFromUdf: Set[Int] = Set.empty): GeneratedExpression = {
 
     val (call, _) = generateFunctionAwareCallWithDataType(
       ctx,
@@ -94,7 +97,8 @@ object BridgingFunctionGenUtil {
       udf,
       functionName,
       skipIfArgsNull,
-      udfMetricName)
+      udfMetricName,
+      operandsFromUdf)
 
     call
   }
@@ -108,7 +112,8 @@ object BridgingFunctionGenUtil {
       udf: UserDefinedFunction,
       functionName: String,
       skipIfArgsNull: Boolean,
-      udfMetricName: Option[String] = None): (GeneratedExpression, DataType) = {
+      udfMetricName: Option[String] = None,
+      operandsFromUdf: Set[Int] = Set.empty): (GeneratedExpression, DataType) = {
     val result = generateFunctionAwareCallWithDataTypeAndTimeout(
       ctx,
       operands,
@@ -118,7 +123,8 @@ object BridgingFunctionGenUtil {
       udf,
       functionName,
       skipIfArgsNull,
-      udfMetricName)
+      udfMetricName,
+      operandsFromUdf)
     (result._1, result._3)
   }
 
@@ -201,7 +207,8 @@ object BridgingFunctionGenUtil {
       udf: UserDefinedFunction,
       functionName: String,
       skipIfArgsNull: Boolean,
-      udfMetricName: Option[String] = None)
+      udfMetricName: Option[String] = None,
+      operandsFromUdf: Set[Int] = Set.empty)
       : (GeneratedExpression, Option[GeneratedExpression], DataType) = {
 
     // enrich argument types with conversion class
@@ -222,7 +229,14 @@ object BridgingFunctionGenUtil {
       functionName)
 
     val functionTerm = ctx.addReusableFunction(udf)
-    val externalOperands = prepareExternalOperands(ctx, operands, enrichedArgumentDataTypes)
+    val callOperands =
+      if (udf.getKind == FunctionKind.SCALAR && !udf.isInstanceOf[BuiltInScalarFunction]) {
+        val argumentClasses = enrichedArgumentDataTypes.map(_.getConversionClass)
+        copyArgumentsIfNeeded(ctx, operands, argumentClasses, operandsFromUdf)
+      } else {
+        operands
+      }
+    val externalOperands = prepareExternalOperands(ctx, callOperands, enrichedArgumentDataTypes)
 
     val call = generateFunctionAwareCallFromPreparedOperands(
       ctx,
@@ -704,6 +718,42 @@ object BridgingFunctionGenUtil {
             case _ => operand.copy(resultTerm = genToExternalConverterAll(ctx, dataType, operand))
           }
       }
+  }
+
+  /**
+   * Returns the indices of the operands that are results of user-defined functions. They don't need
+   * a copy because the arguments of these functions are copied already.
+   */
+  def findOperandsFromUdf(call: RexCall, rexProgram: RexProgram): Set[Int] = {
+    call.getOperands.asScala.zipWithIndex.collect {
+      case (operand, i) if isUserDefinedCall(operand, rexProgram) => i
+    }.toSet
+  }
+
+  private def isUserDefinedCall(node: RexNode, rexProgram: RexProgram): Boolean = node match {
+    case ref: RexLocalRef if rexProgram != null =>
+      isUserDefinedCall(rexProgram.getExprList.get(ref.getIndex), rexProgram)
+    case call: RexCall => ShortcutUtils.isUserDefined(call.getOperator)
+    case _ => false
+  }
+
+  /** A user-defined function may keep its arguments, but the input may reuse their memory. */
+  def copyArgumentsIfNeeded(
+      ctx: CodeGeneratorContext,
+      operands: Seq[GeneratedExpression],
+      argumentClasses: Seq[Class[_]],
+      operandsFromUdf: Set[Int]): Seq[GeneratedExpression] = {
+    operands.zip(argumentClasses).zipWithIndex.map {
+      case ((operand, clazz), i) =>
+        // the conversion creates new Strings, they never share memory with the input
+        val isString = clazz == classOf[String] ||
+          (clazz == classOf[Array[String]] && operand.resultType.is(LogicalTypeRoot.ARRAY))
+        if (operand.literal || isString || operandsFromUdf.contains(i)) {
+          operand
+        } else {
+          operand.deepCopy(ctx)
+        }
+    }
   }
 
   private def verifyArgumentTypes(
