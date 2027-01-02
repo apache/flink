@@ -30,6 +30,7 @@ import org.apache.flink.runtime.state.KeyValueStateIterator;
 import org.apache.flink.runtime.state.ListDelimitedSerializer;
 import org.apache.flink.runtime.state.RegisteredKeyValueStateBackendMetaInfo;
 import org.apache.flink.runtime.state.RegisteredPriorityQueueStateBackendMetaInfo;
+import org.apache.flink.runtime.state.RegisteredStateMetaInfoBase;
 import org.apache.flink.runtime.state.SerializedCompositeKeyBuilder;
 import org.apache.flink.runtime.state.StateEntry;
 import org.apache.flink.runtime.state.StateSnapshot;
@@ -57,6 +58,7 @@ public final class HeapKeyValueStateIterator implements KeyValueStateIterator {
 
     private final Map<StateUID, Integer> stateNamesToId;
     private final Map<StateUID, StateSnapshot> stateStableSnapshots;
+    private final List<RegisteredStateMetaInfoBase> writerMetaInfo;
     private final int keyGroupPrefixBytes;
 
     private boolean isValid;
@@ -100,12 +102,14 @@ public final class HeapKeyValueStateIterator implements KeyValueStateIterator {
             @Nonnull final TypeSerializer<?> keySerializer,
             @Nonnegative final int totalKeyGroups,
             @Nonnull final Map<StateUID, Integer> stateNamesToId,
-            @Nonnull final Map<StateUID, StateSnapshot> stateSnapshots)
+            @Nonnull final Map<StateUID, StateSnapshot> stateSnapshots,
+            @Nonnull final List<RegisteredStateMetaInfoBase> writerMetaInfo)
             throws IOException {
         checkNotNull(keyGroupRange);
         checkNotNull(keySerializer);
         this.stateNamesToId = checkNotNull(stateNamesToId);
         this.stateStableSnapshots = checkNotNull(stateSnapshots);
+        this.writerMetaInfo = checkNotNull(writerMetaInfo);
 
         this.statesIterator = stateSnapshots.keySet().iterator();
         this.keyGroupIterator = keyGroupRange.iterator();
@@ -205,21 +209,22 @@ public final class HeapKeyValueStateIterator implements KeyValueStateIterator {
 
     @SuppressWarnings("unchecked")
     private void setCurrentStateIterator(StateSnapshot stateSnapshot) throws IOException {
+        final RegisteredStateMetaInfoBase metaInfo = writerMetaInfo.get(kvStateId());
         if (stateSnapshot instanceof IterableStateSnapshot) {
-            RegisteredKeyValueStateBackendMetaInfo<Object, Object> metaInfo =
-                    new RegisteredKeyValueStateBackendMetaInfo<>(
-                            stateSnapshot.getMetaInfoSnapshot());
             Iterator<? extends StateEntry<?, ?, ?>> snapshotIterator =
                     ((IterableStateSnapshot<?, ?, ?>) stateSnapshot).getIterator(currentKeyGroup);
-            this.currentStateIterator = new StateTableIterator(snapshotIterator, metaInfo);
+            this.currentStateIterator =
+                    new StateTableIterator(
+                            snapshotIterator,
+                            (RegisteredKeyValueStateBackendMetaInfo<?, ?>) metaInfo);
         } else if (stateSnapshot instanceof HeapPriorityQueueStateSnapshot) {
             Iterator<Object> snapshotIterator =
                     ((HeapPriorityQueueStateSnapshot<Object>) stateSnapshot)
                             .getIteratorForKeyGroup(currentKeyGroup);
-            RegisteredPriorityQueueStateBackendMetaInfo<Object> metaInfo =
-                    new RegisteredPriorityQueueStateBackendMetaInfo<>(
-                            stateSnapshot.getMetaInfoSnapshot());
-            this.currentStateIterator = new QueueIterator<>(snapshotIterator, metaInfo);
+            this.currentStateIterator =
+                    new QueueIterator<>(
+                            snapshotIterator,
+                            (RegisteredPriorityQueueStateBackendMetaInfo<Object>) metaInfo);
         } else {
             throw new IllegalStateException("Unknown snapshot type: " + stateSnapshot);
         }
