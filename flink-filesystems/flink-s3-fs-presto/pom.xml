@@ -487,7 +487,7 @@ under the License.
 			<groupId>javax.xml.bind</groupId>
 			<artifactId>jaxb-api</artifactId>
 			<version>${jaxb.api.version}</version>
-			<!-- packaged as an optional dependency that is only accessible on Java 11+ -->
+			<!-- unpacked into the jar by unpack-javax-libraries -->
 			<scope>provided</scope>
 		</dependency>
 
@@ -610,7 +610,7 @@ under the License.
 				<configuration>
 					<archive>
 						<manifestEntries>
-							<!-- jaxb-api is packaged as an optional dependency that is only accessible on Java 11 -->
+							<!-- bundled dependencies, such as Jackson and dnsjava, contain classes for newer Java versions -->
 							<Multi-Release>true</Multi-Release>
 						</manifestEntries>
 					</archive>
@@ -656,10 +656,16 @@ under the License.
 						<configuration>
 							<target>
 								<echo message="unpacking javax jars"/>
-								<unzip dest="${project.build.directory}/classes/META-INF/versions/11">
+								<unzip dest="${project.build.directory}/classes">
 									<fileset dir="${project.build.directory}/temporary">
 										<include name="*"/>
 									</fileset>
+									<!-- only the API classes: module-info.class would make target/classes the module java.xml.bind,
+									     and META-INF holds manifests, licenses and a Java 9 ModuleUtil that would replace the root one -->
+									<patternset>
+										<exclude name="module-info.class"/>
+										<exclude name="META-INF/**"/>
+									</patternset>
 								</unzip>
 							</target>
 						</configuration>
@@ -710,6 +716,8 @@ under the License.
 										<exclude>mime.types</exclude>
 										<exclude>mozilla/**</exclude>
 										<exclude>META-INF/LICENSE.txt</exclude>
+										<!-- module descriptors of bundled dependencies would name the jar after them -->
+										<exclude>META-INF/**/module-info.class</exclude>
 									</excludes>
 								</filter>
 								<filter>
