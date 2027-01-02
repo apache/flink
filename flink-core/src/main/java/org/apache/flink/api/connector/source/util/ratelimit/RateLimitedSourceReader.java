@@ -23,6 +23,7 @@ import org.apache.flink.api.connector.source.ReaderOutput;
 import org.apache.flink.api.connector.source.SourceReader;
 import org.apache.flink.api.connector.source.SourceSplit;
 import org.apache.flink.core.io.InputStatus;
+import org.apache.flink.util.IOUtils;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -105,7 +106,7 @@ public class RateLimitedSourceReader<E, SplitT extends SourceSplit>
 
     @Override
     public void close() throws Exception {
-        sourceReader.close();
+        IOUtils.closeAll(sourceReader, rateLimiter);
     }
 
     @Override

@@ -27,6 +27,7 @@ import org.apache.flink.api.connector.source.SourceReader;
 import org.apache.flink.api.connector.source.SourceSplit;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplit;
 import org.apache.flink.api.connector.source.mocks.MockSourceSplitSerializer;
+import org.apache.flink.api.connector.source.util.ratelimit.NoOpRateLimiter;
 import org.apache.flink.api.connector.source.util.ratelimit.RateLimiterStrategy;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.connector.base.source.reader.fetcher.SingleThreadFetcherManager;
@@ -347,6 +348,27 @@ class SourceReaderBaseTest extends SourceReaderTestBase<MockSourceSplit> {
             polls++;
         }
         return polls;
+    }
+
+    @Test
+    void testCloseClosesRateLimiter() throws Exception {
+        final AtomicInteger timesClosed = new AtomicInteger();
+        final SourceReader<?, ?> reader =
+                createReaderAndAwaitAvailable(
+                        Collections.singletonList("test-split"),
+                        Collections.singletonList(
+                                new TestingRecordsWithSplitIds<>("test-split", "value")),
+                        parallelism ->
+                                new NoOpRateLimiter<>() {
+                                    @Override
+                                    public void close() {
+                                        timesClosed.incrementAndGet();
+                                    }
+                                });
+
+        reader.close();
+
+        assertThat(timesClosed).hasValue(1);
     }
 
     /** A rate limiter that reduce the maxPerSecond for specific splits. */

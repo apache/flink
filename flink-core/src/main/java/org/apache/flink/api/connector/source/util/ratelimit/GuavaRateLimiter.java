@@ -19,6 +19,7 @@
 package org.apache.flink.api.connector.source.util.ratelimit;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.connector.source.SourceSplit;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
 
@@ -26,16 +27,21 @@ import org.apache.flink.shaded.guava33.com.google.common.util.concurrent.RateLim
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** An implementation of {@link RateLimiter} based on Guava's RateLimiter. */
 @Internal
 public class GuavaRateLimiter<Split extends SourceSplit>
         implements org.apache.flink.api.connector.source.util.ratelimit.RateLimiter<Split> {
 
-    private final Executor limiter =
+    private static final long MAX_GUAVA_WAIT_MS = 100;
+
+    @VisibleForTesting
+    final ExecutorService limiter =
             Executors.newSingleThreadExecutor(new ExecutorThreadFactory("flink-rate-limiter"));
+
     private final RateLimiter rateLimiter;
 
     public GuavaRateLimiter(double maxPerSecond) {
@@ -44,6 +50,22 @@ public class GuavaRateLimiter<Split extends SourceSplit>
 
     @Override
     public CompletionStage<Void> acquire(int numberOfEvents) {
-        return CompletableFuture.runAsync(() -> rateLimiter.acquire(numberOfEvents), limiter);
+        return CompletableFuture.runAsync(() -> awaitPermit(numberOfEvents), limiter);
+    }
+
+    private void awaitPermit(int numberOfEvents) {
+        try {
+            while (!rateLimiter.tryAcquire(
+                    numberOfEvents, MAX_GUAVA_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                Thread.sleep(MAX_GUAVA_WAIT_MS);
+            }
+        } catch (InterruptedException e) {
+            // shutdown
+        }
+    }
+
+    @Override
+    public void close() {
+        limiter.shutdownNow();
     }
 }
