@@ -35,7 +35,15 @@ public interface OperatorCoordinatorCheckpointContext extends OperatorInfo, Chec
     void checkpointCoordinator(long checkpointId, CompletableFuture<byte[]> result)
             throws Exception;
 
-    void abortCurrentTriggering();
+    /**
+     * Called when triggering the given checkpoint failed. Releases what {@link
+     * #checkpointCoordinator(long, CompletableFuture)} holds back for this checkpoint.
+     *
+     * <p>The checkpoint may have failed before {@link #checkpointCoordinator(long,
+     * CompletableFuture)} was called for it. The call must then leave every other checkpoint
+     * untouched: an earlier checkpoint can still be pending at the tasks.
+     */
+    void abortCurrentTriggering(long checkpointId);
 
     /**
      * We override the method here to remove the checked exception. Please check the Java docs of
@@ -52,6 +60,16 @@ public interface OperatorCoordinatorCheckpointContext extends OperatorInfo, Chec
      */
     @Override
     default void notifyCheckpointAborted(long checkpointId) {}
+
+    /**
+     * Called when a savepoint completed for which {@link #notifyCheckpointComplete(long)} is not
+     * called. Releases what {@link #checkpointCoordinator(long, CompletableFuture)} still holds
+     * back for this savepoint.
+     *
+     * <p>A task that has finished does not confirm the savepoint, so without this call the events
+     * sent to it would be held back for good.
+     */
+    default void releaseSavepointEvents(long checkpointId) {}
 
     /**
      * Resets the coordinator to the checkpoint with the given state.

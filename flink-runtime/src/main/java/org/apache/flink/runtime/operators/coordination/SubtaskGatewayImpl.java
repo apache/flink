@@ -292,10 +292,48 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
         currentMarkedCheckpointIds.clear();
     }
 
-    void openGatewayAndUnmarkLastCheckpointIfAny() {
-        if (!currentMarkedCheckpointIds.isEmpty()) {
-            openGatewayAndUnmarkCheckpoint(currentMarkedCheckpointIds.last());
+    /**
+     * Opens the gateway for a checkpoint that the gateway may not be marked for. A checkpoint can
+     * fail or be aborted before the gateway is marked for it, and a gateway created by a subtask
+     * reset has not seen the checkpoints triggered before the reset. The gateway then stays closed
+     * for the checkpoints it is marked for: their triggers may not have run at the task yet, and an
+     * event released now could reach the task ahead of them.
+     */
+    void openGatewayAndUnmarkCheckpointIfMarked(long checkpointId) {
+        checkRunsInMainThread();
+
+        if (currentMarkedCheckpointIds.contains(checkpointId)) {
+            openGatewayAndUnmarkCheckpoint(checkpointId);
         }
+    }
+
+    /**
+     * Disposes this gateway when another gateway takes its place, which happens when its subtask is
+     * reset. The events that this gateway still holds back are addressed to the execution attempt
+     * that the reset replaces, so they are not sent anymore. Their futures fail with a {@link
+     * TaskNotRunningException} instead, the failure that sending them to that attempt would
+     * produce.
+     *
+     * <p>Without this, the futures of these events would never complete, and every coordinator
+     * checkpoint that waits for the events sent before it would wait forever.
+     */
+    void dispose() {
+        checkRunsInMainThread();
+
+        final TaskNotRunningException cause =
+                new TaskNotRunningException(
+                        String.format(
+                                "The event was not sent because %s is no longer running.",
+                                subtaskAccess.subtaskName()));
+
+        for (List<BlockedEvent> blockedEvents : blockedEventsMap.values()) {
+            for (BlockedEvent blockedEvent : blockedEvents) {
+                blockedEvent.future.completeExceptionally(cause);
+            }
+        }
+
+        blockedEventsMap.clear();
+        currentMarkedCheckpointIds.clear();
     }
 
     private void checkRunsInMainThread() {

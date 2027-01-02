@@ -61,16 +61,19 @@ public final class IncompleteFuturesTracker {
         future.whenComplete((success, failure) -> removeFromSet(future));
     }
 
-    public Collection<CompletableFuture<?>> getCurrentIncompleteAndReset() {
+    /**
+     * Returns the futures that are incomplete right now. They stay tracked: a future leaves the
+     * tracker only when it completes, so that every caller sees all futures that are still
+     * outstanding, including the ones an earlier caller has already seen.
+     */
+    public Collection<CompletableFuture<?>> getCurrentIncomplete() {
         lock.lock();
         try {
             if (incompleteFutures.isEmpty()) {
                 return Collections.emptySet();
             }
 
-            final ArrayList<CompletableFuture<?>> futures = new ArrayList<>(incompleteFutures);
-            incompleteFutures.clear();
-            return futures;
+            return new ArrayList<>(incompleteFutures);
 
         } finally {
             lock.unlock();

@@ -149,9 +149,186 @@ class OperatorCoordinatorHolderTest {
 
         triggerAndCompleteCheckpoint(holder, 123L);
         getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
-        holder.abortCurrentTriggering();
+        holder.abortCurrentTriggering(123L);
 
         assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
+    void abortedTriggeringOfLaterCheckpointKeepsEventsOfPendingCheckpointBlocked()
+            throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+        // checkpoint 124 failed before it reached the coordinator
+        holder.abortCurrentTriggering(124L);
+
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(123L));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
+    void abortNotificationForUnseenCheckpointReachesCoordinatorAndKeepsEventsBlocked()
+            throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+        // checkpoint 124 was aborted before it reached the coordinator
+        holder.notifyCheckpointAborted(124L);
+
+        assertThat(getCoordinator(holder).getLastCheckpointAborted()).isEqualTo(124L);
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(123L));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
+    void abortNotificationAfterSubtaskResetReleasesEventsOfOtherSubtasks() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(1).sendEvent(new TestOperatorEvent(1337));
+        // the new gateway of subtask 0 has not seen checkpoint 123
+        holder.subtaskReset(0, OperatorCoordinator.NO_CHECKPOINT);
+        holder.notifyCheckpointAborted(123L);
+
+        assertThat(tasks.getSentEventsForSubtask(1)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    /**
+     * A subtask reset replaces the gateway of the subtask. The events that the replaced gateway
+     * held back are never sent, so their futures must fail. Otherwise every later checkpoint would
+     * wait for them forever.
+     */
+    @Test
+    void checkpointAfterSubtaskResetDoesNotWaitForEventOfReplacedGateway() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 1L);
+        final CompletableFuture<Acknowledge> eventFuture =
+                getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+
+        holder.subtaskReset(0, OperatorCoordinator.NO_CHECKPOINT);
+        holder.notifyCheckpointAborted(1L);
+
+        assertThat(eventFuture).isCompletedExceptionally();
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+        assertThatFuture(triggerAndCompleteCheckpoint(holder, 2L)).eventuallySucceeds();
+    }
+
+    @Test
+    void completeNotificationAfterSubtaskResetReachesCoordinator() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        getCoordinator(holder).getSubtaskGateway(1).sendEvent(new TestOperatorEvent(1337));
+        // the new gateway of subtask 0 has not seen checkpoint 123
+        holder.subtaskReset(0, OperatorCoordinator.NO_CHECKPOINT);
+        holder.notifyCheckpointComplete(123L);
+
+        assertThat(getCoordinator(holder).hasCompleteCheckpoint()).isTrue();
+        assertThat(tasks.getSentEventsForSubtask(1)).containsExactly(new TestOperatorEvent(1337));
+    }
+
+    @Test
+    void completedSavepointReleasesEventsOfSubtaskThatDidNotAcknowledge() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        triggerAndCompleteCheckpoint(holder, 123L);
+        // subtask 0 has finished: it does not acknowledge the savepoint
+        holder.handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(123L));
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.releaseSavepointEvents(123L);
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+        // the coordinator is not notified of the completed savepoint
+        assertThat(getCoordinator(holder).hasCompleteCheckpoint()).isFalse();
+        // the next checkpoint does not wait for the event
+        assertThat(triggerAndCompleteCheckpoint(holder, 124L)).isCompleted();
+    }
+
+    /**
+     * Two snapshots overlap, for example a savepoint taken while a checkpoint is still running. An
+     * event held back by the earlier snapshot was sent before the coordinator took the later
+     * snapshot, so the later coordinator state already accounts for it. The later snapshot must
+     * therefore not be handed to the tasks before that event has reached them; otherwise the
+     * coordinator state would record something the task state lacks.
+     */
+    @Test
+    void overlappingCheckpointWaitsForEventHeldBackByEarlierCheckpoint() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        final CompletableFuture<byte[]> earlier = triggerAndCompleteCheckpoint(holder, 1L);
+        assertThat(earlier).isDone();
+
+        // sent after the earlier snapshot of the coordinator and before the later one
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1));
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        final CompletableFuture<byte[]> later = triggerAndCompleteCheckpoint(holder, 2L);
+        assertThat(later).as("tasks must not be triggered before the event is out").isNotDone();
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(2, 0, new AcknowledgeCheckpointEvent(1L));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1));
+        assertThatFuture(later).eventuallySucceeds();
+    }
+
+    @Test
+    void checkpointAfterAbortedTriggeringStillWaitsForBlockedEvent() throws Exception {
+        final EventReceivingTasks tasks = EventReceivingTasks.createForRunningTasks();
+        final OperatorCoordinatorHolder holder =
+                createCoordinatorHolder(tasks, TestingOperatorCoordinator::new);
+
+        // checkpoint 1 is pending at the tasks, the event is blocked behind it
+        triggerAndCompleteCheckpoint(holder, 1L);
+        getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1337));
+
+        // checkpoint 2 reaches this coordinator, waits for the event, then fails elsewhere
+        final CompletableFuture<byte[]> second = triggerAndCompleteCheckpoint(holder, 2L);
+        assertThat(second).isNotDone();
+        holder.abortCurrentTriggering(2L);
+
+        // checkpoint 3 is triggered while checkpoint 1 is still pending
+        final CompletableFuture<byte[]> third = triggerAndCompleteCheckpoint(holder, 3L);
+
+        assertThat(tasks.getNumberOfSentEvents()).isZero();
+        assertThat(third).isNotDone();
+
+        // the tasks acknowledge checkpoint 1, which releases the event and lets checkpoint 3 go on
+        holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(1, 0, new AcknowledgeCheckpointEvent(1L));
+        holder.handleEventFromOperator(2, 0, new AcknowledgeCheckpointEvent(1L));
+
+        assertThat(tasks.getSentEventsForSubtask(0)).containsExactly(new TestOperatorEvent(1337));
+        assertThatFuture(third).eventuallySucceeds();
     }
 
     @Test
@@ -191,7 +368,7 @@ class OperatorCoordinatorHolderTest {
 
         final CompletableFuture<byte[]> future1 =
                 getCoordinator(holder).getLastTriggeredCheckpoint();
-        holder.abortCurrentTriggering();
+        holder.abortCurrentTriggering(1000L);
 
         triggerAndCompleteCheckpoint(holder, 1010L);
         holder.handleEventFromOperator(0, 0, new AcknowledgeCheckpointEvent(1010L));
@@ -244,7 +421,7 @@ class OperatorCoordinatorHolderTest {
 
         triggerAndCompleteCheckpoint(holder, 22L);
         getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(1));
-        holder.abortCurrentTriggering();
+        holder.abortCurrentTriggering(22L);
 
         getCoordinator(holder).getSubtaskGateway(0).sendEvent(new TestOperatorEvent(2));
 

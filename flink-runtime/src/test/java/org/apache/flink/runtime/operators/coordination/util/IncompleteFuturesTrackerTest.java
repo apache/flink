@@ -36,7 +36,7 @@ class IncompleteFuturesTrackerTest {
 
         tracker.trackFutureWhileIncomplete(future);
 
-        assertThat(tracker.getCurrentIncompleteAndReset()).containsExactly(future);
+        assertThat(tracker.getCurrentIncomplete()).containsExactly(future);
     }
 
     @Test
@@ -47,7 +47,7 @@ class IncompleteFuturesTrackerTest {
         tracker.trackFutureWhileIncomplete(future);
         future.complete(null);
 
-        assertThat(tracker.getCurrentIncompleteAndReset()).doesNotContain(future);
+        assertThat(tracker.getCurrentIncomplete()).doesNotContain(future);
     }
 
     @Test
@@ -58,7 +58,7 @@ class IncompleteFuturesTrackerTest {
         future.complete(null);
         tracker.trackFutureWhileIncomplete(future);
 
-        assertThat(tracker.getCurrentIncompleteAndReset()).doesNotContain(future);
+        assertThat(tracker.getCurrentIncomplete()).doesNotContain(future);
     }
 
     @Test
@@ -92,13 +92,16 @@ class IncompleteFuturesTrackerTest {
     }
 
     @Test
-    void testResetClearsTrackedFutures() {
+    void testFutureStaysTrackedUntilCompletion() {
         final IncompleteFuturesTracker tracker = new IncompleteFuturesTracker();
 
         final CompletableFuture<?> future = new CompletableFuture<>();
         tracker.trackFutureWhileIncomplete(future);
-        tracker.getCurrentIncompleteAndReset();
 
-        assertThat(tracker.getCurrentIncompleteAndReset()).isEmpty();
+        assertThat(tracker.getCurrentIncomplete()).containsExactly(future);
+        assertThat(tracker.getCurrentIncomplete()).containsExactly(future);
+
+        future.complete(null);
+        assertThat(tracker.getCurrentIncomplete()).isEmpty();
     }
 }
