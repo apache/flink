@@ -864,7 +864,12 @@ public abstract class AbstractStreamOperator<OUT>
 
                     @Override
                     public void emitWatermark(Watermark mark) {
-                        out.emitWatermark(new Watermark(mark.getTimestamp() - watermarkDelay));
+                        // End of input must propagate through chained operators unchanged.
+                        if (mark.getTimestamp() == Long.MAX_VALUE) {
+                            out.emitWatermark(mark);
+                        } else {
+                            out.emitWatermark(new Watermark(mark.getTimestamp() - watermarkDelay));
+                        }
                     }
 
                     @Override
