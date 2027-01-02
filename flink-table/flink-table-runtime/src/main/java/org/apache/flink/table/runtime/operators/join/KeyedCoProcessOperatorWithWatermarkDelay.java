@@ -18,8 +18,14 @@
 
 package org.apache.flink.table.runtime.operators.join;
 
+import org.apache.flink.runtime.state.StateInitializationContext;
+import org.apache.flink.runtime.state.VoidNamespace;
+import org.apache.flink.runtime.state.VoidNamespaceSerializer;
 import org.apache.flink.streaming.api.functions.co.KeyedCoProcessFunction;
+import org.apache.flink.streaming.api.operators.InternalTimerService;
 import org.apache.flink.streaming.api.operators.co.KeyedCoProcessOperator;
+import org.apache.flink.streaming.api.watermark.Watermark;
+import org.apache.flink.table.runtime.operators.join.interval.RestorableCleanupTimer;
 
 /** A {@link KeyedCoProcessOperator} that supports holding back watermarks with a static delay. */
 public class KeyedCoProcessOperatorWithWatermarkDelay<K, IN1, IN2, OUT>
@@ -27,9 +33,34 @@ public class KeyedCoProcessOperatorWithWatermarkDelay<K, IN1, IN2, OUT>
 
     private static final long serialVersionUID = -7435774708099223442L;
 
+    private transient boolean restored;
+    private transient boolean restoredCleanupTimersChecked;
+
     public KeyedCoProcessOperatorWithWatermarkDelay(
             KeyedCoProcessFunction<K, IN1, IN2, OUT> flatMapper, long watermarkDelay) {
         super(flatMapper, adjustOutput(watermarkDelay));
+    }
+
+    @Override
+    public void initializeState(StateInitializationContext context) throws Exception {
+        super.initializeState(context);
+        restored = context.isRestored();
+    }
+
+    @Override
+    public void processWatermark(Watermark mark) throws Exception {
+        if (!restoredCleanupTimersChecked) {
+            restoredCleanupTimersChecked = true;
+            // Only restored state can contain the later cleanup timers written by the legacy path.
+            if (restored && userFunction instanceof RestorableCleanupTimer) {
+                InternalTimerService<VoidNamespace> timers =
+                        getInternalTimerService(
+                                "user-timers", VoidNamespaceSerializer.INSTANCE, this);
+                ((RestorableCleanupTimer) userFunction)
+                        .repairRestoredCleanupTimers(getKeyedStateBackend(), timers);
+            }
+        }
+        super.processWatermark(mark);
     }
 
     private static <OUT> OutputAdjustment<OUT> adjustOutput(long watermarkDelay) {
