@@ -53,7 +53,7 @@ final class BytesKeyNormalizationUtil {
             long valueOfTimestamp = record.f1.asRecord().getTimestamp() - Long.MIN_VALUE;
             if (dataLength + TIMESTAMP_BYTE_SIZE <= numBytes) {
                 // whole timestamp fits into the normalized key
-                target.putLong(offset, valueOfTimestamp);
+                target.putLongBigEndian(offset, valueOfTimestamp);
                 offset += TIMESTAMP_BYTE_SIZE;
                 // fill in the remaining space with zeros
                 while (offset < lastOffset) {
