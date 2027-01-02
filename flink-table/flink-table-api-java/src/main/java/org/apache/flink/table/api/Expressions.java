@@ -351,23 +351,27 @@ public final class Expressions {
     }
 
     /**
-     * Converts the given date time string with format 'yyyy-MM-dd HH:mm:ss' under the 'UTC+0' time
-     * zone to {@link DataTypes#TIMESTAMP()}.
+     * Converts the given date time string with format 'yyyy-MM-dd HH:mm:ss' to {@code
+     * TIMESTAMP(3)}. Returns NULL if the string cannot be parsed.
      *
      * @param timestampStr The date time string.
-     * @return The timestamp value with {@link DataTypes#TIMESTAMP()} type.
+     * @return The timestamp value with {@code TIMESTAMP(3)} type.
      */
     public static ApiExpression toTimestamp(Object timestampStr) {
         return apiCall(BuiltInFunctionDefinitions.TO_TIMESTAMP, timestampStr);
     }
 
     /**
-     * Converts the given time string with the specified format under the 'UTC+0' time zone to
-     * {@link DataTypes#TIMESTAMP()}.
+     * Converts the given date time string with the specified format to {@link
+     * DataTypes#TIMESTAMP(int)}. Returns NULL if the string cannot be parsed.
+     *
+     * <p>A literal format sets the precision to its longest run of 'S', clamped to [3, 9]. Any
+     * other format gives {@code TIMESTAMP(3)}. A literal format that is not a valid pattern fails
+     * at planning time.
      *
      * @param timestampStr The date time string.
      * @param format The format of the string.
-     * @return The timestamp value with {@link DataTypes#TIMESTAMP()} type.
+     * @return The timestamp value with {@link DataTypes#TIMESTAMP(int)} type.
      */
     public static ApiExpression toTimestamp(Object timestampStr, Object format) {
         return apiCall(BuiltInFunctionDefinitions.TO_TIMESTAMP, timestampStr, format);

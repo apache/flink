@@ -630,10 +630,12 @@ temporal:
       Converts a timestamp string to a TIMESTAMP_LTZ.
 
       - string1: the timestamp string to parse
-      - string2: the format pattern (default 'yyyy-MM-dd HH:mm:ss'). The pattern follows Java's DateTimeFormatter syntax, where 'S' represents fractional seconds (e.g., 'SSS' for milliseconds, 'SSSSSSSSS' for nanoseconds).
+      - string2: the format pattern (default 'yyyy-MM-dd HH:mm:ss'). The pattern follows Java's [DateTimeFormatter](https://github.com/openjdk/jdk/blob/jdk-11%2B28/src/java.base/share/classes/java/time/format/DateTimeFormatter.java) syntax, where 'S' represents fractional seconds (e.g., 'SSS' for milliseconds, 'SSSSSSSSS' for nanoseconds).
       - string3: the time zone of the input string (default 'UTC'). Supports zone IDs such as 'UTC', 'Asia/Shanghai', or 'America/Los_Angeles'.
 
       The output precision is inferred from the longest run of 'S' characters in the format pattern (outside quoted literal sections), clamped to [3, 9]. E.g., format 'yyyy-MM-dd HH:mm:ss.SS' returns TIMESTAMP_LTZ(3), format 'yyyy-MM-dd HH:mm:ss.SSSSSS' returns TIMESTAMP_LTZ(6), format 'yyyy-MM-dd HH:mm:ss.SSSSSS X' also returns TIMESTAMP_LTZ(6).
+
+      Fractional digits beyond the output precision are truncated. E.g., TO_TIMESTAMP_LTZ('2023-01-01 12:30:00.12348', 'yyyy-MM-dd HH:mm:ss.SSSS') returns TIMESTAMP_LTZ(4) '2023-01-01 12:30:00.1234'.
 
       Note: this inference only applies when the format pattern is a literal at plan time. If the format is supplied as a non-literal expression (e.g., a column reference), the pattern cannot be inspected at plan time and the output defaults to TIMESTAMP_LTZ(3). The runtime still parses with the actual row pattern, but any sub-millisecond digits are truncated to fit the declared type. To get TIMESTAMP_LTZ(6) or TIMESTAMP_LTZ(9), the format argument must appear as a literal in the SQL text.
 
@@ -644,7 +646,22 @@ temporal:
       TO_TIMESTAMP_LTZ('2023-01-01 00:00:00', 'yyyy-MM-dd HH:mm:ss', 'Asia/Shanghai') parses in Shanghai time zone.
   - sql: TO_TIMESTAMP(string1[, string2])
     table: toTimestamp(STRING1[, STRING2])
-    description: 将格式为 string2（默认为：'yyyy-MM-dd HH:mm:ss'）的字符串 string1 转换为 timestamp，不带时区。
+    description: |
+      Converts a datetime string to a TIMESTAMP without time zone.
+
+      - string1: the datetime string to parse
+      - string2: the format pattern (default 'yyyy-MM-dd HH:mm:ss'). The pattern follows Java's [DateTimeFormatter](https://github.com/openjdk/jdk/blob/jdk-11%2B28/src/java.base/share/classes/java/time/format/DateTimeFormatter.java) syntax, where 'S' represents fractional seconds (e.g., 'SSS' for milliseconds, 'SSSSSSSSS' for nanoseconds).
+
+      Without string2 the output is TIMESTAMP(3). With string2 the output precision is inferred from the longest run of 'S' characters in the format pattern (outside quoted literal sections), clamped to [3, 9]. E.g., format 'yyyy-MM-dd HH:mm:ss.SS' returns TIMESTAMP(3), format 'yyyy-MM-dd HH:mm:ss.SSSSSS' returns TIMESTAMP(6), format 'yyyy-MM-dd HH:mm:ss.SSSSSS X' also returns TIMESTAMP(6).
+
+      Fractional digits beyond the output precision are truncated. E.g., TO_TIMESTAMP('2023-01-01 12:30:00.12348', 'yyyy-MM-dd HH:mm:ss.SSSS') returns TIMESTAMP(4) '2023-01-01 12:30:00.1234'.
+
+      Note: this inference only applies when the format pattern is a literal. If the format is a non-literal expression (e.g., a column reference), the output is TIMESTAMP(3) and digits after the third are dropped. A literal format pattern that is not valid fails when the query is planned.
+
+      Returns NULL if any input is NULL or string1 cannot be parsed.
+
+      E.g., TO_TIMESTAMP('2023-01-01 12:30:00') returns TIMESTAMP(3) '2023-01-01 12:30:00.000',
+      TO_TIMESTAMP('2023-01-01 12:30:00.12345', 'yyyy-MM-dd HH:mm:ss.SSSSS') returns TIMESTAMP(5) '2023-01-01 12:30:00.12345'.
   - sql: CURRENT_WATERMARK(rowtime)
     description: |
       返回给定时间列属性 rowtime 的当前水印，如果管道中的当前操作没有可用的上游操作的公共水印时则为 `NULL`。

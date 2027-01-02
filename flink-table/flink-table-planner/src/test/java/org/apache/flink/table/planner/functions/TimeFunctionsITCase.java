@@ -53,6 +53,7 @@ import static org.apache.flink.table.api.Expressions.$;
 import static org.apache.flink.table.api.Expressions.call;
 import static org.apache.flink.table.api.Expressions.lit;
 import static org.apache.flink.table.api.Expressions.temporalOverlaps;
+import static org.apache.flink.table.api.Expressions.toTimestamp;
 import static org.apache.flink.table.api.Expressions.toTimestampLtz;
 import static org.apache.flink.table.planner.expressions.ExpressionBuilder.literal;
 
@@ -69,6 +70,7 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                         temporalOverlapsTestCases(),
                         ceilTestCases(),
                         floorTestCases(),
+                        toTimestampTestCases(),
                         toTimestampLtzTestCases())
                 .flatMap(s -> s);
     }
@@ -812,6 +814,121 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                 STRING().nullable()));
     }
 
+    private Stream<TestSetSpec> toTimestampTestCases() {
+        return Stream.of(
+                TestSetSpec.forFunction(BuiltInFunctionDefinitions.TO_TIMESTAMP)
+                        .onFieldsWithData(
+                                "unparsable",
+                                null,
+                                "2023-01-01 12:30:00.123456",
+                                "yyyy-MM-dd HH:mm:ss.SSSSSS",
+                                "02-30",
+                                "2023-01-01 12:30:00.12348")
+                        .andDataTypes(
+                                STRING(),
+                                STRING().nullable(),
+                                STRING(),
+                                STRING(),
+                                STRING(),
+                                STRING())
+                        .testResult(
+                                toTimestamp("2023-01-01 12:30:00"),
+                                "TO_TIMESTAMP('2023-01-01 12:30:00')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0),
+                                TIMESTAMP(3).nullable())
+                        .testResult(
+                                toTimestamp("1970-01-01 00:00:00.123456789"),
+                                "TO_TIMESTAMP('1970-01-01 00:00:00.123456789')",
+                                LocalDateTime.of(1970, 1, 1, 0, 0, 0, 123000000),
+                                TIMESTAMP(3).nullable())
+                        .testResult(
+                                toTimestamp(
+                                        "2023-01-01 12:30:00.123456", "yyyy-MM-dd HH:mm:ss.SSSSSS"),
+                                "TO_TIMESTAMP('2023-01-01 12:30:00.123456', 'yyyy-MM-dd HH:mm:ss.SSSSSS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 123456000),
+                                TIMESTAMP(6).nullable())
+                        .testResult(
+                                toTimestamp(
+                                        "1970-01-01 00:00:00.123456789",
+                                        "yyyy-MM-dd HH:mm:ss.SSSSSSSSS"),
+                                "TO_TIMESTAMP('1970-01-01 00:00:00.123456789', 'yyyy-MM-dd HH:mm:ss.SSSSSSSSS')",
+                                LocalDateTime.of(1970, 1, 1, 0, 0, 0, 123456789),
+                                TIMESTAMP(9).nullable())
+                        // fewer than 3 'S' are clamped to precision 3
+                        .testResult(
+                                toTimestamp("2023-01-01 12:30:00.12", "yyyy-MM-dd HH:mm:ss.SS"),
+                                "TO_TIMESTAMP('2023-01-01 12:30:00.12', 'yyyy-MM-dd HH:mm:ss.SS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 120000000),
+                                TIMESTAMP(3).nullable())
+                        .testResult(
+                                toTimestamp(
+                                        "2023-01-01 12:30:00.12345", "yyyy-MM-dd HH:mm:ss.SSSSS"),
+                                "TO_TIMESTAMP('2023-01-01 12:30:00.12345', 'yyyy-MM-dd HH:mm:ss.SSSSS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 123450000),
+                                TIMESTAMP(5).nullable())
+                        .testResult(
+                                toTimestamp(
+                                        "2023-01-01 12:30:00.1234567",
+                                        "yyyy-MM-dd HH:mm:ss.SSSSSSS"),
+                                "TO_TIMESTAMP('2023-01-01 12:30:00.1234567', 'yyyy-MM-dd HH:mm:ss.SSSSSSS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 123456700),
+                                TIMESTAMP(7).nullable())
+                        .testResult(
+                                toTimestamp("2017-09-15 00:00:00.12345", "yyyy-MM-dd HH:mm:ss.SSS"),
+                                "TO_TIMESTAMP('2017-09-15 00:00:00.12345', 'yyyy-MM-dd HH:mm:ss.SSS')",
+                                LocalDateTime.of(2017, 9, 15, 0, 0, 0, 123000000),
+                                TIMESTAMP(3).nullable())
+                        .testResult(
+                                toTimestamp("2017-09-15 00:00:00.12345", "yyyy-MM-dd HH:mm:ss.SSS")
+                                        .cast(STRING()),
+                                "CAST(TO_TIMESTAMP('2017-09-15 00:00:00.12345', 'yyyy-MM-dd HH:mm:ss.SSS') AS STRING)",
+                                "2017-09-15 00:00:00.123",
+                                STRING().nullable())
+                        // a column isn't folded at planning time, so the parse runs per row
+                        .testResult(
+                                toTimestamp($("f5"), "yyyy-MM-dd HH:mm:ss.SSSS"),
+                                "TO_TIMESTAMP(f5, 'yyyy-MM-dd HH:mm:ss.SSSS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 123400000),
+                                TIMESTAMP(4).nullable())
+                        // fewer digits than the format asks for fall back to a lenient parse
+                        .testResult(
+                                toTimestamp("2023-01-01 00:00:00.1", "yyyy-MM-dd HH:mm:ss.SSSSSS"),
+                                "TO_TIMESTAMP('2023-01-01 00:00:00.1', 'yyyy-MM-dd HH:mm:ss.SSSSSS')",
+                                LocalDateTime.of(2023, 1, 1, 0, 0, 0, 100000000),
+                                TIMESTAMP(6).nullable())
+                        // a format column gives TIMESTAMP(3), so the value keeps 3 digits only
+                        .testResult(
+                                toTimestamp($("f2"), $("f3"))
+                                        .isEqual(
+                                                lit(
+                                                        LocalDateTime.of(
+                                                                2023, 1, 1, 12, 30, 0, 123000000))),
+                                "TO_TIMESTAMP(f2, f3) = TIMESTAMP '2023-01-01 12:30:00.123'",
+                                true,
+                                BOOLEAN().nullable())
+                        .testResult(
+                                toTimestamp($("f0")),
+                                "TO_TIMESTAMP(f0)",
+                                null,
+                                TIMESTAMP(3).nullable())
+                        .testResult(
+                                toTimestamp($("f1")),
+                                "TO_TIMESTAMP(f1)",
+                                null,
+                                TIMESTAMP(3).nullable())
+                        .testResult(
+                                toTimestamp($("f2"), $("f1")),
+                                "TO_TIMESTAMP(f2, f1)",
+                                null,
+                                TIMESTAMP(3).nullable())
+                        // February 30 parses but is not a valid date
+                        .testResult(
+                                toTimestamp($("f4"), "MM-dd"),
+                                "TO_TIMESTAMP(f4, 'MM-dd')",
+                                null,
+                                TIMESTAMP(3).nullable()));
+    }
+
     private Stream<TestSetSpec> toTimestampLtzTestCases() {
         return Stream.of(
                 TestSetSpec.forFunction(BuiltInFunctionDefinitions.TO_TIMESTAMP_LTZ)
@@ -822,7 +939,8 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                 DecimalDataUtils.castFrom(-Double.MAX_VALUE, 38, 18),
                                 100.01f,
                                 "unparsable",
-                                null)
+                                null,
+                                "2023-01-01 12:30:00.12348")
                         .andDataTypes(
                                 DOUBLE(),
                                 BIGINT(),
@@ -830,7 +948,8 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                 DataTypes.DECIMAL(38, 18),
                                 FLOAT(),
                                 STRING(),
-                                STRING().nullable())
+                                STRING().nullable(),
+                                STRING())
                         .testResult(
                                 toTimestampLtz($("f0")),
                                 "TO_TIMESTAMP_LTZ(f0)",
@@ -920,6 +1039,14 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                                         .atZone(ZoneOffset.UTC)
                                         .toInstant(),
                                 TIMESTAMP_LTZ(3).nullable())
+                        // a column isn't folded at planning time, so the parse runs per row
+                        .testResult(
+                                toTimestampLtz($("f7"), "yyyy-MM-dd HH:mm:ss.SSSS"),
+                                "TO_TIMESTAMP_LTZ(f7, 'yyyy-MM-dd HH:mm:ss.SSSS')",
+                                LocalDateTime.of(2023, 1, 1, 12, 30, 0, 123400000)
+                                        .atZone(ZoneOffset.UTC)
+                                        .toInstant(),
+                                TIMESTAMP_LTZ(4).nullable())
                         .testResult(
                                 toTimestampLtz(
                                         "2023-01-01 00:00:00.1", "yyyy-MM-dd HH:mm:ss.SSSSSS"),
