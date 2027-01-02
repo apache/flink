@@ -185,7 +185,17 @@ public class PipelineOptions {
                     .defaultValue(Collections.emptyMap())
                     .withDescription(
                             "A parallelism override map (jobVertexId -> parallelism) which will be used to update"
-                                    + " the parallelism of the corresponding job vertices of submitted JobGraphs.");
+                                    + " the parallelism of the corresponding job vertices of a submitted job. The"
+                                    + " job vertex id is the id of the vertex in the running job (32 hex characters)."
+                                    + " The map is resolved when the job is submitted, with the entries of the job"
+                                    + " configuration winning over the entries of the cluster configuration."
+                                    + " Entries whose key is not a job vertex id"
+                                    + " or matches no vertex of the job are ignored. A value must be a positive"
+                                    + " integer no larger than the max parallelism configured for the vertex, or -1,"
+                                    + " which keeps the parallelism the job sets for the vertex; a"
+                                    + " bad value either rejects the submission or fails the job that contains the"
+                                    + " vertex. The adaptive batch scheduler does not apply the map"
+                                    + " to a job submitted as a StreamGraph unless batch job recovery is enabled.");
 
     public static final ConfigOption<Integer> MAX_PARALLELISM =
             key("pipeline.max-parallelism")
