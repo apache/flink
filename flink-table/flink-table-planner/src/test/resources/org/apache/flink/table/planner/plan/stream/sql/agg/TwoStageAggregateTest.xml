@@ -108,6 +108,35 @@ GlobalGroupAggregate(select=[COUNT(count$0) AS EXPR$0])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testDistinctVarianceOnRetractInput">
+    <Resource name="sql">
+      <![CDATA[SELECT VAR_POP(DISTINCT s), VAR_SAMP(DISTINCT s), STDDEV_POP(DISTINCT s), STDDEV_SAMP(DISTINCT s) FROM (SELECT SUM(b) AS s FROM MyTable GROUP BY a)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{}], EXPR$0=[VAR_POP(DISTINCT $0)], EXPR$1=[VAR_SAMP(DISTINCT $0)], EXPR$2=[STDDEV_POP(DISTINCT $0)], EXPR$3=[STDDEV_SAMP(DISTINCT $0)])
++- LogicalProject(s=[$1])
+   +- LogicalAggregate(group=[{0}], s=[SUM($1)])
+      +- LogicalProject(a=[$0], b=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[CAST(($f0 / $f1) AS BIGINT) AS EXPR$0, CAST(($f0 / CASE(($f1 = 1), null:BIGINT, ($f1 - 1))) AS BIGINT) AS EXPR$1, CAST(POWER(($f0 / $f1), 0.5) AS BIGINT) AS EXPR$2, CAST(POWER(($f0 / CASE(($f1 = 1), null:BIGINT, ($f1 - 1))), 0.5) AS BIGINT) AS EXPR$3])
++- GlobalGroupAggregate(select=[$WELFORD_M2$1_RETRACT(distinct$0 $welford_m2$1$0) AS $f0, COUNT_RETRACT(distinct$0 count$1) AS $f1])
+   +- Exchange(distribution=[single])
+      +- LocalGroupAggregate(select=[$WELFORD_M2$1_RETRACT(distinct$0 s) AS $welford_m2$1$0, COUNT_RETRACT(distinct$0 s) AS count$1, COUNT_RETRACT(*) AS count1$2, DISTINCT(s) AS distinct$0])
+         +- Calc(select=[s])
+            +- GlobalGroupAggregate(groupBy=[a], select=[a, SUM(sum$0) AS s])
+               +- Exchange(distribution=[hash[a]])
+                  +- LocalGroupAggregate(groupBy=[a], select=[a, SUM(b) AS sum$0])
+                     +- Calc(select=[a, b])
+                        +- MiniBatchAssigner(interval=[1000ms], mode=[ProcTime])
+                           +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testGroupAggregateWithConstant">
     <Resource name="sql">
       <![CDATA[SELECT four, SUM(a) FROM (SELECT b, 4 AS four, a FROM MyTable) GROUP BY b, four]]>
@@ -179,6 +208,58 @@ Calc(select=[CAST(2 AS BIGINT) AS b, EXPR$1])
          +- Calc(select=[CAST(2 AS BIGINT) AS b, a], where=[(b = 2)])
             +- MiniBatchAssigner(interval=[1000ms], mode=[ProcTime])
                +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testVarianceOnInsertOnlyInput">
+    <Resource name="sql">
+      <![CDATA[SELECT VAR_POP(b), VAR_SAMP(b), STDDEV_POP(b), STDDEV_SAMP(b) FROM MyTable GROUP BY a]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(EXPR$0=[$1], EXPR$1=[$2], EXPR$2=[$3], EXPR$3=[$4])
++- LogicalAggregate(group=[{0}], EXPR$0=[VAR_POP($1)], EXPR$1=[VAR_SAMP($1)], EXPR$2=[STDDEV_POP($1)], EXPR$3=[STDDEV_SAMP($1)])
+   +- LogicalProject(a=[$0], b=[$1])
+      +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[CAST(($f1 / $f2) AS BIGINT) AS EXPR$0, CAST(($f1 / CASE(($f2 = 1), null:BIGINT, ($f2 - 1))) AS BIGINT) AS EXPR$1, CAST(POWER(($f1 / $f2), 0.5) AS BIGINT) AS EXPR$2, CAST(POWER(($f1 / CASE(($f2 = 1), null:BIGINT, ($f2 - 1))), 0.5) AS BIGINT) AS EXPR$3])
++- GlobalGroupAggregate(groupBy=[a], select=[a, $WELFORD_M2$1($welford_m2$1$0) AS $f1, COUNT(count$1) AS $f2])
+   +- Exchange(distribution=[hash[a]])
+      +- LocalGroupAggregate(groupBy=[a], select=[a, $WELFORD_M2$1(b) AS $welford_m2$1$0, COUNT(b) AS count$1])
+         +- Calc(select=[a, b])
+            +- MiniBatchAssigner(interval=[1000ms], mode=[ProcTime])
+               +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testVarianceWithAndWithoutDistinctOnRetractInput">
+    <Resource name="sql">
+      <![CDATA[SELECT VAR_POP(s), VAR_SAMP(s), STDDEV_POP(s), STDDEV_SAMP(s), VAR_POP(DISTINCT s) FROM (SELECT SUM(b) AS s FROM MyTable GROUP BY a)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{}], EXPR$0=[VAR_POP($0)], EXPR$1=[VAR_SAMP($0)], EXPR$2=[STDDEV_POP($0)], EXPR$3=[STDDEV_SAMP($0)], EXPR$4=[VAR_POP(DISTINCT $0)])
++- LogicalProject(s=[$1])
+   +- LogicalAggregate(group=[{0}], s=[SUM($1)])
+      +- LogicalProject(a=[$0], b=[$1])
+         +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[CAST(($f0 / $f1) AS BIGINT) AS EXPR$0, CAST(($f0 / CASE(($f1 = 1), null:BIGINT, ($f1 - 1))) AS BIGINT) AS EXPR$1, CAST(POWER(($f0 / $f1), 0.5) AS BIGINT) AS EXPR$2, CAST(POWER(($f0 / CASE(($f1 = 1), null:BIGINT, ($f1 - 1))), 0.5) AS BIGINT) AS EXPR$3, CAST(($f2 / $f3) AS BIGINT) AS EXPR$4])
++- GroupAggregate(select=[$WELFORD_M2$1_RETRACT(s) AS $f0, COUNT_RETRACT(s) AS $f1, $WELFORD_M2$1_RETRACT(DISTINCT s) AS $f2, COUNT_RETRACT(DISTINCT s) AS $f3])
+   +- Exchange(distribution=[single])
+      +- Calc(select=[s])
+         +- GlobalGroupAggregate(groupBy=[a], select=[a, SUM(sum$0) AS s])
+            +- Exchange(distribution=[hash[a]])
+               +- LocalGroupAggregate(groupBy=[a], select=[a, SUM(b) AS sum$0])
+                  +- Calc(select=[a, b])
+                     +- MiniBatchAssigner(interval=[1000ms], mode=[ProcTime])
+                        +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
 ]]>
     </Resource>
   </TestCase>
