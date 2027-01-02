@@ -561,6 +561,50 @@ GlobalGroupAggregate(groupBy=[a], select=[a, SUM(sum$0) AS EXPR$1, COUNT(distinc
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testMaxOfCountOnRetractSourceWithDeletes">
+    <Resource name="sql">
+      <![CDATA[SELECT MAX(cnt) FROM (SELECT COUNT(*) AS cnt FROM src)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{}], EXPR$0=[MAX($0)])
++- LogicalAggregate(group=[{}], cnt=[COUNT()])
+   +- LogicalTableScan(table=[[default_catalog, default_database, src]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+GroupAggregate(select=[MAX_RETRACT(cnt) AS EXPR$0])
++- Exchange(distribution=[single])
+   +- GroupAggregate(select=[COUNT_RETRACT(*) AS cnt])
+      +- Exchange(distribution=[single])
+         +- TableSourceScan(table=[[default_catalog, default_database, src, project=[id]]], fields=[id])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testMaxOfCountOnUpsertSourceWithDeletes">
+    <Resource name="sql">
+      <![CDATA[SELECT MAX(cnt) FROM (SELECT COUNT(*) AS cnt FROM src)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{}], EXPR$0=[MAX($0)])
++- LogicalAggregate(group=[{}], cnt=[COUNT()])
+   +- LogicalTableScan(table=[[default_catalog, default_database, src]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+GroupAggregate(select=[MAX_RETRACT(cnt) AS EXPR$0])
++- Exchange(distribution=[single])
+   +- GroupAggregate(select=[COUNT_RETRACT(*) AS cnt])
+      +- Exchange(distribution=[single])
+         +- ChangelogNormalize(key=[id])
+            +- Exchange(distribution=[hash[id]])
+               +- TableSourceScan(table=[[default_catalog, default_database, src, project=[id]]], fields=[id])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testMaxOnDifferentTypes">
     <Resource name="sql">
       <![CDATA[

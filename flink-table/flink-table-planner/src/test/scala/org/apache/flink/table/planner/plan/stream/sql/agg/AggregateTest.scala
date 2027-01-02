@@ -506,4 +506,36 @@ class AggregateTest extends TableTestBase {
                                |""".stripMargin)
     util.verifyExecPlan("SELECT COUNT(*) FROM src HAVING COUNT(*) > 1")
   }
+
+  @Test
+  def testMaxOfCountOnUpsertSourceWithDeletes(): Unit = {
+    // A deleted row lowers the count, so MAX has to handle retractions
+    util.tableEnv.executeSql("""
+                               |CREATE TABLE src (
+                               | id INT,
+                               | name STRING,
+                               | PRIMARY KEY (id) NOT ENFORCED
+                               |) WITH (
+                               | 'connector' = 'values',
+                               | 'changelog-mode' = 'I,UA,D'
+                               |)
+                               |""".stripMargin)
+    util.verifyExecPlan("SELECT MAX(cnt) FROM (SELECT COUNT(*) AS cnt FROM src)")
+  }
+
+  @Test
+  def testMaxOfCountOnRetractSourceWithDeletes(): Unit = {
+    // A deleted row lowers the count, so MAX has to handle retractions
+    util.tableEnv.executeSql("""
+                               |CREATE TABLE src (
+                               | id INT,
+                               | name STRING,
+                               | PRIMARY KEY (id) NOT ENFORCED
+                               |) WITH (
+                               | 'connector' = 'values',
+                               | 'changelog-mode' = 'I,UB,UA,D'
+                               |)
+                               |""".stripMargin)
+    util.verifyExecPlan("SELECT MAX(cnt) FROM (SELECT COUNT(*) AS cnt FROM src)")
+  }
 }
