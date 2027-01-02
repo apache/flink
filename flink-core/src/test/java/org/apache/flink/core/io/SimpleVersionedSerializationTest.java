@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,6 +113,36 @@ class SimpleVersionedSerializationTest {
         final List<String> deserialized =
                 SimpleVersionedSerialization.readVersionAndDeserializeList(utfEncoder, in);
         assertThat(deserialized).isEqualTo(datums);
+    }
+
+    @Test
+    void testListSerializesEachElementOnce() throws IOException {
+        final List<String> serialized = new ArrayList<>();
+        final SimpleVersionedSerializer<String> recordingSerializer =
+                new SimpleVersionedSerializer<String>() {
+
+                    @Override
+                    public int getVersion() {
+                        return 1;
+                    }
+
+                    @Override
+                    public byte[] serialize(String str) {
+                        serialized.add(str);
+                        return str.getBytes(StandardCharsets.UTF_8);
+                    }
+
+                    @Override
+                    public String deserialize(int version, byte[] bytes) {
+                        throw new UnsupportedOperationException();
+                    }
+                };
+
+        SimpleVersionedSerialization.writeVersionAndSerializeList(
+                recordingSerializer,
+                ImmutableList.of("beeep!", "beep!!!"),
+                new DataOutputSerializer(32));
+        assertThat(serialized).containsExactly("beeep!", "beep!!!");
     }
 
     @Test

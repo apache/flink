@@ -90,7 +90,7 @@ public class SimpleVersionedSerialization {
         for (final T datum : data) {
             final byte[] serializedDatum = serializer.serialize(datum);
             out.writeInt(serializedDatum.length);
-            out.write(serializer.serialize(datum));
+            out.write(serializedDatum);
         }
     }
 
