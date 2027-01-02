@@ -112,6 +112,18 @@ class CachedSchemaCoderProviderTest {
         assertThat(bearerAuthCredentialProvider.getBearerToken(null)).isEqualTo(token);
     }
 
+    @Test
+    void testThatAutoRegisterSchemasIsPassedToTheCoder() {
+        Map<String, String> configs = new HashMap<>();
+        configs.put("auto.register.schemas", "false");
+
+        boolean autoRegisterSchemas =
+                Whitebox.getInternalState(
+                        initCachedSchemaCoderProvider(configs).get(), "autoRegisterSchemas");
+
+        assertThat(autoRegisterSchemas).isFalse();
+    }
+
     private String getAbsolutePath(String path) throws URISyntaxException {
         return CachedSchemaCoderProviderTest.class.getResource(path).toURI().getPath();
     }
