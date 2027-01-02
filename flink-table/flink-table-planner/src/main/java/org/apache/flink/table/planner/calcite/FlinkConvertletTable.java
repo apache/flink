@@ -25,6 +25,7 @@ import org.apache.flink.table.planner.functions.sql.FlinkSqlOperatorTable;
 
 import org.apache.calcite.rel.type.RelDataType;
 import org.apache.calcite.rel.type.RelDataTypeFactory;
+import org.apache.calcite.rex.RexCall;
 import org.apache.calcite.rex.RexNode;
 import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlCall;
@@ -39,6 +40,9 @@ import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlTableFunction;
 import org.apache.calcite.sql.SqlUtil;
 import org.apache.calcite.sql.fun.SqlJsonQueryFunction;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
+import org.apache.calcite.sql.type.SqlTypeName;
+import org.apache.calcite.sql.type.SqlTypeUtil;
 import org.apache.calcite.sql.validate.SqlValidatorImpl;
 import org.apache.calcite.sql2rel.SqlRexContext;
 import org.apache.calcite.sql2rel.SqlRexConvertlet;
@@ -46,6 +50,7 @@ import org.apache.calcite.sql2rel.SqlRexConvertletTable;
 import org.apache.calcite.sql2rel.StandardConvertletTable;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -67,6 +72,8 @@ public class FlinkConvertletTable implements SqlRexConvertletTable {
         final SqlOperator operator = call.getOperator();
         if (operator == FlinkSqlOperatorTable.TRY_CAST) {
             return this::convertTryCast;
+        } else if (operator == FlinkSqlOperatorTable.PLUS) {
+            return this::convertPlus;
         } else if (operator instanceof SqlJsonQueryFunction) {
             return this::convertJsonQuery;
         } else if (operator instanceof SqlTableFunction) {
@@ -76,6 +83,29 @@ public class FlinkConvertletTable implements SqlRexConvertletTable {
         }
 
         return StandardConvertletTable.INSTANCE.get(call);
+    }
+
+    private RexNode convertPlus(SqlRexContext cx, SqlCall call) {
+        RexNode rexNode = StandardConvertletTable.INSTANCE.get(call).convertCall(cx, call);
+        if (!(rexNode instanceof RexCall)) {
+            return rexNode;
+        }
+
+        final RexCall rexCall = (RexCall) rexNode;
+        final List<RexNode> operands = rexCall.getOperands();
+        // Work around CALCITE-6287, which only normalizes other interval-first time point types.
+        if (rexCall.getOperator() == SqlStdOperatorTable.PLUS
+                && operands.size() == 2
+                && SqlTypeUtil.isInterval(operands.get(0).getType())
+                && operands.get(1).getType().getSqlTypeName()
+                        == SqlTypeName.TIMESTAMP_WITH_LOCAL_TIME_ZONE) {
+            return cx.getRexBuilder()
+                    .makeCall(
+                            rexNode.getType(),
+                            SqlStdOperatorTable.PLUS,
+                            Arrays.asList(operands.get(1), operands.get(0)));
+        }
+        return rexNode;
     }
 
     private RexNode convertModelCall(SqlRexContext cx, final SqlCall call) {
