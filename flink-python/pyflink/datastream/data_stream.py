@@ -880,11 +880,14 @@ class DataStream(object):
             return CloseableIterator(self._j_data_stream.executeAndCollect(job_execution_name),
                                      self.get_type())
         if job_execution_name is None and limit is not None:
-            return list(map(lambda data: convert_to_python_obj(data, self.get_type()),
-                            self._j_data_stream.executeAndCollect(limit)))
+            results = self._j_data_stream.executeAndCollect(limit)
         else:
-            return list(map(lambda data: convert_to_python_obj(data, self.get_type()),
-                            self._j_data_stream.executeAndCollect(job_execution_name, limit)))
+            results = self._j_data_stream.executeAndCollect(job_execution_name, limit)
+        if not results:
+            # The type is only needed to convert results, and not every Java type is supported.
+            return []
+        type_info = self.get_type()
+        return [convert_to_python_obj(data, type_info) for data in results]
 
     def print(self, sink_identifier: str = None) -> 'DataStreamSink':
         """
