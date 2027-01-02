@@ -26,6 +26,18 @@ public interface CheckpointStatsListener {
         // No-op.
     }
 
+    /**
+     * Called when a savepoint completes or fails. By default, listeners receive the same
+     * notifications as for ordinary checkpoints.
+     */
+    default void onSavepointFinished(boolean completed) {
+        if (completed) {
+            onCompletedCheckpoint();
+        } else {
+            onFailedCheckpoint();
+        }
+    }
+
     /** Called when a checkpoint failed. */
     default void onFailedCheckpoint() {
         // No-op.

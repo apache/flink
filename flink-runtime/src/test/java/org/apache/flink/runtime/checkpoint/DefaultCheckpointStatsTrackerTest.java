@@ -39,6 +39,8 @@ import org.apache.flink.shaded.guava33.com.google.common.collect.Iterables;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -244,9 +246,11 @@ class DefaultCheckpointStatsTrackerTest {
         assertThat(snapshot.getLatestRestoredCheckpoint()).isEqualTo(restored);
     }
 
-    @Test
-    void testCheckpointStatsListenerOnCompletedCheckpoint() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testCheckpointStatsListenerOnCompletedCheckpoint(boolean savepoint) {
         testCheckpointStatsListener(
+                savepoint,
                 (checkpointStatsTracker, pendingCheckpointStats) ->
                         checkpointStatsTracker.reportCompletedCheckpoint(
                                 pendingCheckpointStats.toCompletedCheckpointStats(
@@ -255,9 +259,11 @@ class DefaultCheckpointStatsTrackerTest {
                 0);
     }
 
-    @Test
-    void testCheckpointStatsListenerOnFailedCheckpoint() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void testCheckpointStatsListenerOnFailedCheckpoint(boolean savepoint) {
         testCheckpointStatsListener(
+                savepoint,
                 (checkpointStatsTracker, pendingCheckpointStats) ->
                         checkpointStatsTracker.reportFailedCheckpoint(
                                 pendingCheckpointStats.toFailedCheckpoint(
@@ -267,6 +273,7 @@ class DefaultCheckpointStatsTrackerTest {
     }
 
     private void testCheckpointStatsListener(
+            boolean savepoint,
             BiConsumer<CheckpointStatsTracker, PendingCheckpointStats> testCodeCallback,
             int expectedOnCompletedCheckpointCount,
             int expectedOnFailedCheckpointCount) {
@@ -299,8 +306,11 @@ class DefaultCheckpointStatsTrackerTest {
                 statsTracker.reportPendingCheckpoint(
                         0,
                         1,
-                        CheckpointProperties.forCheckpoint(
-                                CheckpointRetentionPolicy.NEVER_RETAIN_AFTER_TERMINATION),
+                        savepoint
+                                ? CheckpointProperties.forSavepoint(
+                                        true, SavepointFormatType.CANONICAL)
+                                : CheckpointProperties.forCheckpoint(
+                                        CheckpointRetentionPolicy.NEVER_RETAIN_AFTER_TERMINATION),
                         singletonMap(jobVertexID, 1));
         pending.reportSubtaskStats(jobVertexID, createSubtaskStats(0));
 

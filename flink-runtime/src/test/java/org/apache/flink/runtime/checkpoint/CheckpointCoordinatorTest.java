@@ -21,6 +21,7 @@ package org.apache.flink.runtime.checkpoint;
 import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.common.JobStatus;
 import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.configuration.TraceOptions;
 import org.apache.flink.core.execution.RecoveryClaimMode;
 import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.fs.FSDataInputStream;
@@ -353,6 +354,69 @@ class CheckpointCoordinatorTest {
     @BeforeEach
     void setUp() {
         manuallyTriggeredScheduledExecutor = new ManuallyTriggeredScheduledExecutor();
+    }
+
+    @Test
+    void testSavepointRetryDoesNotSurviveCheckpointSchedulerRestart() throws Exception {
+        final CheckpointCoordinator coordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setTimer(manuallyTriggeredScheduledExecutor)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+        final ManuallyTriggeredScheduledExecutor mainThread =
+                new ManuallyTriggeredScheduledExecutor();
+        final AtomicInteger retries = new AtomicInteger();
+        try {
+            coordinator.startCheckpointScheduler();
+            coordinator.scheduleRescaleRetryAfterSavepoint(mainThread, retries::incrementAndGet);
+            manuallyTriggeredScheduledExecutor.triggerAll();
+            assertThat(mainThread.numQueuedRunnables()).isOne();
+
+            coordinator.stopCheckpointScheduler();
+            coordinator.startCheckpointScheduler();
+            mainThread.triggerAll();
+            assertThat(retries).hasValue(0);
+
+            coordinator.scheduleRescaleRetryAfterSavepoint(mainThread, retries::incrementAndGet);
+            coordinator.scheduleRescaleRetryAfterSavepoint(mainThread, retries::incrementAndGet);
+            manuallyTriggeredScheduledExecutor.triggerAll();
+            mainThread.triggerAll();
+            assertThat(retries).hasValue(1);
+        } finally {
+            coordinator.shutdown();
+        }
+    }
+
+    @Test
+    void testSavepointFailureBeforePendingCheckpointCreation() throws Exception {
+        final CheckpointIDCounter counter = mock(CheckpointIDCounter.class);
+        when(counter.getAndIncrement()).thenThrow(new IOException("Cannot allocate checkpoint ID"));
+        final CheckpointStatsListener listener = mock(CheckpointStatsListener.class);
+        final DefaultCheckpointStatsTracker tracker =
+                new DefaultCheckpointStatsTracker(
+                        1,
+                        UnregisteredMetricGroups.createUnregisteredJobManagerJobMetricGroup(),
+                        TraceOptions.CheckpointSpanDetailLevel.SPAN_PER_CHECKPOINT,
+                        listener);
+        final CheckpointCoordinator coordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setTimer(manuallyTriggeredScheduledExecutor)
+                        .setCheckpointIDCounter(counter)
+                        .setCheckpointStatsTracker(tracker)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+        try {
+            final CompletableFuture<CompletedCheckpoint> result =
+                    coordinator.triggerSavepoint(
+                            tmpFolder.toString(), SavepointFormatType.CANONICAL);
+            manuallyTriggeredScheduledExecutor.triggerAll();
+
+            assertThat(result).isCompletedExceptionally();
+            assertThat(coordinator.getPendingCheckpoints()).isEmpty();
+            verify(listener).onSavepointFinished(false);
+            verify(listener, never()).onFailedCheckpoint();
+            assertThat(tracker.createSnapshot().getCounts().getNumberOfFailedCheckpoints()).isOne();
+        } finally {
+            coordinator.shutdown();
+        }
     }
 
     @Test

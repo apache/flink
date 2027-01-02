@@ -102,7 +102,11 @@ public class CheckpointFailureManager {
                 pendingCheckpoint == null
                         ? UNKNOWN_CHECKPOINT_ID
                         : pendingCheckpoint.getCheckpointID();
-        updateStatsAfterCheckpointFailed(pendingCheckpointStats, statsTracker, exception);
+        updateStatsAfterCheckpointFailed(
+                pendingCheckpointStats,
+                statsTracker,
+                exception,
+                checkpointProperties.isSavepoint());
 
         if (CheckpointFailureReason.NOT_ALL_REQUIRED_TASKS_RUNNING.equals(
                 exception.getCheckpointFailureReason())) {
@@ -135,11 +139,14 @@ public class CheckpointFailureManager {
     private void updateStatsAfterCheckpointFailed(
             @Nullable PendingCheckpointStats pendingCheckpointStats,
             CheckpointStatsTracker statsTracker,
-            CheckpointException exception) {
+            CheckpointException exception,
+            boolean savepoint) {
         if (pendingCheckpointStats != null) {
             long failureTimestamp = System.currentTimeMillis();
             statsTracker.reportFailedCheckpoint(
                     pendingCheckpointStats.toFailedCheckpoint(failureTimestamp, exception));
+        } else if (savepoint) {
+            statsTracker.reportFailedSavepointWithoutInProgress();
         } else {
             statsTracker.reportFailedCheckpointsWithoutInProgress();
         }

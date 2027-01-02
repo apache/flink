@@ -1781,6 +1781,12 @@ public class AdaptiveScheduler
                         CheckpointStatsListener::onCompletedCheckpoint, "onCompletedCheckpoint");
             }
 
+            @Override
+            public void onSavepointFinished(boolean completed) {
+                runIfSupported(
+                        listener -> listener.onSavepointFinished(completed), "onSavepointFinished");
+            }
+
             private void runIfSupported(
                     ThrowingConsumer<CheckpointStatsListener, RuntimeException> callback,
                     String callbackLabel) {

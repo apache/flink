@@ -246,6 +246,10 @@ public class CheckpointCoordinator {
     /** Flag represents there is an in-flight trigger request. */
     private boolean isTriggering = false;
 
+    @GuardedBy("lock")
+    @Nullable
+    private Runnable rescaleRetryAfterSavepoint;
+
     private final CheckpointRequestDecider requestDecider;
 
     private final CheckpointPlanCalculator checkpointPlanCalculator;
@@ -2036,6 +2040,31 @@ public class CheckpointCoordinator {
         }
     }
 
+    /**
+     * Enqueues the rescale retry behind the savepoint trigger. In particular, a failure before
+     * pending checkpoint creation is reported while the coordinator is still triggering.
+     */
+    public void scheduleRescaleRetryAfterSavepoint(Executor mainThreadExecutor, Runnable retry) {
+        synchronized (lock) {
+            if (!periodicScheduling) {
+                return;
+            }
+            rescaleRetryAfterSavepoint = retry;
+            timer.execute(() -> mainThreadExecutor.execute(() -> runRescaleRetry(retry)));
+        }
+    }
+
+    private void runRescaleRetry(Runnable retry) {
+        synchronized (lock) {
+            // The checkpoint scheduler may have stopped and restarted before the main thread ran.
+            if (rescaleRetryAfterSavepoint != retry) {
+                return;
+            }
+            rescaleRetryAfterSavepoint = null;
+        }
+        retry.run();
+    }
+
     public boolean isTriggering() {
         return isTriggering;
     }
@@ -2341,6 +2370,7 @@ public class CheckpointCoordinator {
 
     private void abortPendingAndQueuedCheckpoints(CheckpointException exception) {
         assert (Thread.holdsLock(lock));
+        rescaleRetryAfterSavepoint = null;
         requestDecider.abortAll(exception);
         abortPendingCheckpoints(exception);
     }
