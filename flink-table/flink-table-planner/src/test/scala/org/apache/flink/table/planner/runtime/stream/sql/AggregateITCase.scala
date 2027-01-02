@@ -154,6 +154,41 @@ class AggregateITCase(
   }
 
   @TestTemplate
+  def testMinMaxAggRetractWithFilterOnUpdatingInput(): Unit = {
+    // FLINK-42110: k = 1 has 4 rows, k = 2 has 1 row and k = 3 has 6 rows
+    val data = (1 to 11).map {
+      id =>
+        val k = if (id == 2) 2 else if (id <= 7 && id % 2 == 1) 1 else 3
+        (id, k)
+    }
+
+    val t = failingDataSource(data).toTable(tEnv, 'id, 'k)
+    tEnv.createTemporaryView("T", t)
+    // the final counts are 4, 1 and 6
+    tEnv.createTemporaryView("C", tEnv.sqlQuery("SELECT k, COUNT(*) AS cnt FROM T GROUP BY k"))
+    // the final minima are -7, -2 and -11
+    tEnv.createTemporaryView("M", tEnv.sqlQuery("SELECT k, MIN(-id) AS v FROM T GROUP BY k"))
+
+    val expected = Seq(
+      ("SELECT MAX(cnt) FILTER (WHERE cnt < 3) FROM C", List("1")),
+      ("SELECT MAX(cnt) FROM C WHERE MOD(cnt, 2) = 1", List("1")),
+      ("SELECT MAX(cnt) FROM C WHERE cnt + 1 < 4", List("1")),
+      ("SELECT MIN(v) FILTER (WHERE v > -4) FROM M", List("-2")),
+      ("SELECT MIN(v) FROM M WHERE v + 1 > -3", List("-2"))
+    )
+    val sinks = expected.map {
+      case (sql, _) =>
+        val sink = new TestingRetractSink
+        tEnv.sqlQuery(sql).toRetractStream[Row].addSink(sink).setParallelism(1)
+        (sql, sink)
+    }
+    env.execute()
+
+    val actual = sinks.map { case (sql, sink) => (sql, sink.getRetractResults) }
+    assertThat(actual).isEqualTo(expected)
+  }
+
+  @TestTemplate
   def testShufflePojo(): Unit = {
     val data = new mutable.ListBuffer[(Int, Int)]
     data.+=((1, 1))
