@@ -70,3 +70,38 @@ source pyflink_39/bin/activate
 uv pip install --group dev
 ./dev/lint-python.sh
 ```
+
+### Testing a ProcessFunction
+
+`pyflink.testing.ProcessFunctionTestHarness` runs an unkeyed `ProcessFunction` in Flink's
+one-input operator test harness. It accepts explicit timestamps and watermarks and collects
+main and side outputs for assertions.
+
+```python
+from pyflink.datastream import ProcessFunction
+from pyflink.testing import ProcessFunctionTestHarness, StreamRecord
+
+
+class Double(ProcessFunction):
+    def process_element(self, value, ctx):
+        yield value * 2
+
+
+with ProcessFunctionTestHarness(Double()) as harness:
+    harness.process_element(3, timestamp=10)
+    assert harness.extract_output_records() == [StreamRecord(6, timestamp=10)]
+```
+
+The harness defaults to thread mode and includes the test runner's Python import paths.
+Pass `execution_mode="process"` to use the Beam runner.
+Use `end_input()` to flush a process-mode bundle when testing with a bundle size larger than one.
+
+The PyFlink source test launcher already loads the required Java test classes. To use the harness
+with an installed PyFlink build, build the matching companion JAR from the repository root.
+
+```shell
+./mvnw -pl flink-python -am -Ppython-test-harness -DskipTests package
+```
+
+Copy `flink-python/target/flink-python-<version>-test-harness.jar` into the gateway's Flink
+`lib` directory before it starts. Use the same Flink build for both JARs.

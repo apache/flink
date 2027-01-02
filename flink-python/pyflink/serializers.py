@@ -21,7 +21,7 @@ import struct
 from abc import abstractmethod
 from io import BytesIO
 from itertools import chain
-from typing import TypeVar, Iterable
+from typing import BinaryIO, Iterable, TypeVar
 
 from pyflink.common.serializer import TypeSerializer
 
@@ -50,7 +50,7 @@ class VarLengthDataSerializer(IterableSerializer):
     where length is a 32-bit integer and data is length bytes.
     """
 
-    def serialize(self, iterable, stream):
+    def serialize(self, iterable: Iterable[T], stream: BinaryIO) -> None:
         for obj in iterable:
             self._write_with_length(obj, stream)
 
