@@ -16,13 +16,16 @@
 # limitations under the License.
 ################################################################################
 import unittest
+from dataclasses import dataclass
+from pathlib import Path
 
 from pandas.testing import assert_frame_equal
 
 from pyflink.common import Row
 from pyflink.table import expressions as expr, ListView
 from pyflink.table.types import DataTypes
-from pyflink.table.udf import udf, udtf, udaf, AggregateFunction, TableAggregateFunction, udtaf
+from pyflink.table.udf import udf, udtf, udaf, AggregateFunction, ScalarFunction, \
+    TableAggregateFunction, udtaf
 from pyflink.testing import source_sink_utils
 from pyflink.testing.test_case_utils import PyFlinkBatchTableTestCase, \
     PyFlinkStreamTableTestCase, PyFlinkUTTestCase
@@ -80,6 +83,37 @@ class RowBasedOperationTests(object):
         actual = source_sink_utils.results()
         self.assert_equals(
             actual, ["+I[5, 18]", "+I[4, 8]", "+I[8, 72]", "+I[11, 162]", "+I[6, 32]"])
+
+    def test_map_with_repeated_input_column(self):
+        table = self.t_env.from_elements([(11, 91), (12, 92)], ["a", "b"])
+        projected = table.select(table.a, table.a.alias("again"), table.b)
+
+        @udf(result_type=DataTypes.ROW([
+            DataTypes.FIELD("second", DataTypes.BIGINT()),
+            DataTypes.FIELD("by_name", DataTypes.BIGINT()),
+            DataTypes.FIELD("width", DataTypes.INT()),
+            DataTypes.FIELD("fields", DataTypes.MAP(DataTypes.STRING(), DataTypes.BIGINT()))]))
+        def inspect_row(row):
+            return Row(row[1], row.again, len(row), row.as_dict())
+
+        with projected.map(inspect_row).execute().collect() as rows:
+            self.assertEqual(sorted(tuple(row) for row in rows), [
+                (11, 11, 3, {"a": 11, "again": 11, "b": 91}),
+                (12, 12, 3, {"a": 12, "again": 12, "b": 92})])
+
+    def test_chained_map_uses_outer_field_names(self):
+        table = self.t_env.from_elements([(11, 91)], ["a", "b"])
+        projected = table.select(table.a.alias("b"), table.b.alias("a"))
+        identity = udf(lambda row: row, result_type=DataTypes.ROW([
+            DataTypes.FIELD("b", DataTypes.BIGINT()),
+            DataTypes.FIELD("a", DataTypes.BIGINT())]))
+        check = udf(lambda row: Row(row[0], row.a), result_type=DataTypes.ROW([
+            DataTypes.FIELD("by_index", DataTypes.BIGINT()),
+            DataTypes.FIELD("by_name", DataTypes.BIGINT())]))
+
+        result = projected.map(identity).alias("a", "b").map(check)
+        with result.execute().collect() as rows:
+            self.assertEqual([tuple(row) for row in rows], [(11, 11)])
 
     def test_map_with_pandas_udf(self):
         t = self.t_env.from_elements(
@@ -167,6 +201,29 @@ class RowBasedOperationTests(object):
 
 
 class BatchRowBasedOperationITTests(RowBasedOperationTests, PyFlinkBatchTableTestCase):
+    def test_map_excludes_virtual_metadata_from_star(self):
+        path = Path(self.tempdir) / "events.json"
+        path.write_text('{"a": 1, "b": 7, "c": 42}\n')
+        key = "table.column-expansion-strategy"
+        config = self.t_env.get_config()
+        self.addCleanup(config.get_configuration().remove_config, key)
+        config.set(key, "EXCLUDE_ALIASED_VIRTUAL_METADATA_COLUMNS")
+        self.t_env.execute_sql(f"""
+            CREATE TEMPORARY TABLE events (
+                a INT, meta STRING METADATA FROM 'file.path' VIRTUAL, b INT, c INT
+            ) WITH ('connector' = 'filesystem', 'path' = '{path.as_uri()}', 'format' = 'json')
+        """)
+        self.addCleanup(self.t_env.drop_temporary_table, "events")
+
+        @udf(result_type=DataTypes.ROW([
+            DataTypes.FIELD("by_index", DataTypes.INT()),
+            DataTypes.FIELD("by_name", DataTypes.INT())]))
+        def read_b(row):
+            return Row(row[1], row.b)
+
+        with self.t_env.from_path("events").map(read_b).execute().collect() as rows:
+            self.assertEqual([tuple(row) for row in rows], [(7, 7)])
+
     def test_aggregate_with_pandas_udaf(self):
         t = self.t_env.from_elements(
             [(1, 2, 3), (2, 1, 3), (1, 5, 4), (1, 8, 6), (2, 3, 4)],
@@ -276,6 +333,60 @@ class BatchRowBasedOperationITTests(RowBasedOperationTests, PyFlinkBatchTableTes
 
 
 class StreamRowBasedOperationITTests(RowBasedOperationTests, PyFlinkStreamTableTestCase):
+    def test_chained_map_respects_declared_output_order(self):
+        table = self.t_env.from_elements([(11, 91)], ["a", "b"])
+        row_type = DataTypes.ROW([DataTypes.FIELD("a", DataTypes.BIGINT()),
+                                  DataTypes.FIELD("b", DataTypes.BIGINT())])
+
+        @udf(result_type=row_type)
+        def emit(row):
+            return Row(b=row.b, a=row.a)
+
+        @udf(result_type=row_type)
+        def read(row):
+            return Row(row.a, row.b)
+
+        emit_columns = udf(lambda a, b: Row(b=b, a=a), result_type="ROW<a BIGINT, b BIGINT>")
+        for upstream in (emit, emit_columns(table.a, table.b)):
+            with self.subTest(upstream=type(upstream).__name__):
+                with table.map(upstream).map(read).execute().collect() as rows:
+                    self.assertEqual([tuple(row) for row in rows], [(11, 91)])
+
+    def test_map_reuses_udf_for_column_and_row_inputs(self):
+        table = self.t_env.from_elements([("ab",)], ["s"])
+
+        @udf(result_type=DataTypes.ROW([DataTypes.FIELD("out", DataTypes.STRING())]))
+        def head(value):
+            return Row(value[0])
+
+        before = table.map(head(table.s))
+        whole = table.map(head)
+        after = table.map(head(table.s))
+        for result, expected in ((before, "a"), (whole, "ab"), (after, "a")):
+            with result.execute().collect() as rows:
+                self.assertEqual([row[0] for row in rows], [expected])
+
+    def test_map_preserves_names_with_user_defined_serialization(self):
+        @dataclass(frozen=True)
+        class FrozenFunction(ScalarFunction):
+            def eval(self, row):
+                return Row(row.renamed)
+
+        class CustomStateFunction(ScalarFunction):
+            def __getstate__(self):
+                return {}
+
+            def eval(self, row):
+                return Row(row.renamed)
+
+        table = self.t_env.from_elements([(11,)], ["a"]).alias("renamed")
+        result_type = DataTypes.ROW([DataTypes.FIELD("value", DataTypes.BIGINT())])
+        for function in (FrozenFunction(), CustomStateFunction()):
+            with self.subTest(function=type(function).__name__):
+                result = table.map(udf(function, result_type=result_type))
+                with result.execute().collect() as rows:
+                    self.assertEqual([row[0] for row in rows], [11])
+
     def test_aggregate(self):
         import pandas as pd
         t = self.t_env.from_elements(
@@ -351,6 +462,17 @@ class EmbeddedThreadRowBasedOperationITTests(PyFlinkBatchTableTestCase):
         super(EmbeddedThreadRowBasedOperationITTests, cls).setUpClass()
         cls.t_env.get_config().set("python.execution-mode", "thread")
 
+    def test_map_returns_projected_row_in_output_order(self):
+        table = self.t_env.from_elements([(11, 91)], ["a", "b"])
+        projected = table.select(table.a, table.a.alias("again"), table.b)
+        identity = udf(lambda row: row, result_type=DataTypes.ROW([
+            DataTypes.FIELD("a", DataTypes.BIGINT()),
+            DataTypes.FIELD("b", DataTypes.BIGINT()),
+            DataTypes.FIELD("again", DataTypes.BIGINT())]))
+
+        with projected.map(identity).execute().collect() as rows:
+            self.assertEqual([tuple(row) for row in rows], [(11, 91, 11)])
+
     def test_map_accesses_input_fields_by_name(self):
         t = self.t_env.from_elements(
             [(2, 4), (0, 0)],
@@ -358,8 +480,9 @@ class EmbeddedThreadRowBasedOperationITTests(PyFlinkBatchTableTestCase):
                 [DataTypes.FIELD("a", DataTypes.BIGINT()),
                  DataTypes.FIELD("b", DataTypes.BIGINT())]))
 
+        t = t.select(t.a.alias("renamed"), t.b)
         func = udf(
-            lambda row: Row(row.a + 1, row.b * row.b),
+            lambda row: Row(row.renamed + 1, row.b * row.b),
             result_type=DataTypes.ROW(
                 [DataTypes.FIELD("a", DataTypes.BIGINT()),
                  DataTypes.FIELD("b", DataTypes.BIGINT())]))

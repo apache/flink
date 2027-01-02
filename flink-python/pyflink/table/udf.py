@@ -18,12 +18,14 @@
 import abc
 import functools
 import inspect
+from copy import copy
+from dataclasses import dataclass
 from typing import Union, List, Type, Callable, TypeVar, Generic, Iterable, Optional
 
 from pyflink.java_gateway import get_gateway
 from pyflink.metrics import MetricGroup
 from pyflink.table import Expression
-from pyflink.table.types import DataType, _to_java_data_type
+from pyflink.table.types import DataType, RowType, _to_java_data_type
 from pyflink.util import java_utils
 from pyflink.util.api_stability_decorators import PublicEvolving, Internal
 
@@ -437,6 +439,26 @@ class PandasAggregateFunctionWrapper(object):
         self.func.close()
 
 
+@dataclass(frozen=True)
+class _RowInputFunction:
+    """Keep the declared row schemas separate from the user's serialization logic."""
+    function: UserDefinedFunction
+    field_names: Optional[List[str]]
+    output_field_names: Optional[List[str]] = None
+
+
+def _row_output_names(result_type: Union[DataType, str]) -> Optional[List[str]]:
+    if isinstance(result_type, RowType):
+        return result_type.field_names()
+    if isinstance(result_type, str) and result_type.lstrip().upper().startswith("ROW"):
+        jvm = get_gateway().jvm
+        logical_type = jvm.org.apache.flink.table.types.logical.utils.LogicalTypeParser.parse(
+            result_type, jvm.Thread.currentThread().getContextClassLoader())
+        if logical_type.getTypeRoot().name() == "ROW":
+            return list(logical_type.getFieldNames())
+    return None
+
+
 @Internal()
 class UserDefinedFunctionWrapper(object):
     """
@@ -454,7 +476,6 @@ class UserDefinedFunctionWrapper(object):
                 .format(type(func)))
 
         if input_types is not None:
-            from pyflink.table.types import RowType
             if isinstance(input_types, RowType):
                 input_types = input_types.field_types()
             elif isinstance(input_types, (DataType, str)):
@@ -484,6 +505,7 @@ class UserDefinedFunctionWrapper(object):
         self._func_type = func_type
         self._judf_placeholder = None
         self._takes_row_as_input = False
+        self._row_field_names = None
         self._returns_table_row = False
         self._concurrency = concurrency
         self._batch_size = batch_size
@@ -499,6 +521,14 @@ class UserDefinedFunctionWrapper(object):
     def _set_takes_row_as_input(self):
         self._takes_row_as_input = True
         return self
+
+    def _with_row_input(self, field_names) -> 'UserDefinedFunctionWrapper':
+        # A cached Java UDF on the original wrapper may already be bound to a column call.
+        wrapper = copy(self)
+        wrapper._judf_placeholder = None
+        if self._func_type == "general":
+            wrapper._row_field_names = list(field_names)
+        return wrapper._set_takes_row_as_input()
 
     def _java_user_defined_function(self):
         if self._judf_placeholder is None:
@@ -528,6 +558,12 @@ class UserDefinedFunctionWrapper(object):
             func = self._func
             if not isinstance(self._func, UserDefinedFunction):
                 func = self._create_delegate_function()
+            # A column call can also produce the row consumed by a fused Table.map.
+            output_names = None
+            if self._func_type == "general" and isinstance(self, UserDefinedScalarFunctionWrapper):
+                output_names = _row_output_names(self._result_type)
+            if self._row_field_names is not None or output_names is not None:
+                func = _RowInputFunction(func, self._row_field_names, output_names)
 
             import cloudpickle
             serialized_func = cloudpickle.dumps(func)
@@ -637,7 +673,6 @@ class UserDefinedTableFunctionWrapper(UserDefinedFunctionWrapper):
         super(UserDefinedTableFunctionWrapper, self).__init__(
             func, input_types, "general", deterministic, name)
 
-        from pyflink.table.types import RowType
         if isinstance(result_types, RowType):
             # DataTypes.ROW([DataTypes.FIELD("f0", DataTypes.INT()),
             #               DataTypes.FIELD("f1", DataTypes.BIGINT())])

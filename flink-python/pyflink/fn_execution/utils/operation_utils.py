@@ -22,14 +22,15 @@ from collections.abc import Generator
 
 from functools import partial
 
-from typing import Any, Tuple, Dict, List
+from typing import Any, Tuple, Dict, List, Optional
 
 from pyflink.common import Row
+from pyflink.common.types import _create_row
 from pyflink.fn_execution import pickle
 from pyflink.serializers import PickleSerializer
 from pyflink.table import functions
 from pyflink.table.udf import DelegationTableFunction, DelegatingScalarFunction, \
-    ImperativeAggregateFunction, PandasAggregateFunctionWrapper
+    ImperativeAggregateFunction, PandasAggregateFunctionWrapper, _RowInputFunction
 
 _func_num = 0
 _constant_num = 0
@@ -127,17 +128,53 @@ def extract_over_window_user_defined_function(user_defined_function_proto):
     return (*extract_user_defined_function(user_defined_function_proto, True), window_index)
 
 
+def _set_row_field_names(row, field_names):
+    row.set_field_names(field_names)
+    return row
+
+
+def _prepare_row_input(row, output_names, input_names):
+    # A fused map skips the output coder. Restore the producer's order before applying aliases.
+    if not isinstance(row, Row):
+        return row
+    if vars(row).get('_fields') == input_names and output_names in (None, input_names):
+        return row
+    values = row.get_fields_by_names(output_names) if output_names is not None else row
+    return _create_row(input_names, values, row.get_row_kind())
+
+
+def _project_row(row, offsets, field_names=None):
+    # Nested calls can receive a list in process mode or a tuple in thread mode.
+    if isinstance(row, (list, tuple)):
+        return type(row)(row[i] for i in offsets)
+    if field_names is None and hasattr(row, '_fields'):
+        field_names = [row._fields[i] for i in offsets]
+    return _create_row(field_names, [row[i] for i in offsets], row.get_row_kind())
+
+
 def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False,
-                                  one_arg_optimization=False)\
+                                  one_arg_optimization=False, input_row_is_shared=True,
+                                  input_field_names=None)\
         -> Tuple[str, Dict, List]:
+    return extract_function_with_output_names(
+        user_defined_function_proto, pandas_udaf, one_arg_optimization,
+        input_row_is_shared, input_field_names)[:3]
+
+
+def extract_function_with_output_names(user_defined_function_proto, pandas_udaf=False,
+                                       one_arg_optimization=False, input_row_is_shared=True,
+                                       input_field_names=None, previous_output_names=()) \
+        -> Tuple[str, Dict, List, Optional[List[str]]]:
     """
     Extracts user-defined-function from the proto representation of a
     :class:`UserDefinedFunction`.
 
-    :param user_defined_function_proto: the proto representation of the Python
+    :param user_defined_function_proto: the proto representation of the Python UDF
     :param pandas_udaf: whether the user_defined_function_proto is pandas udaf
     :param one_arg_optimization: whether the optimization enabled
-    :class:`UserDefinedFunction`
+    :param input_row_is_shared: whether other functions can contribute input columns
+    :param input_field_names: field names assigned by the input decoder
+    :param previous_output_names: declared result fields indexed by CSE reference
     """
 
     def _next_func_num():
@@ -145,15 +182,18 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
         _func_num = _func_num + 1
         return _func_num
 
-    def _extract_input(args) -> Tuple[str, Dict, List]:
+    def _extract_input(args):
+        source_names = None
         local_variable_dict = {}
         local_funcs = []
         args_str = []
         for arg in args:
             if arg.HasField("udf"):
                 # for chaining Python UDF input: the input argument is a Python ScalarFunction
-                udf_arg, udf_variable_dict, udf_funcs = extract_user_defined_function(
-                    arg.udf, one_arg_optimization=one_arg_optimization)
+                udf_arg, udf_variable_dict, udf_funcs, source_names = \
+                    extract_function_with_output_names(
+                        arg.udf, one_arg_optimization=one_arg_optimization,
+                        previous_output_names=previous_output_names)
                 args_str.append(udf_arg)
                 local_variable_dict.update(udf_variable_dict)
                 local_funcs.extend(udf_funcs)
@@ -166,18 +206,26 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
             elif arg.HasField("refIndex"):
                 # Reference to a previously computed UDF result (CSE).
                 args_str.append("results[%s]" % arg.refIndex)
+                if previous_output_names:
+                    source_names = previous_output_names[arg.refIndex]
             else:
                 # the input argument is a constant value
                 constant_value_name, parsed_constant_value = \
                     _parse_constant_value(arg.inputConstant)
                 args_str.append(constant_value_name)
                 local_variable_dict[constant_value_name] = parsed_constant_value
-        return ",".join(args_str), local_variable_dict, local_funcs
+        return ",".join(args_str), local_variable_dict, local_funcs, source_names
 
     variable_dict = {}
     user_defined_funcs = []
 
     user_defined_func = pickle.loads(user_defined_function_proto.payload)
+    field_names = None
+    output_names = None
+    if isinstance(user_defined_func, _RowInputFunction):
+        field_names = user_defined_func.field_names
+        output_names = user_defined_func.output_field_names
+        user_defined_func = user_defined_func.function
     if pandas_udaf:
         user_defined_func = PandasAggregateFunctionWrapper(user_defined_func)
     func_name = 'f%s' % _next_func_num()
@@ -193,11 +241,22 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
         variable_dict[func_name] = partial(check_arrow_udf_result, variable_dict[func_name])
     user_defined_funcs.append(user_defined_func)
 
-    func_args, input_variable_dict, input_funcs = _extract_input(user_defined_function_proto.inputs)
+    inputs = user_defined_function_proto.inputs
+    func_args, input_variable_dict, input_funcs, source_names = _extract_input(inputs)
     variable_dict.update(input_variable_dict)
     user_defined_funcs.extend(input_funcs)
     if user_defined_function_proto.takes_row_as_input:
-        if input_variable_dict:
+        fields = f"{func_name}_fields"
+        variable_dict[fields] = field_names
+        # A single ROW column's alias must not replace the names of its inner fields.
+        if (field_names is not None and len(inputs) == 1 and
+                inputs[0].WhichOneof("input") in ("udf", "refIndex") and
+                (source_names is None or len(source_names) == len(field_names))):
+            source_fields = f"{func_name}_source_fields"
+            variable_dict[source_fields] = source_names
+            variable_dict['_prepare_row_input'] = _prepare_row_input
+            func_str = f"{func_name}(_prepare_row_input({func_args}, {source_fields}, {fields}))"
+        elif input_variable_dict:
             # for constant or other udfs as input arguments.
             func_str = "%s(%s)" % (func_name, func_args)
         elif user_defined_function_proto.is_pandas_udf or pandas_udaf:
@@ -217,16 +276,30 @@ def extract_user_defined_function(user_defined_function_proto, pandas_udaf=False
             offsets = [arg.inputOffset for arg in user_defined_function_proto.inputs]
             func_str = (f"{func_name}(create_struct_array([{func_args}], "
                         f"fields=[value.schema[i] for i in {offsets}]))")
+        elif one_arg_optimization:
+            # Thread mode passes a scalar even when multiple arguments reference the same column.
+            row_arg = "value" if len(inputs) == 1 else f"({func_args})"
+            func_str = f"{func_name}({row_arg})"
         else:
-            # directly use `value` as input argument
-            # e.g.
-            # lambda value: Row(value[0], value[1])
-            #   can be optimized to
-            # lambda value: value
-            func_str = "%s(value)" % func_name
+            # A single top-level scalar UDF gets only its own deduplicated columns.
+            # In a shared row, consecutive offsets may cover just a prefix.
+            offsets = tuple(arg.inputOffset for arg in inputs)
+            is_prefix = offsets == tuple(range(len(offsets)))
+            if is_prefix and not input_row_is_shared:
+                row_arg = "value"
+                if field_names is not None and field_names != input_field_names:
+                    # Only an unshared row can be relabeled in place.
+                    variable_dict['_set_row_field_names'] = _set_row_field_names
+                    row_arg = f"_set_row_field_names(value, {fields})"
+            else:
+                variable_dict['_project_row'] = _project_row
+                row_arg = f"_project_row(value, {offsets}, {fields})"
+                if is_prefix and field_names is None:
+                    row_arg = f"value if len(value) == {len(offsets)} else {row_arg}"
+            func_str = f"{func_name}({row_arg})"
     else:
         func_str = "%s(%s)" % (func_name, func_args)
-    return func_str, variable_dict, user_defined_funcs
+    return func_str, variable_dict, user_defined_funcs, output_names
 
 
 def _parse_constant_value(constant_value) -> Tuple[str, Any]:

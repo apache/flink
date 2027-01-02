@@ -131,9 +131,11 @@ class BaseOperation(Operation):
 
 
 class ScalarFunctionOperation(BaseOperation):
-    def __init__(self, serialized_fn, one_arg_optimization=False, one_result_optimization=False):
+    def __init__(self, serialized_fn, one_arg_optimization=False, one_result_optimization=False,
+                 input_field_names=None):
         self._one_arg_optimization = one_arg_optimization
         self._one_result_optimization = one_result_optimization
+        self._input_field_names = input_field_names
         super(ScalarFunctionOperation, self).__init__(serialized_fn)
 
     def generate_func(self, serialized_fn):
@@ -143,15 +145,16 @@ class ScalarFunctionOperation(BaseOperation):
         """
         is_arrow = all(udf.is_arrow_udf for udf in serialized_fn.udfs)
         one_arg_optimization = self._one_arg_optimization and not is_arrow
-        udf_infos = [
-            operation_utils.extract_user_defined_function(
-                udf, one_arg_optimization=one_arg_optimization)
-            for udf in serialized_fn.udfs]
-
         variable_dict = {}
         user_defined_funcs = []
         func_strs = []
-        for func_str, var_dict, funcs in udf_infos:
+        output_names = []
+        for udf in serialized_fn.udfs:
+            func_str, var_dict, funcs, names = operation_utils.extract_function_with_output_names(
+                udf, one_arg_optimization=one_arg_optimization,
+                input_row_is_shared=len(serialized_fn.udfs) > 1,
+                input_field_names=self._input_field_names, previous_output_names=output_names)
+            output_names.append(names)
             variable_dict.update(var_dict)
             user_defined_funcs.extend(funcs)
             func_strs.append(func_str)

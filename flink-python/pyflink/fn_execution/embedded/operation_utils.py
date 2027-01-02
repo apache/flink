@@ -19,6 +19,7 @@ from pyflink.fn_execution.embedded.operations import (OneInputFunctionOperation,
                                                       TwoInputFunctionOperation)
 
 from pyflink.fn_execution.embedded.converters import (
+    RowDataConverter,
     from_row_schema_proto,
     from_schema_proto,
     from_type_info_proto,
@@ -71,8 +72,10 @@ def create_scalar_operation_from_proto(proto,
             parse_coder_proto(output_coder_into).flatten_row_type.schema,
             one_result_optimization))
 
+    input_field_names = (input_data_converter._field_names
+                         if isinstance(input_data_converter, RowDataConverter) else None)
     scalar_operation = ScalarFunctionOperation(
-        serialized_fn, one_arg_optimization, one_result_optimization)
+        serialized_fn, one_arg_optimization, one_result_optimization, input_field_names)
 
     process_element_func = scalar_operation.process_element
 

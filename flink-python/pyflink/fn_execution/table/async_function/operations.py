@@ -44,7 +44,7 @@ class AsyncScalarFunctionOperation(Operation, AsyncOperationMixin):
     synchronous blocking execution.
     """
 
-    def __init__(self, serialized_fn):
+    def __init__(self, serialized_fn, input_field_names=None):
         if serialized_fn.metric_enabled:
             self.base_metric_group = GenericMetricGroup(None, None)
         else:
@@ -58,7 +58,8 @@ class AsyncScalarFunctionOperation(Operation, AsyncOperationMixin):
 
         scalar_function, variable_dict, self.user_defined_funcs = \
             operation_utils.extract_user_defined_function(
-                serialized_fn.udfs[0], one_arg_optimization=False)
+                serialized_fn.udfs[0], input_row_is_shared=False,
+                input_field_names=input_field_names)
 
         # Mirror PythonScalarFunctionOperator.createInputCoderInfoDescriptor:
         # Java picks FlattenRowCoder unless some UDF takes a row as input.

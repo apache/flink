@@ -801,8 +801,11 @@ class Table(object):
         if isinstance(func, Expression):
             return Table(self._j_table.map(func._j_expr), self._t_env)
         else:
-            func._set_takes_row_as_input()
-            return Table(self._j_table.map(func(with_columns(col("*")))._j_expr), self._t_env)
+            columns = with_columns(col("*"))
+            # Star expansion can exclude virtual metadata columns from the input.
+            names = self.select(columns).get_resolved_schema().get_column_names()
+            row_func = func._with_row_input(names)
+            return Table(self._j_table.map(row_func(columns)._j_expr), self._t_env)
 
     def flat_map(self, func: Union[Expression, UserDefinedTableFunctionWrapper]) -> 'Table':
         """

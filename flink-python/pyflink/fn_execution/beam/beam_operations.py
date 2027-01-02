@@ -15,6 +15,8 @@
 #  See the License for the specific language governing permissions and
 # limitations under the License.
 ################################################################################
+from functools import partial
+
 from apache_beam.portability import common_urns
 from apache_beam.portability.api import beam_runner_api_pb2
 from apache_beam.runners import common
@@ -30,7 +32,7 @@ else:
 
 from pyflink.fn_execution import flink_fn_execution_pb2
 from pyflink.fn_execution.coders import from_proto, from_type_info_proto, TimeWindowCoder, \
-    CountWindowCoder, FlattenRowCoder
+    CountWindowCoder, FlattenRowCoder, RowCoder
 from pyflink.fn_execution.state_impl import RemoteKeyedStateBackend, RemoteOperatorStateBackend
 
 import pyflink.fn_execution.datastream.operations as datastream_operations
@@ -44,19 +46,28 @@ import pyflink.fn_execution.table.operations as table_operations
 @bundle_processor.BeamTransformFactory.register_urn(
     table_operations.SCALAR_FUNCTION_URN, flink_fn_execution_pb2.UserDefinedFunctions)
 def create_scalar_function(factory, transform_id, transform_proto, parameter, consumers):
-    return _create_user_defined_function_operation(
-        factory, transform_proto, consumers, parameter,
-        beam_operations.StatelessFunctionOperation,
-        table_operations.ScalarFunctionOperation)
+    return _create_scalar_function_operation(
+        factory, transform_proto, consumers, parameter, table_operations.ScalarFunctionOperation)
 
 
 @bundle_processor.BeamTransformFactory.register_urn(
     async_table_operations.ASYNC_SCALAR_FUNCTION_URN, flink_fn_execution_pb2.UserDefinedFunctions)
 def create_async_scalar_function(factory, transform_id, transform_proto, parameter, consumers):
+    return _create_scalar_function_operation(
+        factory, transform_proto, consumers, parameter,
+        async_table_operations.AsyncScalarFunctionOperation)
+
+
+def _create_scalar_function_operation(factory, transform_proto, consumers, parameter,
+                                      operation_cls):
+    if len(parameter.udfs) == 1 and parameter.udfs[0].takes_row_as_input:
+        input_coder = factory.get_only_input_coder(transform_proto).value_coder()
+        field_coder = input_coder._internal_coder._field_coder
+        if isinstance(field_coder, RowCoder):
+            operation_cls = partial(operation_cls, input_field_names=field_coder._field_names)
     return _create_user_defined_function_operation(
         factory, transform_proto, consumers, parameter,
-        beam_operations.StatelessFunctionOperation,
-        async_table_operations.AsyncScalarFunctionOperation)
+        beam_operations.StatelessFunctionOperation, operation_cls)
 
 
 # ----------------- UDTF --------------------

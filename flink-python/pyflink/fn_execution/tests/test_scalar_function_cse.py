@@ -30,7 +30,7 @@ import cloudpickle
 
 from pyflink.fn_execution import flink_fn_execution_pb2
 from pyflink.fn_execution.table.operations import ScalarFunctionOperation
-from pyflink.table.udf import DelegatingScalarFunction
+from pyflink.table.udf import DelegatingScalarFunction, _RowInputFunction
 
 
 def _make_udf_payload(func):
@@ -64,6 +64,13 @@ def _make_udf_proto(payload, inputs):
     for inp in inputs:
         udf.inputs.append(inp)
     return udf
+
+
+def _make_row_identity_proto(field_names, inputs):
+    function = _RowInputFunction(DelegatingScalarFunction(lambda row: row), field_names)
+    proto = _make_udf_proto(cloudpickle.dumps(function), inputs)
+    proto.takes_row_as_input = True
+    return proto
 
 
 def _input_offset(offset):
@@ -169,6 +176,76 @@ class TestScalarFunctionCse(unittest.TestCase):
 
         # udf2(udf1(5)) = udf2(10) = 20
         self.assertEqual(op2.func([5])[0], 20)
+
+    def test_row_input_uses_its_own_offsets(self):
+        from pyflink.common import Row, RowKind
+
+        def row_udf(*offsets):
+            proto = _make_udf_proto(_make_udf_payload(lambda row: row),
+                                    [_input_offset(i) for i in offsets])
+            proto.takes_row_as_input = True
+            return proto
+
+        op = ScalarFunctionOperation(_build_serialized_fn([
+            row_udf(0, 1), row_udf(2, 0), row_udf(0, 1, 2)]))
+        row = Row(a=11, b=22, c=33)
+        row.set_row_kind(RowKind.UPDATE_AFTER)
+        prefix, reordered, unchanged = op.func(row)
+        self.assertEqual(tuple(prefix), (11, 22))
+        self.assertEqual(tuple(reordered), (33, 11))
+        self.assertEqual(reordered.c, 33)
+        self.assertEqual(reordered.get_row_kind(), RowKind.UPDATE_AFTER)
+        self.assertIs(unchanged, row)
+
+    def test_map_skips_relabeling_when_input_names_match(self):
+        from pyflink.common import Row
+
+        proto = _make_row_identity_proto(["a", "b"], [_input_offset(0), _input_offset(1)])
+        serialized_fn = _build_serialized_fn([proto])
+
+        direct = ScalarFunctionOperation(serialized_fn, input_field_names=["a", "b"])
+        self.assertNotIn("_set_row_field_names", direct._generated_code)
+        row = Row(a=11, b=91)
+        self.assertIs(direct.func(row)[0], row)
+
+        renamed = ScalarFunctionOperation(serialized_fn, input_field_names=["b", "a"])
+        self.assertEqual(renamed.func(Row(b=11, a=91))[0].a, 11)
+
+    def test_nested_row_input_projects_flattened_sequences(self):
+        def nested(offsets, one_arg_optimization=False):
+            identity = _make_udf_payload(lambda x: x)
+            inner = _make_udf_proto(identity, [_input_offset(i) for i in offsets])
+            inner.takes_row_as_input = True
+            outer = _make_udf_proto(identity, [_input_udf(inner)])
+            return ScalarFunctionOperation(_build_serialized_fn([outer]),
+                                           one_arg_optimization=one_arg_optimization)
+
+        op = nested([0, 0, 1])
+        self.assertEqual(op.func([11, 91])[0], [11, 11, 91])
+        self.assertEqual(op.func((11, 91))[0], (11, 11, 91))
+
+        single = nested([0], one_arg_optimization=True)
+        repeated = nested([0, 0], one_arg_optimization=True)
+        self.assertEqual(single.func("ab")[0], "ab")
+        self.assertEqual(repeated.func("ab")[0], ("ab", "ab"))
+
+    def test_chained_map_aliases_do_not_modify_a_shared_result(self):
+        from pyflink.common import Row, RowKind
+
+        function = _RowInputFunction(DelegatingScalarFunction(lambda row: row), None, ["a", "b"])
+        source = _make_udf_proto(cloudpickle.dumps(function), [_input_offset(0)])
+        left = _make_row_identity_proto(["x", "y"], [_input_ref_index(0)])
+        right = _make_row_identity_proto(["b", "a"], [_input_ref_index(0)])
+        nested = _make_row_identity_proto(["payload"], [_input_ref_index(0)])
+        op = ScalarFunctionOperation(_build_serialized_fn([source, left, right, nested]))
+
+        row = Row.of_kind(RowKind.UPDATE_AFTER, b=91, a=11)
+        original, first, second, column = op.func([row])
+        self.assertEqual(original.as_dict(), {"b": 91, "a": 11})
+        self.assertEqual(first.as_dict(), {"x": 11, "y": 91})
+        self.assertEqual(second.as_dict(), {"b": 11, "a": 91})
+        self.assertEqual(column.as_dict(), {"b": 91, "a": 11})
+        self.assertEqual(first.get_row_kind(), RowKind.UPDATE_AFTER)
 
     def test_cse_with_takes_row_as_input(self):
         """
