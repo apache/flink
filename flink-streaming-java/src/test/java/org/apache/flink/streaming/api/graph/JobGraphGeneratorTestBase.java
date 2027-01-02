@@ -2060,6 +2060,115 @@ abstract class JobGraphGeneratorTestBase {
     }
 
     @Test
+    void testCommitterDefersEndOfData() {
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
+        env.enableCheckpointing(1000);
+
+        final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
+        source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+
+        assertThat(getVerticesDeferringEndOfData(createJobGraph(env.getStreamGraph())))
+                .containsExactly("sink: Committer");
+    }
+
+    private List<String> getVerticesDeferringEndOfData(JobGraph jobGraph) {
+        final List<String> vertices = new ArrayList<>();
+        for (JobVertex jobVertex : jobGraph.getVertices()) {
+            final List<Boolean> deferredDataSets =
+                    jobVertex.getProducedDataSets().stream()
+                            .map(IntermediateDataSet::isEndOfDataDeferred)
+                            .collect(Collectors.toList());
+            assertThat(
+                            new StreamConfig(jobVertex.getConfiguration())
+                                    .getVertexNonChainedOutputs(getClass().getClassLoader()))
+                    .extracting(NonChainedOutput::isEndOfDataDeferred)
+                    .isEqualTo(deferredDataSets);
+            if (deferredDataSets.contains(true)) {
+                vertices.add(jobVertex.getName());
+            }
+        }
+        return vertices;
+    }
+
+    @ParameterizedTest(name = "batch mode: {0}")
+    @ValueSource(booleans = {true, false})
+    void testCommitterDoesNotDeferEndOfDataInBatchModeOrWithoutCheckpoints(boolean batchMode) {
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());
+        if (batchMode) {
+            env.setRuntimeMode(RuntimeExecutionMode.BATCH);
+            env.enableCheckpointing(1000);
+        }
+
+        final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
+        source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+
+        assertThat(getVerticesDeferringEndOfData(createJobGraph(env.getStreamGraph()))).isEmpty();
+    }
+
+    @Test
+    void testPostCommitOperatorIsNotChainedToCommitter() {
+        final Map<String, Tuple2<OperatorID, Integer>> operators = new HashMap<>();
+        final Map<String, Tuple2<OperatorID, Integer>> operatorsWithChaining = new HashMap<>();
+        final List<String> vertices = collectSinkVertices(true, operators);
+        final List<String> verticesWithChaining = collectSinkVertices(false, operatorsWithChaining);
+
+        assertThat(vertices)
+                .contains("sink: Committer", "sink: post-committer")
+                .hasSize(verticesWithChaining.size() + 1);
+        assertThat(verticesWithChaining).contains("sink: Committer -> sink: post-committer");
+        // Jobs must still restore state from before the operators were unchained.
+        assertThat(operators).isNotEmpty().isEqualTo(operatorsWithChaining);
+    }
+
+    /** Collects the operator ID and the max parallelism of the job vertex by operator name. */
+    private List<String> collectSinkVertices(
+            boolean deferEndOfData, Map<String, Tuple2<OperatorID, Integer>> operators) {
+        final Configuration config = new Configuration();
+        config.set(CheckpointingOptions.SINK_DEFER_END_OF_DATA, deferEndOfData);
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(config);
+        env.enableCheckpointing(1000);
+        env.fromData(1, 2, 3).name("source").sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+        final StreamGraph streamGraph = env.getStreamGraph();
+        streamGraph.getStreamNodes().stream()
+                .filter(node -> node.getOperatorName().contains("post-committer"))
+                .forEach(node -> node.setMaxParallelism(64));
+
+        final List<String> vertices = new ArrayList<>();
+        for (JobVertex jobVertex : createJobGraph(streamGraph).getVertices()) {
+            vertices.add(jobVertex.getName());
+            final StreamConfig head = new StreamConfig(jobVertex.getConfiguration());
+            final List<StreamConfig> chain =
+                    new ArrayList<>(
+                            head.getTransitiveChainedTaskConfigs(getClass().getClassLoader())
+                                    .values());
+            chain.add(head);
+            for (StreamConfig operator : chain) {
+                operators.put(
+                        operator.getOperatorName(),
+                        Tuple2.of(operator.getOperatorID(), jobVertex.getMaxParallelism()));
+            }
+        }
+        return vertices;
+    }
+
+    @Test
+    void testCommitterDoesNotDeferEndOfDataWhenDisabled() {
+        final Configuration config = new Configuration();
+        config.set(CheckpointingOptions.SINK_DEFER_END_OF_DATA, false);
+        final StreamExecutionEnvironment env =
+                StreamExecutionEnvironment.getExecutionEnvironment(config);
+        env.enableCheckpointing(1000);
+
+        final DataStream<Integer> source = env.fromData(1, 2, 3).name("source");
+        source.rebalance().sinkTo(new TestSinkWithAllInterfaces()).name("sink");
+
+        assertThat(getVerticesDeferringEndOfData(createJobGraph(env.getStreamGraph()))).isEmpty();
+    }
+
+    @Test
     void testSupportConcurrentExecutionAttempts() {
         final StreamExecutionEnvironment env =
                 StreamExecutionEnvironment.getExecutionEnvironment(new Configuration());

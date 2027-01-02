@@ -243,9 +243,42 @@ abstract class StateWithExecutionGraph implements State {
                 }
             }
             if (vertexEndOfDataListener.areAllTasksEndOfData()) {
-                triggerCheckpoint(CheckpointType.CONFIGURED);
+                triggerCheckpointAfterEndOfData();
+            } else if (vertexEndOfDataListener.areRemainingTasksWaitingForDeferredEndOfData()) {
+                vertexEndOfDataListener.releaseDeferredEndOfData();
+                triggerCheckpointAfterEndOfData();
             }
         }
+    }
+
+    private void triggerCheckpointAfterEndOfData() {
+        final CheckpointCoordinator checkpointCoordinator =
+                executionGraph.getCheckpointCoordinator();
+        if (checkpointCoordinator != null
+                && !checkpointCoordinator.isPeriodicCheckpointingStarted()) {
+            // The job ends with a savepoint, which has to be its last checkpoint.
+            return;
+        }
+        final CompletableFuture<Void> taskExecutionStateUpdated =
+                vertexEndOfDataListener.getNextTaskExecutionStateUpdate();
+        triggerCheckpoint(CheckpointType.CONFIGURED)
+                .whenComplete(
+                        (checkpoint, failure) -> {
+                            if (vertexEndOfDataListener.shouldRetryCheckpointAfterEndOfData(
+                                    failure)) {
+                                taskExecutionStateUpdated.thenRunAsync(
+                                        () ->
+                                                context.runIfState(
+                                                        this,
+                                                        () -> {
+                                                            if (executionGraph.getState()
+                                                                    == JobStatus.RUNNING) {
+                                                                triggerCheckpointAfterEndOfData();
+                                                            }
+                                                        }),
+                                        context.getMainThreadExecutor());
+                            }
+                        });
     }
 
     void reportCheckpointMetrics(
@@ -386,6 +419,9 @@ abstract class StateWithExecutionGraph implements State {
 
         final ExecutionState desiredState = taskExecutionStateTransition.getExecutionState();
         boolean successfulUpdate = getExecutionGraph().updateState(taskExecutionStateTransition);
+        if (successfulUpdate) {
+            vertexEndOfDataListener.onTaskExecutionStateUpdate();
+        }
         if (successfulUpdate && desiredState == ExecutionState.FAILED) {
             final AccessExecution execution =
                     maybeExecution.orElseThrow(NoSuchElementException::new);

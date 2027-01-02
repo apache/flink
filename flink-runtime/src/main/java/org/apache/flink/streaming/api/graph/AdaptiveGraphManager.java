@@ -398,6 +398,7 @@ public class AdaptiveGraphManager
                 IntermediateDataSet dataSet =
                         jobVertex.getOrCreateResultDataSet(
                                 output.getDataSetId(), output.getPartitionType());
+                dataSet.setEndOfDataDeferred(output.isEndOfDataDeferred());
                 DistributionPattern distributionPattern =
                         edge.getPartitioner().isPointwise()
                                 ? DistributionPattern.POINTWISE

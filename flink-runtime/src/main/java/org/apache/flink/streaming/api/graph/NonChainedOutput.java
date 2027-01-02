@@ -64,6 +64,9 @@ public class NonChainedOutput implements Serializable {
     /** Target {@link ResultPartitionType}. */
     private ResultPartitionType partitionType;
 
+    /** Whether {@code EndOfData} waits until the final checkpoint completes. */
+    private boolean isEndOfDataDeferred;
+
     public NonChainedOutput(
             boolean supportsUnalignedCheckpoints,
             int sourceNodeId,
@@ -133,6 +136,14 @@ public class NonChainedOutput implements Serializable {
 
     public ResultPartitionType getPartitionType() {
         return partitionType;
+    }
+
+    public boolean isEndOfDataDeferred() {
+        return isEndOfDataDeferred;
+    }
+
+    public void setEndOfDataDeferred(boolean isEndOfDataDeferred) {
+        this.isEndOfDataDeferred = isEndOfDataDeferred;
     }
 
     @Override

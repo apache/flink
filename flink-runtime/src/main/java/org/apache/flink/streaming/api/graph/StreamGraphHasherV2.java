@@ -323,6 +323,7 @@ public class StreamGraphHasherV2 implements StreamGraphHasher {
 
     private boolean isChainable(
             StreamEdge edge, boolean isChainingEnabled, StreamGraph streamGraph) {
-        return isChainingEnabled && StreamingJobGraphGenerator.isChainable(edge, streamGraph);
+        return isChainingEnabled
+                && StreamingJobGraphGenerator.isChainableForOperatorId(edge, streamGraph, false);
     }
 }

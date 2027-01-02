@@ -335,6 +335,9 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
     private Long finalCheckpointMinId = null;
     private final CompletableFuture<Void> finalCheckpointCompleted = new CompletableFuture<>();
 
+    /** The outputs whose {@code EndOfData} waits until the final checkpoint completes. */
+    private final Set<ResultPartitionWriter> writersDeferringEndOfData = new HashSet<>();
+
     private long latestReportCheckpointId = -1;
 
     private long latestAsyncCheckpointStartDelayNanos;
@@ -767,11 +770,30 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
         operatorChain.finishOperators(actionExecutor, mode);
         this.finishedOperators = true;
 
+        // No checkpoint follows the savepoint of stop-with-savepoint --drain, so nothing would
+        // release an EndOfData that is deferred after it.
+        if (mode == StopMode.DRAIN
+                && areCheckpointsWithFinishedTasksEnabled()
+                && !finalCheckpointCompleted.isDone()) {
+            collectWritersDeferringEndOfData();
+        }
         for (ResultPartitionWriter partitionWriter : getEnvironment().getAllWriters()) {
-            partitionWriter.notifyEndOfData(mode);
+            if (!writersDeferringEndOfData.contains(partitionWriter)) {
+                partitionWriter.notifyEndOfData(mode);
+            }
         }
 
         this.endOfDataReceived = true;
+    }
+
+    private void collectWritersDeferringEndOfData() {
+        final List<NonChainedOutput> outputs =
+                configuration.getVertexNonChainedOutputs(getUserCodeClassLoader());
+        for (int i = 0; i < outputs.size(); i++) {
+            if (outputs.get(i).isEndOfDataDeferred()) {
+                writersDeferringEndOfData.add(getEnvironment().getWriter(i));
+            }
+        }
     }
 
     protected void notifyEndOfData() {
@@ -1860,6 +1882,13 @@ public abstract class StreamTask<OUT, OP extends StreamOperator<OUT>>
                     && finalCheckpointMinId != null
                     && checkpointId >= finalCheckpointMinId) {
                 finalCheckpointCompleted.complete(null);
+            }
+            // The operators emitted their final-checkpoint records above.
+            if (finalCheckpointCompleted.isDone()) {
+                for (ResultPartitionWriter partitionWriter : writersDeferringEndOfData) {
+                    partitionWriter.notifyEndOfData(StopMode.DRAIN);
+                }
+                writersDeferringEndOfData.clear();
             }
         }
     }
