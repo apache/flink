@@ -292,9 +292,18 @@ class SubtaskGatewayImpl implements OperatorCoordinator.SubtaskGateway {
         currentMarkedCheckpointIds.clear();
     }
 
-    void openGatewayAndUnmarkLastCheckpointIfAny() {
-        if (!currentMarkedCheckpointIds.isEmpty()) {
-            openGatewayAndUnmarkCheckpoint(currentMarkedCheckpointIds.last());
+    /**
+     * Opens the gateway for a checkpoint that the gateway may not be marked for. A checkpoint can
+     * fail or be aborted before the gateway is marked for it, and a gateway created by a subtask
+     * reset has not seen the checkpoints triggered before the reset. The gateway then stays closed
+     * for the checkpoints it is marked for: their triggers may not have run at the task yet, and an
+     * event released now could reach the task ahead of them.
+     */
+    void openGatewayAndUnmarkCheckpointIfMarked(long checkpointId) {
+        checkRunsInMainThread();
+
+        if (currentMarkedCheckpointIds.contains(checkpointId)) {
+            openGatewayAndUnmarkCheckpoint(checkpointId);
         }
     }
 

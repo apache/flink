@@ -1048,8 +1048,12 @@ public class CheckpointCoordinator {
             // beautify the stack trace a bit
             throwable = ExceptionUtils.stripCompletionException(throwable);
 
-            coordinatorsToCheckpoint.forEach(
-                    OperatorCoordinatorCheckpointContext::abortCurrentTriggering);
+            // without a pending checkpoint, the trigger never reached the coordinators
+            if (checkpoint != null) {
+                final long checkpointId = checkpoint.getCheckpointID();
+                coordinatorsToCheckpoint.forEach(
+                        coordinator -> coordinator.abortCurrentTriggering(checkpointId));
+            }
 
             final CheckpointException cause =
                     getCheckpointException(
@@ -1439,6 +1443,13 @@ public class CheckpointCoordinator {
                     checkpointId,
                     completedCheckpoint.getTimestamp(),
                     extractIdIfDiscardedOnSubsumed(lastSubsumed));
+        } else {
+            // no "notify complete" call is sent for this savepoint, so the coordinators would
+            // keep holding back the events for tasks that did not confirm it
+            for (OperatorCoordinatorCheckpointContext coordinatorContext :
+                    coordinatorsToCheckpoint) {
+                coordinatorContext.releaseSavepointEvents(checkpointId);
+            }
         }
     }
 
