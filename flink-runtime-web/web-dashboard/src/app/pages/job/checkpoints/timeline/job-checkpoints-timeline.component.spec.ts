@@ -18,10 +18,10 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { NEVER, Observable, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, Observable, of, Subject, throwError } from 'rxjs';
 
 import { Checkpoint, CheckpointConfig, CheckpointHistory, CheckpointSubTask } from '@flink-runtime-web/interfaces';
-import { JobService } from '@flink-runtime-web/services';
+import { JobService, Theme, ThemeService } from '@flink-runtime-web/services';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StripDatum } from './checkpoint-timeline-rows';
@@ -74,6 +74,7 @@ const g2 = vi.hoisted(() => {
     public readonly emitted: Array<[string, unknown]> = [];
     public readonly attrs = new Map<string, unknown>();
     public readonly interactions: Array<[string, unknown]> = [];
+    public readonly themes: string[] = [];
     public renders = 0;
     public destroyed = false;
 
@@ -87,6 +88,10 @@ const g2 = vi.hoisted(() => {
       return mark;
     }
     public coordinate(): this {
+      return this;
+    }
+    public theme(options: { type: string }): this {
+      this.themes.push(options.type);
       return this;
     }
     public interaction(name: string, options: unknown): this {
@@ -131,6 +136,7 @@ describe('JobCheckpointsTimelineComponent', () => {
   let stripWidth: number;
   let resizeCallbacks: Array<() => void>;
   const serverError = new HttpErrorResponse({ status: 500 });
+  let theme$: BehaviorSubject<Theme>;
 
   const strip = (): FakeChart => g2.FakeChart.instances[0];
   const timeline = (): FakeChart | undefined => g2.FakeChart.instances.slice(1).filter(c => !c.destroyed)[0];
@@ -168,6 +174,7 @@ describe('JobCheckpointsTimelineComponent', () => {
 
   beforeEach(async () => {
     g2.FakeChart.instances.length = 0;
+    theme$ = new BehaviorSubject<Theme>('light');
     loadStats = vi.fn().mockReturnValue(NEVER);
     loadDetails = vi.fn().mockReturnValue(of({ a: details(completed(0, { async: 5 })) }));
     stripWidth = 800;
@@ -193,6 +200,15 @@ describe('JobCheckpointsTimelineComponent', () => {
         {
           provide: JobService,
           useValue: { loadCheckpointStats: loadStats, loadCheckpointAllSubtaskDetails: loadDetails }
+        },
+        {
+          provide: ThemeService,
+          useValue: {
+            get theme(): Theme {
+              return theme$.value;
+            },
+            themeChanges: () => theme$.asObservable()
+          }
         }
       ]
     }).compileComponents();
@@ -308,6 +324,27 @@ describe('JobCheckpointsTimelineComponent', () => {
 
       expect(text()).toContain('Checkpoint #1');
       expect(element.querySelector('.pin-badge')).toBeNull();
+    });
+  });
+
+  describe('theme', () => {
+    it('draws both charts with the light chart theme', () => {
+      mount([historyEntry(7, 'COMPLETED', 4)]);
+
+      expect(strip().themes).toEqual(['classic']);
+      expect(timeline()!.themes).toEqual(['classic']);
+    });
+
+    it('re-themes the strip and rebuilds the timeline when the theme changes', () => {
+      mount([historyEntry(7, 'COMPLETED', 4)]);
+      const before = timeline()!;
+
+      theme$.next('dark');
+
+      expect(strip().themes).toEqual(['classic', 'classicDark']);
+      expect(before.destroyed).toBe(true);
+      expect(timeline()!.themes).toEqual(['classicDark']);
+      expect(timeline()!.renders).toBe(1);
     });
   });
 

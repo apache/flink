@@ -27,12 +27,12 @@ import {
   ViewChild
 } from '@angular/core';
 import { Subject } from 'rxjs';
-import { distinctUntilChanged, filter, takeUntil } from 'rxjs/operators';
+import { distinctUntilChanged, filter, skip, takeUntil } from 'rxjs/operators';
 
 import { Chart } from '@antv/g2';
 import { JobDetailCorrect, VerticesItemRange } from '@flink-runtime-web/interfaces';
-import { JobService, ColorKey, ConfigService } from '@flink-runtime-web/services';
-import { formatTimeAxis, startAlignedTicks } from '@flink-runtime-web/utils';
+import { JobService, ColorKey, ConfigService, ThemeService } from '@flink-runtime-web/services';
+import { CHART_PALETTES, ChartPalette, formatTimeAxis, startAlignedTicks } from '@flink-runtime-web/utils';
 import { NzDividerModule } from 'ng-zorro-antd/divider';
 
 import { JobLocalService } from '../job-local.service';
@@ -64,12 +64,23 @@ export class JobTimelineComponent implements AfterViewInit, OnDestroy {
     private readonly configService: ConfigService,
     private readonly jobService: JobService,
     private readonly jobLocalService: JobLocalService,
+    private readonly themeService: ThemeService,
     private readonly cdr: ChangeDetectorRef
   ) {}
 
   public ngAfterViewInit(): void {
     this.setUpMainChart();
     this.setUpSubTaskChart();
+    this.themeService
+      .themeChanges()
+      .pipe(skip(1), takeUntil(this.destroy$))
+      .subscribe(theme => {
+        this.applyPalette(CHART_PALETTES[theme]);
+        this.mainChartInstance.render();
+        if (this.isShowSubTaskTimeLine) {
+          this.subTaskChartInstance.render();
+        }
+      });
     this.jobLocalService
       .jobDetailChanges()
       .pipe(
@@ -182,16 +193,6 @@ export class JobTimelineComponent implements AfterViewInit, OnDestroy {
       .scale('y', { type: 'time', nice: false, tickMethod: startAlignedTicks })
       .animate(false)
       .axis('x', false)
-      .axis('y', {
-        position: 'top',
-        title: false,
-        grid: true,
-        gridStroke: '#d9d9d9',
-        gridStrokeOpacity: 1,
-        gridLineWidth: 1,
-        gridLineDash: [0, 0],
-        labelFormatter: (d: Date) => formatTimeAxis(new Date(d))
-      })
       .legend('color', { position: 'bottom', layout: { justifyContent: 'center' } })
       .label({
         text: (d: { name: string }) => (d.name.length <= 120 ? d.name : `${d.name.slice(0, 120)}...`),
@@ -203,6 +204,7 @@ export class JobTimelineComponent implements AfterViewInit, OnDestroy {
         fontWeight: 'bold'
       })
       .tooltip({ title: 'name', items: [this.statusRangeTooltipItem] });
+    this.applyMainPalette(CHART_PALETTES[this.themeService.theme]);
     this.mainChartInstance.on('interval:click', (e: { data?: { data?: { name: string; id: string } } }) => {
       const datum = e.data?.data;
       if (datum) {
@@ -233,19 +235,38 @@ export class JobTimelineComponent implements AfterViewInit, OnDestroy {
       .scale('y', { type: 'time', nice: false, tickMethod: startAlignedTicks })
       .animate(false)
       .axis('x', { title: false })
-      .axis('y', {
-        position: 'top',
-        title: false,
-        grid: true,
-        gridStroke: '#d9d9d9',
-        gridStrokeOpacity: 1,
-        gridLineWidth: 1,
-        gridLineDash: [0, 0],
-        labelFormatter: (d: Date) => formatTimeAxis(new Date(d))
-      })
       .legend('color', { position: 'bottom', layout: { justifyContent: 'center' } })
       .tooltip({ items: [this.statusRangeTooltipItem] });
+    this.applySubTaskPalette(CHART_PALETTES[this.themeService.theme]);
     this.cdr.markForCheck();
+  }
+
+  private applyPalette(palette: ChartPalette): void {
+    this.applyMainPalette(palette);
+    this.applySubTaskPalette(palette);
+  }
+
+  private applyMainPalette(palette: ChartPalette): void {
+    this.mainChartInstance.theme({ type: palette.g2Theme });
+    this.mainInterval.axis('y', this.timeAxis(palette));
+  }
+
+  private applySubTaskPalette(palette: ChartPalette): void {
+    this.subTaskChartInstance.theme({ type: palette.g2Theme });
+    this.subTaskInterval.axis('y', this.timeAxis(palette));
+  }
+
+  private timeAxis(palette: ChartPalette): Record<string, unknown> {
+    return {
+      position: 'top',
+      title: false,
+      grid: true,
+      gridStroke: palette.grid,
+      gridStrokeOpacity: 1,
+      gridLineWidth: 1,
+      gridLineDash: [0, 0],
+      labelFormatter: (d: Date) => formatTimeAxis(new Date(d))
+    };
   }
 
   // g2 4 derived tooltip rows from the color callback and time mask; rebuild that shape explicitly.

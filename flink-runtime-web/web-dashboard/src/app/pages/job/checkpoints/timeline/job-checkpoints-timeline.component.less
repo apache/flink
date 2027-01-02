@@ -38,7 +38,7 @@ header {
 
 .hint {
   margin-left: @margin-xs;
-  color: @text-color-secondary;
+  color: var(--flink-text-secondary);
   font-size: @font-size-sm;
 }
 
@@ -48,7 +48,7 @@ header {
   margin: 0;
   padding: 0;
   list-style: none;
-  color: @text-color-secondary;
+  color: var(--flink-text-secondary);
   font-size: @font-size-sm;
 
   li {
@@ -104,7 +104,7 @@ header {
 
   .no-ack {
     border: 1.5px dashed @red-6;
-    background: repeating-linear-gradient(-45deg, @red-1 0 3px, @red-3 3px 4.5px);
+    background: repeating-linear-gradient(-45deg, var(--flink-no-ack-fill) 0 3px, var(--flink-no-ack-stripe) 3px 4.5px);
   }
 }
 
@@ -132,7 +132,7 @@ header {
   // Fixed height (a small select's) so the chart doesn't shift when the note toggles.
   min-height: 24px;
   margin: 0 0 @margin-xs;
-  color: @text-color-secondary;
+  color: var(--flink-text-secondary);
   font-size: @font-size-sm;
 
   .timeline-controls {
@@ -144,7 +144,7 @@ header {
   }
 
   .slowest-first {
-    color: @text-color-secondary;
+    color: var(--flink-text-secondary);
     font-size: @font-size-sm;
   }
 

@@ -19,6 +19,7 @@
 import { ChangeDetectorRef } from '@angular/core';
 
 import type { Chart } from '@antv/g2';
+import { ThemeService } from '@flink-runtime-web/services';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { JobChartComponent } from './job-chart.component';
@@ -27,12 +28,13 @@ import { JobChartService } from './job-chart.service';
 // Constructed directly: ngAfterViewInit builds a real G2 chart against a canvas jsdom can't
 // provide, so these specs drive refresh()/close() with the chart instance left as a fake.
 const cdr = { detectChanges: vi.fn(), detach: vi.fn(), markForCheck: vi.fn() } as unknown as ChangeDetectorRef;
+const themeService = { theme: 'light' } as unknown as ThemeService;
 
 describe('JobChartComponent', () => {
   let component: JobChartComponent;
 
   beforeEach(() => {
-    component = new JobChartComponent(cdr, new JobChartService());
+    component = new JobChartComponent(cdr, new JobChartService(), themeService);
     component.title = 'cpu';
   });
 

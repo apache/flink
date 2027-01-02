@@ -104,6 +104,18 @@
         </li>
       </ng-container>
     </ul>
+    <button
+      *ngIf="theme$ | async as theme"
+      type="button"
+      class="theme-toggle"
+      [class.collapsed]="collapsed"
+      [attr.title]="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+      [attr.aria-label]="theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'"
+      (click)="toggleTheme()"
+    >
+      <i nz-icon [nzType]="theme === 'dark' ? 'sun' : 'moon'"></i>
+      <span *ngIf="!collapsed">{{ theme === 'dark' ? 'Light theme' : 'Dark theme' }}</span>
+    </button>
   </nz-sider>
   <nz-layout>
     <nz-header>

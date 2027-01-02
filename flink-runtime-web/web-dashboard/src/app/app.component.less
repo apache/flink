@@ -34,7 +34,7 @@
   overflow: hidden;
   height: 64px;
   padding-left: 24px;
-  background: @layout-header-background;
+  background: var(--flink-sider-bg);
   line-height: 64px;
   transition: all 0.3s ease 0s;
 
@@ -65,14 +65,14 @@
 nz-layout {
   overflow: hidden;
   min-height: 100vh;
-  background: darken(@component-background, 5%);
+  background: var(--flink-layout-bg);
 }
 
 nz-sider {
   position: relative;
   z-index: 10;
   min-height: 100vh;
-  box-shadow: rgba(0, 21, 41, 0.35) 2px 0 6px;
+  box-shadow: var(--flink-sider-shadow) 2px 0 6px;
 }
 
 nz-header {
@@ -80,9 +80,10 @@ nz-header {
   flex: 0 0 auto;
   overflow: hidden;
   padding: 0 12px 0 0;
-  border-bottom: 1px solid @border-color-split;
-  background: @component-background;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  border-bottom: 1px solid var(--flink-border-split);
+  background: var(--flink-component-bg);
+  box-shadow: 0 1px 4px var(--flink-shadow);
+  color: var(--flink-text);
 
   nz-badge {
     vertical-align: middle;
@@ -100,7 +101,7 @@ nz-header {
 
       ::ng-deep {
         .ant-badge-count {
-          background: @text-color;
+          background: var(--flink-neutral-badge-bg);
         }
       }
     }
@@ -114,14 +115,14 @@ nz-header {
       display: inline-block;
       height: 100%;
       padding: 0 12px;
-      color: @text-color;
+      color: var(--flink-text);
     }
 
     .action {
       transition: all 0.3s;
 
       &:hover {
-        background: @background-color-light;
+        background: var(--flink-background-light);
       }
 
       i {
@@ -143,7 +144,50 @@ nz-content {
 }
 
 .menu {
-  padding: 16px 0;
+  padding: 16px 0 64px;
+}
+
+.theme-toggle {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  z-index: 11;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 256px;
+  height: 48px;
+  padding: 0 24px;
+  border: none;
+  border-top: 1px solid fade(@white, 10%);
+  background: var(--flink-sider-bg);
+  color: fade(@white, 65%);
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    width 0.2s,
+    color 0.3s;
+
+  i {
+    font-size: 16px;
+  }
+
+  &:hover {
+    color: @white;
+  }
+
+  // base.less removes outlines globally; keep the switch visibly focused for keyboard users.
+  &:focus-visible {
+    outline: 2px solid var(--flink-primary);
+    outline-offset: -2px;
+    color: @white;
+  }
+
+  &.collapsed {
+    justify-content: center;
+    width: 80px;
+    padding: 0;
+  }
 }
 
 nz-alert {

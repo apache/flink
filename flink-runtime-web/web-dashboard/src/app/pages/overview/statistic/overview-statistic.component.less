@@ -39,7 +39,7 @@
   .footer {
     margin-top: @margin-md;
     padding-top: @padding-sm;
-    border-top: @border-width-base @border-style-base @border-color-split;
+    border-top: @border-width-base @border-style-base var(--flink-border-split);
 
     .field {
       display: inline-block;
@@ -51,7 +51,7 @@
 
         &:last-child {
           margin-left: @margin-xs;
-          color: @text-color;
+          color: var(--flink-text);
           font-weight: 600;
         }
 

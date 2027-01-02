@@ -31,7 +31,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { BehaviorSubject, defer, EMPTY, Observable, of, Subject, timer } from 'rxjs';
-import { catchError, distinctUntilChanged, filter, map, repeat, switchMap, takeUntil } from 'rxjs/operators';
+import { catchError, distinctUntilChanged, filter, map, repeat, skip, switchMap, takeUntil } from 'rxjs/operators';
 
 import { Chart } from '@antv/g2';
 import { HumanizeBytesPipe } from '@flink-runtime-web/components/humanize-bytes.pipe';
@@ -43,8 +43,8 @@ import {
   CheckpointSubTask,
   VerticesItem
 } from '@flink-runtime-web/interfaces';
-import { JobService } from '@flink-runtime-web/services';
-import { formatTimeAxis, startAlignedTicks } from '@flink-runtime-web/utils';
+import { JobService, ThemeService } from '@flink-runtime-web/services';
+import { CHART_PALETTES, ChartPalette, formatTimeAxis, startAlignedTicks } from '@flink-runtime-web/utils';
 import { NzAlertModule } from 'ng-zorro-antd/alert';
 import { NzButtonModule } from 'ng-zorro-antd/button';
 import { NzCheckboxModule } from 'ng-zorro-antd/checkbox';
@@ -97,8 +97,6 @@ const PHASE_COLOR: Record<PhaseKey, string> = {
 const PHASES = Object.keys(PHASE_COLOR) as PhaseKey[];
 
 const NOT_COMPLETED_STROKE = '#f5222d';
-const NO_ACK_FILL = '#fff1f0';
-const NO_ACK_STRIPE = '#ffa39e';
 const INSTANT_FILL = '#8c8c8c';
 
 type IntervalMark = ReturnType<Chart['interval']>;
@@ -174,6 +172,7 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
   private timelineRows?: TimelineRows & { datum: StripDatum; slowestOrder: string[] };
   private scrollFrame?: number;
   private noAckHatch?: HTMLCanvasElement;
+  private palette: ChartPalette;
   private resizeObserver?: ResizeObserver;
   private readonly destroy$ = new Subject<void>();
   // null cancels a load in flight.
@@ -208,11 +207,18 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
 
   constructor(
     private readonly jobService: JobService,
+    private readonly themeService: ThemeService,
     private readonly cdr: ChangeDetectorRef
-  ) {}
+  ) {
+    this.palette = CHART_PALETTES[this.themeService.theme];
+  }
 
   public ngAfterViewInit(): void {
     this.currentHistory = this.history || [];
+    this.themeService
+      .themeChanges()
+      .pipe(skip(1), takeUntil(this.destroy$))
+      .subscribe(theme => this.applyPalette(CHART_PALETTES[theme]));
     this.renderStrip();
     this.subscribeTimelineLoads();
     if (this.currentHistory.length > 0) {
@@ -274,6 +280,21 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
     this.timeline?.chart.destroy();
   }
 
+  private applyPalette(palette: ChartPalette): void {
+    this.palette = palette;
+    this.noAckHatch = undefined;
+    if (this.stripChart) {
+      this.stripChart.theme({ type: palette.g2Theme });
+      void this.stripChart.render();
+    }
+    // The row labels and the hatch are fixed when the timeline chart is built, so rebuild it for the new palette.
+    if (this.timeline) {
+      this.timeline.chart.destroy();
+      this.timeline = undefined;
+      this.drawTimelineWindow();
+    }
+  }
+
   private renderStrip(): void {
     const data = (this.currentHistory || [])
       .slice(0, JobCheckpointsTimelineComponent.STRIP_MAX_BARS)
@@ -291,6 +312,7 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
         paddingLeft: 56
       });
       const chart = this.stripChart;
+      chart.theme({ type: this.palette.g2Theme });
       const isPinned = (d: StripDatum): boolean => this.userPinned && this.selected?.id === d.id;
       this.stripInterval = chart
         .interval()
@@ -691,6 +713,7 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
   private createTimelineChart(): TimelineChart {
     const container = this.timelineContainer.nativeElement;
     const chart = new Chart({ container, autoFit: true, paddingTop: 32, paddingRight: 32, paddingBottom: 16 });
+    chart.theme({ type: this.palette.g2Theme });
     chart.coordinate({ transform: [{ type: 'transpose' }] });
     const phases = chart
       .interval()
@@ -702,7 +725,7 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
         title: false,
         labelAutoHide: false,
         labelAutoRotate: false,
-        labelFill: '#262626',
+        labelFill: this.palette.label,
         labelOpacity: 1
       })
       // On top, so the time axis is in view as soon as the chart is.
@@ -743,7 +766,7 @@ export class JobCheckpointsTimelineComponent implements AfterViewInit, OnChanges
     });
     showTooltipOverBarsOnly(chart);
     // Returned from a callback: g2 deep-copies constant style objects, which would turn the canvas into a plain object.
-    const hatchFill = { image: (this.noAckHatch ??= createHatchPattern()), repetition: 'repeat' };
+    const hatchFill = { image: (this.noAckHatch ??= createHatchPattern(this.palette)), repetition: 'repeat' };
     const unacked = chart
       .interval()
       .encode('x', 'row')
@@ -889,15 +912,15 @@ function showTooltipOverBarsOnly(chart: Chart): void {
 }
 
 // Diagonal hatch for unacked rows, used by g2 as a repeating pattern fill.
-function createHatchPattern(): HTMLCanvasElement {
+function createHatchPattern(palette: ChartPalette): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = 8;
   canvas.height = 8;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = NO_ACK_FILL;
+    ctx.fillStyle = palette.noAckFill;
     ctx.fillRect(0, 0, 8, 8);
-    ctx.strokeStyle = NO_ACK_STRIPE;
+    ctx.strokeStyle = palette.noAckStripe;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     // Main diagonal plus the two corner stubs so the stripes stay continuous when tiled.
