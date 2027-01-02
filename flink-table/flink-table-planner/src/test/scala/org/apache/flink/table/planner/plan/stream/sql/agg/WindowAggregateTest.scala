@@ -1703,7 +1703,7 @@ class WindowAggregateTest(aggPhaseEnforcer: AggregatePhaseStrategy) extends Tabl
       """
         |select c, max(c1), count(a)
         |from (
-        | select *, count(*) over (partition by c order by proctime desc) as c1
+        | select *, count(*) over (partition by c order by proctime) as c1
         | from
         |  TABLE(CUMULATE(table MyTable, DESCRIPTOR(proctime), interval '10' seconds, interval '5' minutes))
         |)

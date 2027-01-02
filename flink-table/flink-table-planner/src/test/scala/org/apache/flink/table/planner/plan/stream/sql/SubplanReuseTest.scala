@@ -241,7 +241,7 @@ class SubplanReuseTest extends TableTestBase {
   def testSubplanReuseOnOverWindow(): Unit = {
     val sqlQuery =
       """
-        |WITH r AS (SELECT a, b, RANK() OVER (ORDER BY c DESC) FROM x)
+        |WITH r AS (SELECT a, b, RANK() OVER (ORDER BY c) FROM x)
         |SELECT * FROM r r1, r r2 WHERE r1.a = r2.a AND r1.b < 100 AND r2.b > 10
       """.stripMargin
     util.verifyExecPlan(sqlQuery)
@@ -255,7 +255,7 @@ class SubplanReuseTest extends TableTestBase {
       new FirstValueAggFunction(DataTypes.STRING().getLogicalType))
     val sqlQuery =
       """
-        |WITH r AS (SELECT a, b, MyFirst(c) OVER (PARTITION BY c ORDER BY c DESC) FROM x)
+        |WITH r AS (SELECT a, b, MyFirst(c) OVER (PARTITION BY c ORDER BY c) FROM x)
         |SELECT * FROM r r1, r r2 WHERE r1.a = r2.a AND r1.b < 100 AND r2.b > 10
       """.stripMargin
     util.verifyExecPlan(sqlQuery)

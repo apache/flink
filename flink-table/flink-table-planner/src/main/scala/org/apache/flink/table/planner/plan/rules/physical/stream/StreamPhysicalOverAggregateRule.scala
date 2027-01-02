@@ -18,11 +18,12 @@
 package org.apache.flink.table.planner.plan.rules.physical.stream
 
 import org.apache.flink.table.api.TableException
+import org.apache.flink.table.planner.calcite.FlinkTypeFactory
 import org.apache.flink.table.planner.plan.`trait`.FlinkRelDistribution
 import org.apache.flink.table.planner.plan.nodes.FlinkConventions
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalOverAggregate
 import org.apache.flink.table.planner.plan.nodes.physical.stream.StreamPhysicalOverAggregate
-import org.apache.flink.table.planner.plan.utils.OverAggregateUtil
+import org.apache.flink.table.planner.plan.utils.{OverAggregateUtil, StreamOverAggregateUtil}
 import org.apache.flink.table.planner.plan.utils.PythonUtil.isPythonAggregate
 
 import org.apache.calcite.plan.{RelOptRule, RelOptRuleCall}
@@ -55,6 +56,10 @@ class StreamPhysicalOverAggregateRule(config: Config) extends ConverterRule(conf
           "All aggregates must be computed on the same window. " +
           "please re-check the over window statement.")
     }
+    StreamOverAggregateUtil.validate(
+      OverAggregateUtil.createOverSpec(logicWindow),
+      FlinkTypeFactory.toLogicalRowType(logicWindow.getInput.getRowType),
+      false)
 
     val keys = logicWindow.groups.get(0).keys
 
