@@ -31,6 +31,8 @@ import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 
+import java.time.Duration;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Tests for the {@link Created} state. */
@@ -68,6 +70,12 @@ class CreatedTest {
         @Override
         public void goToWaitingForResources(@Nullable ExecutionGraph previousExecutionGraph) {
             waitingForResourcesStateValidator.validateInput(null);
+        }
+
+        @Override
+        public void goToWaitingForResources(
+                @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
+            goToWaitingForResources(previousExecutionGraph);
         }
 
         @Override

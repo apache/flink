@@ -94,16 +94,28 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
             @Nullable ExecutionGraphWithVertexParallelism executionGraphWithVertexParallelism,
             @Nullable Throwable throwable) {
         if (throwable != null) {
-            getLogger()
-                    .info(
-                            "Failed to go from {} to {} because the ExecutionGraph creation failed.",
-                            CreatingExecutionGraph.class.getSimpleName(),
-                            Executing.class.getSimpleName(),
-                            throwable);
+            final FailureResult failureResult = context.howToHandleEGCreationFailure(throwable);
+            if (failureResult.canRestart()) {
+                getLogger()
+                        .info(
+                                "Failed to create the ExecutionGraph; retrying after {} (backoff).",
+                                failureResult.getBackoffTime(),
+                                throwable);
+                context.goToWaitingForResources(
+                        previousExecutionGraph, failureResult.getBackoffTime());
+            } else {
+                getLogger()
+                        .info(
+                                "Failed to go from {} to {} because the ExecutionGraph creation failed and is not recoverable.",
+                                CreatingExecutionGraph.class.getSimpleName(),
+                                Executing.class.getSimpleName(),
+                                throwable);
 
-            recordRescaleForException(throwable);
+                recordRescaleForException(throwable);
 
-            context.goToFinished(context.getArchivedExecutionGraph(JobStatus.FAILED, throwable));
+                context.goToFinished(
+                        context.getArchivedExecutionGraph(JobStatus.FAILED, throwable));
+            }
         } else {
             for (ExecutionVertex vertex :
                     executionGraphWithVertexParallelism.executionGraph.getAllExecutionVertices()) {
@@ -243,6 +255,16 @@ public class CreatingExecutionGraph extends StateWithoutExecutionGraph {
          * @return the metric group
          */
         JobManagerJobMetricGroup getMetricGroup();
+
+        /**
+         * Decides how to handle a failure that occurred while creating the ExecutionGraph. The
+         * decision is made by the job's restart strategy, so such failures consume the same restart
+         * budget as task and global failures.
+         *
+         * @param failure the ExecutionGraph creation failure
+         * @return a {@link FailureResult} describing whether and after which backoff to retry
+         */
+        FailureResult howToHandleEGCreationFailure(Throwable failure);
     }
 
     @FunctionalInterface

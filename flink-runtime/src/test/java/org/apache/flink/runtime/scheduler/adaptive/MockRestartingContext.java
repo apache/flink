@@ -107,6 +107,12 @@ class MockRestartingContext extends MockStateWithExecutionGraphContext
     }
 
     @Override
+    public void goToWaitingForResources(
+            @Nullable ExecutionGraph previousExecutionGraph, Duration backoff) {
+        goToWaitingForResources(previousExecutionGraph);
+    }
+
+    @Override
     public void goToCreatingExecutionGraph(@Nullable ExecutionGraph previousExecutionGraph) {
         creatingExecutionGraphStateValidator.validateInput(previousExecutionGraph);
         hadStateTransition = true;
