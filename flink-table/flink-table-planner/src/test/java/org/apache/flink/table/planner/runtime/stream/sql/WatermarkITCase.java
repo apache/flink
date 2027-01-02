@@ -19,6 +19,8 @@
 package org.apache.flink.table.planner.runtime.stream.sql;
 
 import org.apache.flink.configuration.CoreOptions;
+import org.apache.flink.table.api.TableRuntimeException;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.table.planner.factories.TestValuesTableFactory;
 import org.apache.flink.table.planner.runtime.utils.StreamingTestBase;
@@ -33,6 +35,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** IT tests for verifying watermarks behaviour. */
 class WatermarkITCase extends StreamingTestBase {
@@ -101,5 +104,104 @@ class WatermarkITCase extends StreamingTestBase {
                                 3,
                                 LocalDateTime.parse("2024-01-03T00:00"),
                                 LocalDateTime.parse("2024-01-01T00:00")));
+    }
+
+    @Test
+    void testNullRowtimeWithWatermarkPushDownAndFailStrategy() {
+        createPushDownTableWithNullRowtime("NullRowtimeFailTable");
+        tEnv().getConfig().set(CoreOptions.DEFAULT_PARALLELISM, 1);
+        tEnv().getConfig()
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING,
+                        ExecutionConfigOptions.RowtimeNullHandling.FAIL);
+
+        assertThatThrownBy(
+                        () ->
+                                CollectionUtil.iteratorToList(
+                                        tEnv().executeSql("SELECT a, c FROM NullRowtimeFailTable")
+                                                .collect()))
+                .rootCause()
+                .isInstanceOf(TableRuntimeException.class)
+                .hasMessageContaining("RowTime field should not be null")
+                .hasMessageContaining("table.exec.source.rowtime-null-handling");
+    }
+
+    @Test
+    void testNullRowtimeWithWatermarkPushDownAndDropStrategy() {
+        createPushDownTableWithNullRowtime("NullRowtimeDropTable");
+        tEnv().getConfig().set(CoreOptions.DEFAULT_PARALLELISM, 1);
+        tEnv().getConfig()
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING,
+                        ExecutionConfigOptions.RowtimeNullHandling.DROP);
+
+        final List<Row> result =
+                CollectionUtil.iteratorToList(
+                        tEnv().executeSql("SELECT a, c FROM NullRowtimeDropTable").collect());
+
+        assertThat(result)
+                .containsExactly(
+                        Row.of(1, LocalDateTime.parse("2024-01-01T00:00:00")),
+                        Row.of(3, LocalDateTime.parse("2024-01-03T00:00:00")));
+    }
+
+    @Test
+    void testNullRowtimeWithWatermarkPushDownAndSkipWatermarkStrategy() {
+        createPushDownTableWithNullRowtime("NullRowtimeSkipTable");
+        tEnv().getConfig().set(CoreOptions.DEFAULT_PARALLELISM, 1);
+        tEnv().getConfig()
+                .set(
+                        ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING,
+                        ExecutionConfigOptions.RowtimeNullHandling.SKIP_WATERMARK);
+
+        final List<Row> result =
+                CollectionUtil.iteratorToList(
+                        tEnv().executeSql("SELECT a, c FROM NullRowtimeSkipTable").collect());
+
+        assertThat(result)
+                .containsExactly(
+                        Row.of(1, LocalDateTime.parse("2024-01-01T00:00:00")),
+                        Row.of(2, null),
+                        Row.of(3, LocalDateTime.parse("2024-01-03T00:00:00")));
+
+        // Verify watermark push-down was active and the null rowtime record did not advance the
+        // watermark.
+        final List<String> actualWatermarks =
+                TestValuesTableFactory.getWatermarkOutput("NullRowtimeSkipTable").stream()
+                        .map(
+                                x ->
+                                        TimestampData.fromEpochMillis(x.getTimestamp())
+                                                .toLocalDateTime()
+                                                .toString())
+                        .collect(Collectors.toList());
+        assertThat(actualWatermarks)
+                .containsExactly(
+                        "2023-12-31T23:59:55", "2023-12-31T23:59:55", "2024-01-02T23:59:55");
+    }
+
+    private void createPushDownTableWithNullRowtime(String tableName) {
+        List<Row> data =
+                Arrays.asList(
+                        Row.of(1, LocalDateTime.parse("2024-01-01T00:00:00")),
+                        Row.of(2, null),
+                        Row.of(3, LocalDateTime.parse("2024-01-03T00:00:00")));
+
+        String dataId = TestValuesTableFactory.registerData(data);
+
+        final String ddl =
+                String.format(
+                        "CREATE TABLE %s (\n"
+                                + "  a INT,\n"
+                                + "  c TIMESTAMP(3),\n"
+                                + "  WATERMARK FOR c AS c - INTERVAL '5' SECOND\n"
+                                + ") WITH (\n"
+                                + "  'connector' = 'values',\n"
+                                + "  'bounded' = 'false',\n"
+                                + "  'enable-watermark-push-down' = 'true',\n"
+                                + "  'disable-lookup' = 'true',\n"
+                                + "  'data-id' = '%s'\n"
+                                + ")\n",
+                        tableName, dataId);
+        tEnv().executeSql(ddl);
     }
 }

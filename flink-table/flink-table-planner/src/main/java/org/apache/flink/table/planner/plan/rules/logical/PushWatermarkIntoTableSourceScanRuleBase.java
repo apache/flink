@@ -41,6 +41,7 @@ import org.apache.flink.table.planner.plan.abilities.source.WatermarkPushDownSpe
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalTableSourceScan;
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalWatermarkAssigner;
 import org.apache.flink.table.planner.plan.schema.TableSourceTable;
+import org.apache.flink.table.planner.utils.ShortcutUtils;
 import org.apache.flink.table.types.logical.RowType;
 import org.apache.flink.table.watermark.WatermarkParams;
 
@@ -182,9 +183,19 @@ public abstract class PushWatermarkIntoTableSourceScanRuleBase extends RelOptRul
             return false;
         }
         final DynamicTableSource tableSource = tableSourceTable.tableSource();
-        return (tableSource instanceof SupportsWatermarkPushDown)
-                || (tableSource instanceof SupportsSourceWatermark
-                        && hasSourceWatermarkDeclaration(tableSourceTable));
+        if (tableSource instanceof SupportsSourceWatermark
+                && hasSourceWatermarkDeclaration(tableSourceTable)) {
+            return true;
+        }
+        if (tableSource instanceof SupportsWatermarkPushDown) {
+            final TableConfig tableConfig = ShortcutUtils.unwrapContext(scan).getTableConfig();
+            final ExecutionConfigOptions.RowtimeNullHandling rowtimeNullHandling =
+                    tableConfig.get(ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING);
+            // WatermarkStrategy cannot drop records in the source operator, so disable watermark
+            // push-down for DROP to let WatermarkAssignerOperator drop null-rowtime records.
+            return rowtimeNullHandling != ExecutionConfigOptions.RowtimeNullHandling.DROP;
+        }
+        return false;
     }
 
     private boolean hasSourceWatermarkDeclaration(TableSourceTable table) {

@@ -19,6 +19,8 @@ package org.apache.flink.table.planner.runtime.stream.sql
 
 import org.apache.flink.core.testutils.EachCallbackWrapper
 import org.apache.flink.table.api.bridge.scala._
+import org.apache.flink.table.api.config.ExecutionConfigOptions
+import org.apache.flink.table.api.config.ExecutionConfigOptions.RowtimeNullHandling
 import org.apache.flink.table.data.TimestampData
 import org.apache.flink.table.planner.factories.TestValuesTableFactory
 import org.apache.flink.table.planner.runtime.utils.{StreamingTestBase, TestingAppendSink}
@@ -144,6 +146,11 @@ class SourceWatermarkITCase extends StreamingTestBase {
 
   @Test
   def testWatermarkWithNestedRow(): Unit = {
+    tEnv.getConfig.set(
+      ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING,
+      RowtimeNullHandling.SKIP_WATERMARK
+    )
+
     val data = Seq(
       row(0, 0L, row("h1", row("h2", null))),
       row(1, 2L, row("i1", row("i2", LocalDateTime.parse("2020-11-21T19:00:05.23")))),

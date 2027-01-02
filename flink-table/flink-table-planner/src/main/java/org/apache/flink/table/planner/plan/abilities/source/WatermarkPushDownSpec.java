@@ -21,6 +21,7 @@ package org.apache.flink.table.planner.plan.abilities.source;
 import org.apache.flink.api.common.eventtime.WatermarkGeneratorSupplier;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.connector.source.DynamicTableSource;
 import org.apache.flink.table.connector.source.abilities.SupportsWatermarkPushDown;
 import org.apache.flink.table.data.RowData;
@@ -93,6 +94,17 @@ public final class WatermarkPushDownSpec extends SourceAbilitySpecBase {
     @Override
     public void apply(DynamicTableSource tableSource, SourceAbilityContext context) {
         if (tableSource instanceof SupportsWatermarkPushDown) {
+            final ExecutionConfigOptions.RowtimeNullHandling rowtimeNullHandling =
+                    context.getTableConfig()
+                            .get(ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING);
+            if (rowtimeNullHandling == ExecutionConfigOptions.RowtimeNullHandling.DROP) {
+                throw new TableException(
+                        "Watermark push-down cannot be used when '"
+                                + ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING
+                                        .key()
+                                + "' is set to DROP because WatermarkStrategy cannot drop records.");
+            }
+
             GeneratedWatermarkGenerator generatedWatermarkGenerator =
                     WatermarkGeneratorCodeGenerator.generateWatermarkGenerator(
                             context.getTableConfig(),
@@ -104,7 +116,10 @@ public final class WatermarkPushDownSpec extends SourceAbilitySpecBase {
 
             WatermarkGeneratorSupplier<RowData> supplier =
                     new GeneratedWatermarkGeneratorSupplier(
-                            generatedWatermarkGenerator, watermarkParams);
+                            generatedWatermarkGenerator,
+                            watermarkParams,
+                            rowtimeNullHandling,
+                            rowtimeExpr != null);
 
             WatermarkStrategy<RowData> watermarkStrategy = WatermarkStrategy.forGenerator(supplier);
             if (watermarkParams != null && watermarkParams.alignWatermarkEnabled()) {

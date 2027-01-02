@@ -42,7 +42,9 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 
+import static org.apache.flink.table.api.config.ExecutionConfigOptions.RowtimeNullHandling;
 import static org.apache.flink.table.api.config.ExecutionConfigOptions.TABLE_EXEC_SOURCE_IDLE_TIMEOUT;
+import static org.apache.flink.table.api.config.ExecutionConfigOptions.TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING;
 
 /**
  * Test rule {@link PushWatermarkIntoTableSourceScanAcrossCalcRule} and {@link
@@ -394,5 +396,90 @@ class PushWatermarkIntoTableSourceScanRuleTest extends TableTestBase {
         util.tableEnv().executeSql(ddl);
         util.verifyRelPlan(
                 "select a, c from MyTable /*+ OPTIONS('scan.watermark.idle-timeout' = '60s')*/");
+    }
+
+    @Test
+    void testDisableWatermarkPushDownWithDropNullHandling() {
+        util.tableEnv()
+                .getConfig()
+                .set(TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING, RowtimeNullHandling.DROP);
+        String ddl =
+                "CREATE TABLE MyTable("
+                        + "  a INT,\n"
+                        + "  b BIGINT,\n"
+                        + "  c TIMESTAMP(3),\n"
+                        + "  WATERMARK FOR c AS c - INTERVAL '5' SECOND\n"
+                        + ") WITH (\n"
+                        + "  'connector' = 'values',\n"
+                        + "  'enable-watermark-push-down' = 'true',\n"
+                        + "  'bounded' = 'false',\n"
+                        + "  'disable-lookup' = 'true'"
+                        + ")";
+        util.tableEnv().executeSql(ddl);
+        util.verifyRelPlan("select a, c from MyTable");
+    }
+
+    @Test
+    void testDisableWatermarkPushDownAcrossCalcWithDropNullHandling() {
+        util.tableEnv()
+                .getConfig()
+                .set(TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING, RowtimeNullHandling.DROP);
+        String ddl =
+                "CREATE TABLE MyTable("
+                        + "  a INT,\n"
+                        + "  b BIGINT,\n"
+                        + "  c TIMESTAMP(3),\n"
+                        + "  d AS c + INTERVAL '5' SECOND,\n"
+                        + "  WATERMARK FOR d AS d - INTERVAL '5' SECOND\n"
+                        + ") WITH (\n"
+                        + "  'connector' = 'values',\n"
+                        + "  'enable-watermark-push-down' = 'true',\n"
+                        + "  'bounded' = 'false',\n"
+                        + "  'disable-lookup' = 'true'"
+                        + ")";
+        util.tableEnv().executeSql(ddl);
+        util.verifyRelPlan("select a, d from MyTable");
+    }
+
+    @Test
+    void testSourceWatermarkPushDownWithDropNullHandling() {
+        util.tableEnv()
+                .getConfig()
+                .set(TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING, RowtimeNullHandling.DROP);
+        String ddl =
+                "CREATE TABLE MyTable("
+                        + "  a INT,\n"
+                        + "  b BIGINT,\n"
+                        + "  c TIMESTAMP(3),\n"
+                        + "  WATERMARK FOR c AS SOURCE_WATERMARK()\n"
+                        + ") WITH (\n"
+                        + "  'connector' = 'values',\n"
+                        + "  'enable-watermark-push-down' = 'true',\n"
+                        + "  'bounded' = 'false',\n"
+                        + "  'disable-lookup' = 'true'"
+                        + ")";
+        util.tableEnv().executeSql(ddl);
+        util.verifyRelPlan("select a, c from MyTable");
+    }
+
+    @Test
+    void testWatermarkPushDownWithSkipWatermarkNullHandling() {
+        util.tableEnv()
+                .getConfig()
+                .set(TABLE_EXEC_SOURCE_ROWTIME_NULL_HANDLING, RowtimeNullHandling.SKIP_WATERMARK);
+        String ddl =
+                "CREATE TABLE MyTable("
+                        + "  a INT,\n"
+                        + "  b BIGINT,\n"
+                        + "  c TIMESTAMP(3),\n"
+                        + "  WATERMARK FOR c AS c - INTERVAL '5' SECOND\n"
+                        + ") WITH (\n"
+                        + "  'connector' = 'values',\n"
+                        + "  'enable-watermark-push-down' = 'true',\n"
+                        + "  'bounded' = 'false',\n"
+                        + "  'disable-lookup' = 'true'"
+                        + ")";
+        util.tableEnv().executeSql(ddl);
+        util.verifyRelPlan("select a, c from MyTable");
     }
 }
