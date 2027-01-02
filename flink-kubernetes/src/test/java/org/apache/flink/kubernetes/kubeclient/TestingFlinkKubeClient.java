@@ -27,6 +27,7 @@ import org.apache.flink.kubernetes.kubeclient.resources.KubernetesService;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesWatch;
 import org.apache.flink.util.Preconditions;
 import org.apache.flink.util.concurrent.FutureUtils;
+import org.apache.flink.util.function.TriFunction;
 
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 
@@ -73,6 +74,8 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
 
     private final Function<String, KubernetesConfigMapSharedWatcher>
             createConfigMapSharedWatcherFunction;
+    private final TriFunction<String, String, Integer, CompletableFuture<Void>>
+            updateServiceTargetPortFunction;
 
     private TestingFlinkKubeClient(
             Function<KubernetesPod, CompletableFuture<Void>> createTaskManagerPodFunction,
@@ -98,8 +101,9 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
                             KubernetesLeaderElector.LeaderCallbackHandler,
                             KubernetesLeaderElector>
                     createLeaderElectorFunction,
-            Function<String, KubernetesConfigMapSharedWatcher>
-                    createConfigMapSharedWatcherFunction) {
+            Function<String, KubernetesConfigMapSharedWatcher> createConfigMapSharedWatcherFunction,
+            TriFunction<String, String, Integer, CompletableFuture<Void>>
+                    updateServiceTargetPortFunction) {
 
         this.createTaskManagerPodFunction = createTaskManagerPodFunction;
         this.stopPodFunction = stopPodFunction;
@@ -116,6 +120,7 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
 
         this.createLeaderElectorFunction = createLeaderElectorFunction;
         this.createConfigMapSharedWatcherFunction = createConfigMapSharedWatcherFunction;
+        this.updateServiceTargetPortFunction = updateServiceTargetPortFunction;
     }
 
     @Override
@@ -206,7 +211,7 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
     @Override
     public CompletableFuture<Void> updateServiceTargetPort(
             String serviceName, String portName, int targetPort) {
-        throw new UnsupportedOperationException();
+        return updateServiceTargetPortFunction.apply(serviceName, portName, targetPort);
     }
 
     public static Builder builder() {
@@ -253,6 +258,11 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
 
         private Function<String, KubernetesConfigMapSharedWatcher>
                 createConfigMapSharedWatcherFunction = TestingKubernetesConfigMapSharedWatcher::new;
+        private TriFunction<String, String, Integer, CompletableFuture<Void>>
+                updateServiceTargetPortFunction =
+                        (serviceName, portName, targetPort) -> {
+                            throw new UnsupportedOperationException();
+                        };
 
         private Builder() {}
 
@@ -343,6 +353,14 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
             return this;
         }
 
+        public Builder setUpdateServiceTargetPortFunction(
+                TriFunction<String, String, Integer, CompletableFuture<Void>>
+                        updateServiceTargetPortFunction) {
+            this.updateServiceTargetPortFunction =
+                    Preconditions.checkNotNull(updateServiceTargetPortFunction);
+            return this;
+        }
+
         public TestingFlinkKubeClient build() {
             return new TestingFlinkKubeClient(
                     createTaskManagerPodFunction,
@@ -356,7 +374,8 @@ public class TestingFlinkKubeClient implements FlinkKubeClient {
                     deleteConfigMapFunction,
                     closeConsumer,
                     createLeaderElectorFunction,
-                    createConfigMapSharedWatcherFunction);
+                    createConfigMapSharedWatcherFunction,
+                    updateServiceTargetPortFunction);
         }
     }
 
