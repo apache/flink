@@ -1208,6 +1208,15 @@ class BinaryStringDataTest {
             assertThat(BinaryStringData.fromBytes(bytes).toString()).isEqualTo(expected);
         }
 
+        @ParameterizedTest
+        @ValueSource(ints = {0, 1, 7, 8, 9, 31, 32, 33})
+        void testDecodeAfterAsciiPrefix(int prefix) {
+            // U+D55C is a 3-byte character that ends the ASCII prefix
+            final String expected = "a".repeat(prefix) + "\uD55Cxyz";
+            final byte[] bytes = ("123" + expected).getBytes(UTF_8);
+            assertThat(StringUtf8Utils.decodeUTF8(bytes, 3, bytes.length - 3)).isEqualTo(expected);
+        }
+
         private Stream<Arguments> utf8Decoders() {
             return Stream.of(
                     arguments(

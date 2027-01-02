@@ -44,12 +44,16 @@ public final class StringUtf8Utils {
         // Most real text is ASCII: route it to the JDK's compact-string path, which is a large win
         // for longer strings. Anything with a multibyte sequence goes through the hand-rolled
         // decoder; it beats the CharsetDecoder path for non-ASCII input.
-        if (SwarUtils.isAscii(input, offset, byteLen)) {
+        final int ascii = SwarUtils.asciiPrefix(input, offset, byteLen);
+        if (ascii == byteLen) {
             // Pure ASCII: bytes map 1:1 to chars; ISO-8859-1 is an intrinsic LATIN1 copy.
             return new String(input, offset, byteLen, StandardCharsets.ISO_8859_1);
         }
         char[] chars = allocateReuseChars(byteLen);
-        int len = decodeUTF8Strict(input, offset, byteLen, chars);
+        for (int i = 0; i < ascii; i++) {
+            chars[i] = (char) input[offset + i];
+        }
+        int len = decodeUTF8Strict(input, offset + ascii, offset + byteLen, chars, ascii);
         if (len < 0) {
             // Malformed input; map to U+FFFD via the JDK decoder (matches the previous fallback).
             return new String(input, offset, byteLen, StandardCharsets.UTF_8);
@@ -58,15 +62,11 @@ public final class StringUtf8Utils {
     }
 
     public static int decodeUTF8Strict(byte[] sa, int sp, int len, char[] da) {
-        final int sl = sp + len;
-        int dp = 0;
-        int dlASCII = Math.min(len, da.length);
+        return decodeUTF8Strict(sa, sp, sp + len, da, 0);
+    }
 
-        // ASCII only optimized loop
-        while (dp < dlASCII && sa[sp] >= 0) {
-            da[dp++] = (char) sa[sp++];
-        }
-
+    // Decodes sa[sp, sl) to da from dp. Returns the end in da, or -1 if the input is malformed.
+    private static int decodeUTF8Strict(byte[] sa, int sp, int sl, char[] da, int dp) {
         while (sp < sl) {
             int b1 = sa[sp++];
             if (b1 >= 0) {
