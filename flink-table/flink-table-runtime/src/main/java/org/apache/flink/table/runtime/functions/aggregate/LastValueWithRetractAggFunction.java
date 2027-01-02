@@ -28,8 +28,8 @@ import org.apache.flink.table.types.logical.LogicalType;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static org.apache.flink.table.types.utils.DataTypeUtils.toInternalDataType;
@@ -202,24 +202,23 @@ public final class LastValueWithRetractAggFunction<T>
             }
             if (v.equals(acc.lastValue)) {
                 Long startKey = acc.lastOrder;
-                Iterator<Long> iter = acc.orderToValueMap.keys().iterator();
-                // find the maximal order which is less than or equal to `startKey`
-                Long nextKey = Long.MIN_VALUE;
-                while (iter.hasNext()) {
-                    Long key = iter.next();
-                    if (key <= startKey && key > nextKey) {
-                        nextKey = key;
+                // Single pass over entries, reading a bucket only when its key improves
+                // the candidate: a separate get() could return null if the bucket
+                // expires under state TTL between iteration and lookup.
+                Long nextKey = null;
+                T nextValue = null;
+                for (Map.Entry<Long, List<T>> entry : acc.orderToValueMap.entries()) {
+                    Long key = entry.getKey();
+                    if (key <= startKey && (nextKey == null || key > nextKey)) {
+                        List<T> values = entry.getValue();
+                        if (values != null && !values.isEmpty()) {
+                            nextKey = key;
+                            nextValue = values.get(values.size() - 1);
+                        }
                     }
                 }
-
-                if (nextKey != Long.MIN_VALUE) {
-                    List<T> values = acc.orderToValueMap.get(nextKey);
-                    acc.lastValue = values.get(values.size() - 1);
-                    acc.lastOrder = nextKey;
-                } else {
-                    acc.lastValue = null;
-                    acc.lastOrder = null;
-                }
+                acc.lastValue = nextValue;
+                acc.lastOrder = nextKey;
             }
         }
     }
