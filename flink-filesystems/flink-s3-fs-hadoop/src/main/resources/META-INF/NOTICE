@@ -31,7 +31,7 @@ This project bundles the following dependencies under the Apache Software Licens
 - io.netty:netty-transport-native-epoll:4.2.17.Final
 - io.netty:netty-transport-native-unix-common:4.2.17.Final
 - org.apache.commons:commons-collections4:4.4
-- org.apache.commons:commons-compress:1.26.0
+- org.apache.commons:commons-compress:1.26.1
 - org.apache.commons:commons-configuration2:2.10.1
 - org.apache.commons:commons-lang3:3.18.0
 - org.apache.commons:commons-text:1.10.0
