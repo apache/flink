@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -978,6 +979,33 @@ class AsyncSinkWriterTest {
                 requestBuffer.getBufferedState().iterator().next();
         assertThat(requestEntryWrapper.getRequestEntry()).isEqualTo(3);
         assertThat(requestEntryWrapper.getSize()).isEqualTo(4L);
+    }
+
+    @Test
+    void testCoalescingBufferDropsFailedEntrySupersededWhileInFlight()
+            throws InterruptedException, IOException {
+        // The last digit is the key and the remaining digits are the version.
+        CoalescingRequestBuffer<Integer, Integer> requestBuffer =
+                new CoalescingRequestBuffer<>(
+                        value -> value % 10, Comparator.comparingInt(value -> value / 10));
+        AsyncSinkWriterImpl sink =
+                new AsyncSinkWriterImplBuilder()
+                        .context(sinkInitContext)
+                        .maxBatchSize(2)
+                        .maxBatchSizeInBytes(1_000)
+                        .simulateFailures(true)
+                        .buildWithCustomPluggableComponents(
+                                new SimpleBatchCreator<>(1_000), requestBuffer);
+
+        // The first attempt of both entries fails, but the mailbox has not handled the result yet.
+        sink.write("301");
+        sink.write("302");
+        sink.writeAsNonMailboxThread("311");
+        assertThat(requestBuffer.size()).isEqualTo(1);
+
+        sink.flush(true);
+
+        assertThat(res).containsExactly(302, 311);
     }
 
     private void writeTwoElementsAndInterleaveTheNextTwoElements(
