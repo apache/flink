@@ -70,7 +70,9 @@ final class NotNullConstraint implements Constraint {
                                 "Column '%s' is NOT NULL, however, a null value is being written into it. "
                                         + String.format(
                                                 "You can set job configuration '%s'='%s' "
-                                                        + "to suppress this exception and drop such records silently.",
+                                                        + "to suppress this exception and drop such records silently. "
+                                                        + "A compiled plan ignores the job configuration and uses the value stored in the plan, "
+                                                        + "so set the option before compiling the plan.",
                                                 TABLE_EXEC_SINK_NOT_NULL_ENFORCER.key(),
                                                 ExecutionConfigOptions.NotNullEnforcer.DROP.name()),
                                 notNullFieldNames[i]);
