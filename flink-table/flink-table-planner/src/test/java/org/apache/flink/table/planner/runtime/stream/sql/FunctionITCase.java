@@ -28,6 +28,7 @@ import org.apache.flink.table.annotation.FunctionHint;
 import org.apache.flink.table.annotation.HintFlag;
 import org.apache.flink.table.annotation.InputGroup;
 import org.apache.flink.table.api.DataTypes;
+import org.apache.flink.table.api.EnvironmentSettings;
 import org.apache.flink.table.api.Table;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.TableResult;
@@ -77,6 +78,7 @@ import java.lang.invoke.MethodHandle;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.HashMap;
@@ -2021,9 +2023,31 @@ public class FunctionITCase extends StreamingTestBase {
         assertThat(actualRows).isEqualTo(List.of(Row.of(2L), Row.of(6L)));
     }
 
+    @Test
+    void testDateArrayAsPrimitiveArray() {
+        // rows are only copied between operators without object reuse, tEnv() enables it
+        final TableEnvironment env = TableEnvironment.create(EnvironmentSettings.inStreamingMode());
+        env.createTemporarySystemFunction("DateArray", DateArrayFunction.class);
+
+        final List<Row> result =
+                CollectionUtil.iteratorToList(
+                        env.executeSql("SELECT d FROM DateArray() AS T(d)").collect());
+
+        assertThat(result)
+                .containsExactly(Row.of((Object) new LocalDate[] {LocalDate.of(1970, 1, 2)}));
+    }
+
     // --------------------------------------------------------------------------------------------
     // Test functions
     // --------------------------------------------------------------------------------------------
+
+    /** Returns dates as days since 1970-01-01. */
+    @DataTypeHint(value = "ARRAY<DATE NOT NULL>", bridgedTo = int[].class)
+    public static class DateArrayFunction extends TableFunction<int[]> {
+        public void eval() {
+            collect(new int[] {1});
+        }
+    }
 
     /** A function to convert boolean to int. */
     public static class BoolToInt extends ScalarFunction {

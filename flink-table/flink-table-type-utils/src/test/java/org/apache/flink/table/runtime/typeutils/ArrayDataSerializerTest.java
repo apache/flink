@@ -25,12 +25,23 @@ import org.apache.flink.table.data.GenericArrayData;
 import org.apache.flink.table.data.StringData;
 import org.apache.flink.table.data.binary.BinaryArrayData;
 import org.apache.flink.table.data.columnar.ColumnarArrayData;
+import org.apache.flink.table.data.columnar.vector.ColumnVector;
 import org.apache.flink.table.data.columnar.vector.heap.HeapBytesVector;
+import org.apache.flink.table.data.columnar.vector.heap.HeapIntVector;
+import org.apache.flink.table.data.columnar.vector.heap.HeapLongVector;
 import org.apache.flink.table.data.writer.BinaryArrayWriter;
+import org.apache.flink.table.types.DataType;
 import org.apache.flink.testutils.DeeplyEqualsChecker;
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /** A test for the {@link ArrayDataSerializer}. */
 class ArrayDataSerializerTest extends SerializerTestBase<ArrayData> {
@@ -92,6 +103,55 @@ class ArrayDataSerializerTest extends SerializerTestBase<ArrayData> {
             createCustomTypeArray("11", "lele", "haa", "ke"),
             createCustomTypeArray("111", "lelele", "haaa", "kee")
         };
+    }
+
+    @ParameterizedTest
+    @MethodSource("primitiveArrays")
+    void testCopyPrimitiveArray(DataType elementType, GenericArrayData array) {
+        final ArrayData copy = new ArrayDataSerializer(elementType.getLogicalType()).copy(array);
+
+        assertThat(copy).isEqualTo(array).isNotSameAs(array);
+    }
+
+    private static Stream<Arguments> primitiveArrays() {
+        return Stream.of(
+                Arguments.of(DataTypes.INT(), new GenericArrayData(new int[] {1, 2})),
+                Arguments.of(DataTypes.DATE(), new GenericArrayData(new int[] {1, 2})),
+                Arguments.of(DataTypes.TIME(), new GenericArrayData(new int[] {1, 2})),
+                Arguments.of(
+                        DataTypes.INTERVAL(DataTypes.MONTH()),
+                        new GenericArrayData(new int[] {1, 2})),
+                Arguments.of(
+                        DataTypes.INTERVAL(DataTypes.DAY()),
+                        new GenericArrayData(new long[] {1L, 2L})));
+    }
+
+    @ParameterizedTest
+    @MethodSource("columnarArrays")
+    void testCopyColumnarPrimitiveArray(
+            DataType elementType, ColumnVector vector, GenericArrayData expected) {
+        final ArrayData copy =
+                new ArrayDataSerializer(elementType.notNull().getLogicalType())
+                        .copy(new ColumnarArrayData(vector, 0, 2));
+
+        assertThat(copy).isEqualTo(expected);
+    }
+
+    private static Stream<Arguments> columnarArrays() {
+        final HeapIntVector ints = new HeapIntVector(2);
+        ints.fill(1);
+        final HeapLongVector longs = new HeapLongVector(2);
+        longs.fill(1L);
+        final GenericArrayData expectedInts = new GenericArrayData(new int[] {1, 1});
+        final GenericArrayData expectedLongs = new GenericArrayData(new long[] {1L, 1L});
+
+        return Stream.of(
+                Arguments.of(DataTypes.INT(), ints, expectedInts),
+                Arguments.of(DataTypes.DATE(), ints, expectedInts),
+                Arguments.of(DataTypes.TIME(), ints, expectedInts),
+                Arguments.of(DataTypes.INTERVAL(DataTypes.MONTH()), ints, expectedInts),
+                Arguments.of(DataTypes.BIGINT(), longs, expectedLongs),
+                Arguments.of(DataTypes.INTERVAL(DataTypes.DAY()), longs, expectedLongs));
     }
 
     static BinaryArrayData createArray(String... vs) {
