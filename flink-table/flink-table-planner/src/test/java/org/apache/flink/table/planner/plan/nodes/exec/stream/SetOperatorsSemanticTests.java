@@ -24,7 +24,7 @@ import org.apache.flink.table.test.program.TableTestProgram;
 
 import java.util.List;
 
-/** Semantic tests for set operations with a projection on top. */
+/** Semantic tests for set operations. */
 public class SetOperatorsSemanticTests extends SemanticTestBase {
 
     @Override
@@ -34,6 +34,8 @@ public class SetOperatorsSemanticTests extends SemanticTestBase {
                 SetOperatorsTestPrograms.INTERSECT_ALL_WITH_OUTER_PROJECTION,
                 SetOperatorsTestPrograms.EXCEPT_ALL_WITH_CONSTANT_COLUMN,
                 SetOperatorsTestPrograms.EXCEPT_ALL_WITH_OUTER_PERMUTATION,
-                SetOperatorsTestPrograms.UNION_ALL_WITH_OUTER_PROJECTION);
+                SetOperatorsTestPrograms.UNION_ALL_WITH_OUTER_PROJECTION,
+                SetOperatorsTestPrograms.UNION_GROUP_WINDOW_AGGREGATE_WITH_EMPTY,
+                SetOperatorsTestPrograms.EXCEPT_GROUP_WINDOW_AGGREGATE_WITH_EMPTY);
     }
 }

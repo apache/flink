@@ -45,6 +45,12 @@ class SetOperatorsITCase extends BatchTestBase {
     registerCollection("AllNullTable3", allNullData3, type3, "a, b, c")
     registerCollection("SmallTable3", smallData3, type3, "a, b, c")
     registerCollection("Table3", data3, type3, "a, b, c")
+    registerCollection(
+      "Table3WithTimestamp",
+      data3WithTimestamp,
+      type3WithTimestamp,
+      "a, b, c, ts",
+      nullablesOfData3WithTimestamp)
     registerCollection("Table5", data5, type5, "a, b, c, d, e")
     JoinITCaseHelper.disableOtherJoinOpForJoin(tEnv, joinType)
   }
@@ -131,6 +137,26 @@ class SetOperatorsITCase extends BatchTestBase {
         row("Hello world"),
         row("Hello world"),
         row("Hello world"))
+    )
+  }
+
+  @TestTemplate
+  def testUnionGroupWindowAggregateWithEmpty(): Unit = {
+    // the windows count 2, 3, 3, 3, 3, 3, 3 and 1 rows
+    checkResult(
+      "SELECT COUNT(a) FROM Table3WithTimestamp GROUP BY TUMBLE(ts, INTERVAL '3' SECOND) " +
+        "UNION SELECT a FROM Table3 WHERE FALSE",
+      Seq(row(2), row(3), row(1))
+    )
+  }
+
+  @TestTemplate
+  def testExceptGroupWindowAggregateWithEmpty(): Unit = {
+    // the windows count 2, 3, 3, 3, 3, 3, 3 and 1 rows
+    checkResult(
+      "SELECT COUNT(a) FROM Table3WithTimestamp GROUP BY TUMBLE(ts, INTERVAL '3' SECOND) " +
+        "EXCEPT SELECT a FROM Table3 WHERE FALSE",
+      Seq(row(2), row(3), row(1))
     )
   }
 }
