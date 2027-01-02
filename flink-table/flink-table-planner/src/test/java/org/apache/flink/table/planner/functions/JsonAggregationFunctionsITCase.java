@@ -90,6 +90,23 @@ class JsonAggregationFunctionsITCase extends BuiltInAggregateFunctionTestBase {
                                 ROW(VARCHAR(2000).notNull()),
                                 ROW(STRING().notNull()),
                                 Collections.singletonList(Row.of("{\"A\":1,\"C\":3}"))),
+                TestSpec.forFunction(BuiltInFunctionDefinitions.JSON_OBJECTAGG_ABSENT_ON_NULL)
+                        .withDescription("Retraction Of Absent NULL")
+                        .withSource(
+                                ROW(STRING(), INT()),
+                                Arrays.asList(
+                                        Row.ofKind(INSERT, "A", null),
+                                        Row.ofKind(INSERT, "A", 1),
+                                        Row.ofKind(DELETE, "A", null)))
+                        .testResult(
+                                source ->
+                                        "SELECT JSON_OBJECTAGG(f0 VALUE f1 ABSENT ON NULL) FROM "
+                                                + source,
+                                TableApiAggSpec.select(
+                                        jsonObjectAgg(JsonOnNull.ABSENT, $("f0"), $("f1"))),
+                                ROW(VARCHAR(2000).notNull()),
+                                ROW(STRING().notNull()),
+                                Collections.singletonList(Row.of("{\"A\":1}"))),
                 TestSpec.forFunction(BuiltInFunctionDefinitions.JSON_OBJECTAGG_NULL_ON_NULL)
                         .withDescription("Retractions")
                         .withSource(
@@ -244,6 +261,20 @@ class JsonAggregationFunctionsITCase extends BuiltInAggregateFunctionTestBase {
                                 ROW(VARCHAR(2000).notNull()),
                                 ROW(STRING().notNull()),
                                 Collections.singletonList(Row.of("[1,3]"))),
+                TestSpec.forFunction(BuiltInFunctionDefinitions.JSON_ARRAYAGG_ABSENT_ON_NULL)
+                        .withDescription("Retraction Of Absent NULL")
+                        .withSource(
+                                ROW(STRING()),
+                                Arrays.asList(
+                                        Row.ofKind(INSERT, "null"),
+                                        Row.ofKind(INSERT, (String) null),
+                                        Row.ofKind(DELETE, (String) null)))
+                        .testSqlResult(
+                                source ->
+                                        "SELECT JSON_ARRAYAGG(PARSE_JSON(f0) ABSENT ON NULL) FROM "
+                                                + source,
+                                ROW(VARCHAR(2000).notNull()),
+                                Collections.singletonList(Row.of("[null]"))),
                 TestSpec.forFunction(BuiltInFunctionDefinitions.JSON_ARRAYAGG_ABSENT_ON_NULL)
                         .withDescription("Basic Array Aggregation With Other Aggs")
                         .withSource(

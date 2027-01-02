@@ -58,9 +58,8 @@ public class JsonArrayAggFunction
     /**
      * Marker that represents a {@code null} since {@link ListView} does not allow {@code null}s.
      *
-     * <p>Note that due to {@code WrapJsonAggFunctionArgumentsRule} and the fact that this function
-     * already only receives JSON strings, this value cannot be created by the user and is thus safe
-     * to use.
+     * <p>Note that a VARIANT holding JSON null also arrives as this value, so under ABSENT ON NULL
+     * a retracted SQL NULL must not remove it: the SQL NULL row never added an element.
      */
     private static final StringData NULL_STR = StringData.fromString("null");
 
@@ -115,7 +114,9 @@ public class JsonArrayAggFunction
 
     public void retract(Accumulator acc, StringData itemData) throws Exception {
         if (itemData == null) {
-            acc.list.remove(NULL_STR);
+            if (!skipNulls) {
+                acc.list.remove(NULL_STR);
+            }
         } else {
             acc.list.remove(itemData);
         }

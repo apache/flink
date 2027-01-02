@@ -119,6 +119,11 @@ public class JsonObjectAggFunction
 
     public void retract(Accumulator acc, StringData keyData, @Nullable StringData valueData)
             throws Exception {
+        if (valueData == null && skipNulls) {
+            // The row was absent on accumulate, so there is nothing to retract. Removing the
+            // key here would delete an entry contributed by another row.
+            return;
+        }
         acc.map.remove(keyData);
     }
 
