@@ -1277,6 +1277,8 @@ class ExprCodeGenerator(
 
       case ssf: ScalarSqlFunction =>
         new ScalarFunctionCallGen(
+          call,
+          rexProgram,
           ssf.makeFunction(getOperandLiterals(operands), operands.map(_.resultType).toArray))
           .generate(ctx, operands, resultType)
 

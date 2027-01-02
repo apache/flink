@@ -19,7 +19,7 @@ package org.apache.flink.table.planner.codegen.calls
 
 import org.apache.flink.table.functions.{BuiltInFunctionDefinition, ScalarFunction, TableFunction, UserDefinedFunctionHelper}
 import org.apache.flink.table.planner.codegen._
-import org.apache.flink.table.planner.codegen.calls.BridgingFunctionGenUtil.{generateFunctionAwareCall, udfMetricNameOf, DefaultExpressionEvaluatorFactory}
+import org.apache.flink.table.planner.codegen.calls.BridgingFunctionGenUtil.{findOperandsFromUdf, generateFunctionAwareCall, udfMetricNameOf, DefaultExpressionEvaluatorFactory}
 import org.apache.flink.table.planner.delegation.PlannerBase
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction
 import org.apache.flink.table.planner.functions.inference.OperatorBindingCallContext
@@ -81,7 +81,8 @@ class BridgingSqlFunctionCallGen(call: RexCall, rexProgram: RexProgram) extends 
       // ones inserted by the planner, also reach this entry and are not metered.
       udfMetricName =
         if (definition.isInstanceOf[BuiltInFunctionDefinition]) None
-        else Some(udfMetricNameOf(function))
+        else Some(udfMetricNameOf(function)),
+      operandsFromUdf = findOperandsFromUdf(call, rexProgram)
     )
   }
 }

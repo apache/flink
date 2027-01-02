@@ -24,6 +24,7 @@ import org.apache.flink.table.catalog.DataTypeFactory;
 import org.apache.flink.table.delegation.Planner;
 import org.apache.flink.table.expressions.CallExpression;
 import org.apache.flink.table.expressions.ResolvedExpression;
+import org.apache.flink.table.functions.BuiltInFunctionDefinition;
 import org.apache.flink.table.functions.FunctionDefinition;
 import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.planner.calcite.FlinkContext;
@@ -31,6 +32,7 @@ import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.delegation.PlannerBase;
 import org.apache.flink.table.planner.expressions.RexNodeExpression;
 import org.apache.flink.table.planner.functions.bridging.BridgingSqlFunction;
+import org.apache.flink.table.planner.functions.utils.ScalarSqlFunction;
 import org.apache.flink.table.planner.functions.utils.TableSqlFunction;
 
 import org.apache.calcite.plan.Context;
@@ -170,6 +172,15 @@ public final class ShortcutUtils {
             return null;
         }
         return ((BridgingSqlFunction) operator).getDefinition();
+    }
+
+    public static boolean isUserDefined(SqlOperator operator) {
+        final FunctionDefinition definition = unwrapFunctionDefinition(operator);
+        if (definition != null) {
+            return !(definition instanceof BuiltInFunctionDefinition);
+        }
+        // legacy user-defined functions
+        return operator instanceof ScalarSqlFunction || operator instanceof TableSqlFunction;
     }
 
     public static boolean isFunctionKind(SqlOperator operator, FunctionKind kind) {
