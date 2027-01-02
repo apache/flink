@@ -130,19 +130,23 @@ public class SplitFetcher<E, SplitT extends SourceSplit> implements Runnable {
             while (runOnce()) {
                 // nothing to do, everything is inside #runOnce.
             }
-            if (recordsProcessedLatch.getCount() > 0) {
-                // Put an empty synchronization batch to the element queue.
-                // When this batch is recycled, all the records emitted earlier
-                // must have already been processed.
-                elementsQueue.put(
-                        fetcherId(),
-                        new RecordsBySplits<E>(Collections.emptyMap(), Collections.emptySet()) {
-                            @Override
-                            public void recycle() {
-                                super.recycle();
-                                recordsProcessedLatch.countDown();
-                            }
-                        });
+            // Put an empty synchronization batch to the element queue.
+            // When this batch is recycled, all the records emitted earlier
+            // must have already been processed.
+            final RecordsWithSplitIds<E> synchronizationBatch =
+                    new RecordsBySplits<E>(Collections.emptyMap(), Collections.emptySet()) {
+                        @Override
+                        public void recycle() {
+                            super.recycle();
+                            recordsProcessedLatch.countDown();
+                        }
+                    };
+            boolean enqueued = false;
+            while (!enqueued && recordsProcessedLatch.getCount() > 0) {
+                // A pending wakeUp makes put() return without enqueueing, and it consumes the
+                // wakeUp flag on the way out. Retry, because a dropped batch is never recycled and
+                // the latch below would never be pulled.
+                enqueued = elementsQueue.put(fetcherId(), synchronizationBatch);
             }
         } catch (Throwable t) {
             errorHandler.accept(t);
