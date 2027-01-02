@@ -20,6 +20,7 @@ package org.apache.flink.table.planner.plan.nodes.exec.common;
 
 import org.apache.flink.api.common.functions.FlatMapFunction;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
+import org.apache.flink.api.connector.source.Boundedness;
 import org.apache.flink.api.dag.Transformation;
 import org.apache.flink.api.java.typeutils.RowTypeInfo;
 import org.apache.flink.configuration.ReadableConfig;
@@ -30,7 +31,9 @@ import org.apache.flink.streaming.api.operators.ProcessOperator;
 import org.apache.flink.streaming.api.operators.SimpleOperatorFactory;
 import org.apache.flink.streaming.api.operators.StreamOperatorFactory;
 import org.apache.flink.streaming.api.operators.async.AsyncWaitOperatorFactory;
+import org.apache.flink.streaming.api.transformations.PhysicalTransformation;
 import org.apache.flink.table.api.TableException;
+import org.apache.flink.table.catalog.ContextResolvedTable;
 import org.apache.flink.table.catalog.DataTypeFactory;
 import org.apache.flink.table.connector.ChangelogMode;
 import org.apache.flink.table.connector.source.LookupTableSource;
@@ -49,6 +52,7 @@ import org.apache.flink.table.planner.codegen.FilterCodeGenerator;
 import org.apache.flink.table.planner.codegen.FunctionCallCodeGenerator;
 import org.apache.flink.table.planner.codegen.LookupJoinCodeGenerator;
 import org.apache.flink.table.planner.delegation.PlannerBase;
+import org.apache.flink.table.planner.lineage.LookupTableLineageResolver;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecEdge;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecNode;
 import org.apache.flink.table.planner.plan.nodes.exec.ExecNodeBase;
@@ -255,7 +259,8 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
             PlannerBase planner,
             ExecNodeConfig config,
             boolean upsertMaterialize,
-            boolean lookupKeyContainsPrimaryKey) {
+            boolean lookupKeyContainsPrimaryKey,
+            Boundedness fallbackBoundedness) {
         RelOptTable temporalTable =
                 temporalTableSourceSpec.getTemporalTable(
                         planner.getFlinkContext(), unwrapTypeFactory(planner));
@@ -271,14 +276,15 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
                 retryOptions != null ? retryOptions.toRetryStrategy() : null;
 
         boolean tryApplyCustomShuffle = preferCustomShuffle && !upsertMaterialize;
-        UserDefinedFunction lookupFunction =
-                LookupJoinUtil.getLookupFunction(
+        LookupJoinUtil.LookupFunctionResult lookupFunctionResult =
+                LookupJoinUtil.getLookupFunctionWithLineage(
                         temporalTable,
                         lookupKeys.keySet(),
                         planner.getFlinkContext().getClassLoader(),
                         isAsyncEnabled,
                         retryStrategy,
                         tryApplyCustomShuffle);
+        UserDefinedFunction lookupFunction = lookupFunctionResult.getFunction();
         Transformation<RowData> inputTransformation =
                 (Transformation<RowData>) inputEdge.translateToPlan(planner);
         if (tryApplyCustomShuffle) {
@@ -300,40 +306,48 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
             assert lookupFunction instanceof AsyncTableFunction;
         }
 
+        final Transformation<RowData> joinTransformation;
         if (upsertMaterialize) {
             // upsertMaterialize only works on sync lookup mode, async lookup is unsupported.
             assert !isAsyncEnabled && !inputChangelogMode.containsOnly(RowKind.INSERT);
-            return createSyncLookupJoinWithState(
-                    inputTransformation,
-                    temporalTable,
-                    config,
-                    planner.getFlinkContext().getClassLoader(),
-                    lookupKeys,
-                    (TableFunction<Object>) lookupFunction,
-                    planner.createRelBuilder(),
-                    inputRowType,
-                    tableSourceRowType,
-                    resultRowType,
-                    isLeftOuterJoin,
-                    planner.getExecEnv().getConfig().isObjectReuseEnabled(),
-                    lookupKeyContainsPrimaryKey);
-        } else {
-            StreamOperatorFactory<RowData> operatorFactory;
-            if (isAsyncEnabled) {
-                if (asyncLookupOptions.keyOrdered) {
-                    return createKeyOrderedAsyncLookupJoin(
+            joinTransformation =
+                    createSyncLookupJoinWithState(
                             inputTransformation,
                             temporalTable,
                             config,
                             planner.getFlinkContext().getClassLoader(),
                             lookupKeys,
-                            (AsyncTableFunction<Object>) lookupFunction,
+                            (TableFunction<Object>) lookupFunction,
                             planner.createRelBuilder(),
                             inputRowType,
                             tableSourceRowType,
                             resultRowType,
                             isLeftOuterJoin,
-                            asyncLookupOptions);
+                            planner.getExecEnv().getConfig().isObjectReuseEnabled(),
+                            lookupKeyContainsPrimaryKey);
+        } else {
+            StreamOperatorFactory<RowData> operatorFactory;
+            if (isAsyncEnabled) {
+                if (asyncLookupOptions.keyOrdered) {
+                    joinTransformation =
+                            createKeyOrderedAsyncLookupJoin(
+                                    inputTransformation,
+                                    temporalTable,
+                                    config,
+                                    planner.getFlinkContext().getClassLoader(),
+                                    lookupKeys,
+                                    (AsyncTableFunction<Object>) lookupFunction,
+                                    planner.createRelBuilder(),
+                                    inputRowType,
+                                    tableSourceRowType,
+                                    resultRowType,
+                                    isLeftOuterJoin,
+                                    asyncLookupOptions);
+                    return attachLookupLineage(
+                            temporalTable,
+                            joinTransformation,
+                            lookupFunctionResult.getRawFunction(),
+                            fallbackBoundedness);
                 }
                 operatorFactory =
                         createAsyncLookupJoin(
@@ -365,14 +379,49 @@ public abstract class CommonExecLookupJoin extends ExecNodeBase<RowData> {
                                 planner.getExecEnv().getConfig().isObjectReuseEnabled());
             }
 
-            return ExecNodeUtil.createOneInputTransformation(
-                    inputTransformation,
-                    createTransformationMeta(LOOKUP_JOIN_TRANSFORMATION, config),
-                    operatorFactory,
-                    InternalTypeInfo.of(resultRowType),
-                    inputTransformation.getParallelism(),
-                    false);
+            joinTransformation =
+                    ExecNodeUtil.createOneInputTransformation(
+                            inputTransformation,
+                            createTransformationMeta(LOOKUP_JOIN_TRANSFORMATION, config),
+                            operatorFactory,
+                            InternalTypeInfo.of(resultRowType),
+                            inputTransformation.getParallelism(),
+                            false);
         }
+        return attachLookupLineage(
+                temporalTable,
+                joinTransformation,
+                lookupFunctionResult.getRawFunction(),
+                fallbackBoundedness);
+    }
+
+    private static Transformation<RowData> attachLookupLineage(
+            RelOptTable temporalTable,
+            Transformation<RowData> joinTransformation,
+            @Nullable Object rawFunction,
+            Boundedness fallbackBoundedness) {
+        if (!(temporalTable instanceof TableSourceTable)
+                || !(joinTransformation instanceof PhysicalTransformation)) {
+            return joinTransformation;
+        }
+        final TableSourceTable table = (TableSourceTable) temporalTable;
+        try {
+            ContextResolvedTable resolved = table.contextResolvedTable();
+            if (resolved != null) {
+                LookupTableLineageResolver.resolve(
+                                resolved, rawFunction, table.tableSource(), fallbackBoundedness)
+                        .ifPresent(
+                                vertex ->
+                                        ((PhysicalTransformation<?>) joinTransformation)
+                                                .setAdditionalLineageSources(
+                                                        Collections.singletonList(vertex)));
+            }
+        } catch (UnsupportedOperationException
+                | IllegalArgumentException
+                | IllegalStateException e) {
+            // Some legacy/catalog tables cannot provide a logical identity.
+        }
+        return joinTransformation;
     }
 
     protected abstract Transformation<RowData> createKeyOrderedAsyncLookupJoin(

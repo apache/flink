@@ -39,6 +39,7 @@ import org.apache.flink.table.connector.source.lookup.FullCachingLookupProvider;
 import org.apache.flink.table.connector.source.lookup.LookupFunctionProvider;
 import org.apache.flink.table.connector.source.lookup.PartialCachingAsyncLookupProvider;
 import org.apache.flink.table.connector.source.lookup.PartialCachingLookupProvider;
+import org.apache.flink.table.connector.source.lookup.cache.LookupCache;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.functions.AsyncLookupFunction;
@@ -334,10 +335,28 @@ public final class LookupJoinUtil extends FunctionCallUtil {
             boolean async,
             ResultRetryStrategy retryStrategy,
             boolean preferCustomShuffle) {
-        UserDefinedFunction lookupFunction = null;
+        return getLookupFunctionWithLineage(
+                        temporalTable,
+                        lookupKeys,
+                        classLoader,
+                        async,
+                        retryStrategy,
+                        preferCustomShuffle)
+                .getFunction();
+    }
+
+    /** Creates the runtime function once while retaining its unwrapped metadata provider. */
+    public static LookupFunctionResult getLookupFunctionWithLineage(
+            RelOptTable temporalTable,
+            Collection<Integer> lookupKeys,
+            ClassLoader classLoader,
+            boolean async,
+            ResultRetryStrategy retryStrategy,
+            boolean preferCustomShuffle) {
+        LookupFunctionResult result = null;
         int[] lookupKeyIndicesInOrder = getOrderedLookupKeys(lookupKeys);
         if (temporalTable instanceof TableSourceTable) {
-            lookupFunction =
+            result =
                     findLookupFunctionFromNewSource(
                             (TableSourceTable) temporalTable,
                             lookupKeyIndicesInOrder,
@@ -346,13 +365,14 @@ public final class LookupJoinUtil extends FunctionCallUtil {
                             classLoader,
                             preferCustomShuffle);
         } else if (temporalTable instanceof LegacyTableSourceTable) {
-            lookupFunction =
+            UserDefinedFunction function =
                     findLookupFunctionFromLegacySource(
                             (LegacyTableSourceTable<?>) temporalTable,
                             lookupKeyIndicesInOrder,
                             async);
+            result = new LookupFunctionResult(function, function);
         }
-        if (null == lookupFunction) {
+        if (result == null || result.getFunction() == null) {
             StringBuilder errorMsg = new StringBuilder();
             errorMsg.append("Required ")
                     .append(async ? "async" : "sync")
@@ -362,7 +382,29 @@ public final class LookupJoinUtil extends FunctionCallUtil {
                             "does not offer a valid lookup function neither as TableSourceTable nor LegacyTableSourceTable");
             throw new TableException(errorMsg.toString());
         }
-        return lookupFunction;
+        return result;
+    }
+
+    /** Runtime function and its original metadata provider, before cache/retry decoration. */
+    @Internal
+    public static final class LookupFunctionResult {
+        private final UserDefinedFunction function;
+        @Nullable private final UserDefinedFunction rawFunction;
+
+        private LookupFunctionResult(
+                UserDefinedFunction function, @Nullable UserDefinedFunction rawFunction) {
+            this.function = function;
+            this.rawFunction = rawFunction;
+        }
+
+        public UserDefinedFunction getFunction() {
+            return function;
+        }
+
+        @Nullable
+        public UserDefinedFunction getRawFunction() {
+            return rawFunction;
+        }
     }
 
     /**
@@ -384,12 +426,11 @@ public final class LookupJoinUtil extends FunctionCallUtil {
      * LookupFunction is supported.
      */
     private static LookupFunction wrapSyncRetryDelegator(
-            LookupFunctionProvider provider, ResultRetryStrategy retryStrategy) {
+            LookupFunction function, ResultRetryStrategy retryStrategy) {
         if (retryStrategy != null && retryStrategy != NO_RETRY_STRATEGY) {
-            return new RetryableLookupFunctionDelegator(
-                    provider.createLookupFunction(), retryStrategy);
+            return new RetryableLookupFunctionDelegator(function, retryStrategy);
         }
-        return provider.createLookupFunction();
+        return function;
     }
 
     /**
@@ -397,15 +438,14 @@ public final class LookupJoinUtil extends FunctionCallUtil {
      * Note: only AsyncLookupFunction is supported.
      */
     private static AsyncLookupFunction wrapASyncRetryDelegator(
-            AsyncLookupFunctionProvider provider, ResultRetryStrategy retryStrategy) {
+            AsyncLookupFunction function, ResultRetryStrategy retryStrategy) {
         if (retryStrategy != null && retryStrategy != NO_RETRY_STRATEGY) {
-            return new RetryableAsyncLookupFunctionDelegator(
-                    provider.createAsyncLookupFunction(), retryStrategy);
+            return new RetryableAsyncLookupFunctionDelegator(function, retryStrategy);
         }
-        return provider.createAsyncLookupFunction();
+        return function;
     }
 
-    private static UserDefinedFunction findLookupFunctionFromNewSource(
+    private static LookupFunctionResult findLookupFunctionFromNewSource(
             TableSourceTable temporalTable,
             int[] lookupKeyIndicesInOrder,
             ResultRetryStrategy retryStrategy,
@@ -415,51 +455,57 @@ public final class LookupJoinUtil extends FunctionCallUtil {
         LookupTableSource.LookupRuntimeProvider provider =
                 createLookupRuntimeProvider(
                         temporalTable, lookupKeyIndicesInOrder, preferCustomShuffle);
-
         if (async) {
             if (provider instanceof AsyncLookupFunctionProvider) {
                 if (provider instanceof PartialCachingAsyncLookupProvider) {
-                    PartialCachingAsyncLookupProvider partialCachingLookupProvider =
+                    PartialCachingAsyncLookupProvider caching =
                             (PartialCachingAsyncLookupProvider) provider;
-                    return new CachingAsyncLookupFunction(
-                            partialCachingLookupProvider.getCache(),
-                            wrapASyncRetryDelegator(partialCachingLookupProvider, retryStrategy));
-                } else {
-                    return wrapASyncRetryDelegator(
-                            (AsyncLookupFunctionProvider) provider, retryStrategy);
+                    LookupCache cache = caching.getCache();
+                    AsyncLookupFunction raw = caching.createAsyncLookupFunction();
+                    return new LookupFunctionResult(
+                            new CachingAsyncLookupFunction(
+                                    cache, wrapASyncRetryDelegator(raw, retryStrategy)),
+                            raw);
                 }
+                AsyncLookupFunction raw =
+                        ((AsyncLookupFunctionProvider) provider).createAsyncLookupFunction();
+                return new LookupFunctionResult(wrapASyncRetryDelegator(raw, retryStrategy), raw);
             }
             if (provider instanceof AsyncTableFunctionProvider) {
-                return ((AsyncTableFunctionProvider<?>) provider).createAsyncTableFunction();
+                UserDefinedFunction raw =
+                        ((AsyncTableFunctionProvider<?>) provider).createAsyncTableFunction();
+                return new LookupFunctionResult(raw, raw);
             }
         } else {
             if (provider instanceof LookupFunctionProvider) {
                 if (provider instanceof PartialCachingLookupProvider) {
-                    PartialCachingLookupProvider partialCachingLookupProvider =
-                            (PartialCachingLookupProvider) provider;
-                    return new CachingLookupFunction(
-                            partialCachingLookupProvider.getCache(),
-                            wrapSyncRetryDelegator(partialCachingLookupProvider, retryStrategy));
+                    PartialCachingLookupProvider caching = (PartialCachingLookupProvider) provider;
+                    LookupCache cache = caching.getCache();
+                    LookupFunction raw = caching.createLookupFunction();
+                    return new LookupFunctionResult(
+                            new CachingLookupFunction(
+                                    cache, wrapSyncRetryDelegator(raw, retryStrategy)),
+                            raw);
                 } else if (provider instanceof FullCachingLookupProvider) {
-                    FullCachingLookupProvider fullCachingLookupProvider =
-                            (FullCachingLookupProvider) provider;
+                    FullCachingLookupProvider caching = (FullCachingLookupProvider) provider;
                     RowType tableSourceRowType =
                             FlinkTypeFactory.toLogicalRowType(temporalTable.getRowType());
                     LookupFullCache fullCache =
                             createFullCache(
-                                    fullCachingLookupProvider,
+                                    caching,
                                     lookupKeyIndicesInOrder,
                                     classLoader,
                                     tableSourceRowType);
-                    // retry on fullCachingLookupFunction is meaningless
-                    return new CachingLookupFunction(
-                            fullCache, fullCachingLookupProvider.createLookupFunction());
-                } else {
-                    return wrapSyncRetryDelegator((LookupFunctionProvider) provider, retryStrategy);
+                    LookupFunction raw = caching.createLookupFunction();
+                    return new LookupFunctionResult(new CachingLookupFunction(fullCache, raw), raw);
                 }
+                LookupFunction raw = ((LookupFunctionProvider) provider).createLookupFunction();
+                return new LookupFunctionResult(wrapSyncRetryDelegator(raw, retryStrategy), raw);
             }
             if (provider instanceof TableFunctionProvider) {
-                return ((TableFunctionProvider<?>) provider).createTableFunction();
+                UserDefinedFunction raw =
+                        ((TableFunctionProvider<?>) provider).createTableFunction();
+                return new LookupFunctionResult(raw, raw);
             }
         }
         return null;

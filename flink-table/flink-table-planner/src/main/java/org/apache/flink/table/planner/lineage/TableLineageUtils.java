@@ -65,7 +65,7 @@ public class TableLineageUtils {
         }
     }
 
-    private static Optional<LineageDataset> findLineageDataset(
+    static Optional<LineageDataset> findLineageDataset(
             String name, Optional<LineageVertex> lineageVertexOpt) {
         if (lineageVertexOpt.isPresent()) {
             LineageVertex lineageVertex = lineageVertexOpt.get();
