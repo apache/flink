@@ -1660,6 +1660,95 @@ abstract class MemorySegmentTestBase {
     }
 
     @Test
+    void testCompareLengths() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+
+        byte[] bytes = new byte[pageSize];
+        random.nextBytes(bytes);
+        seg1.put(0, bytes);
+        seg2.put(0, bytes);
+
+        assertThat(seg1.compare(seg2, 0, 0, 0)).isZero();
+        assertThat(seg1.compare(seg2, 0, 0, 1)).isZero();
+        assertThat(seg1.compare(seg2, 0, 0, 7)).isZero();
+        assertThat(seg1.compare(seg2, 0, 0, 8)).isZero();
+        assertThat(seg1.compare(seg2, 0, 0, pageSize)).isZero();
+
+        // a difference in the last byte of a short range
+        seg1.put(6, (byte) 0x7f);
+        seg2.put(6, (byte) 0x80);
+        assertThat(seg1.compare(seg2, 0, 0, 7)).isNegative();
+        assertThat(seg2.compare(seg1, 0, 0, 8)).isPositive();
+        assertThat(seg1.compare(seg2, 0, 0, 6)).isZero();
+
+        // a difference in the last byte of a long range
+        seg1.put(pageSize - 1, (byte) 0x7f);
+        seg2.put(pageSize - 1, (byte) 0x80);
+        assertThat(seg1.compare(seg2, 7, 7, pageSize - 7)).isNegative();
+        assertThat(seg2.compare(seg1, 7, 7, pageSize - 7)).isPositive();
+        assertThat(seg1.compare(seg2, 7, 7, pageSize - 8)).isZero();
+    }
+
+    @Test
+    void testCompareDifferenceAtEachPosition() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+
+        // lengths across the 8-byte word loop, its tail and the heap fast path
+        for (int length = 1; length <= 136; length++) {
+            for (int pos = 0; pos < length; pos++) {
+                for (int i = 0; i < length; i++) {
+                    seg1.put(3 + i, (byte) i);
+                    seg2.put(17 + i, (byte) i);
+                }
+                seg1.put(3 + pos, (byte) 0x7f);
+                seg2.put(17 + pos, (byte) 0x80);
+                if (pos + 1 < length) {
+                    // only the first difference counts
+                    seg1.put(3 + pos + 1, (byte) 0xff);
+                    seg2.put(17 + pos + 1, (byte) 0x00);
+                }
+
+                assertThat(seg1.compare(seg2, 3, 17, length)).isNegative();
+                assertThat(seg2.compare(seg1, 17, 3, length)).isPositive();
+                assertThat(seg1.compare(seg2, 3, 17, pos)).isZero();
+            }
+        }
+    }
+
+    @Test
+    void testCompareOnFreedSegment() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+        seg1.free();
+
+        assertThatThrownBy(() -> seg1.compare(seg2, 0, 0, 4))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> seg1.compare(seg2, 0, 0, 64))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> seg2.compare(seg1, 0, 0, 64))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testCompareOutOfBounds() {
+        MemorySegment seg1 = createSegment(pageSize);
+        MemorySegment seg2 = createSegment(pageSize);
+
+        for (int length : new int[] {1, 8, 200}) {
+            assertThatThrownBy(() -> seg1.compare(seg2, pageSize - length + 1, 0, length))
+                    .isInstanceOf(IndexOutOfBoundsException.class);
+            assertThatThrownBy(() -> seg1.compare(seg2, 0, pageSize - length + 1, length))
+                    .isInstanceOf(IndexOutOfBoundsException.class);
+            assertThatThrownBy(() -> seg1.compare(seg2, -1, 0, length))
+                    .isInstanceOf(IndexOutOfBoundsException.class);
+        }
+        assertThatThrownBy(() -> seg1.compare(seg2, 0, 0, -1))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+    }
+
+    @Test
     void testSwapBytes() {
         final int halfPageSize = pageSize / 2;
 

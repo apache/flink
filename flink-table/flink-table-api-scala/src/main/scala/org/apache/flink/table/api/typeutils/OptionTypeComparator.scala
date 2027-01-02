@@ -104,7 +104,11 @@ class OptionTypeComparator[A](
     Array(this).asInstanceOf[Array[TypeComparator[_]]]
   }
 
-  override def getNormalizeKeyLen = 1 + typeComparator.getNormalizeKeyLen
+  override def getNormalizeKeyLen = {
+    val len = typeComparator.getNormalizeKeyLen
+    // add one for the byte that tells None from Some
+    if (len == Integer.MAX_VALUE) len else len + 1
+  }
 
   override def putNormalizedKey(
       record: Option[A],
