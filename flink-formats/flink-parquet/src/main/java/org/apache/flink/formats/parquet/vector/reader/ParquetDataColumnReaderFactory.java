@@ -23,6 +23,7 @@ import org.apache.parquet.bytes.ByteBufferInputStream;
 import org.apache.parquet.column.Dictionary;
 import org.apache.parquet.column.values.ValuesReader;
 import org.apache.parquet.io.api.Binary;
+import org.apache.parquet.schema.LogicalTypeAnnotation;
 import org.apache.parquet.schema.PrimitiveType;
 
 import javax.annotation.Nullable;
@@ -204,6 +205,42 @@ public final class ParquetDataColumnReaderFactory {
         }
     }
 
+    /** The reader for INT64 values annotated as Parquet timestamps. */
+    public static class TypesFromInt64PageReader extends DefaultParquetDataColumnReader {
+        private final boolean isUtcTimestamp;
+        private final LogicalTypeAnnotation.TimeUnit timeUnit;
+
+        public TypesFromInt64PageReader(
+                ValuesReader realReader,
+                boolean isUtcTimestamp,
+                LogicalTypeAnnotation.TimeUnit timeUnit) {
+            super(realReader);
+            this.isUtcTimestamp = isUtcTimestamp;
+            this.timeUnit = timeUnit;
+        }
+
+        public TypesFromInt64PageReader(
+                Dictionary dict, boolean isUtcTimestamp, LogicalTypeAnnotation.TimeUnit timeUnit) {
+            super(dict);
+            this.isUtcTimestamp = isUtcTimestamp;
+            this.timeUnit = timeUnit;
+        }
+
+        private TimestampData convert(long value) {
+            return TimestampColumnReader.int64ToTimestamp(isUtcTimestamp, value, timeUnit);
+        }
+
+        @Override
+        public TimestampData readTimestamp() {
+            return convert(valuesReader.readLong());
+        }
+
+        @Override
+        public TimestampData readTimestamp(int id) {
+            return convert(dict.decodeToLong(id));
+        }
+    }
+
     private static ParquetDataColumnReader getDataColumnReaderByTypeHelper(
             boolean isDictionary,
             PrimitiveType parquetType,
@@ -214,6 +251,16 @@ public final class ParquetDataColumnReaderFactory {
             return isDictionary
                     ? new TypesFromInt96PageReader(dictionary, isUtcTimestamp)
                     : new TypesFromInt96PageReader(valuesReader, isUtcTimestamp);
+        } else if (parquetType.getPrimitiveTypeName() == PrimitiveType.PrimitiveTypeName.INT64
+                && parquetType.getLogicalTypeAnnotation()
+                        instanceof LogicalTypeAnnotation.TimestampLogicalTypeAnnotation) {
+            LogicalTypeAnnotation.TimeUnit timeUnit =
+                    ((LogicalTypeAnnotation.TimestampLogicalTypeAnnotation)
+                                    parquetType.getLogicalTypeAnnotation())
+                            .getUnit();
+            return isDictionary
+                    ? new TypesFromInt64PageReader(dictionary, isUtcTimestamp, timeUnit)
+                    : new TypesFromInt64PageReader(valuesReader, isUtcTimestamp, timeUnit);
         } else {
             return isDictionary
                     ? new DefaultParquetDataColumnReader(dictionary)

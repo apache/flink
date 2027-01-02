@@ -27,6 +27,7 @@ import org.apache.flink.core.fs.FileStatus;
 import org.apache.flink.core.fs.FileSystem;
 import org.apache.flink.core.fs.Path;
 import org.apache.flink.formats.parquet.row.ParquetRowDataBuilder;
+import org.apache.flink.table.data.ArrayData;
 import org.apache.flink.table.data.DecimalData;
 import org.apache.flink.table.data.GenericArrayData;
 import org.apache.flink.table.data.GenericMapData;
@@ -54,9 +55,18 @@ import org.apache.flink.table.utils.DateTimeUtils;
 import org.apache.flink.util.InstantiationUtil;
 
 import org.apache.hadoop.conf.Configuration;
+import org.apache.parquet.example.data.Group;
+import org.apache.parquet.example.data.simple.SimpleGroupFactory;
+import org.apache.parquet.hadoop.ParquetFileReader;
+import org.apache.parquet.hadoop.ParquetWriter;
+import org.apache.parquet.hadoop.example.ExampleParquetWriter;
+import org.apache.parquet.hadoop.util.HadoopInputFile;
+import org.apache.parquet.schema.MessageType;
+import org.apache.parquet.schema.MessageTypeParser;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
@@ -138,6 +148,81 @@ class ParquetColumnarRowInputFormatTest {
 
     public static Collection<Integer> parameters() {
         return Arrays.asList(10, 1000);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testReadArrayOfInt64Timestamps(boolean dictionary) throws IOException {
+        Path path = new Path(new File(folder, "timestamps.parquet").toURI());
+        org.apache.hadoop.fs.Path hadoopPath = new org.apache.hadoop.fs.Path(path.toUri());
+        Configuration conf = new Configuration();
+        MessageType schema =
+                MessageTypeParser.parseMessageType(
+                        "message example { optional group timestamps (LIST) {"
+                                + " repeated group list {"
+                                + " optional int64 element (TIMESTAMP(MICROS,true)); } } }");
+        SimpleGroupFactory factory = new SimpleGroupFactory(schema);
+        int rowCount = 128;
+        try (ParquetWriter<Group> writer =
+                ExampleParquetWriter.builder(hadoopPath)
+                        .withConf(conf)
+                        .withType(schema)
+                        .withDictionaryEncoding(dictionary)
+                        .build()) {
+            for (int i = 0; i < rowCount; i++) {
+                Group row = factory.newGroup();
+                Group list = row.addGroup("timestamps");
+                list.addGroup("list").add("element", 1_234_567L + (i % 2));
+                list.addGroup("list");
+                writer.write(row);
+            }
+        }
+
+        try (ParquetFileReader reader =
+                ParquetFileReader.open(HadoopInputFile.fromPath(hadoopPath, conf))) {
+            assertThat(
+                            reader.getFooter()
+                                    .getBlocks()
+                                    .get(0)
+                                    .getColumns()
+                                    .get(0)
+                                    .getEncodingStats()
+                                    .hasDictionaryEncodedPages())
+                    .isEqualTo(dictionary);
+        }
+
+        ParquetColumnarRowInputFormat<FileSourceSplit> format =
+                new ParquetColumnarRowInputFormat<>(
+                        conf,
+                        RowType.of(
+                                new LogicalType[] {new ArrayType(new TimestampType(6))},
+                                new String[] {"timestamps"}),
+                        null,
+                        32,
+                        true,
+                        true);
+        FileStatus fileStatus = path.getFileSystem().getFileStatus(path);
+        AtomicInteger count = new AtomicInteger();
+        forEachRemaining(
+                format.createReader(
+                        EMPTY_CONF,
+                        new FileSourceSplit(
+                                "timestamps",
+                                path,
+                                0,
+                                fileStatus.getLen(),
+                                fileStatus.getModificationTime(),
+                                fileStatus.getLen())),
+                row -> {
+                    int i = count.getAndIncrement();
+                    ArrayData timestamps = row.getArray(0);
+                    assertThat(timestamps.size()).isEqualTo(2);
+                    assertThat(timestamps.getTimestamp(0, 6))
+                            .isEqualTo(
+                                    TimestampData.fromEpochMillis(1234, 567_000 + (i % 2) * 1000));
+                    assertThat(timestamps.isNullAt(1)).isTrue();
+                });
+        assertThat(count).hasValue(rowCount);
     }
 
     @ParameterizedTest
