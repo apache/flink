@@ -62,6 +62,10 @@ final class FunctionArgumentTemplate {
         return new FunctionArgumentTemplate(null, null, conversionClass);
     }
 
+    boolean isInputGroupAny() {
+        return inputGroup == InputGroup.ANY;
+    }
+
     ArgumentTypeStrategy toArgumentTypeStrategy() {
         if (dataType != null) {
             return InputTypeStrategies.explicit(dataType);

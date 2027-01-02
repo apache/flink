@@ -173,6 +173,17 @@ final class FunctionSignatureTemplate {
         return null;
     }
 
+    /**
+     * Returns the number of arguments that accept any input via {@code InputGroup.ANY}. Such
+     * arguments match every type and are therefore less specific than explicit data types.
+     */
+    int countInputGroupAny() {
+        return (int)
+                argumentTemplates.stream()
+                        .filter(FunctionArgumentTemplate::isInputGroupAny)
+                        .count();
+    }
+
     InputTypeStrategy toInputTypeStrategy() {
         final ArgumentTypeStrategy[] argumentStrategies =
                 argumentTemplates.stream()

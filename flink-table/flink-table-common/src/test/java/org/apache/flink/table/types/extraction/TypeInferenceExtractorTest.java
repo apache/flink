@@ -36,6 +36,7 @@ import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.functions.AggregateFunction;
 import org.apache.flink.table.functions.AsyncScalarFunction;
 import org.apache.flink.table.functions.AsyncTableFunction;
+import org.apache.flink.table.functions.FunctionKind;
 import org.apache.flink.table.functions.ProcessTableFunction;
 import org.apache.flink.table.functions.ScalarFunction;
 import org.apache.flink.table.functions.TableAggregateFunction;
@@ -49,13 +50,17 @@ import org.apache.flink.table.types.inference.StateTypeStrategy;
 import org.apache.flink.table.types.inference.StaticArgument;
 import org.apache.flink.table.types.inference.StaticArgumentTrait;
 import org.apache.flink.table.types.inference.TypeInference;
+import org.apache.flink.table.types.inference.TypeInferenceUtil;
 import org.apache.flink.table.types.inference.TypeStrategies;
 import org.apache.flink.table.types.inference.TypeStrategy;
+import org.apache.flink.table.types.inference.utils.CallContextMock;
+import org.apache.flink.table.types.inference.utils.FunctionDefinitionMock;
 import org.apache.flink.table.types.utils.DataTypeFactoryMock;
 import org.apache.flink.types.Row;
 import org.apache.flink.types.bitmap.Bitmap;
 import org.apache.flink.types.variant.Variant;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -531,6 +536,24 @@ class TypeInferenceExtractorTest {
                                         new String[] {"o"},
                                         new ArgumentTypeStrategy[] {InputTypeStrategies.ANY}),
                                 TypeStrategies.explicit(DataTypes.STRING())),
+                // ---
+                // an explicit signature must be tried before a catch-all InputGroup.ANY signature
+                TestSpec.forScalarFunction(
+                                "Scalar function with explicit and InputGroup.ANY overloads",
+                                OverlappingScalarFunction.class)
+                        .expectOutputMapping(
+                                InputTypeStrategies.sequence(
+                                        new String[] {"i"},
+                                        new ArgumentTypeStrategy[] {
+                                            InputTypeStrategies.explicit(
+                                                    DataTypes.INT().notNull().bridgedTo(int.class))
+                                        }),
+                                TypeStrategies.explicit(DataTypes.STRING()))
+                        .expectOutputMapping(
+                                InputTypeStrategies.sequence(
+                                        new String[] {"o"},
+                                        new ArgumentTypeStrategy[] {InputTypeStrategies.ANY}),
+                                TypeStrategies.explicit(DataTypes.INT())),
                 // ---
                 TestSpec.forScalarFunction(
                                 "Scalar function with implicit overloading order",
@@ -1148,6 +1171,24 @@ class TypeInferenceExtractorTest {
                                         new ArgumentTypeStrategy[] {InputTypeStrategies.ANY}),
                                 TypeStrategies.explicit(DataTypes.STRING())),
                 // ---
+                // an explicit signature must be tried before a catch-all InputGroup.ANY signature
+                TestSpec.forProcedure(
+                                "Procedure with explicit and InputGroup.ANY overloads",
+                                OverlappingProcedure.class)
+                        .expectOutputMapping(
+                                InputTypeStrategies.sequence(
+                                        new String[] {"i"},
+                                        new ArgumentTypeStrategy[] {
+                                            InputTypeStrategies.explicit(
+                                                    DataTypes.INT().notNull().bridgedTo(int.class))
+                                        }),
+                                TypeStrategies.explicit(DataTypes.STRING()))
+                        .expectOutputMapping(
+                                InputTypeStrategies.sequence(
+                                        new String[] {"o"},
+                                        new ArgumentTypeStrategy[] {InputTypeStrategies.ANY}),
+                                TypeStrategies.explicit(DataTypes.INT())),
+                // ---
                 TestSpec.forProcedure(
                                 "Procedure with implicit overloading order", OrderedProcedure.class)
                         .expectOutputMapping(
@@ -1385,6 +1426,33 @@ class TypeInferenceExtractorTest {
         } else {
             testSpec.typeInferenceExtraction.get();
         }
+    }
+
+    @Test
+    void testOverloadWithInputGroupAnyResolvesToExplicitSignature() {
+        final TypeInference typeInference =
+                TypeInferenceExtractor.forScalarFunction(
+                        new DataTypeFactoryMock(), OverlappingScalarFunction.class);
+
+        final FunctionDefinitionMock functionDefinition = new FunctionDefinitionMock();
+        functionDefinition.functionKind = FunctionKind.SCALAR;
+
+        final CallContextMock callContext = new CallContextMock();
+        callContext.typeFactory = new DataTypeFactoryMock();
+        callContext.functionDefinition = functionDefinition;
+        callContext.name = "f";
+        callContext.argumentDataTypes = List.of(DataTypes.INT().notNull());
+        callContext.argumentLiterals = List.of(false);
+        callContext.argumentNulls = List.of(false);
+        callContext.argumentValues = List.of(Optional.empty());
+        callContext.outputDataType = Optional.empty();
+
+        final TypeInferenceUtil.Result result =
+                TypeInferenceUtil.runTypeInference(typeInference, callContext, null);
+
+        // the explicit f(INT) overload must win over the catch-all f(ANY) overload
+        assertThat(result.getOutputDataType().getLogicalType())
+                .isEqualTo(DataTypes.STRING().getLogicalType());
     }
 
     // --------------------------------------------------------------------------------------------
@@ -1880,6 +1948,17 @@ class TypeInferenceExtractorTest {
         }
     }
 
+    // An explicit signature must be tried before a catch-all InputGroup.ANY signature.
+    private static class OverlappingScalarFunction extends ScalarFunction {
+        public String eval(int i) {
+            return null;
+        }
+
+        public Integer eval(@DataTypeHint(inputGroup = InputGroup.ANY) Object o) {
+            return null;
+        }
+    }
+
     // extracted order is f(INT) || f(BIGINT) due to method signature sorting
     private static class OrderedScalarFunction extends ScalarFunction {
         public Long eval(Long l) {
@@ -2126,6 +2205,18 @@ class TypeInferenceExtractorTest {
     private static class VarArgInputGroupProcedure implements Procedure {
         public String[] call(
                 Object procedureContext, @DataTypeHint(inputGroup = InputGroup.ANY) Object... o) {
+            return null;
+        }
+    }
+
+    // An explicit signature must be tried before a catch-all InputGroup.ANY signature.
+    private static class OverlappingProcedure implements Procedure {
+        public String[] call(Object procedureContext, int i) {
+            return null;
+        }
+
+        public Integer[] call(
+                Object procedureContext, @DataTypeHint(inputGroup = InputGroup.ANY) Object o) {
             return null;
         }
     }
