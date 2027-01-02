@@ -20,6 +20,7 @@ package org.apache.flink.api.java.typeutils.runtime;
 
 import org.apache.flink.FlinkVersion;
 import org.apache.flink.api.common.typeutils.TypeSerializerUpgradeTestBase;
+import org.apache.flink.test.util.MigrationTest;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -37,6 +38,11 @@ class PojoRecordSerializerUpgradeTest
     public Collection<FlinkVersion> getMigrationVersions() {
         List<FlinkVersion> testVersions = new ArrayList<>();
         testVersions.add(FlinkVersion.v1_19);
+        // there are no snapshots for 1.20 to 2.4, because this test was in a module without the
+        // generate-migration-test-data profile
+        testVersions.addAll(
+                FlinkVersion.rangeOf(
+                        FlinkVersion.v2_5, MigrationTest.getMostRecentlyPublishedVersion()));
         return testVersions;
     }
 

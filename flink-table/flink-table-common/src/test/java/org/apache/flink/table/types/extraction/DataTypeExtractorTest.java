@@ -510,7 +510,32 @@ class DataTypeExtractorTest {
                                         PojoWithUnderscore.class,
                                         DataTypes.FIELD("int_field", DataTypes.INT()),
                                         DataTypes.FIELD("string_field", DataTypes.STRING()))),
-                TestSpec.forType(ColumnList.class).expectDataType(DataTypes.DESCRIPTOR()));
+                TestSpec.forType(ColumnList.class).expectDataType(DataTypes.DESCRIPTOR()),
+                TestSpec.forType(PojoByRecord.class)
+                        .expectDataType(
+                                DataTypes.STRUCTURED(
+                                        PojoByRecord.class,
+                                        DataTypes.FIELD(
+                                                "record1",
+                                                DataTypes.INT().notNull().bridgedTo(int.class)),
+                                        DataTypes.FIELD("record2", DataTypes.STRING()),
+                                        DataTypes.FIELD(
+                                                "record3",
+                                                DataTypes.DOUBLE()
+                                                        .notNull()
+                                                        .bridgedTo(double.class)),
+                                        DataTypes.FIELD(
+                                                "nestedRecord",
+                                                DataTypes.STRUCTURED(
+                                                        PojoByRecordNested.class,
+                                                        DataTypes.FIELD(
+                                                                "nested1",
+                                                                DataTypes.INT()
+                                                                        .notNull()
+                                                                        .bridgedTo(int.class)),
+                                                        DataTypes.FIELD(
+                                                                "nested2",
+                                                                DataTypes.VARCHAR(200)))))));
     }
 
     @ParameterizedTest(name = "{index}: {0}")
@@ -1170,6 +1195,29 @@ class DataTypeExtractorTest {
 
         public Integer getIntField() {
             return int_field;
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+
+    /** Basic test record. */
+    public record PojoByRecord(
+            int record1, String record2, double record3, PojoByRecordNested nestedRecord) {}
+
+    /** Complex test record. */
+    public record PojoByRecordNested(
+            int nested1,
+            // Record signature has precedence over the
+            // custom constructor below
+            @DataTypeHint("VARCHAR(200)") String nested2) {
+
+        public PojoByRecordNested(int nested1, String nested2) {
+            this.nested1 = nested1;
+            this.nested2 = nested2;
+        }
+
+        public PojoByRecordNested(int nested1) {
+            this(nested1, "UNKNOWN");
         }
     }
 }

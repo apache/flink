@@ -50,38 +50,49 @@ public class IncrementMapFunction implements MapFunction<Long, Long> {
 ```
 
 通过传递合适地参数并验证输出，你可以很容易的使用你喜欢的测试框架对这样的函数进行单元测试。
+本页的示例使用 JUnit 5 和 AssertJ，两者都包含在 `flink-test-utils` 中。
 
 ```java
-public class IncrementMapFunctionTest {
+class IncrementMapFunctionTest {
 
     @Test
-    public void testIncrement() throws Exception {
+    void testIncrement() throws Exception {
         // instantiate your function
         IncrementMapFunction incrementer = new IncrementMapFunction();
 
         // call the methods that you have implemented
-        assertEquals(3L, incrementer.map(2L));
+        assertThat(incrementer.map(2L)).isEqualTo(3L);
     }
 }
 ```
 
-类似地，对于使用 `org.apache.flink.util.Collector` 的用户自定义函数（例如`FlatMapFunction` 或者 `ProcessFunction`），可以通过提供模拟对象而不是真正的 collector 来轻松测试。具有与 `IncrementMapFunction` 相同功能的 `FlatMapFunction` 可以按照以下方式进行单元测试。
+类似地，对于使用 `org.apache.flink.util.Collector` 的用户自定义函数（例如`FlatMapFunction` 或者 `ProcessFunction`），可以通过提供一个将记录添加到列表中的 `Collector` 来轻松测试。具有与 `IncrementMapFunction` 相同功能的 `FlatMapFunction` 可以按照以下方式进行单元测试。
 
 ```java
-public class IncrementFlatMapFunctionTest {
+class IncrementFlatMapFunctionTest {
 
     @Test
-    public void testIncrement() throws Exception {
+    void testIncrement() throws Exception {
         // instantiate your function
         IncrementFlatMapFunction incrementer = new IncrementFlatMapFunction();
 
-        Collector<Integer> collector = mock(Collector.class);
+        // collect the emitted records in a list
+        List<Long> output = new ArrayList<>();
+        Collector<Long> collector = new Collector<>() {
+            @Override
+            public void collect(Long record) {
+                output.add(record);
+            }
+
+            @Override
+            public void close() {}
+        };
 
         // call the methods that you have implemented
         incrementer.flatMap(2L, collector);
 
-        //verify collector was called with the right output
-        Mockito.verify(collector, times(1)).collect(3L);
+        // verify the emitted records
+        assertThat(output).containsExactly(3L);
     }
 }
 ```
@@ -102,12 +113,12 @@ public class IncrementFlatMapFunctionTest {
 
 ```java
 
-public class StatefulFlatMapTest {
-    private KeyedOneInputStreamOperatorTestHarness<Long, Long> testHarness;
+class StatefulFlatMapTest {
+    private OneInputStreamOperatorTestHarness<Long, Long> testHarness;
     private StatefulFlatMap statefulFlatMapFunction;
 
-    @Before
-    public void setupTestHarness() throws Exception {
+    @BeforeEach
+    void setupTestHarness() throws Exception {
 
         //instantiate user-defined function
         statefulFlatMapFunction = new StatefulFlatMapFunction();
@@ -123,7 +134,7 @@ public class StatefulFlatMapTest {
     }
 
     @Test
-    public void testingStatefulFlatMapFunction() throws Exception {
+    void testingStatefulFlatMapFunction() throws Exception {
 
         //push (timestamped) elements into the operator (and hence user defined function)
         testHarness.processElement(2L, 100L);
@@ -135,10 +146,10 @@ public class StatefulFlatMapTest {
         testHarness.setProcessingTime(100L);
 
         //retrieve list of emitted records for assertions
-        assertThat(testHarness.getOutput(), containsInExactlyThisOrder(3L));
+        assertThat(testHarness.extractOutputValues()).containsExactly(3L);
 
         //retrieve list of records emitted to a specific side output for assertions (ProcessFunction only)
-        //assertThat(testHarness.getSideOutput(new OutputTag<>("invalidRecords")), hasSize(0))
+        //assertThat(testHarness.getSideOutput(new OutputTag<Long>("invalidRecords") {})).isNullOrEmpty();
     }
 }
 
@@ -148,12 +159,12 @@ public class StatefulFlatMapTest {
 
 ```java
 
-public class StatefulFlatMapFunctionTest {
-    private OneInputStreamOperatorTestHarness<String, Long, Long> testHarness;
+class StatefulFlatMapFunctionTest {
+    private KeyedOneInputStreamOperatorTestHarness<String, Long, Long> testHarness;
     private StatefulFlatMap statefulFlatMapFunction;
 
-    @Before
-    public void setupTestHarness() throws Exception {
+    @BeforeEach
+    void setupTestHarness() throws Exception {
 
         //instantiate user-defined function
         statefulFlatMapFunction = new StatefulFlatMapFunction();
@@ -196,10 +207,10 @@ public static class PassThroughProcessFunction extends ProcessFunction<Integer, 
 通过传递合适的参数并验证输出，对使用 `ProcessFunctionTestHarnesses` 是很容易进行单元测试并验证输出。
 
 ```java
-public class PassThroughProcessFunctionTest {
+class PassThroughProcessFunctionTest {
 
     @Test
-    public void testPassThrough() throws Exception {
+    void testPassThrough() throws Exception {
 
         //instantiate user-defined function
         PassThroughProcessFunction processFunction = new PassThroughProcessFunction();
@@ -212,7 +223,7 @@ public class PassThroughProcessFunctionTest {
         harness.processElement(1, 10);
 
         //retrieve list of emitted records for assertions
-        assertEquals(harness.extractOutputValues(), Collections.singletonList(1));
+        assertThat(harness.extractOutputValues()).containsExactly(1);
     }
 }
 ```
@@ -221,12 +232,11 @@ public class PassThroughProcessFunctionTest {
 
 ## 测试 Flink 作业
 
-### JUnit 规则 `MiniClusterWithClientResource`
+### JUnit 5 扩展 `MiniClusterExtension`
 
-Apache Flink 提供了一个名为 `MiniClusterWithClientResource` 的 Junit 规则，用于针对本地嵌入式小型集群测试完整的作业。
-叫做 `MiniClusterWithClientResource`.
+Apache Flink 提供了一个名为 `MiniClusterExtension` 的 JUnit 5 扩展，用于针对本地嵌入式小型集群测试完整的作业。
 
-要使用 `MiniClusterWithClientResource`，需要添加一个额外的依赖项（测试范围）。
+要使用 `MiniClusterExtension`，需要添加一个额外的依赖项（测试范围）。
 
 {{< artifact flink-test-utils withTestScope >}}
 
@@ -245,18 +255,18 @@ public class IncrementMapFunction implements MapFunction<Long, Long> {
 现在，可以在本地 Flink 集群使用这个 `MapFunction` 的简单 pipeline，如下所示。
 
 ```java
-public class ExampleIntegrationTest {
+class ExampleIntegrationTest {
 
-     @ClassRule
-     public static MiniClusterWithClientResource flinkCluster =
-         new MiniClusterWithClientResource(
-             new MiniClusterResourceConfiguration.Builder()
-                 .setNumberSlotsPerTaskManager(2)
-                 .setNumberTaskManagers(1)
-                 .build());
+    @RegisterExtension
+    private static final MiniClusterExtension MINI_CLUSTER_EXTENSION =
+        new MiniClusterExtension(
+            new MiniClusterResourceConfiguration.Builder()
+                .setNumberSlotsPerTaskManager(2)
+                .setNumberTaskManagers(1)
+                .build());
 
     @Test
-    public void testIncrementPipeline() throws Exception {
+    void testIncrementPipeline() throws Exception {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
 
         // configure your test environment
@@ -274,7 +284,7 @@ public class ExampleIntegrationTest {
         env.execute();
 
         // verify your results
-        assertTrue(CollectSink.values.containsAll(List.of(2L, 22L, 23L)));
+        assertThat(CollectSink.values).containsExactlyInAnyOrder(2L, 22L, 23L);
     }
 
     // create a testing sink
@@ -302,7 +312,7 @@ public class ExampleIntegrationTest {
 }
 ```
 
-关于使用 `MiniClusterWithClientResource` 进行集成测试的几点备注：
+关于使用 `MiniClusterExtension` 进行集成测试的几点备注：
 
 * 为了不将整个 pipeline 代码从生产复制到测试，请将你的 source 和 sink 在生产代码中设置成可插拔的，并在测试中注入特殊的测试 source 和测试 sink。
 
@@ -314,7 +324,7 @@ public class ExampleIntegrationTest {
 
 * 建议始终以 parallelism > 1 的方式在本地测试 pipeline，以识别只有在并行执行 pipeline 时才会出现的 bug。
 
-* 优先使用 `@ClassRule` 而不是 `@Rule`，这样多个测试可以共享同一个 Flink 集群。这样做可以节省大量的时间，因为 Flink 集群的启动和关闭通常会占用实际测试的执行时间。
+* 请将 `MiniClusterExtension` 注册为 `static` 字段，这样同一个类中的所有测试可以共享同一个 Flink 集群。这样做可以节省大量的时间，因为 Flink 集群的启动和关闭通常会占用实际测试的执行时间。
 
 * 如果你的 pipeline 包含自定义状态处理，则可以通过启用 checkpoint 并在小型集群中重新启动作业来测试其正确性。为此，你需要在 pipeline 中（仅测试）抛出用户自定义函数的异常来触发失败。
 

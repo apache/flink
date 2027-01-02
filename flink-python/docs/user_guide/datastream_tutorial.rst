@@ -56,7 +56,7 @@ How To Follow Along
 
 If you want to follow along, you will require a computer with:
 
-- Java 11
+- Java 17, 21, or 25
 - Python 3.9, 3.10, 3.11, 3.12 or 3.13
 
 Using Python DataStream API requires installing PyFlink, which is

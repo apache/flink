@@ -29,7 +29,7 @@ under the License.
 ## 要求
 
 - Maven 3.9.16
-- Java 11
+- Java 17 或更高版本
 
 ## 将项目导入 IDE
 

@@ -170,7 +170,7 @@ Flink's default `security.ssl.protocol` also includes TLS 1.3 (`TLSv1.2,TLSv1.3`
 
 Connections use the hybrid post-quantum key exchange `X25519MLKEM768` when TLS 1.3 is negotiated and both endpoints offer it. This protects recorded traffic against later decryption with a quantum computer. TLS 1.2 connections always use classical key exchange. Flink does not configure key exchange groups itself, so what is offered depends on the SSL provider and its version.
 
-With the `JDK` provider, JDK 11 and 17, and JDK 21 up to 21.0.13, do not offer `X25519MLKEM768`. Connections between Flink processes on these JDKs use classical key exchange. A connection between a process whose JDK offers the group and one whose JDK does not also uses classical key exchange. On these JDKs, the `OPENSSL` provider described below can offer the group for the connections it covers.
+With the `JDK` provider, JDK 17, and JDK 21 up to 21.0.13, do not offer `X25519MLKEM768`. Connections between Flink processes on these JDKs use classical key exchange. A connection between a process whose JDK offers the group and one whose JDK does not also uses classical key exchange. On these JDKs, the `OPENSSL` provider described below can offer the group for the connections it covers.
 
 With the `OPENSSL` provider and the dynamically linked netty-tcnative library, Flink's shaded Netty offers only classical groups, even with OpenSSL 3.5 or later. To offer `X25519MLKEM768`, set the `jdk.tls.namedGroups` system property, added to any `env.java.opts.all` value you already have:
 
