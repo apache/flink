@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -408,11 +407,11 @@ public class VertexParallelismAndInputInfosDeciderUtils {
             long maxDataVolumePerTask,
             Map<Integer, List<SubpartitionSlice>> subpartitionSlices) {
         int subpartitionSlicesSize = checkAndGetSubpartitionSlicesSize(subpartitionSlices);
+        SubpartitionSliceSplitter splitter =
+                new SubpartitionSliceSplitter(subpartitionSlices, subpartitionSlicesSize);
         // Distribute the input data evenly among the downstream tasks and record the
         // subpartition slice range for each task.
-        List<IndexRange> subpartitionSliceRanges =
-                computeSubpartitionSliceRanges(
-                        maxDataVolumePerTask, subpartitionSlicesSize, subpartitionSlices);
+        List<IndexRange> subpartitionSliceRanges = splitter.computeRanges(maxDataVolumePerTask);
         // if the parallelism is not legal, try to adjust to a legal parallelism
         if (!isLegalParallelism(subpartitionSliceRanges.size(), minParallelism, maxParallelism)) {
             LOG.info(
@@ -435,12 +434,33 @@ public class VertexParallelismAndInputInfosDeciderUtils {
                     maxParallelism,
                     minBytesSize,
                     sumBytesSize,
-                    limit -> computeParallelism(limit, subpartitionSlicesSize, subpartitionSlices),
-                    limit ->
-                            computeSubpartitionSliceRanges(
-                                    limit, subpartitionSlicesSize, subpartitionSlices));
+                    splitter::computeParallelism,
+                    splitter::computeRanges);
         }
-        return Optional.of(subpartitionSliceRanges);
+        return Optional.of(
+                balanceSubpartitionSliceRanges(
+                        subpartitionSliceRanges, maxDataVolumePerTask, splitter));
+    }
+
+    /**
+     * Returns the ranges for the smallest limit that keeps the parallelism, which minimizes the
+     * data volume of the largest task.
+     */
+    private static List<IndexRange> balanceSubpartitionSliceRanges(
+            List<IndexRange> subpartitionSliceRanges,
+            long limit,
+            SubpartitionSliceSplitter splitter) {
+        int parallelism = subpartitionSliceRanges.size();
+        if (parallelism <= 1) {
+            return subpartitionSliceRanges;
+        }
+        long balancedLimit =
+                BisectionSearchUtils.findMinLegalValue(
+                        value -> splitter.computeParallelism(value) <= parallelism, 0L, limit);
+        List<IndexRange> balancedSubpartitionSliceRanges = splitter.computeRanges(balancedLimit);
+        // Holds because the parallelism never grows with the limit.
+        checkState(balancedSubpartitionSliceRanges.size() == parallelism);
+        return balancedSubpartitionSliceRanges;
     }
 
     private static Optional<List<IndexRange>>
@@ -538,114 +558,6 @@ public class VertexParallelismAndInputInfosDeciderUtils {
         }
 
         return mergedReversedRangeMap;
-    }
-
-    /**
-     * Reassembling subpartition slices into balanced n parts and returning the range of index
-     * corresponding to each piece of data. Reassembling need to meet the following conditions:<br>
-     * 1. The data size of each piece does not exceed the limit.<br>
-     * 2. The SubpartitionSlice number in each piece is not larger than maxRangeSize.
-     *
-     * @param limit the limit of data size
-     * @param subpartitionGroupSize the number of SubpartitionSlices
-     * @param subpartitionSlices the subpartition slices to be processed
-     * @return the range of index corresponding to each piece of data
-     */
-    private static List<IndexRange> computeSubpartitionSliceRanges(
-            long limit,
-            int subpartitionGroupSize,
-            Map<Integer, List<SubpartitionSlice>> subpartitionSlices) {
-        List<IndexRange> subpartitionSliceRanges = new ArrayList<>();
-        long accumulatedSize = 0;
-        int startIndex = 0;
-        Map<Integer, Set<SubpartitionSlice>> bucketsByTypeNumber = new HashMap<>();
-        for (int i = 0; i < subpartitionGroupSize; ++i) {
-            long currentGroupSize = 0L;
-            // bytes size after deduplication
-            long currentGroupSizeDeduplicated = 0L;
-            for (Map.Entry<Integer, List<SubpartitionSlice>> entry :
-                    subpartitionSlices.entrySet()) {
-                Integer typeNumber = entry.getKey();
-                SubpartitionSlice subpartitionSlice = entry.getValue().get(i);
-                Set<SubpartitionSlice> bucket =
-                        bucketsByTypeNumber.computeIfAbsent(typeNumber, ignored -> new HashSet<>());
-                // When the bucket already contains duplicate subpartitionSlices, its size should be
-                // ignored.
-                if (!bucket.contains(subpartitionSlice)) {
-                    currentGroupSizeDeduplicated += subpartitionSlice.getDataBytes();
-                }
-                currentGroupSize += subpartitionSlice.getDataBytes();
-            }
-            if (i == startIndex || accumulatedSize + currentGroupSizeDeduplicated <= limit) {
-                accumulatedSize += currentGroupSizeDeduplicated;
-            } else {
-                subpartitionSliceRanges.add(new IndexRange(startIndex, i - 1));
-                startIndex = i;
-                accumulatedSize = currentGroupSize;
-                bucketsByTypeNumber.clear();
-            }
-            for (Map.Entry<Integer, List<SubpartitionSlice>> entry :
-                    subpartitionSlices.entrySet()) {
-                Integer typeNumber = entry.getKey();
-                SubpartitionSlice subpartitionSlice = entry.getValue().get(i);
-                bucketsByTypeNumber
-                        .computeIfAbsent(typeNumber, ignored -> new HashSet<>())
-                        .add(subpartitionSlice);
-            }
-        }
-        subpartitionSliceRanges.add(new IndexRange(startIndex, subpartitionGroupSize - 1));
-        return subpartitionSliceRanges;
-    }
-
-    /**
-     * The difference from {@link #computeSubpartitionSliceRanges} is that the calculation here only
-     * returns the parallelism after dividing base on the given limits.
-     *
-     * @param limit the limit of data size
-     * @param subpartitionSlicesSize the number of SubpartitionSlices
-     * @param subpartitionSlices the subpartition slices to be processed
-     * @return the parallelism after dividing
-     */
-    private static int computeParallelism(
-            long limit,
-            int subpartitionSlicesSize,
-            Map<Integer, List<SubpartitionSlice>> subpartitionSlices) {
-        int count = 1;
-        long accumulatedSize = 0;
-        int startIndex = 0;
-        Map<Integer, Set<SubpartitionSlice>> bucketsByTypeNumber = new HashMap<>();
-        for (int i = 0; i < subpartitionSlicesSize; ++i) {
-            long currentGroupSize = 0L;
-            long currentGroupSizeDeduplicated = 0L;
-            for (Map.Entry<Integer, List<SubpartitionSlice>> entry :
-                    subpartitionSlices.entrySet()) {
-                Integer typeNumber = entry.getKey();
-                SubpartitionSlice subpartitionSlice = entry.getValue().get(i);
-                Set<SubpartitionSlice> bucket =
-                        bucketsByTypeNumber.computeIfAbsent(typeNumber, ignored -> new HashSet<>());
-                if (!bucket.contains(subpartitionSlice)) {
-                    currentGroupSizeDeduplicated += subpartitionSlice.getDataBytes();
-                }
-                currentGroupSize += subpartitionSlice.getDataBytes();
-            }
-            if (i == startIndex || accumulatedSize + currentGroupSizeDeduplicated <= limit) {
-                accumulatedSize += currentGroupSizeDeduplicated;
-            } else {
-                ++count;
-                startIndex = i;
-                accumulatedSize = currentGroupSize;
-                bucketsByTypeNumber.clear();
-            }
-            for (Map.Entry<Integer, List<SubpartitionSlice>> entry :
-                    subpartitionSlices.entrySet()) {
-                Integer typeNumber = entry.getKey();
-                SubpartitionSlice subpartitionSlice = entry.getValue().get(i);
-                bucketsByTypeNumber
-                        .computeIfAbsent(typeNumber, ignored -> new HashSet<>())
-                        .add(subpartitionSlice);
-            }
-        }
-        return count;
     }
 
     private static int checkAndGetSubpartitionSlicesSize(

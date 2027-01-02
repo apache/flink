@@ -125,8 +125,8 @@ class DefaultVertexParallelismAndInputInfosDeciderTest {
                         new IndexRange(0, 1),
                         new IndexRange(2, 3),
                         new IndexRange(4, 6),
-                        new IndexRange(7, 8),
-                        new IndexRange(9, 9));
+                        new IndexRange(7, 7),
+                        new IndexRange(8, 9));
         checkAllToAllJobVertexInputInfo(
                 parallelismAndInputInfos.getJobVertexInputInfos().get(resultInfo1.getResultId()),
                 subpartitionRanges);
@@ -221,7 +221,7 @@ class DefaultVertexParallelismAndInputInfosDeciderTest {
 
         checkAllToAllJobVertexInputInfo(
                 parallelismAndInputInfos.getJobVertexInputInfos().get(resultInfo1.getResultId()),
-                Arrays.asList(new IndexRange(0, 4), new IndexRange(5, 8), new IndexRange(9, 9)));
+                Arrays.asList(new IndexRange(0, 2), new IndexRange(3, 6), new IndexRange(7, 9)));
         if (singleSubpartitionContainsAllData) {
             checkAllToAllJobVertexInputInfo(
                     parallelismAndInputInfos
@@ -327,15 +327,11 @@ class DefaultVertexParallelismAndInputInfosDeciderTest {
                 parallelismAndInputInfos.getJobVertexInputInfos().get(resultInfo2.getResultId()),
                 Arrays.asList(
                         Map.of(new IndexRange(0, 0), new IndexRange(0, 1)),
-                        Map.of(new IndexRange(0, 0), new IndexRange(2, 3)),
-                        Map.of(
-                                new IndexRange(0, 0),
-                                new IndexRange(4, 4),
-                                new IndexRange(1, 1),
-                                new IndexRange(0, 0)),
-                        Map.of(new IndexRange(1, 1), new IndexRange(1, 1)),
-                        Map.of(new IndexRange(1, 1), new IndexRange(2, 3)),
-                        Map.of(new IndexRange(1, 1), new IndexRange(4, 4))));
+                        Map.of(new IndexRange(0, 0), new IndexRange(2, 2)),
+                        Map.of(new IndexRange(0, 0), new IndexRange(3, 4)),
+                        Map.of(new IndexRange(1, 1), new IndexRange(0, 1)),
+                        Map.of(new IndexRange(1, 1), new IndexRange(2, 2)),
+                        Map.of(new IndexRange(1, 1), new IndexRange(3, 4))));
     }
 
     @Test
