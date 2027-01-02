@@ -30,9 +30,13 @@ import org.apache.flink.sql.parser.ddl.table.SqlTableLike.MergingStrategy;
 import org.apache.flink.sql.parser.ddl.table.SqlTableLike.SqlTableLikeOption;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.Schema;
+import org.apache.flink.table.api.Schema.UnresolvedComputedColumn;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.catalog.Column;
 import org.apache.flink.table.catalog.DataTypeFactory;
+import org.apache.flink.table.catalog.ResolvedSchema;
 import org.apache.flink.table.catalog.TableDistribution;
+import org.apache.flink.table.expressions.utils.ResolvedExpressionMock;
 import org.apache.flink.table.planner.calcite.FlinkTypeFactory;
 import org.apache.flink.table.planner.calcite.FlinkTypeSystem;
 import org.apache.flink.table.planner.utils.PlannerMocks;
@@ -69,8 +73,8 @@ class MergeTableLikeUtilTest {
     private final FlinkTypeFactory typeFactory =
             new FlinkTypeFactory(
                     Thread.currentThread().getContextClassLoader(), FlinkTypeSystem.INSTANCE);
-    private final SqlValidator sqlValidator =
-            PlannerMocks.create().getPlanner().getOrCreateSqlValidator();
+    private final PlannerMocks plannerMocks = PlannerMocks.create();
+    private final SqlValidator sqlValidator = plannerMocks.getPlanner().getOrCreateSqlValidator();
     private final DataTypeFactory dataTypeFactory = new DataTypeFactoryMock();
     private final MergeTableLikeUtil util =
             new MergeTableLikeUtil(sqlValidator, SqlNode::toString, dataTypeFactory);
@@ -89,7 +93,7 @@ class MergeTableLikeUtilTest {
                         regularColumn("four", DataTypes.STRING()));
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         getDefaultMergingStrategies(),
                         sourceSchema,
                         derivedColumns,
@@ -118,7 +122,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         derivedColumns,
@@ -140,7 +144,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         derivedColumns,
@@ -163,7 +167,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         derivedColumns,
@@ -188,7 +192,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         derivedColumns,
@@ -214,7 +218,7 @@ class MergeTableLikeUtilTest {
                         computedColumn("four", plus("one", "3")));
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         getDefaultMergingStrategies(),
                         sourceSchema,
                         derivedColumns,
@@ -247,7 +251,7 @@ class MergeTableLikeUtilTest {
                         metadataColumn("four", DataTypes.INT(), true));
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         getDefaultMergingStrategies(),
                         sourceSchema,
                         derivedColumns,
@@ -278,7 +282,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         derivedColumns,
@@ -303,7 +307,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         derivedColumns,
@@ -330,7 +334,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.GENERATED, MergingStrategy.EXCLUDING);
 
         Schema mergedSchema =
-                util.mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
+                mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
 
         Schema expectedSchema =
                 Schema.newBuilder()
@@ -355,7 +359,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.METADATA, MergingStrategy.EXCLUDING);
 
         Schema mergedSchema =
-                util.mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
+                mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
 
         Schema expectedSchema =
                 Schema.newBuilder()
@@ -380,7 +384,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.GENERATED, MergingStrategy.OVERWRITING);
 
         Schema mergedSchema =
-                util.mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
+                mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
 
         Schema expectedSchema =
                 Schema.newBuilder()
@@ -405,7 +409,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.METADATA, MergingStrategy.OVERWRITING);
 
         Schema mergedSchema =
-                util.mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
+                mergeTables(mergingStrategies, sourceSchema, derivedColumns, List.of(), null);
 
         Schema expectedSchema =
                 Schema.newBuilder()
@@ -431,7 +435,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         mergingStrategies,
                                         sourceSchema,
                                         derivedColumns,
@@ -459,7 +463,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         mergingStrategies,
                                         sourceSchema,
                                         derivedColumns,
@@ -487,7 +491,7 @@ class MergeTableLikeUtilTest {
                         computedColumn("four", plus("one", "3")));
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         getDefaultMergingStrategies(),
                         sourceSchema,
                         derivedColumns,
@@ -527,7 +531,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.WATERMARKS, MergingStrategy.EXCLUDING);
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         mergingStrategies, sourceSchema, List.of(), derivedWatermarkSpecs, null);
 
         Schema expectedSchema =
@@ -538,6 +542,72 @@ class MergeTableLikeUtilTest {
                         .build();
 
         assertThat(mergedSchema).isEqualTo(expectedSchema);
+    }
+
+    @Test
+    void mergeWatermarkReferencingInheritedComputedColumn() {
+        Schema sourceSchema =
+                Schema.newBuilder()
+                        .column("ts_string", DataTypes.STRING())
+                        .columnByExpression("ts", "TO_TIMESTAMP(`ts_string`)")
+                        .watermark("ts", "`ts`")
+                        .build();
+
+        List<SqlWatermark> derivedWatermarkSpecs =
+                List.of(
+                        new SqlWatermark(
+                                SqlParserPos.ZERO, identifier("ts"), boundedStrategy("ts", "5")));
+
+        Map<FeatureOption, MergingStrategy> mergingStrategies = getDefaultMergingStrategies();
+        mergingStrategies.put(FeatureOption.WATERMARKS, MergingStrategy.EXCLUDING);
+
+        Schema mergedSchema =
+                util.mergeTables(
+                        mergingStrategies,
+                        sourceSchema,
+                        resolve(sourceSchema),
+                        List.of(),
+                        derivedWatermarkSpecs,
+                        null);
+
+        Schema expectedSchema =
+                Schema.newBuilder()
+                        .column("ts_string", DataTypes.STRING())
+                        .columnByExpression("ts", "TO_TIMESTAMP(`ts_string`)")
+                        .watermark("ts", "`ts` - INTERVAL '5' SECOND")
+                        .build();
+
+        assertThat(mergedSchema).isEqualTo(expectedSchema);
+    }
+
+    @Test
+    void mergeWatermarkReferencingExcludedComputedColumnFails() {
+        Schema sourceSchema =
+                Schema.newBuilder()
+                        .column("ts_string", DataTypes.STRING())
+                        .columnByExpression("ts", "TO_TIMESTAMP(`ts_string`)")
+                        .build();
+
+        List<SqlWatermark> derivedWatermarkSpecs =
+                List.of(
+                        new SqlWatermark(
+                                SqlParserPos.ZERO, identifier("ts"), boundedStrategy("ts", "5")));
+
+        Map<FeatureOption, MergingStrategy> mergingStrategies = getDefaultMergingStrategies();
+        mergingStrategies.put(FeatureOption.GENERATED, MergingStrategy.EXCLUDING);
+
+        assertThatThrownBy(
+                        () ->
+                                util.mergeTables(
+                                        mergingStrategies,
+                                        sourceSchema,
+                                        resolve(sourceSchema),
+                                        List.of(),
+                                        derivedWatermarkSpecs,
+                                        null))
+                .isInstanceOf(ValidationException.class)
+                .hasMessageContaining(
+                        "The rowtime attribute field 'ts' is not defined in the table schema");
     }
 
     @Test
@@ -558,7 +628,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         List.of(),
@@ -591,7 +661,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.WATERMARKS, MergingStrategy.EXCLUDING);
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         mergingStrategies, sourceSchema, List.of(), derivedWatermarkSpecs, null);
 
         Schema expectedSchema =
@@ -624,7 +694,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.WATERMARKS, MergingStrategy.OVERWRITING);
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         mergingStrategies, sourceSchema, List.of(), derivedWatermarkSpecs, null);
 
         Schema expectedSchema =
@@ -648,7 +718,7 @@ class MergeTableLikeUtilTest {
                         .build();
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         getDefaultMergingStrategies(), sourceSchema, List.of(), List.of(), null);
 
         Schema expectedSchema =
@@ -672,7 +742,7 @@ class MergeTableLikeUtilTest {
                         .build();
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         getDefaultMergingStrategies(),
                         sourceSchema,
                         List.of(),
@@ -702,7 +772,7 @@ class MergeTableLikeUtilTest {
 
         assertThatThrownBy(
                         () ->
-                                util.mergeTables(
+                                mergeTables(
                                         getDefaultMergingStrategies(),
                                         sourceSchema,
                                         List.of(),
@@ -728,7 +798,7 @@ class MergeTableLikeUtilTest {
         mergingStrategies.put(FeatureOption.CONSTRAINTS, MergingStrategy.EXCLUDING);
 
         Schema mergedSchema =
-                util.mergeTables(
+                mergeTables(
                         mergingStrategies,
                         sourceSchema,
                         List.of(),
@@ -1021,6 +1091,38 @@ class MergeTableLikeUtilTest {
                 .isEqualTo(MergingStrategy.EXCLUDING);
         assertThat(mergingStrategies.get(FeatureOption.WATERMARKS))
                 .isEqualTo(MergingStrategy.EXCLUDING);
+    }
+
+    private ResolvedSchema resolve(Schema schema) {
+        return plannerMocks.getCatalogManager().getSchemaResolver().resolve(schema);
+    }
+
+    private Schema mergeTables(
+            Map<FeatureOption, MergingStrategy> mergingStrategies,
+            Schema sourceSchema,
+            List<SqlNode> derivedColumns,
+            List<SqlWatermark> derivedWatermarkSpecs,
+            SqlTableConstraint derivedPrimaryKey) {
+        // The source schemas are not necessarily resolvable, use a placeholder type for computed
+        // columns.
+        final ResolvedSchema resolvedSourceSchema =
+                ResolvedSchema.of(
+                        sourceSchema.getColumns().stream()
+                                .filter(UnresolvedComputedColumn.class::isInstance)
+                                .map(
+                                        column ->
+                                                Column.computed(
+                                                        column.getName(),
+                                                        ResolvedExpressionMock.of(
+                                                                DataTypes.INT(), column.getName())))
+                                .collect(Collectors.toList()));
+        return util.mergeTables(
+                mergingStrategies,
+                sourceSchema,
+                resolvedSourceSchema,
+                derivedColumns,
+                derivedWatermarkSpecs,
+                derivedPrimaryKey);
     }
 
     private Map<FeatureOption, MergingStrategy> getDefaultMergingStrategies() {

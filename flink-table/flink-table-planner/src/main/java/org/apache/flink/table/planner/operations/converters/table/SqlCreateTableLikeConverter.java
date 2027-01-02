@@ -53,7 +53,7 @@ public class SqlCreateTableLikeConverter extends AbstractCreateTableConverter<Sq
         return getCreateTableOperation(identifier, catalogTable, sqlCreateTableLike);
     }
 
-    private CatalogTable lookupLikeSourceTable(
+    private ResolvedCatalogTable lookupLikeSourceTable(
             SqlTableLike sqlTableLike, CatalogManager catalogManager) {
         UnresolvedIdentifier unresolvedIdentifier =
                 UnresolvedIdentifier.of(sqlTableLike.getSourceTable().names);
@@ -85,7 +85,7 @@ public class SqlCreateTableLikeConverter extends AbstractCreateTableConverter<Sq
         return new MergeContext() {
             private final MergeTableLikeUtil mergeTableLikeUtil = new MergeTableLikeUtil(context);
             private final SqlTableLike sqlTableLike = sqlCreateTableLike.getTableLike();
-            private final CatalogTable table =
+            private final ResolvedCatalogTable table =
                     lookupLikeSourceTable(sqlTableLike, context.getCatalogManager());
             private final Map<SqlTableLike.FeatureOption, SqlTableLike.MergingStrategy>
                     mergingStrategies =
@@ -100,6 +100,7 @@ public class SqlCreateTableLikeConverter extends AbstractCreateTableConverter<Sq
                 return mergeTableLikeUtil.mergeTables(
                         mergingStrategies,
                         table.getUnresolvedSchema(),
+                        table.getResolvedSchema(),
                         sqlCreateTableLike.getColumnList().getList(),
                         sqlCreateTableLike
                                 .getWatermark()
