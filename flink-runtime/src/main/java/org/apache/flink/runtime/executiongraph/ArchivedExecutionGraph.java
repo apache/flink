@@ -481,6 +481,7 @@ public class ArchivedExecutionGraph implements AccessExecutionGraph, Serializabl
             @Nullable Throwable throwable,
             @Nullable JobCheckpointingSettings checkpointingSettings,
             long initializationTimestamp,
+            long endTimestamp,
             Iterable<JobVertex> jobVertices,
             VertexParallelismStore initialParallelismStore) {
         final Map<JobVertexID, ArchivedExecutionJobVertex> archivedJobVertices = new HashMap<>();
@@ -513,7 +514,7 @@ public class ArchivedExecutionGraph implements AccessExecutionGraph, Serializabl
                 throwable,
                 checkpointingSettings,
                 initializationTimestamp,
-                -1,
+                endTimestamp,
                 null);
     }
 

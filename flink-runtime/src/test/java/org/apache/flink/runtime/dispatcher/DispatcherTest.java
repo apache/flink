@@ -2045,6 +2045,7 @@ class DispatcherTest extends AbstractDispatcherTest {
                                                         null,
                                                         null,
                                                         System.currentTimeMillis(),
+                                                        -1,
                                                         jobGraph.getVertices(),
                                                         SchedulerBase.computeVertexParallelismStore(
                                                                 jobGraph)))));

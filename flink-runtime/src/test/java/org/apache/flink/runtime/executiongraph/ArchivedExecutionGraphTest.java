@@ -52,6 +52,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -174,6 +175,27 @@ public class ArchivedExecutionGraphTest {
     }
 
     @Test
+    void testSparseArchivedGraphWithJobVerticesSetsTerminalTimestampForCanceledJob() {
+        final long initTimestamp = 42L;
+        final long endTimestamp = 43L;
+        final ArchivedExecutionGraph canceledGraph =
+                ArchivedExecutionGraph.createSparseArchivedExecutionGraphWithJobVertices(
+                        new JobID(),
+                        "TestJob",
+                        JobStatus.CANCELED,
+                        JobType.STREAMING,
+                        null,
+                        null,
+                        initTimestamp,
+                        endTimestamp,
+                        Collections.emptyList(),
+                        new DefaultVertexParallelismStore());
+
+        assertThat(canceledGraph.getState()).isEqualTo(JobStatus.CANCELED);
+        assertThat(canceledGraph.getStatusTimestamp(JobStatus.CANCELED)).isEqualTo(endTimestamp);
+    }
+
+    @Test
     void testCheckpointSettingsArchiving() {
         final CheckpointCoordinatorConfiguration checkpointCoordinatorConfiguration =
                 CheckpointCoordinatorConfiguration.builder().build();
@@ -221,6 +243,7 @@ public class ArchivedExecutionGraphTest {
                         null,
                         null,
                         System.currentTimeMillis(),
+                        -1,
                         Arrays.asList(jobVertex),
                         initialParallelismStore);
 

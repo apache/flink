@@ -1208,6 +1208,8 @@ public class AdaptiveScheduler
                 cause,
                 jobInformation.getCheckpointingSettings(),
                 initializationTimestamp,
+                // the scheduler builds this graph at the state transition, so now is the end time
+                jobStatus.isGloballyTerminalState() ? System.currentTimeMillis() : -1,
                 jobGraph.getVertices(),
                 initialParallelismStore);
     }
