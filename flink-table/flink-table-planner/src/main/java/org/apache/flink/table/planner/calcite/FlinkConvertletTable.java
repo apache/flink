@@ -32,6 +32,7 @@ import org.apache.calcite.sql.SqlDataTypeSpec;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlIntervalQualifier;
 import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlModelCall;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
@@ -39,6 +40,7 @@ import org.apache.calcite.sql.SqlOperator;
 import org.apache.calcite.sql.SqlTableFunction;
 import org.apache.calcite.sql.SqlUtil;
 import org.apache.calcite.sql.fun.SqlJsonQueryFunction;
+import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.validate.SqlValidatorImpl;
 import org.apache.calcite.sql2rel.SqlRexContext;
 import org.apache.calcite.sql2rel.SqlRexConvertlet;
@@ -67,6 +69,8 @@ public class FlinkConvertletTable implements SqlRexConvertletTable {
         final SqlOperator operator = call.getOperator();
         if (operator == FlinkSqlOperatorTable.TRY_CAST) {
             return this::convertTryCast;
+        } else if (operator == SqlStdOperatorTable.INTERVAL) {
+            return this::convertInterval;
         } else if (operator instanceof SqlJsonQueryFunction) {
             return this::convertJsonQuery;
         } else if (operator instanceof SqlTableFunction) {
@@ -100,6 +104,15 @@ public class FlinkConvertletTable implements SqlRexConvertletTable {
             returnType = cx.getRexBuilder().deriveReturnType(call.getOperator(), exprs);
         }
         return cx.getRexBuilder().makeCall(returnType, call.getOperator(), exprs);
+    }
+
+    // Calcite uses CHECKED_MULTIPLY, which is not supported
+    private RexNode convertInterval(SqlRexContext cx, SqlCall call) {
+        final SqlNode value = call.operand(0);
+        final SqlIntervalQualifier qualifier = call.operand(1);
+        final SqlNode one = SqlLiteral.createInterval(1, "1", qualifier, call.getParserPosition());
+        return cx.convertExpression(
+                SqlStdOperatorTable.MULTIPLY.createCall(call.getParserPosition(), value, one));
     }
 
     // Slightly modified version of StandardConvertletTable::convertCast

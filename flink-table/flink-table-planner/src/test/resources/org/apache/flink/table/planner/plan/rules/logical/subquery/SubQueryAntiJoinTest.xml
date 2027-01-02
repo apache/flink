@@ -105,11 +105,12 @@ LogicalProject(c=[$2])
       :  :  +- LogicalProject(i=[$0], c=[CASE(IS NOT NULL($2), $2, 0)], ck=[CASE(IS NOT NULL($3), $3, 0)])
       :  :     +- LogicalJoin(condition=[IS NOT DISTINCT FROM($0, $1)], joinType=[left])
       :  :        :- LogicalAggregate(group=[{0}])
-      :  :        :  +- LogicalJoin(condition=[true], joinType=[inner])
-      :  :        :     :- LogicalTableScan(table=[[default_catalog, default_database, l]])
-      :  :        :     +- LogicalAggregate(group=[{}], c=[COUNT()], ck=[COUNT() FILTER $0])
-      :  :        :        +- LogicalProject($f2=[OR(IS NOT NULL($0), IS NOT NULL($1))])
-      :  :        :           +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+      :  :        :  +- LogicalProject(a=[$0])
+      :  :        :     +- LogicalJoin(condition=[true], joinType=[inner])
+      :  :        :        :- LogicalTableScan(table=[[default_catalog, default_database, l]])
+      :  :        :        +- LogicalAggregate(group=[{}], c=[COUNT()], ck=[COUNT() FILTER $0])
+      :  :        :           +- LogicalProject($f2=[OR(IS NOT NULL($0), IS NOT NULL($1))])
+      :  :        :              +- LogicalTableScan(table=[[default_catalog, default_database, r]])
       :  :        +- LogicalAggregate(group=[{0}], c=[COUNT()], ck=[COUNT($1)])
       :  :           +- LogicalProject(i=[$0], j=[$1])
       :  :              +- LogicalFilter(condition=[IS NOT NULL($0)])
@@ -636,6 +637,44 @@ LogicalProject(a=[$0], b=[$1])
    +- LogicalProject(d=[$1])
       +- LogicalFilter(condition=[true])
          +- LogicalTableScan(table=[[default_catalog, default_database, y]])
+]]>
+    </Resource>
+  </TestCase>
+  <TestCase name="testNotExistsWithCorrelatedOnWhere_LeftJoin">
+    <Resource name="sql">
+      <![CDATA[SELECT * FROM l WHERE NOT EXISTS  (SELECT * FROM (SELECT * FROM r WHERE r.d = l.a AND r.e > 100) s LEFT JOIN t ON s.f = t.k AND l.b = t.j)]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalFilter(condition=[NOT(EXISTS({
+LogicalJoin(condition=[AND(=($2, $5), =($cor1.b, $4))], joinType=[left])
+  LogicalProject(d=[$0], e=[$1], f=[$2])
+    LogicalFilter(condition=[AND(=($0, $cor1.a), >($1, 100))])
+      LogicalTableScan(table=[[default_catalog, default_database, r]])
+  LogicalTableScan(table=[[default_catalog, default_database, t]])
+}))], variablesSet=[[$cor1]])
+   +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+]]>
+    </Resource>
+    <Resource name="optimized rel plan">
+      <![CDATA[
+LogicalProject(a=[$0], b=[$1], c=[$2])
++- LogicalFilter(condition=[IS NULL($5)])
+   +- LogicalJoin(condition=[AND(=($0, $3), =($1, $4))], joinType=[left])
+      :- LogicalTableScan(table=[[default_catalog, default_database, l]])
+      +- LogicalProject(d3=[$0], b=[$1], $f2=[true])
+         +- LogicalAggregate(group=[{0, 1}])
+            +- LogicalProject(d3=[$3], b=[$4])
+               +- LogicalJoin(condition=[AND(=($2, $7), =($4, $6))], joinType=[left])
+                  :- LogicalJoin(condition=[true], joinType=[inner])
+                  :  :- LogicalProject(d=[$0], e=[$1], f=[$2], d3=[$0])
+                  :  :  +- LogicalFilter(condition=[AND(>($1, 100), IS NOT NULL($0))])
+                  :  :     +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+                  :  +- LogicalAggregate(group=[{0}])
+                  :     +- LogicalProject(b=[$1])
+                  :        +- LogicalTableScan(table=[[default_catalog, default_database, l]])
+                  +- LogicalTableScan(table=[[default_catalog, default_database, t]])
 ]]>
     </Resource>
   </TestCase>
@@ -2198,11 +2237,12 @@ LogicalProject(b=[$1])
       :  :  +- LogicalProject(i1=[$0], c=[CASE(IS NOT NULL($2), $2, 0)], ck=[CASE(IS NOT NULL($3), $3, 0)])
       :  :     +- LogicalJoin(condition=[IS NOT DISTINCT FROM($0, $1)], joinType=[left])
       :  :        :- LogicalAggregate(group=[{0}])
-      :  :        :  +- LogicalJoin(condition=[true], joinType=[inner])
-      :  :        :     :- LogicalTableScan(table=[[default_catalog, default_database, l]])
-      :  :        :     +- LogicalAggregate(group=[{}], c=[COUNT()], ck=[COUNT($0)])
-      :  :        :        +- LogicalProject(d=[$0])
-      :  :        :           +- LogicalTableScan(table=[[default_catalog, default_database, r]])
+      :  :        :  +- LogicalProject(a=[$0])
+      :  :        :     +- LogicalJoin(condition=[true], joinType=[inner])
+      :  :        :        :- LogicalTableScan(table=[[default_catalog, default_database, l]])
+      :  :        :        +- LogicalAggregate(group=[{}], c=[COUNT()], ck=[COUNT($0)])
+      :  :        :           +- LogicalProject(d=[$0])
+      :  :        :              +- LogicalTableScan(table=[[default_catalog, default_database, r]])
       :  :        +- LogicalAggregate(group=[{0}], c=[COUNT()], ck=[COUNT($1)])
       :  :           +- LogicalProject(i1=[$0], i=[$0])
       :  :              +- LogicalFilter(condition=[IS NOT NULL($0)])

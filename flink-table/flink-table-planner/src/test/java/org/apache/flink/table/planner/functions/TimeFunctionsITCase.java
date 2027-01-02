@@ -69,8 +69,19 @@ class TimeFunctionsITCase extends BuiltInFunctionTestBase {
                         temporalOverlapsTestCases(),
                         ceilTestCases(),
                         floorTestCases(),
-                        toTimestampLtzTestCases())
+                        toTimestampLtzTestCases(),
+                        unquotedIntervalTestCases())
                 .flatMap(s -> s);
+    }
+
+    private Stream<TestSetSpec> unquotedIntervalTestCases() {
+        return Stream.of(
+                TestSetSpec.forExpression("Unquoted INTERVAL")
+                        .onFieldsWithData(LocalDate.of(1990, 10, 14))
+                        .andDataTypes(DATE())
+                        .testSqlResult("f0 + INTERVAL 2 DAY", LocalDate.of(1990, 10, 16), DATE())
+                        .testSqlResult(
+                                "f0 + INTERVAL 2 MONTH", LocalDate.of(1990, 12, 14), DATE()));
     }
 
     private Stream<TestSetSpec> extractTestCases() {
