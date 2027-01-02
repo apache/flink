@@ -18,20 +18,25 @@
 
 package org.apache.flink.fs.s3native;
 
+import org.apache.flink.core.fs.ByteBufferReadable;
 import org.apache.flink.core.fs.FSDataInputStream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.http.SdkHttpResponse;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 
 import javax.annotation.concurrent.GuardedBy;
 
 import java.io.BufferedInputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -41,13 +46,21 @@ import java.util.concurrent.locks.ReentrantLock;
  * work is deferred to the next {@link #read()} call via {@link #lazySeek()}, so multiple seeks
  * between reads coalesce. When the seek is forward and within {@code readBufferSize}, bytes are
  * skipped in-buffer instead of reopening the HTTP connection.
+ *
+ * <p>{@link #read(long, ByteBuffer)} serves positional reads independently of that state: each call
+ * issues one GET for exactly the requested byte range on a connection of its own, and neither
+ * touches the stream position nor waits for the stream lock. Concurrent positional reads on one
+ * stream therefore proceed in parallel.
  */
-class NativeS3InputStream extends FSDataInputStream {
+class NativeS3InputStream extends FSDataInputStream implements ByteBufferReadable {
 
     private static final Logger LOG = LoggerFactory.getLogger(NativeS3InputStream.class);
 
     /** Default read-ahead buffer size. */
     private static final int DEFAULT_READ_BUFFER_SIZE = 256 * 1024;
+
+    /** Size of the heap array used to copy S3 bytes into a {@link ByteBuffer} without an array. */
+    private static final int COPY_CHUNK_SIZE = 64 * 1024;
 
     private final ReentrantLock lock = new ReentrantLock();
 
@@ -77,7 +90,9 @@ class NativeS3InputStream extends FSDataInputStream {
     @GuardedBy("lock")
     private long streamPos;
 
-    @GuardedBy("lock")
+    /**
+     * Written under {@code lock}; volatile so that {@link #read(long, ByteBuffer)} can check it.
+     */
     private volatile boolean closed;
 
     public NativeS3InputStream(
@@ -338,6 +353,164 @@ class NativeS3InputStream extends FSDataInputStream {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Reads {@code byteBuffer.remaining()} bytes from the current position, fewer only if the
+     * object ends first.
+     *
+     * @return the number of bytes read, or {@code -1} if the stream is at the end of the object
+     */
+    @Override
+    public int read(ByteBuffer byteBuffer) throws IOException {
+        lock();
+        try {
+            if (closed) {
+                throw new IOException("Stream is closed");
+            }
+            if (!byteBuffer.hasRemaining()) {
+                return 0;
+            }
+            if (nextReadPos >= contentLength) {
+                return -1;
+            }
+            lazySeek();
+            ensureStreamOpen();
+            int toRead =
+                    Math.toIntExact(Math.min(byteBuffer.remaining(), contentLength - nextReadPos));
+            int bytesRead = readFullyInto(bufferedStream, byteBuffer, toRead);
+            if (bytesRead == 0) {
+                return -1;
+            }
+            nextReadPos += bytesRead;
+            streamPos += bytesRead;
+            return bytesRead;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Reads {@code byteBuffer.remaining()} bytes starting at {@code position} with one bounded
+     * ranged GET.
+     *
+     * <p>Does not use or change the stream position and does not take the stream lock. The buffer
+     * is filled completely unless the object ends first, in which case the bytes up to its end are
+     * returned. A response that ends before the requested range is complete fails the read with an
+     * {@link EOFException}.
+     *
+     * @return the number of bytes read, or {@code -1} if {@code position} is at or past the end of
+     *     the object
+     */
+    @Override
+    public int read(long position, ByteBuffer byteBuffer) throws IOException {
+        if (closed) {
+            throw new IOException("Stream is closed");
+        }
+        if (position < 0) {
+            throw new EOFException("Cannot read from negative position: " + position);
+        }
+        if (!byteBuffer.hasRemaining()) {
+            return 0;
+        }
+        if (position >= contentLength) {
+            return -1;
+        }
+        int length = Math.toIntExact(Math.min(byteBuffer.remaining(), contentLength - position));
+        return readRange(position, length, byteBuffer);
+    }
+
+    private int readRange(long position, int length, ByteBuffer byteBuffer) throws IOException {
+        long last = position + length - 1;
+        String range = "bytes=" + position + "-" + last;
+        ResponseInputStream<GetObjectResponse> response = getObjectRange(range);
+        boolean complete = false;
+        try {
+            verifyPartialContent(response.response(), range, position, last);
+            int bytesRead = readFullyInto(response, byteBuffer, length);
+            if (bytesRead < length) {
+                throw new EOFException(
+                        String.format(
+                                "S3 response for %s/%s ended after %d of %d bytes requested at position %d",
+                                bucketName, key, bytesRead, length, position));
+            }
+            response.close();
+            complete = true;
+            return bytesRead;
+        } finally {
+            if (!complete) {
+                abortQuietly(response);
+            }
+        }
+    }
+
+    private ResponseInputStream<GetObjectResponse> getObjectRange(String range) throws IOException {
+        try {
+            return s3Client.getObject(
+                    GetObjectRequest.builder().bucket(bucketName).key(key).range(range).build());
+        } catch (S3Exception e) {
+            throw S3ExceptionUtils.toIOException(rangeContext(range), e);
+        } catch (RuntimeException e) {
+            throw new IOException(rangeContext(range), e);
+        }
+    }
+
+    private String rangeContext(String range) {
+        return String.format("Failed to read %s of %s/%s", range, bucketName, key);
+    }
+
+    private void verifyPartialContent(
+            GetObjectResponse response, String range, long first, long last) throws IOException {
+        SdkHttpResponse httpResponse = response.sdkHttpResponse();
+        int status = httpResponse == null ? -1 : httpResponse.statusCode();
+        if (status != 206) {
+            throw new IOException(
+                    String.format(
+                            "Expected status 206 for range %s of %s/%s, got %d",
+                            range, bucketName, key, status));
+        }
+        String expected = "bytes " + first + "-" + last + "/" + contentLength;
+        if (!expected.equals(response.contentRange())) {
+            throw new IOException(
+                    String.format(
+                            "Expected Content-Range '%s' for %s/%s, got '%s'",
+                            expected, bucketName, key, response.contentRange()));
+        }
+    }
+
+    private void abortQuietly(ResponseInputStream<GetObjectResponse> response) {
+        try {
+            response.abort();
+        } catch (RuntimeException e) {
+            LOG.warn("Error aborting S3 response stream for {}/{}", bucketName, key, e);
+        }
+        try {
+            response.close();
+        } catch (IOException | RuntimeException e) {
+            LOG.debug("Error closing aborted S3 response stream for {}/{}", bucketName, key, e);
+        }
+    }
+
+    /** Reads {@code length} bytes into {@code target}, fewer only if {@code in} ends first. */
+    private static int readFullyInto(InputStream in, ByteBuffer target, int length)
+            throws IOException {
+        if (target.hasArray()) {
+            int bytesRead =
+                    in.readNBytes(target.array(), target.arrayOffset() + target.position(), length);
+            target.position(target.position() + bytesRead);
+            return bytesRead;
+        }
+        byte[] chunk = new byte[Math.min(length, COPY_CHUNK_SIZE)];
+        int total = 0;
+        while (total < length) {
+            int bytesRead = in.readNBytes(chunk, 0, Math.min(chunk.length, length - total));
+            if (bytesRead == 0) {
+                break;
+            }
+            target.put(chunk, 0, bytesRead);
+            total += bytesRead;
+        }
+        return total;
     }
 
     private void lock() throws IOException {
