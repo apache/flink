@@ -31,8 +31,10 @@ import org.apache.calcite.plan.RelOptUtil
 import org.apache.calcite.rel.`type`.RelDataType
 import org.apache.calcite.rel.RelCollation
 import org.apache.calcite.rex._
+import org.apache.calcite.sql.`type`.SqlTypeUtil
 import org.apache.calcite.sql.SqlKind
 
+import java.math.{BigDecimal => JBigDecimal, RoundingMode}
 import java.util
 
 import scala.collection.JavaConversions._
@@ -241,51 +243,75 @@ object RankUtil {
       case (_: RexInputRef, Lower) => None
       case _ =>
         // reduce predicate to constants to compute bounds
-        val literal = reduceComparisonPredicate(limitPred, rexBuilder, tableConfig, classLoader)
-        if (literal.isEmpty) {
-          None
-        } else {
-          // compute boundary
-          val tmpBoundary: Long = literal.get
-          val boundary = limitPred.pred.getKind match {
-            case SqlKind.LESS_THAN if limitPred.rankOnLeftSide =>
-              tmpBoundary - 1
-            case SqlKind.LESS_THAN =>
-              tmpBoundary + 1
-            case SqlKind.GREATER_THAN if limitPred.rankOnLeftSide =>
-              tmpBoundary + 1
-            case SqlKind.GREATER_THAN =>
-              tmpBoundary - 1
-            case _ =>
-              tmpBoundary
-          }
-          bound match {
-            case Lower => Some(LowerBoundary(boundary))
-            case Upper => Some(UpperBoundary(boundary))
-            case Both => Some(BothBoundary(boundary, boundary))
-          }
-        }
+        reduceComparisonPredicate(limitPred, rexBuilder, tableConfig, classLoader)
+          .flatMap(computeBoundary(limitPred.pred.getKind, bound, _))
     }
   }
 
   /**
-   * Replaces the rank aggregate reference on of a predicate by a zero literal and reduces the
-   * expressions on both sides to a long literal.
+   * Converts the constant side of a comparison into an inclusive whole-number rank boundary.
+   *
+   * Ranks are whole numbers, so a fractional constant is rounded in the direction that keeps
+   * exactly the ranks that satisfy the comparison: `rank <= 2.5` keeps ranks up to 2 and `rank >
+   * 1.5` keeps ranks from 2. Strict comparisons exclude the constant itself when it is a whole
+   * number.
+   *
+   * @return
+   *   the boundary, or [[None]] if the comparison cannot be expressed as a rank range: an equality
+   *   with a fractional constant matches no rank, and a boundary outside the range of a long does
+   *   not fit.
+   */
+  private def computeBoundary(
+      kind: SqlKind,
+      bound: BoundDefine,
+      constant: JBigDecimal): Option[Boundary] = {
+    val strict = kind == SqlKind.LESS_THAN || kind == SqlKind.GREATER_THAN
+    bound match {
+      case Upper =>
+        val upper =
+          if (strict) constant.setScale(0, RoundingMode.CEILING).subtract(JBigDecimal.ONE)
+          else constant.setScale(0, RoundingMode.FLOOR)
+        toLong(upper).map(UpperBoundary)
+      case Lower =>
+        val lower =
+          if (strict) constant.setScale(0, RoundingMode.FLOOR).add(JBigDecimal.ONE)
+          else constant.setScale(0, RoundingMode.CEILING)
+        toLong(lower).map(LowerBoundary)
+      case Both =>
+        if (constant.stripTrailingZeros.scale <= 0) {
+          toLong(constant).map(rank => BothBoundary(rank, rank))
+        } else {
+          None
+        }
+    }
+  }
+
+  private def toLong(value: JBigDecimal): Option[Long] = {
+    try {
+      Some(value.longValueExact)
+    } catch {
+      case _: ArithmeticException => None
+    }
+  }
+
+  /**
+   * Reduces the constant side of a limit predicate to a literal and returns its exact value.
    *
    * @param limitPred
-   *   The limit predicate which both sides are reduced.
+   *   The limit predicate whose constant side is reduced.
    * @param rexBuilder
    *   A RexBuilder
    * @param tableConfig
    *   A TableConfig.
    * @return
-   *   The values of the reduced literals on both sides of the comparison predicate.
+   *   The exact value of the reduced literal, or [[None]] if the constant side is not a finite
+   *   numeric literal.
    */
   private def reduceComparisonPredicate(
       limitPred: LimitPredicate,
       rexBuilder: RexBuilder,
       tableConfig: TableConfig,
-      classLoader: ClassLoader): Option[Long] = {
+      classLoader: ClassLoader): Option[JBigDecimal] = {
 
     val expression = if (limitPred.rankOnLeftSide) {
       limitPred.pred.operands.get(1)
@@ -306,11 +332,32 @@ object RankUtil {
 
     // extract bounds from reduced literal
     val literals = reduceList.map {
-      case literal: RexLiteral => Some(literal.getValue2.asInstanceOf[Long])
+      case literal: RexLiteral => exactValue(literal)
       case _ => None
     }
 
     literals.head
+  }
+
+  /**
+   * Returns the exact numeric value of a literal. The unscaled value that `getValue2` returns for a
+   * DECIMAL, and the double that it returns for a DOUBLE, are not usable as a rank boundary.
+   */
+  private def exactValue(literal: RexLiteral): Option[JBigDecimal] = {
+    val literalType = literal.getType
+    if (literal.isNull || !SqlTypeUtil.isNumeric(literalType)) {
+      None
+    } else if (SqlTypeUtil.isApproximateNumeric(literalType)) {
+      // `new BigDecimal(double)` is exact, unlike the rounding `getValueAs(BigDecimal)` applies,
+      // and it fails for NaN and infinity, which are no rank boundaries.
+      try {
+        Some(new JBigDecimal(literal.getValueAs(classOf[java.lang.Double]).doubleValue))
+      } catch {
+        case _: NumberFormatException => None
+      }
+    } else {
+      Some(literal.getValueAs(classOf[JBigDecimal]))
+    }
   }
 
   def isTop1(rankRange: RankRange): Boolean = rankRange match {
