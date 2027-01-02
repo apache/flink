@@ -134,7 +134,7 @@ public class MiniBatchIntervalInferRule
             } else {
                 MiniBatchIntervalTrait originTrait =
                         input.getTraitSet().getTrait(MiniBatchIntervalTraitDef.INSTANCE());
-                if (originTrait != updatedTrait) {
+                if (!originTrait.equals(updatedTrait)) {
                     // calculate new MiniBatchIntervalTrait according parent's miniBatchInterval
                     // and the child's original miniBatchInterval.
                     MiniBatchInterval mergedMiniBatchInterval =
