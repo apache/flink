@@ -36,6 +36,7 @@ import org.apache.flink.table.runtime.operators.join.stream.utils.JoinInputSideS
 import org.apache.flink.table.runtime.operators.metrics.SimpleGauge;
 import org.apache.flink.table.runtime.typeutils.InternalTypeInfo;
 import org.apache.flink.table.runtime.util.RuntimeChangelogMode;
+import org.apache.flink.types.RowKind;
 
 import javax.annotation.Nullable;
 
@@ -205,6 +206,7 @@ public abstract class MiniBatchStreamingJoinOperator extends StreamingJoinOperat
                 RowData next = iter.next();
                 if (RowDataUtil.isAccumulateMsg(next)) {
                     isSuppress = true;
+                    current = pairedRetraction(current, inputSideStateView, inputIsLeft);
                 } else {
                     // retract + retract
                     pre = next;
@@ -224,6 +226,7 @@ public abstract class MiniBatchStreamingJoinOperator extends StreamingJoinOperat
                 if (pre != null) {
                     if (RowDataUtil.isAccumulateMsg(current)) {
                         isSuppress = true;
+                        pre = pairedRetraction(pre, inputSideStateView, inputIsLeft);
                     }
                     processElement(
                             pre,
@@ -241,6 +244,21 @@ public abstract class MiniBatchStreamingJoinOperator extends StreamingJoinOperat
                 pre = null;
             }
         }
+    }
+
+    /**
+     * Returns the full record of a retraction that is paired with an accumulation, see {@link
+     * JoinInputLookups#retractedRecord}. It is looked up before the pair is processed, while the
+     * accumulation has not replaced the stored record yet, and both records of the pair use it.
+     */
+    private RowData pairedRetraction(
+            RowData retraction, JoinRecordStateView stateView, boolean isLeft) throws Exception {
+        final RowKind retractionKind = retraction.getRowKind();
+        final RowData record =
+                lookups.retractedRecord(retraction, retractionKind, stateView, isLeft);
+        // the stored record may be the object in state, the join logic sets it back to INSERT
+        record.setRowKind(retractionKind);
+        return record;
     }
 
     /**
