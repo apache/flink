@@ -39,7 +39,7 @@ returns:
   type: "`DOUBLE`, NOT NULL if both arguments are NOT NULL."
 
 notes:
-  - A call fails if one argument is a `DECIMAL` and the other isn't. In SQL, `1.0` is a `DECIMAL` literal, so `ATAN2(y, 1.0)` fails for an `INT` column `y`. Make both arguments `DECIMAL` or neither, such as `ATAN2(y, 1.0E0)`, or cast the `DECIMAL` argument to `DOUBLE`.
+  - The arguments can have different numeric types. For example, `ATAN2` accepts an `INT` and a `DECIMAL`, and returns a `DOUBLE`.
 
 see_also:
   - {name: ATAN, ref: mathematical/atan}
