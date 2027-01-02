@@ -92,6 +92,8 @@ public class LocalSlicingWindowAggOperator extends AbstractStreamOperator<RowDat
     public void open() throws Exception {
         super.open();
 
+        currentWatermark = Long.MIN_VALUE;
+        nextTriggerWatermark = Long.MIN_VALUE;
         collector = new TimestampedCollector<>(output);
         collector.eraseTimestamp();
 
