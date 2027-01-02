@@ -27,9 +27,12 @@ import org.apache.flink.util.function.SerializableSupplier;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.NotSerializableException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.io.Serializable;
+import java.net.http.HttpClient;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -242,6 +245,59 @@ class ClosureCleanerTest {
         ClosureCleaner.clean(writeReplace, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true);
     }
 
+    @Test
+    void testFieldOfJdkInternalClass() {
+        HttpClientMap map = new HttpClientMap();
+
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        map, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true))
+                .isInstanceOf(InvalidProgramException.class)
+                .rootCause()
+                .isInstanceOf(NotSerializableException.class)
+                .hasMessage(map.helper.client.getClass().getName());
+    }
+
+    @Test
+    void testReportsOutermostNonSerializableField() {
+        NestedNonSerializableMap map = new NestedNonSerializableMap();
+
+        assertThatThrownBy(
+                        () ->
+                                ClosureCleaner.clean(
+                                        map, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true))
+                .isInstanceOf(InvalidProgramException.class)
+                .rootCause()
+                .isInstanceOf(NotSerializableException.class)
+                .hasMessage(NonSerializableOuter.class.getName());
+    }
+
+    @Test
+    void testFieldOfPackageNotOpenedToFlink() throws Exception {
+        AtomicReferenceMap map = new AtomicReferenceMap(new NonSerializableMapCreator().getMap());
+        boolean opened =
+                AtomicReference.class
+                        .getModule()
+                        .isOpen("java.util.concurrent.atomic", ClosureCleaner.class.getModule());
+
+        if (opened) {
+            ClosureCleaner.clean(map, ExecutionConfig.ClosureCleanerLevel.RECURSIVE, true);
+            assertThat(map.map(3)).isEqualTo(4);
+        } else {
+            assertThatThrownBy(
+                            () ->
+                                    ClosureCleaner.clean(
+                                            map,
+                                            ExecutionConfig.ClosureCleanerLevel.RECURSIVE,
+                                            true))
+                    .isInstanceOf(InvalidProgramException.class)
+                    .rootCause()
+                    .isInstanceOf(NotSerializableException.class)
+                    .hasMessage(NonSerializableMapCreator.class.getName());
+        }
+    }
+
     /**
      * Verify that ClosureCleaner works correctly on Object, which doesn't have any superclasses or
      * interfaces that it implements.
@@ -313,6 +369,47 @@ class RecursiveClass implements Serializable {
 
     RecursiveClass(RecursiveClass recurse) {
         this.recurse = recurse;
+    }
+}
+
+class NonSerializableInner {}
+
+class NonSerializableOuter {
+    final NonSerializableInner inner = new NonSerializableInner();
+}
+
+class NestedNonSerializableMap implements MapFunction<Integer, Integer> {
+    final NonSerializableOuter outer = new NonSerializableOuter();
+
+    @Override
+    public Integer map(Integer value) {
+        return value + 1;
+    }
+}
+
+class HttpClientHolder implements Serializable {
+    final HttpClient client = HttpClient.newHttpClient();
+}
+
+class HttpClientMap implements MapFunction<Integer, Integer> {
+    final HttpClientHolder helper = new HttpClientHolder();
+
+    @Override
+    public Integer map(Integer value) {
+        return value + 1;
+    }
+}
+
+class AtomicReferenceMap implements MapFunction<Integer, Integer> {
+    private final AtomicReference<MapFunction<Integer, Integer>> delegate;
+
+    AtomicReferenceMap(MapFunction<Integer, Integer> delegate) {
+        this.delegate = new AtomicReference<>(delegate);
+    }
+
+    @Override
+    public Integer map(Integer value) throws Exception {
+        return delegate.get().map(value);
     }
 }
 
