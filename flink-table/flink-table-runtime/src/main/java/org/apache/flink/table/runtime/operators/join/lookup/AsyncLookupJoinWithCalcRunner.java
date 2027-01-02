@@ -92,8 +92,10 @@ public class AsyncLookupJoinWithCalcRunner extends AsyncLookupJoinRunner {
 
         private final FlatMapFunction<RowData, RowData> calc;
         private final TableFunctionResultFuture<RowData> joinConditionResultFuture;
+
+        // serializers are not thread-safe and each future completes on the thread of its lookup
         private final CalcCollectionCollector calcCollector =
-                new CalcCollectionCollector(rightRowSerializer);
+                new CalcCollectionCollector((RowDataSerializer) rightRowSerializer.duplicate());
 
         private TemporalTableCalcResultFuture(
                 FlatMapFunction<RowData, RowData> calc,

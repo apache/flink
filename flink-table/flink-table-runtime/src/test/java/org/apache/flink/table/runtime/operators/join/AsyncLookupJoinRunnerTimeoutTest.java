@@ -39,6 +39,7 @@ import org.apache.flink.table.runtime.collector.TableFunctionResultFuture;
 import org.apache.flink.table.runtime.generated.GeneratedFunctionWrapper;
 import org.apache.flink.table.runtime.generated.GeneratedResultFutureWrapper;
 import org.apache.flink.table.runtime.operators.join.lookup.AsyncLookupJoinRunner;
+import org.apache.flink.table.runtime.operators.join.lookup.AsyncLookupJoinWithCalcRunner;
 import org.apache.flink.table.runtime.typeutils.InternalSerializers;
 import org.apache.flink.table.runtime.typeutils.RowDataSerializer;
 import org.apache.flink.table.runtime.util.RowDataHarnessAssertor;
@@ -46,15 +47,18 @@ import org.apache.flink.table.types.DataType;
 import org.apache.flink.table.types.logical.LogicalType;
 import org.apache.flink.types.Row;
 
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -68,7 +72,7 @@ import static org.apache.flink.table.runtime.util.StreamRecordUtils.row;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Tests for the timeout handling in {@link AsyncLookupJoinRunner}. */
-public class AsyncLookupJoinRunnerTimeoutTest {
+class AsyncLookupJoinRunnerTimeoutTest {
 
     private static final int ASYNC_BUFFER_CAPACITY = 100;
 
@@ -99,12 +103,20 @@ public class AsyncLookupJoinRunnerTimeoutTest {
             (RowDataSerializer)
                     InternalSerializers.<RowData>create(rightRowDataType.getLogicalType());
 
+    @BeforeEach
+    void clearRecordedState() {
+        StoringFetcherFunction.INVOKED.clear();
+        StoringTimeoutFetcherFunction.TIMED_OUT.clear();
+        RecordingConverter.USED.clear();
+        RecordingSerializer.USED.clear();
+    }
+
     // ---------------------------------------------------------------------------------
     // Unit-level tests (direct asyncInvoke/timeout calls)
     // ---------------------------------------------------------------------------------
 
     @Test
-    public void testTimeoutPropagatesException() throws Exception {
+    void testTimeoutPropagatesException() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new NeverCompletingFetcherFunction(), false);
 
@@ -121,7 +133,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutWithFallbackResultsInnerJoin() throws Exception {
+    void testTimeoutWithFallbackResultsInnerJoin() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new FallbackOnTimeoutFetcherFunction(), false);
 
@@ -143,7 +155,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutWithFallbackResultsLeftJoin() throws Exception {
+    void testTimeoutWithFallbackResultsLeftJoin() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new FallbackOnTimeoutFetcherFunction(), true);
 
@@ -165,7 +177,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutWithEmptyFallbackInnerJoin() throws Exception {
+    void testTimeoutWithEmptyFallbackInnerJoin() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new EmptyFallbackOnTimeoutFetcherFunction(), false);
 
@@ -182,7 +194,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutWithEmptyFallbackLeftJoin() throws Exception {
+    void testTimeoutWithEmptyFallbackLeftJoin() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new EmptyFallbackOnTimeoutFetcherFunction(), true);
 
@@ -204,7 +216,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutWhenFutureAlreadyCompleted() throws Exception {
+    void testTimeoutWhenFutureAlreadyCompleted() throws Exception {
         AsyncLookupJoinRunner joinRunner = createRunner(new SyncCompletingFetcherFunction(), false);
 
         RowData input = row(1, "a");
@@ -229,7 +241,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutFetcherThrowsException() throws Exception {
+    void testTimeoutFetcherThrowsException() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new ThrowingTimeoutFetcherFunction(), false);
 
@@ -247,7 +259,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutExceptionDoesNotExhaustBuffer() throws Exception {
+    void testTimeoutExceptionDoesNotExhaustBuffer() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new ThrowingTimeoutFetcherFunction(), false);
 
@@ -277,7 +289,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testNonIdentityResultConverter() throws Exception {
+    void testNonIdentityResultConverter() throws Exception {
         DataType externalRightRowDataType =
                 DataTypes.ROW(
                         DataTypes.FIELD("f0", DataTypes.INT()),
@@ -311,7 +323,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testFetcherCompletesExceptionally() throws Exception {
+    void testFetcherCompletesExceptionally() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(new SyncExceptionalFetcherFunction(), false);
 
@@ -329,14 +341,14 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testLateCompleteIgnoredAfterTimeout() throws Exception {
+    void testLateCompleteIgnoredAfterTimeout() throws Exception {
         AsyncLookupJoinRunner joinRunner = createRunner(new StoringFetcherFunction(), false);
 
         RowData input = row(1, "a");
         CapturingResultFuture resultFuture = new CapturingResultFuture();
 
         joinRunner.asyncInvoke(input, resultFuture);
-        ResultFuture<RowData> innerFuture = StoringFetcherFunction.lastStoredFuture;
+        ResultFuture<Object> innerFuture = StoringFetcherFunction.INVOKED.get(0);
 
         joinRunner.timeout(input, resultFuture);
         assertThat(resultFuture.error).isInstanceOf(TimeoutException.class);
@@ -353,14 +365,14 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testLateCompleteExceptionallyIgnoredAfterTimeout() throws Exception {
+    void testLateCompleteExceptionallyIgnoredAfterTimeout() throws Exception {
         AsyncLookupJoinRunner joinRunner = createRunner(new StoringFetcherFunction(), false);
 
         RowData input = row(1, "a");
         CapturingResultFuture resultFuture = new CapturingResultFuture();
 
         joinRunner.asyncInvoke(input, resultFuture);
-        ResultFuture<RowData> innerFuture = StoringFetcherFunction.lastStoredFuture;
+        ResultFuture<Object> innerFuture = StoringFetcherFunction.INVOKED.get(0);
 
         joinRunner.timeout(input, resultFuture);
         assertThat(resultFuture.error).isInstanceOf(TimeoutException.class);
@@ -377,7 +389,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testJoinConditionDelegateCompletesExceptionally() throws Exception {
+    void testJoinConditionDelegateCompletesExceptionally() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(
                         new SyncCompletingFetcherFunction(),
@@ -399,7 +411,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testJoinConditionThrowsException() throws Exception {
+    void testJoinConditionThrowsException() throws Exception {
         AsyncLookupJoinRunner joinRunner =
                 createRunner(
                         new SyncCompletingFetcherFunction(),
@@ -420,12 +432,93 @@ public class AsyncLookupJoinRunnerTimeoutTest {
         joinRunner.close();
     }
 
+    @Test
+    void testInFlightFuturesUseTheirOwnConverter() throws Exception {
+        AsyncLookupJoinRunner joinRunner =
+                createRunner(
+                        new StoringFetcherFunction(),
+                        new RecordingConverter(),
+                        new AsyncLookupJoinHarnessTest.TestingFetcherResultFuture(),
+                        false);
+
+        List<CapturingResultFuture> outputs = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            CapturingResultFuture output = new CapturingResultFuture();
+            joinRunner.asyncInvoke(row(i, "a"), output);
+            outputs.add(output);
+        }
+        for (int i = 0; i < 3; i++) {
+            StoringFetcherFunction.INVOKED.get(i).complete(lookupResult(i));
+        }
+
+        assertThat(RecordingConverter.USED).hasSize(3).doesNotHaveDuplicates();
+        assertEachOutputJoinedItsLookupResult(outputs);
+
+        joinRunner.close();
+    }
+
+    @Test
+    void testTimeoutReplacementsUseTheirOwnConverter() throws Exception {
+        AsyncLookupJoinRunner joinRunner =
+                createRunner(
+                        new StoringTimeoutFetcherFunction(),
+                        new RecordingConverter(),
+                        new AsyncLookupJoinHarnessTest.TestingFetcherResultFuture(),
+                        false);
+
+        List<CapturingResultFuture> outputs = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            RowData input = row(i, "a");
+            CapturingResultFuture output = new CapturingResultFuture();
+            joinRunner.asyncInvoke(input, output);
+            joinRunner.timeout(input, output);
+            outputs.add(output);
+        }
+        CapturingResultFuture output = new CapturingResultFuture();
+        joinRunner.asyncInvoke(row(2, "a"), output);
+        outputs.add(output);
+
+        StoringTimeoutFetcherFunction.TIMED_OUT.get(0).complete(lookupResult(0));
+        StoringTimeoutFetcherFunction.TIMED_OUT.get(1).complete(lookupResult(1));
+        StoringFetcherFunction.INVOKED.get(2).complete(lookupResult(2));
+
+        assertThat(RecordingConverter.USED).hasSize(3).doesNotHaveDuplicates();
+        assertEachOutputJoinedItsLookupResult(outputs);
+
+        joinRunner.close();
+    }
+
+    @Test
+    void testFuturesWithCalcUseTheirOwnSerializer() throws Exception {
+        AsyncLookupJoinRunner joinRunner =
+                createCalcRunner(new StoringTimeoutFetcherFunction(), new RecordingSerializer());
+
+        List<CapturingResultFuture> outputs = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            CapturingResultFuture output = new CapturingResultFuture();
+            RowData input = row(i, "a");
+            joinRunner.asyncInvoke(input, output);
+            if (i == 0) {
+                joinRunner.timeout(input, output);
+            }
+            outputs.add(output);
+        }
+        StoringTimeoutFetcherFunction.TIMED_OUT.get(0).complete(internalLookupResult(0));
+        StoringFetcherFunction.INVOKED.get(1).complete(internalLookupResult(1));
+        StoringFetcherFunction.INVOKED.get(2).complete(internalLookupResult(2));
+
+        assertThat(RecordingSerializer.USED).hasSize(3);
+        assertEachOutputJoinedItsLookupResult(outputs);
+
+        joinRunner.close();
+    }
+
     // ---------------------------------------------------------------------------------
     // Integration-level tests (via OneInputStreamOperatorTestHarness)
     // ---------------------------------------------------------------------------------
 
     @Test
-    public void testTimeoutInnerJoinWithFallback() throws Exception {
+    void testTimeoutInnerJoinWithFallback() throws Exception {
         SlowFetcherFunction.latch = new CountDownLatch(1);
 
         OneInputStreamOperatorTestHarness<RowData, RowData> testHarness =
@@ -456,7 +549,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutLeftJoinWithFallback() throws Exception {
+    void testTimeoutLeftJoinWithFallback() throws Exception {
         SlowFetcherFunction.latch = new CountDownLatch(1);
 
         OneInputStreamOperatorTestHarness<RowData, RowData> testHarness =
@@ -486,7 +579,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testMixedNormalAndTimeoutInnerJoin() throws Exception {
+    void testMixedNormalAndTimeoutInnerJoin() throws Exception {
         MixedSpeedFetcherFunction.latch = new CountDownLatch(1);
         MixedSpeedFetcherFunction.completionLatch = new CountDownLatch(2);
 
@@ -522,7 +615,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testMixedNormalAndTimeoutLeftJoin() throws Exception {
+    void testMixedNormalAndTimeoutLeftJoin() throws Exception {
         MixedSpeedFetcherFunction.latch = new CountDownLatch(1);
         MixedSpeedFetcherFunction.completionLatch = new CountDownLatch(2);
 
@@ -559,7 +652,7 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @Test
-    public void testTimeoutLateResultIgnored() throws Exception {
+    void testTimeoutLateResultIgnored() throws Exception {
         SlowFetcherFunction.latch = new CountDownLatch(1);
         SlowFetcherFunction.completionLatch = new CountDownLatch(2);
 
@@ -628,6 +721,28 @@ public class AsyncLookupJoinRunnerTimeoutTest {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
+    private AsyncLookupJoinRunner createCalcRunner(
+            AsyncFunction<RowData, ?> fetcherFunction, RowDataSerializer calcResultSerializer)
+            throws Exception {
+        AsyncLookupJoinRunner joinRunner =
+                new AsyncLookupJoinWithCalcRunner(
+                        new GeneratedFunctionWrapper(fetcherFunction),
+                        fetcherConverter,
+                        new GeneratedFunctionWrapper<>(
+                                new AsyncLookupJoinHarnessTest.CalculateOnTemporalTable()),
+                        new GeneratedResultFutureWrapper<>(
+                                new AsyncLookupJoinHarnessTest.TestingFetcherResultFuture()),
+                        new GeneratedFunctionWrapper(
+                                new LookupJoinHarnessTest.TestingPreFilterCondition()),
+                        calcResultSerializer,
+                        false,
+                        ASYNC_BUFFER_CAPACITY);
+        joinRunner.setRuntimeContext(new MockStreamingRuntimeContext(1, 0));
+        joinRunner.open(DefaultOpenContext.INSTANCE);
+        return joinRunner;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
     private OneInputStreamOperatorTestHarness<RowData, RowData> createHarnessWithTimeout(
             boolean isLeftJoin, long timeoutMs) throws Exception {
         return createHarnessWithTimeout(new SlowFetcherFunction(), isLeftJoin, timeoutMs);
@@ -658,6 +773,25 @@ public class AsyncLookupJoinRunnerTimeoutTest {
                 inSerializer);
     }
 
+    private static Collection<Object> lookupResult(int key) {
+        return Collections.singletonList(Row.of(key, "b"));
+    }
+
+    private static Collection<Object> internalLookupResult(int key) {
+        return Collections.singletonList(GenericRowData.of(key, fromString("Julian")));
+    }
+
+    private static void assertEachOutputJoinedItsLookupResult(List<CapturingResultFuture> outputs) {
+        for (int i = 0; i < outputs.size(); i++) {
+            CapturingResultFuture output = outputs.get(i);
+            assertThat(output.error).isNull();
+            assertThat(output.result).hasSize(1);
+            RowData joined = output.result.iterator().next();
+            assertThat(joined.getInt(0)).isEqualTo(i);
+            assertThat(joined.getInt(2)).isEqualTo(i);
+        }
+    }
+
     // ---------------------------------------------------------------------------------
     // Test utilities
     // ---------------------------------------------------------------------------------
@@ -683,6 +817,60 @@ public class AsyncLookupJoinRunnerTimeoutTest {
         @Override
         public void completeExceptionally(Throwable error) {
             this.error = error;
+        }
+    }
+
+    /**
+     * Converts {@link Row} to {@link RowData} and records which instance converted. Fails when it
+     * was not opened.
+     */
+    private static final class RecordingConverter
+            implements DataStructureConverter<RowData, Object> {
+        private static final long serialVersionUID = 1L;
+        private static final List<RecordingConverter> USED = new ArrayList<>();
+
+        private transient boolean opened;
+
+        @Override
+        public void open(ClassLoader classLoader) {
+            opened = true;
+        }
+
+        @Override
+        public RowData toInternal(Object external) {
+            assertThat(opened).as("converter opened").isTrue();
+            USED.add(this);
+            Row row = (Row) external;
+            return GenericRowData.of(row.getField(0), fromString((String) row.getField(1)));
+        }
+
+        @Override
+        public Object toExternal(RowData internal) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    /**
+     * Records which instance copied a row, by identity because serializers of one type are equal.
+     */
+    private static final class RecordingSerializer extends RowDataSerializer {
+        private static final long serialVersionUID = 1L;
+        private static final Set<RecordingSerializer> USED =
+                Collections.newSetFromMap(new IdentityHashMap<>());
+
+        private RecordingSerializer() {
+            super(DataTypes.INT().getLogicalType(), DataTypes.STRING().getLogicalType());
+        }
+
+        @Override
+        public TypeSerializer<RowData> duplicate() {
+            return new RecordingSerializer();
+        }
+
+        @Override
+        public RowData copy(RowData from) {
+            USED.add(this);
+            return super.copy(from);
         }
     }
 
@@ -778,15 +966,26 @@ public class AsyncLookupJoinRunnerTimeoutTest {
         }
     }
 
-    /** Stores inner ResultFuture reference for late-completion tests. */
-    public static final class StoringFetcherFunction extends AbstractRichFunction
-            implements AsyncFunction<RowData, RowData> {
+    /** Keeps the futures of all lookups so the test can complete them. */
+    public static class StoringFetcherFunction extends AbstractRichFunction
+            implements AsyncFunction<RowData, Object> {
         private static final long serialVersionUID = 1L;
-        static volatile ResultFuture<RowData> lastStoredFuture;
+        static final List<ResultFuture<Object>> INVOKED = new ArrayList<>();
 
         @Override
-        public void asyncInvoke(RowData input, ResultFuture<RowData> resultFuture) {
-            lastStoredFuture = resultFuture;
+        public void asyncInvoke(RowData input, ResultFuture<Object> resultFuture) {
+            INVOKED.add(resultFuture);
+        }
+    }
+
+    /** Also keeps the futures of timeouts instead of failing them. */
+    public static final class StoringTimeoutFetcherFunction extends StoringFetcherFunction {
+        private static final long serialVersionUID = 1L;
+        static final List<ResultFuture<Object>> TIMED_OUT = new ArrayList<>();
+
+        @Override
+        public void timeout(RowData input, ResultFuture<Object> resultFuture) {
+            TIMED_OUT.add(resultFuture);
         }
     }
 
