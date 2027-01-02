@@ -14,16 +14,17 @@ The Native S3 FileSystem never aborts a multipart upload on its own. An upload t
 
 ## Supported URI Schemes
 
-This module supports both `s3://` and `s3a://` URI schemes:
+This module supports the `s3://`, `s3a://` and `s3p://` URI schemes:
 
 | Scheme | Description |
 |--------|-------------|
 | `s3://` | Primary scheme for native S3 filesystem |
 | `s3a://` | Hadoop S3A compatibility scheme - allows drop-in replacement for existing Hadoop-based configurations |
+| `s3p://` | Presto compatibility scheme - allows drop-in replacement for existing Presto-based configurations |
 
-Both schemes use the same native AWS SDK v2 implementation and share identical configuration options.
+All schemes use the same native AWS SDK v2 implementation and share identical configuration options.
 
-**Example usage with either scheme:**
+**Example usage with any scheme:**
 
 ```java
 // Using s3:// scheme
@@ -31,6 +32,9 @@ env.getCheckpointConfig().setCheckpointStorage("s3://my-bucket/checkpoints");
 
 // Using s3a:// scheme (for Hadoop compatibility)
 env.getCheckpointConfig().setCheckpointStorage("s3a://my-bucket/checkpoints");
+
+// Using s3p:// scheme (for Presto compatibility)
+env.getCheckpointConfig().setCheckpointStorage("s3p://my-bucket/checkpoints");
 ```
 
 ## Usage
@@ -87,7 +91,7 @@ input.sinkTo(FileSink.forRowFormat(new Path("s3://my-bucket/output"),
 
 ### Metrics
 
-When the native S3 plugin is loaded in a JobManager or TaskManager, it can publish AWS SDK operation metrics into Flink's process-level metric group. Metrics are scoped under `filesystem.filesystem_type.<scheme>`, where `<scheme>` is `s3` or `s3a`.
+When the native S3 plugin is loaded in a JobManager or TaskManager, it can publish AWS SDK operation metrics into Flink's process-level metric group. Metrics are scoped under `filesystem.filesystem_type.<scheme>`, where `<scheme>` is `s3`, `s3a` or `s3p`.
 
 | Key | Default | Description |
 |-----|---------|-------------|

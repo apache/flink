@@ -35,6 +35,7 @@ class S3UriUtilsTest {
     @CsvSource({
         "s3://my-bucket/file.txt,my-bucket",
         "s3a://my-bucket/file.txt,my-bucket",
+        "s3p://my-bucket/file.txt,my-bucket",
         "s3://bucket-name/path/to/file.txt,bucket-name",
         "s3://my.bucket.name/file.txt,my.bucket.name",
         "s3://bucket,bucket",
@@ -65,7 +66,11 @@ class S3UriUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"S3://my-bucket/file.txt,my-bucket", "S3A://my-bucket/file.txt,my-bucket"})
+    @CsvSource({
+        "S3://my-bucket/file.txt,my-bucket",
+        "S3A://my-bucket/file.txt,my-bucket",
+        "S3P://my-bucket/file.txt,my-bucket"
+    })
     void testExtractBucketNameIsCaseInsensitiveToScheme(String uri, String expectedBucket) {
         assertThat(S3UriUtils.extractBucketName(uri)).isEqualTo(expectedBucket);
     }
@@ -74,6 +79,7 @@ class S3UriUtilsTest {
     @CsvSource({
         "s3://bucket/file.txt,file.txt",
         "s3a://bucket/file.txt,file.txt",
+        "s3p://bucket/file.txt,file.txt",
         "s3://bucket/path/to/file.txt,path/to/file.txt",
         "s3://bucket/a/b/c/d/e/file.txt,a/b/c/d/e/file.txt",
         "s3://bucket//double//slash//path/file.txt,/double//slash//path/file.txt",
@@ -89,6 +95,7 @@ class S3UriUtilsTest {
         "s3://bucket",
         "s3://bucket/",
         "s3a://bucket",
+        "s3p://bucket",
     })
     void testExtractKeyReturnsEmptyForBucketOnly(String uri) {
         assertThat(S3UriUtils.extractKey(uri)).isEmpty();
@@ -112,18 +119,24 @@ class S3UriUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"S3://bucket/file.txt,file.txt", "S3A://bucket/file.txt,file.txt"})
+    @CsvSource({
+        "S3://bucket/file.txt,file.txt",
+        "S3A://bucket/file.txt,file.txt",
+        "S3P://bucket/file.txt,file.txt"
+    })
     void testExtractKeyIsCaseInsensitiveToScheme(String uri, String expectedKey) {
         assertThat(S3UriUtils.extractKey(uri)).isEqualTo(expectedKey);
     }
 
     @Test
-    void testBothSchemesYieldSameResult() {
+    void testAllSchemesYieldSameResult() {
         assertThat(S3UriUtils.extractBucketName("s3://test-bucket/path/file.txt"))
                 .isEqualTo(S3UriUtils.extractBucketName("s3a://test-bucket/path/file.txt"))
+                .isEqualTo(S3UriUtils.extractBucketName("s3p://test-bucket/path/file.txt"))
                 .isEqualTo("test-bucket");
         assertThat(S3UriUtils.extractKey("s3://bucket/deep/path/file.txt"))
                 .isEqualTo(S3UriUtils.extractKey("s3a://bucket/deep/path/file.txt"))
+                .isEqualTo(S3UriUtils.extractKey("s3p://bucket/deep/path/file.txt"))
                 .isEqualTo("deep/path/file.txt");
     }
 
@@ -163,7 +176,14 @@ class S3UriUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"s3://bucket/key", "s3a://bucket/key", "S3://bucket/key", "S3A://bucket/key"})
+    @CsvSource({
+        "s3://bucket/key",
+        "s3a://bucket/key",
+        "s3p://bucket/key",
+        "S3://bucket/key",
+        "S3A://bucket/key",
+        "S3P://bucket/key"
+    })
     void testIsSupportedS3Scheme(String uri) {
         assertThat(S3UriUtils.isSupportedS3Scheme(new Path(uri))).isTrue();
     }
@@ -186,7 +206,7 @@ class S3UriUtilsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"s3://bucket/key", "s3a://bucket/key", "hdfs://bucket/key"})
+    @CsvSource({"s3://bucket/key", "s3a://bucket/key", "s3p://bucket/key", "hdfs://bucket/key"})
     void testIsSupportedLocalSchemeRejectsOtherSchemes(String uri) {
         assertThat(S3UriUtils.isSupportedLocalScheme(new Path(uri))).isFalse();
     }
