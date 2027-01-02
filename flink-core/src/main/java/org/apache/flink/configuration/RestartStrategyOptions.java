@@ -116,7 +116,6 @@ public class RestartStrategyOptions {
             ConfigOptions.key(RESTART_STRATEGY_CONFIG_PREFIX + ".type")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys(RESTART_STRATEGY_CONFIG_PREFIX)
                     .withDescription(
                             Description.builder()
                                     .text(

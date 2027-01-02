@@ -930,14 +930,13 @@ class MiniClusterJobEntryPointITCase {
                         applicationArguments(
                                 RecordingJob.class,
                                 List.of(
-                                        "-Dakka.ask.timeout=42 s",
+                                        dynamicProperty(RpcOptions.ASK_TIMEOUT_DURATION, "42 s"),
                                         dynamicProperty(
                                                 ClusterOptions.CLUSTER_IO_EXECUTOR_POOL_SIZE, 7))));
         try {
             final Map<String, String> configuration = clusterConfiguration(process, "process");
             assertThat(configuration)
-                    .containsEntry("akka.ask.timeout", "42 s")
-                    .doesNotContainKey(RpcOptions.ASK_TIMEOUT_DURATION.key())
+                    .containsEntry(RpcOptions.ASK_TIMEOUT_DURATION.key(), "42 s")
                     .containsEntry(ClusterOptions.CLUSTER_IO_EXECUTOR_POOL_SIZE.key(), "7");
         } finally {
             stop(process);

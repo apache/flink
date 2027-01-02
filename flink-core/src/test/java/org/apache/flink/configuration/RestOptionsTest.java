@@ -35,15 +35,4 @@ class RestOptionsTest {
 
         assertThat(actualAddress).isEqualTo(expectedAddress);
     }
-
-    @Test
-    void testBindAddressSecondDeprecatedKey() {
-        final Configuration configuration = new Configuration();
-        final String expectedAddress = "foobar";
-        configuration.setString("jobmanager.web.address", expectedAddress);
-
-        final String actualAddress = configuration.get(RestOptions.BIND_ADDRESS);
-
-        assertThat(actualAddress).isEqualTo(expectedAddress);
-    }
 }

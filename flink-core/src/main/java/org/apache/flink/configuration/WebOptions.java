@@ -39,7 +39,6 @@ public class WebOptions {
             key("web.access-control-allow-origin")
                     .stringType()
                     .defaultValue("*")
-                    .withDeprecatedKeys("jobmanager.web.access-control-allow-origin")
                     .withDescription(
                             "Access-Control-Allow-Origin header for all responses from the web-frontend.");
 
@@ -48,7 +47,6 @@ public class WebOptions {
             key("web.refresh-interval")
                     .durationType()
                     .defaultValue(Duration.ofMillis(3000L))
-                    .withDeprecatedKeys("jobmanager.web.refresh-interval")
                     .withDescription("Refresh interval for the web-frontend.");
 
     /** The config parameter defining the flink web directory to be used by the webmonitor. */
@@ -57,7 +55,6 @@ public class WebOptions {
             key("web.tmpdir")
                     .stringType()
                     .defaultValue(System.getProperty("java.io.tmpdir"))
-                    .withDeprecatedKeys("jobmanager.web.tmpdir")
                     .withDescription(
                             "Local directory that is used by the REST API for temporary files.");
 
@@ -69,7 +66,6 @@ public class WebOptions {
             key("web.upload.dir")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("jobmanager.web.upload.dir")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -83,7 +79,6 @@ public class WebOptions {
             key("web.history")
                     .intType()
                     .defaultValue(5)
-                    .withDeprecatedKeys("jobmanager.web.history")
                     .withDescription("Number of archived jobs for the JobManager.");
 
     /**
@@ -94,7 +89,6 @@ public class WebOptions {
             key("web.log.path")
                     .stringType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("jobmanager.web.log.path")
                     .withDescription(
                             "Path to the log file (may be in /log for standalone but under log directory when using YARN).");
 
@@ -103,7 +97,6 @@ public class WebOptions {
             key("web.submit.enable")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys("jobmanager.web.submit.enable")
                     .withDescription(
                             "Flag indicating whether jobs can be uploaded and run from the web-frontend.");
 
@@ -128,7 +121,6 @@ public class WebOptions {
             key("web.checkpoints.history")
                     .intType()
                     .defaultValue(10)
-                    .withDeprecatedKeys("jobmanager.web.checkpoints.history")
                     .withDescription("Number of checkpoints to remember for recent history.");
 
     /** The maximum number of failures kept in the exception history. */

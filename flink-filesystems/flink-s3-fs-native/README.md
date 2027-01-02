@@ -470,7 +470,7 @@ The CRT read buffer is controlled independently via `s3.crt.read-buffer-size`; w
 Configure checkpoint storage in `conf/config.yaml`:
 
 ```yaml
-state.checkpoints.dir: s3://my-bucket/checkpoints
+execution.checkpointing.dir: s3://my-bucket/checkpoints
 execution.checkpointing.interval: 10s
 execution.checkpointing.mode: EXACTLY_ONCE
 ```

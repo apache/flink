@@ -168,7 +168,7 @@ function set_config_key() {
 function create_ha_config() {
 
     # clean up the dir that will be used for zookeeper storage
-    # (see high-availability.zookeeper.storageDir below)
+    # (see high-availability.storageDir below)
     if [ -e $TEST_DATA_DIR/recovery ]; then
        echo "File ${TEST_DATA_DIR}/recovery exists. Deleting it..."
        rm -rf $TEST_DATA_DIR/recovery
@@ -194,7 +194,7 @@ function create_ha_config() {
     #==============================================================================
 
     set_config_key "high-availability.type" "zookeeper"
-    set_config_key "high-availability.zookeeper.storageDir" "file://${TEST_DATA_DIR}/recovery/"
+    set_config_key "high-availability.storageDir" "file://${TEST_DATA_DIR}/recovery/"
     set_config_key "high-availability.zookeeper.quorum" "localhost:2181"
     set_config_key "high-availability.zookeeper.path.root" "/flink"
     set_config_key "high-availability.cluster-id" "/test_cluster_one"

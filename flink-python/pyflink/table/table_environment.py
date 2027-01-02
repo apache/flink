@@ -1990,7 +1990,7 @@ class StreamTableEnvironment(TableEnvironment):
             >>> table_env = StreamTableEnvironment.create(env)
             # create with StreamExecutionEnvironment and EnvironmentSettings.
             >>> configuration = Configuration()
-            >>> configuration.set_string('execution.buffer-timeout', '1 min')
+            >>> configuration.set_string('execution.buffer-timeout.interval', '1 min')
             >>> environment_settings = EnvironmentSettings \\
             ...     .new_instance() \\
             ...     .in_streaming_mode() \\

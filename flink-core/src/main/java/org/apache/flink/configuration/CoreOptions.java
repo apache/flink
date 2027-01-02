@@ -124,7 +124,6 @@ public class CoreOptions {
                                         "org.rocksdb."
                                     },
                                     PARENT_FIRST_LOGGING_PATTERNS))
-                    .withDeprecatedKeys("classloader.parent-first-patterns")
                     .withDescription(
                             "A (semicolon-separated) list of patterns that specifies which classes should always be"
                                     + " resolved through the parent ClassLoader first. A pattern is a simple prefix that is checked against"
@@ -240,7 +239,6 @@ public class CoreOptions {
             ConfigOptions.key("env.java.opts.all")
                     .stringType()
                     .defaultValue("")
-                    .withDeprecatedKeys("env.java.opts")
                     .withDescription(
                             Description.builder()
                                     .text(
@@ -458,7 +456,6 @@ public class CoreOptions {
             key("io.tmp.dirs")
                     .stringType()
                     .defaultValue(System.getProperty("java.io.tmpdir"))
-                    .withDeprecatedKeys("taskmanager.tmp.dirs")
                     .withDescription(
                             "Directories for temporary files, separated by\",\", \"|\", or the system's java.io.File.pathSeparator.");
 

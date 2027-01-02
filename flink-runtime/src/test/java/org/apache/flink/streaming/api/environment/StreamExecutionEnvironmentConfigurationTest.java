@@ -49,12 +49,12 @@ class StreamExecutionEnvironmentConfigurationTest {
     private static Collection<TestSpec> specs() {
         return Arrays.asList(
                 TestSpec.testValue(60000L)
-                        .whenSetFromFile("execution.buffer-timeout", "1 min")
+                        .whenSetFromFile("execution.buffer-timeout.interval", "1 min")
                         .viaSetter(StreamExecutionEnvironment::setBufferTimeout)
                         .getterVia(StreamExecutionEnvironment::getBufferTimeout)
                         .nonDefaultValue(12000L),
                 TestSpec.testValue(false)
-                        .whenSetFromFile("pipeline.operator-chaining", "false")
+                        .whenSetFromFile("pipeline.operator-chaining.enabled", "false")
                         .viaSetter(
                                 (env, b) -> {
                                     if (b) {

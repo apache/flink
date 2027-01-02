@@ -47,7 +47,6 @@ public class StateBackendOptions {
             ConfigOptions.key("state.backend.type")
                     .stringType()
                     .defaultValue("hashmap")
-                    .withDeprecatedKeys("state.backend")
                     .withDescription(
                             Description.builder()
                                     .text("The state backend to be used to store state.")

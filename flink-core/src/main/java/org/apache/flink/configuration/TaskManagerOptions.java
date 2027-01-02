@@ -138,7 +138,6 @@ public class TaskManagerOptions {
             key("taskmanager.registration.timeout")
                     .durationType()
                     .defaultValue(Duration.ofMinutes(5L))
-                    .withDeprecatedKeys("taskmanager.maxRegistrationDuration")
                     .withDescription(
                             "Defines the timeout for the TaskManager registration. If the duration is"
                                     + " exceeded without a successful registration, then the TaskManager terminates.");
@@ -178,7 +177,6 @@ public class TaskManagerOptions {
             key("taskmanager.debug.memory.log")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("taskmanager.debug.memory.startLogThread")
                     .withDescription(
                             "Flag indicating whether to start a thread, which repeatedly logs the memory usage of the JVM.");
 
@@ -187,7 +185,6 @@ public class TaskManagerOptions {
             key("taskmanager.debug.memory.log-interval")
                     .durationType()
                     .defaultValue(Duration.ofMillis(5000L))
-                    .withDeprecatedKeys("taskmanager.debug.memory.logIntervalMs")
                     .withDescription(
                             "The interval for the log thread to log the current memory usage.");
 
@@ -366,7 +363,6 @@ public class TaskManagerOptions {
             key("taskmanager.memory.managed.size")
                     .memoryType()
                     .noDefaultValue()
-                    .withDeprecatedKeys("taskmanager.memory.size")
                     .withDescription(
                             "Managed Memory size for TaskExecutors. This is the size of off-heap memory managed by the"
                                     + " memory manager, reserved for sorting, hash tables, caching of intermediate results and RocksDB state"
@@ -420,7 +416,6 @@ public class TaskManagerOptions {
             key("taskmanager.memory.network.min")
                     .memoryType()
                     .defaultValue(MemorySize.parse("64m"))
-                    .withDeprecatedKeys("taskmanager.network.memory.min")
                     .withDescription(
                             "Min Network Memory size for TaskExecutors. Network Memory is off-heap memory reserved for"
                                     + " ShuffleEnvironment (e.g., network buffers). Network Memory size is derived to make up the configured"
@@ -435,7 +430,6 @@ public class TaskManagerOptions {
             key("taskmanager.memory.network.max")
                     .memoryType()
                     .defaultValue(MemorySize.MAX_VALUE)
-                    .withDeprecatedKeys("taskmanager.network.memory.max")
                     .withDescription(
                             "Max Network Memory size for TaskExecutors. Network Memory is off-heap memory reserved for"
                                     + " ShuffleEnvironment (e.g., network buffers). Network Memory size is derived to make up the configured"
@@ -449,7 +443,6 @@ public class TaskManagerOptions {
             key("taskmanager.memory.network.fraction")
                     .floatType()
                     .defaultValue(0.1f)
-                    .withDeprecatedKeys("taskmanager.network.memory.fraction")
                     .withDescription(
                             "Fraction of Total Flink Memory to be used as Network Memory. Network Memory is off-heap"
                                     + " memory reserved for ShuffleEnvironment (e.g., network buffers). Network Memory size is derived to"
@@ -590,7 +583,6 @@ public class TaskManagerOptions {
             key("task.cancellation.interval")
                     .durationType()
                     .defaultValue(Duration.ofMillis(30000L))
-                    .withDeprecatedKeys("task.cancellation-interval")
                     .withDescription(
                             "Time interval between two successive task cancellation attempts.");
 
@@ -623,7 +615,6 @@ public class TaskManagerOptions {
             ConfigOptions.key("task.cancellation.timers.timeout")
                     .durationType()
                     .defaultValue(Duration.ofMillis(7500L))
-                    .withDeprecatedKeys("timerservice.exceptional.shutdown.timeout")
                     .withDescription(
                             "Time we wait for the timers to finish all pending timer threads"
                                     + " when the stream task is cancelled.");
@@ -735,7 +726,6 @@ public class TaskManagerOptions {
             ConfigOptions.key("taskmanager.runtime.fs-timeout")
                     .durationType()
                     .defaultValue(Duration.ZERO)
-                    .withDeprecatedKeys("taskmanager.runtime.fs_timeout")
                     .withDescription(
                             "The timeout for filesystem stream opening. A value of 0 indicates infinite waiting.");
 
@@ -744,7 +734,6 @@ public class TaskManagerOptions {
             ConfigOptions.key("minicluster.number-of-taskmanagers")
                     .intType()
                     .defaultValue(1)
-                    .withDeprecatedKeys("local.number-taskmanager")
                     .withDescription("The number of task managers of MiniCluster.");
 
     /** Type of redirection of {@link System#out} and {@link System#err}. */

@@ -51,27 +51,6 @@ class HighAvailabilityModeTest {
                 .isEqualTo(HighAvailabilityMode.FACTORY_CLASS);
     }
 
-    /** Tests HA mode configuration with deprecated config values. */
-    @Test
-    void testDeprecatedFromConfig() {
-        Configuration config = new Configuration();
-
-        // Check mapping of old default to new default
-        config.setString("recovery.mode", "standalone");
-        assertThat(HighAvailabilityMode.fromConfig(config)).isEqualTo(DEFAULT_HA_MODE);
-
-        // Check deprecated config
-        config.setString("recovery.mode", HighAvailabilityMode.ZOOKEEPER.name().toLowerCase());
-        assertThat(HighAvailabilityMode.fromConfig(config))
-                .isEqualTo(HighAvailabilityMode.ZOOKEEPER);
-
-        // Check precedence over deprecated config
-        config.set(HA_MODE, HighAvailabilityMode.NONE.name().toLowerCase());
-        config.setString("recovery.mode", HighAvailabilityMode.ZOOKEEPER.name().toLowerCase());
-
-        assertThat(HighAvailabilityMode.fromConfig(config)).isEqualTo(HighAvailabilityMode.NONE);
-    }
-
     @Test
     void testCheckHighAvailabilityModeActivated() {
         Configuration config = new Configuration();
@@ -80,16 +59,15 @@ class HighAvailabilityModeTest {
         assertThat(HighAvailabilityMode.isHighAvailabilityModeActivated(config)).isFalse();
 
         // check NONE
-        config.setString("high-availability", HighAvailabilityMode.NONE.name().toLowerCase());
+        config.set(HA_MODE, HighAvailabilityMode.NONE.name().toLowerCase());
         assertThat(HighAvailabilityMode.isHighAvailabilityModeActivated(config)).isFalse();
 
         // check ZOOKEEPER
-        config.setString("high-availability", HighAvailabilityMode.ZOOKEEPER.name().toLowerCase());
+        config.set(HA_MODE, HighAvailabilityMode.ZOOKEEPER.name().toLowerCase());
         assertThat(HighAvailabilityMode.isHighAvailabilityModeActivated(config)).isTrue();
 
         // check FACTORY_CLASS
-        config.setString(
-                "high-availability", HighAvailabilityMode.FACTORY_CLASS.name().toLowerCase());
+        config.set(HA_MODE, HighAvailabilityMode.FACTORY_CLASS.name().toLowerCase());
         assertThat(HighAvailabilityMode.isHighAvailabilityModeActivated(config)).isTrue();
     }
 }

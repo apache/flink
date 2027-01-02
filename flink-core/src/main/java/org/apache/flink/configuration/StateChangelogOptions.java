@@ -32,7 +32,6 @@ public class StateChangelogOptions {
             ConfigOptions.key("state.changelog.periodic-materialize.enabled")
                     .booleanType()
                     .defaultValue(true)
-                    .withDeprecatedKeys("state.backend.changelog.periodic-materialize.enabled")
                     .withDescription(
                             "Defines whether to enable periodic materialization, "
                                     + "all changelogs will not be truncated which may increase the space of checkpoint if disabled");
@@ -42,7 +41,6 @@ public class StateChangelogOptions {
             ConfigOptions.key("state.changelog.periodic-materialize.interval")
                     .durationType()
                     .defaultValue(Duration.ofMinutes(10))
-                    .withDeprecatedKeys("state.backend.changelog.periodic-materialize.interval")
                     .withDescription(
                             "Defines the interval in milliseconds to perform "
                                     + "periodic materialization for state backend. "
@@ -55,7 +53,6 @@ public class StateChangelogOptions {
             ConfigOptions.key("state.changelog.max-failures-allowed")
                     .intType()
                     .defaultValue(3)
-                    .withDeprecatedKeys("state.backend.changelog.max-failures-allowed")
                     .withDescription("Max number of consecutive materialization failures allowed.");
 
     /** Whether to enable state change log. */
@@ -64,7 +61,6 @@ public class StateChangelogOptions {
             ConfigOptions.key("state.changelog.enabled")
                     .booleanType()
                     .defaultValue(false)
-                    .withDeprecatedKeys("state.backend.changelog.enabled")
                     .withDescription(
                             "Whether to enable state backend to write state changes to StateChangelog. "
                                     + "If this config is not set explicitly, it means no preference "
@@ -84,7 +80,6 @@ public class StateChangelogOptions {
             ConfigOptions.key("state.changelog.storage")
                     .stringType()
                     .defaultValue("memory")
-                    .withDeprecatedKeys("state.backend.changelog.storage")
                     .withDescription(
                             Description.builder()
                                     .text("The storage to be used to store state changelog.")
