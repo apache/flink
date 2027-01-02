@@ -147,6 +147,8 @@ object BuiltInMethods {
   val RADIANS_DEC = Types.lookupMethod(classOf[SqlFunctionUtils], "radians", classOf[DecimalData])
 
   val SIGN_DOUBLE = Types.lookupMethod(classOf[Math], "signum", classOf[Double])
+  val SIGN_BYTE = Types.lookupMethod(classOf[SqlFunctionUtils], "sign", classOf[Byte])
+  val SIGN_SHORT = Types.lookupMethod(classOf[SqlFunctionUtils], "sign", classOf[Short])
   val SIGN_INT = Types.lookupMethod(classOf[Integer], "signum", classOf[Int])
   val SIGN_LONG = Types.lookupMethod(classOf[JLong], "signum", classOf[Long])
   val SIGN_DEC = Types.lookupMethod(classOf[SqlFunctionUtils], "sign", classOf[DecimalData])
@@ -404,6 +406,9 @@ object BuiltInMethods {
     Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Double])
   val TRUNCATE_FLOAT_ONE =
     Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Float])
+  val TRUNCATE_BYTE_ONE = Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Byte])
+  val TRUNCATE_SHORT_ONE =
+    Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Short])
   val TRUNCATE_INT_ONE = Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Int])
   val TRUNCATE_LONG_ONE = Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Long])
   val TRUNCATE_DEC_ONE =
@@ -413,6 +418,10 @@ object BuiltInMethods {
     Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Double], classOf[Int])
   val TRUNCATE_FLOAT =
     Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Float], classOf[Int])
+  val TRUNCATE_BYTE =
+    Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Byte], classOf[Int])
+  val TRUNCATE_SHORT =
+    Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Short], classOf[Int])
   val TRUNCATE_INT =
     Types.lookupMethod(classOf[SqlFunctionUtils], "struncate", classOf[Int], classOf[Int])
   val TRUNCATE_LONG =

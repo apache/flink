@@ -33,9 +33,6 @@ returns:
   nulls: Returns NULL if `x` is NULL.
   type: The type of `x`, NOT NULL if `x` is NOT NULL.
 
-notes:
-  - A `TINYINT` or `SMALLINT` argument fails. Cast it to `INT` first.
-
 see_also:
   - {name: ABS, ref: mathematical/abs}
 

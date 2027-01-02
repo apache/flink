@@ -122,6 +122,10 @@ class FunctionGenerator private (tableConfig: ReadableConfig) {
 
   addSqlFunctionMethod(SIGN, Seq(DOUBLE), BuiltInMethods.SIGN_DOUBLE)
 
+  addSqlFunctionMethod(SIGN, Seq(TINYINT), BuiltInMethods.SIGN_BYTE)
+
+  addSqlFunctionMethod(SIGN, Seq(SMALLINT), BuiltInMethods.SIGN_SHORT)
+
   addSqlFunctionMethod(SIGN, Seq(INTEGER), BuiltInMethods.SIGN_INT)
 
   addSqlFunctionMethod(SIGN, Seq(BIGINT), BuiltInMethods.SIGN_LONG)
@@ -410,6 +414,10 @@ class FunctionGenerator private (tableConfig: ReadableConfig) {
 
   addSqlFunctionMethod(TRUNCATE, Seq(BIGINT), BuiltInMethods.TRUNCATE_LONG_ONE)
 
+  addSqlFunctionMethod(TRUNCATE, Seq(TINYINT), BuiltInMethods.TRUNCATE_BYTE_ONE)
+
+  addSqlFunctionMethod(TRUNCATE, Seq(SMALLINT), BuiltInMethods.TRUNCATE_SHORT_ONE)
+
   addSqlFunctionMethod(TRUNCATE, Seq(INTEGER), BuiltInMethods.TRUNCATE_INT_ONE)
 
   addSqlFunctionMethod(TRUNCATE, Seq(DECIMAL), BuiltInMethods.TRUNCATE_DEC_ONE)
@@ -419,6 +427,10 @@ class FunctionGenerator private (tableConfig: ReadableConfig) {
   addSqlFunctionMethod(TRUNCATE, Seq(FLOAT), BuiltInMethods.TRUNCATE_FLOAT_ONE)
 
   addSqlFunctionMethod(TRUNCATE, Seq(BIGINT, INTEGER), BuiltInMethods.TRUNCATE_LONG)
+
+  addSqlFunctionMethod(TRUNCATE, Seq(TINYINT, INTEGER), BuiltInMethods.TRUNCATE_BYTE)
+
+  addSqlFunctionMethod(TRUNCATE, Seq(SMALLINT, INTEGER), BuiltInMethods.TRUNCATE_SHORT)
 
   addSqlFunctionMethod(TRUNCATE, Seq(INTEGER, INTEGER), BuiltInMethods.TRUNCATE_INT)
 
