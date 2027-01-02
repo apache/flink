@@ -175,10 +175,10 @@ With the `JDK` provider, JDK 11 and 17, and JDK 21 up to 21.0.13, do not offer `
 With the `OPENSSL` provider and the dynamically linked netty-tcnative library, Flink's shaded Netty offers only classical groups, even with OpenSSL 3.5 or later. To offer `X25519MLKEM768`, set the `jdk.tls.namedGroups` system property, added to any `env.java.opts.all` value you already have:
 
 ```yaml
-env.java.opts.all: -Djdk.tls.namedGroups=X25519MLKEM768,x25519,secp256r1,secp384r1,secp521r1
+env.java.opts.all: -Djdk.tls.namedGroups=X25519MLKEM768,secp384r1,secp521r1,x25519,secp256r1
 ```
 
-This needs OpenSSL 3.5 or later. Older versions skip `X25519MLKEM768`. Keep the classical groups in the list, otherwise peers that only offer `secp256r1` or `secp384r1` cannot connect. The property applies to every TLS connection in the JVM, including the ones connectors open. `security.ssl.provider` only covers the REST endpoints and the data exchange between TaskManagers. RPC and the blob server always use the JDK provider, so their key exchange depends on the JDK alone.
+This needs OpenSSL 3.5 or later. Older versions skip `X25519MLKEM768`. The larger curves come before `x25519` and `secp256r1`, so that a connection without `X25519MLKEM768` can use one of them. Keep the classical groups in the list, otherwise peers that only offer `secp256r1` or `secp384r1` cannot connect. The property applies to every TLS connection in the JVM, including the ones connectors open. `security.ssl.provider` only covers the REST endpoints and the data exchange between TaskManagers. RPC and the blob server always use the JDK provider, so their key exchange depends on the JDK alone.
 
 ### Complete List of SSL Options
 
