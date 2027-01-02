@@ -1044,6 +1044,58 @@ class SubQuerySemiJoinTest extends SubQueryTestBase {
   }
 
   @Test
+  def testExistsOverRollupAggregate(): Unit = {
+    // FLINK-42078: decorrelation must keep the ROLLUP grouping sets,
+    // otherwise the subtotal row is lost.
+    util.verifyRelPlan(
+      "SELECT * FROM x WHERE EXISTS (" +
+        "SELECT 1 FROM (SELECT c, COUNT(*) AS cnt FROM y GROUP BY ROLLUP (c)) t " +
+        "WHERE t.cnt = x.b)")
+  }
+
+  @Test
+  def testExistsOverRollupAggregateWithCorrelatedFilter(): Unit = {
+    // FLINK-42078: the correlated key added to the group set must be part of
+    // every grouping set, otherwise the subtotal row mixes outer rows.
+    util.verifyRelPlan(
+      "SELECT * FROM x WHERE EXISTS (" +
+        "SELECT 1 FROM (SELECT c, COUNT(*) AS cnt FROM y WHERE y.d > x.b " +
+        "GROUP BY ROLLUP (c)) t WHERE t.cnt > 1)")
+  }
+
+  @Test
+  def testExistsOverRollupAggregateWithCorrelatedGroupKey(): Unit = {
+    // FLINK-42078: the correlated column is itself the ROLLUP key. The subtotal
+    // row must keep c NULL while the correlation still matches on a copy of c.
+    util.verifyRelPlan(
+      "SELECT * FROM x WHERE EXISTS (" +
+        "SELECT 1 FROM (SELECT c, COUNT(*) AS cnt FROM y WHERE y.c = x.a " +
+        "GROUP BY ROLLUP (c)) t WHERE t.c IS NULL)")
+  }
+
+  @Test
+  def testExistsOverGroupingSetsWithConstantKey(): Unit = {
+    // FLINK-42078: a constant group key stays a group key with grouping sets,
+    // so it is NULL in the set that does not contain it.
+    util.verifyRelPlan(
+      "SELECT * FROM x WHERE EXISTS (" +
+        "SELECT 1 FROM (SELECT c, k, COUNT(*) AS cnt FROM " +
+        "(SELECT c, 'k' AS k FROM y) s WHERE s.c > x.a " +
+        "GROUP BY GROUPING SETS ((c, k), (c))) t WHERE t.k IS NULL)")
+  }
+
+  @Test
+  def testExistsOverRollupAggregateWithCorrelatedPredicateOnResult(): Unit = {
+    // FLINK-42078: the copy of the correlated ROLLUP key shifts the aggregate
+    // outputs, so the correlated predicate on cnt must be re-indexed to the
+    // shifted cnt column instead of comparing the copy.
+    util.verifyRelPlan(
+      "SELECT * FROM x WHERE EXISTS (" +
+        "SELECT 1 FROM (SELECT c, COUNT(*) AS cnt FROM y WHERE y.c = x.a " +
+        "GROUP BY ROLLUP (c)) t WHERE t.cnt = x.b)")
+  }
+
+  @Test
   def testExistsWithUncorrelatedOnWhere_ComplexCondition1(): Unit = {
     val sqlQuery = "SELECT * FROM l WHERE " +
       "b > 10 AND EXISTS (SELECT CAST(e AS INTEGER), 1 FROM r WHERE e > 0)"

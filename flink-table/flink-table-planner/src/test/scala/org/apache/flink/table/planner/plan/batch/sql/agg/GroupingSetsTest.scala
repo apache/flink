@@ -495,6 +495,16 @@ class GroupingSetsTest extends TableTestBase {
     util.verifyExecPlan(rollupQuery)
   }
 
+  @Test
+  def testGroupingSetsWithDuplicateGroupKey(): Unit = {
+    // FLINK-42078: a and a1 are the same input column, but they belong to
+    // different grouping sets, so one is NULL where the other is not. Merging
+    // the aggregate with the project must not collapse them into one key.
+    util.verifyExecPlan(
+      "SELECT a, a1, COUNT(*) AS cnt FROM (SELECT a, a AS a1 FROM MyTable) t " +
+        "GROUP BY GROUPING SETS ((a), (a1))")
+  }
+
   def verifyPlanIdentical(sql1: String, sql2: String): Unit = {
     val table1 = util.tableEnv.sqlQuery(sql1)
     val table2 = util.tableEnv.sqlQuery(sql2)

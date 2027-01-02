@@ -765,6 +765,29 @@ Calc(select=[a, b, COALESCE(c, 'empty') AS EXPR$2, EXPR$3])
 ]]>
     </Resource>
   </TestCase>
+  <TestCase name="testGroupingSetsWithDuplicateGroupKey">
+    <Resource name="sql">
+      <![CDATA[SELECT a, a1, COUNT(*) AS cnt FROM (SELECT a, a AS a1 FROM MyTable) t GROUP BY GROUPING SETS ((a), (a1))]]>
+    </Resource>
+    <Resource name="ast">
+      <![CDATA[
+LogicalAggregate(group=[{0, 1}], groups=[[{0}, {1}]], cnt=[COUNT()])
++- LogicalProject(a=[$0], a1=[$0])
+   +- LogicalTableScan(table=[[default_catalog, default_database, MyTable]])
+]]>
+    </Resource>
+    <Resource name="optimized exec plan">
+      <![CDATA[
+Calc(select=[a, a1, cnt])
++- HashAggregate(isMerge=[true], groupBy=[a, a1, $e], select=[a, a1, $e, Final_COUNT(count1$0) AS cnt])
+   +- Exchange(distribution=[hash[a, a1, $e]])
+      +- LocalHashAggregate(groupBy=[a, a1, $e], select=[a, a1, $e, Partial_COUNT(*) AS count1$0])
+         +- Expand(projects=[{a, null AS a1, 1 AS $e}, {null AS a, a1, 2 AS $e}])
+            +- Calc(select=[a, a AS a1])
+               +- TableSourceScan(table=[[default_catalog, default_database, MyTable]], fields=[a, b, c])
+]]>
+    </Resource>
+  </TestCase>
   <TestCase name="testGroupingSetsWithOneGrouping">
     <Resource name="sql">
       <![CDATA[
