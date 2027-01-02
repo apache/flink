@@ -35,6 +35,7 @@ import org.apache.flink.runtime.jobgraph.DistributionPattern;
 import org.apache.flink.runtime.metrics.groups.TaskIOMetricGroup;
 import org.apache.flink.runtime.taskexecutor.TaskExecutor;
 import org.apache.flink.util.Preconditions;
+import org.apache.flink.util.concurrent.FutureUtils;
 import org.apache.flink.util.function.SupplierWithException;
 
 import org.slf4j.Logger;
@@ -232,6 +233,10 @@ public abstract class ResultPartition implements ResultPartitionWriter {
 
     @Override
     public CompletableFuture<Void> getAllDataProcessedFuture() {
+        // Blocking consumers cannot acknowledge data until the producer has finished.
+        if (partitionType.isBlockingOrBlockingPersistentResultPartition()) {
+            return FutureUtils.completedVoidFuture();
+        }
         throw new UnsupportedOperationException();
     }
 

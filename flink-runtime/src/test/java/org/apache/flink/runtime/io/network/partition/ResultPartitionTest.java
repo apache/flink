@@ -533,6 +533,14 @@ class ResultPartitionTest {
     }
 
     @Test
+    void testBlockingPartitionDoesNotWaitForConsumers() throws IOException {
+        try (ResultPartition partition = createResultPartition(ResultPartitionType.BLOCKING)) {
+            partition.notifyEndOfData(StopMode.DRAIN);
+            assertThat(partition.getAllDataProcessedFuture()).isCompleted();
+        }
+    }
+
+    @Test
     public void testWaitForAllRecordProcessed() throws IOException {
         // Creates a result partition with 2 channels.
         BufferWritingResultPartition bufferWritingResultPartition =

@@ -20,6 +20,7 @@ package org.apache.flink.streaming.runtime.tasks;
 
 import org.apache.flink.api.common.ExecutionConfig;
 import org.apache.flink.api.common.JobID;
+import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.testutils.OneShotLatch;
 import org.apache.flink.runtime.broadcast.BroadcastVariableManager;
@@ -38,6 +39,7 @@ import org.apache.flink.runtime.filecache.FileCache;
 import org.apache.flink.runtime.io.disk.iomanager.IOManagerAsync;
 import org.apache.flink.runtime.io.network.NettyShuffleEnvironmentBuilder;
 import org.apache.flink.runtime.io.network.TaskEventDispatcher;
+import org.apache.flink.runtime.io.network.partition.MockResultPartitionWriter;
 import org.apache.flink.runtime.jobgraph.JobType;
 import org.apache.flink.runtime.jobgraph.JobVertexID;
 import org.apache.flink.runtime.jobgraph.OperatorID;
@@ -45,6 +47,8 @@ import org.apache.flink.runtime.jobgraph.tasks.InputSplitProvider;
 import org.apache.flink.runtime.memory.MemoryManagerBuilder;
 import org.apache.flink.runtime.memory.SharedResources;
 import org.apache.flink.runtime.metrics.groups.UnregisteredMetricGroups;
+import org.apache.flink.runtime.operators.testutils.MockEnvironment;
+import org.apache.flink.runtime.operators.testutils.MockEnvironmentBuilder;
 import org.apache.flink.runtime.shuffle.ShuffleEnvironment;
 import org.apache.flink.runtime.state.AbstractKeyedStateBackend;
 import org.apache.flink.runtime.state.CheckpointStorage;
@@ -68,15 +72,22 @@ import org.apache.flink.runtime.util.TestingTaskManagerRuntimeInfo;
 import org.apache.flink.streaming.api.graph.StreamConfig;
 import org.apache.flink.streaming.api.operators.AbstractStreamOperator;
 import org.apache.flink.streaming.api.operators.StreamOperator;
+import org.apache.flink.streaming.runtime.io.DataInputStatus;
+import org.apache.flink.streaming.runtime.io.StreamInputProcessor;
 import org.apache.flink.streaming.runtime.tasks.mailbox.MailboxDefaultAction;
+import org.apache.flink.streaming.util.MockStreamTaskBuilder;
 import org.apache.flink.testutils.TestingUtils;
 import org.apache.flink.testutils.executor.TestExecutorExtension;
 import org.apache.flink.util.FlinkException;
 import org.apache.flink.util.SerializedValue;
 import org.apache.flink.util.concurrent.Executors;
+import org.apache.flink.util.concurrent.FutureUtils;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.util.Collections;
@@ -104,6 +115,53 @@ class StreamTaskTerminationTest {
     private static final OneShotLatch RUN_LATCH = new OneShotLatch();
     private static final AtomicBoolean SNAPSHOT_HAS_STARTED = new AtomicBoolean();
     private static final OneShotLatch CLEANUP_LATCH = new OneShotLatch();
+
+    @ParameterizedTest
+    @Timeout(30)
+    @CsvSource({"STREAMING, true, true", "STREAMING, false, false", "BATCH, true, false"})
+    void testFinishWithoutPeriodicCheckpoints(
+            JobType jobType, boolean checkpointsAfterFinish, boolean expectWait) throws Exception {
+        Configuration config = new Configuration();
+        config.set(
+                CheckpointingOptions.ENABLE_CHECKPOINTS_AFTER_TASKS_FINISH, checkpointsAfterFinish);
+        try (MockEnvironment environment =
+                new MockEnvironmentBuilder()
+                        .setJobType(jobType)
+                        .setTaskConfiguration(config)
+                        .build()) {
+            CompletableFuture<Void> writerRequested = new CompletableFuture<>();
+            CompletableFuture<Void> dataProcessed = new CompletableFuture<>();
+            environment.addOutputs(
+                    Collections.singletonList(
+                            new MockResultPartitionWriter() {
+                                @Override
+                                public CompletableFuture<Void> getAllDataProcessedFuture() {
+                                    writerRequested.complete(null);
+                                    return dataProcessed;
+                                }
+                            }));
+            StreamInputProcessor input = mock(StreamInputProcessor.class);
+            when(input.processInput())
+                    .thenReturn(DataInputStatus.END_OF_DATA, DataInputStatus.END_OF_INPUT);
+
+            CompletableFuture<Void> task =
+                    FutureUtils.runAsync(
+                            () ->
+                                    new MockStreamTaskBuilder(environment)
+                                            .setStreamInputProcessor(input)
+                                            .build()
+                                            .invoke(),
+                            EXECUTOR_RESOURCE.getExecutor());
+            try {
+                CompletableFuture.anyOf(writerRequested, task).get();
+                assertThat(writerRequested.isDone()).isEqualTo(expectWait);
+                assertThat(task.isDone()).isEqualTo(!expectWait);
+            } finally {
+                dataProcessed.complete(null);
+            }
+            task.get();
+        }
+    }
 
     /**
      * FLINK-6833
