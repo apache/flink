@@ -25,6 +25,7 @@ import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.PipelineOptions;
 import org.apache.flink.core.execution.RecoveryClaimMode;
 import org.apache.flink.kubernetes.configuration.KubernetesConfigOptions;
+import org.apache.flink.kubernetes.configuration.KubernetesHighAvailabilityOptions;
 import org.apache.flink.kubernetes.highavailability.KubernetesApplicationStoreUtil;
 import org.apache.flink.kubernetes.highavailability.KubernetesCheckpointStoreUtil;
 import org.apache.flink.kubernetes.highavailability.KubernetesExecutionPlanStoreUtil;
@@ -32,6 +33,7 @@ import org.apache.flink.kubernetes.highavailability.KubernetesStateHandleStore;
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClient;
 import org.apache.flink.kubernetes.kubeclient.FlinkPod;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesConfigMap;
+import org.apache.flink.kubernetes.kubeclient.resources.KubernetesOwnerReference;
 import org.apache.flink.kubernetes.kubeclient.resources.KubernetesPod;
 import org.apache.flink.runtime.checkpoint.CompletedCheckpoint;
 import org.apache.flink.runtime.checkpoint.CompletedCheckpointStore;
@@ -62,6 +64,7 @@ import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.Container;
 import io.fabric8.kubernetes.api.model.ContainerBuilder;
 import io.fabric8.kubernetes.api.model.KubernetesResource;
+import io.fabric8.kubernetes.api.model.OwnerReference;
 import io.fabric8.kubernetes.api.model.PodSpecBuilder;
 import io.fabric8.kubernetes.api.model.Quantity;
 import io.fabric8.kubernetes.api.model.ResourceRequirements;
@@ -190,6 +193,23 @@ public class KubernetesUtils {
         commonLabels.put(Constants.LABEL_APP_KEY, clusterId);
 
         return commonLabels;
+    }
+
+    /**
+     * Returns the owner references for the high-availability ConfigMaps, as configured by {@link
+     * KubernetesHighAvailabilityOptions#HA_CONFIG_MAP_OWNER_REFERENCE}.
+     *
+     * @return the owner references; empty if the ConfigMaps should have no owner
+     */
+    public static List<OwnerReference> getHighAvailabilityConfigMapOwnerReferences(
+            Configuration configuration) {
+        return configuration
+                .getOptional(KubernetesHighAvailabilityOptions.HA_CONFIG_MAP_OWNER_REFERENCE)
+                .orElse(Collections.emptyList())
+                .stream()
+                .map(KubernetesOwnerReference::fromMap)
+                .map(KubernetesOwnerReference::getInternalResource)
+                .collect(Collectors.toList());
     }
 
     /**
@@ -607,10 +627,14 @@ public class KubernetesUtils {
      * @param flinkKubeClient to use for creating the config map
      * @param configMapName name of the config map
      * @param clusterId clusterId to which the map belongs
+     * @param ownerReferences owner references of the created config map
      * @throws FlinkException if the config map could not be created
      */
     public static void createConfigMapIfItDoesNotExist(
-            FlinkKubeClient flinkKubeClient, String configMapName, String clusterId)
+            FlinkKubeClient flinkKubeClient,
+            String configMapName,
+            String clusterId,
+            List<OwnerReference> ownerReferences)
             throws FlinkException {
 
         int attempt = 0;
@@ -623,6 +647,7 @@ public class KubernetesUtils {
                                 .withNewMetadata()
                                 .withName(configMapName)
                                 .withLabels(getConfigMapLabels(clusterId))
+                                .withOwnerReferences(ownerReferences)
                                 .endMetadata()
                                 .build());
 

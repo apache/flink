@@ -25,6 +25,7 @@ import org.apache.flink.util.ExecutorUtils;
 import org.apache.flink.util.concurrent.ExecutorThreadFactory;
 import org.apache.flink.util.concurrent.FutureUtils;
 
+import io.fabric8.kubernetes.api.model.ObjectMeta;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.fabric8.kubernetes.client.NamespacedKubernetesClient;
 import io.fabric8.kubernetes.client.extended.leaderelection.LeaderCallbacks;
@@ -95,15 +96,8 @@ public class KubernetesLeaderElector {
                         .withLeaseDuration(leaderConfig.getLeaseDuration())
                         .withLock(
                                 new ConfigMapLock(
-                                        new ObjectMetaBuilder()
-                                                .withNamespace(kubernetesClient.getNamespace())
-                                                .withName(leaderConfig.getConfigMapName())
-                                                // Labels will be used to clean up the ha related
-                                                // ConfigMaps.
-                                                .withLabels(
-                                                        KubernetesUtils.getConfigMapLabels(
-                                                                leaderConfig.getClusterId()))
-                                                .build(),
+                                        createConfigMapMetadata(
+                                                kubernetesClient.getNamespace(), leaderConfig),
                                         leaderConfig.getLockIdentity()))
                         .withRenewDeadline(leaderConfig.getRenewDeadline())
                         .withRetryPeriod(leaderConfig.getRetryPeriod())
@@ -123,6 +117,26 @@ public class KubernetesLeaderElector {
         LOG.info(
                 "Create KubernetesLeaderElector on lock {}.",
                 leaderElectionConfig.getLock().describe());
+    }
+
+    /**
+     * The metadata of the leader ConfigMap. The lock creates the ConfigMap with it, and re-applies
+     * it with a JSON merge patch on every renewal. Owner references are only added if configured,
+     * so the owner references of an existing ConfigMap are left alone otherwise.
+     */
+    private static ObjectMeta createConfigMapMetadata(
+            String namespace, KubernetesLeaderElectionConfiguration leaderConfig) {
+        final ObjectMetaBuilder metaBuilder =
+                new ObjectMetaBuilder()
+                        .withNamespace(namespace)
+                        .withName(leaderConfig.getConfigMapName())
+                        // Labels will be used to clean up the ha related ConfigMaps.
+                        .withLabels(
+                                KubernetesUtils.getConfigMapLabels(leaderConfig.getClusterId()));
+        if (!leaderConfig.getConfigMapOwnerReferences().isEmpty()) {
+            metaBuilder.withOwnerReferences(leaderConfig.getConfigMapOwnerReferences());
+        }
+        return metaBuilder.build();
     }
 
     @GuardedBy("lock")

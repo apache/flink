@@ -22,14 +22,20 @@ import org.apache.flink.api.common.JobID;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.execution.RecoveryClaimMode;
 import org.apache.flink.kubernetes.kubeclient.FlinkKubeClient;
+import org.apache.flink.kubernetes.kubeclient.resources.KubernetesConfigMap;
 import org.apache.flink.kubernetes.utils.KubernetesUtils;
 import org.apache.flink.runtime.checkpoint.CheckpointIDCounter;
 import org.apache.flink.runtime.checkpoint.CheckpointRecoveryFactory;
 import org.apache.flink.runtime.checkpoint.CompletedCheckpointStore;
 import org.apache.flink.runtime.state.SharedStateRegistryFactory;
 
+import io.fabric8.kubernetes.api.model.ObjectMeta;
+import io.fabric8.kubernetes.api.model.OwnerReference;
+
 import javax.annotation.Nullable;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
 
@@ -51,6 +57,8 @@ public class KubernetesCheckpointRecoveryFactory implements CheckpointRecoveryFa
     @Nullable private final String lockIdentity;
 
     private final String clusterId;
+
+    private final List<OwnerReference> ownerReferences;
 
     /**
      * Create a KubernetesCheckpointRecoveryFactory.
@@ -75,6 +83,8 @@ public class KubernetesCheckpointRecoveryFactory implements CheckpointRecoveryFa
         this.getConfigMapNameFunction = checkNotNull(function);
         this.lockIdentity = lockIdentity;
         this.clusterId = clusterId;
+        this.ownerReferences =
+                KubernetesUtils.getHighAvailabilityConfigMapOwnerReferences(configuration);
     }
 
     @Override
@@ -85,8 +95,7 @@ public class KubernetesCheckpointRecoveryFactory implements CheckpointRecoveryFa
             Executor ioExecutor,
             RecoveryClaimMode recoveryClaimMode)
             throws Exception {
-        final String configMapName = getConfigMapNameFunction.apply(jobID);
-        KubernetesUtils.createConfigMapIfItDoesNotExist(kubeClient, configMapName, clusterId);
+        final String configMapName = createCheckpointConfigMapIfNotExists(jobID);
 
         return KubernetesUtils.createCompletedCheckpointStore(
                 configuration,
@@ -102,10 +111,29 @@ public class KubernetesCheckpointRecoveryFactory implements CheckpointRecoveryFa
 
     @Override
     public CheckpointIDCounter createCheckpointIDCounter(JobID jobID) throws Exception {
-        final String configMapName = getConfigMapNameFunction.apply(jobID);
-        KubernetesUtils.createConfigMapIfItDoesNotExist(kubeClient, configMapName, clusterId);
+        final String configMapName = createCheckpointConfigMapIfNotExists(jobID);
 
         return new KubernetesCheckpointIDCounter(kubeClient, configMapName, lockIdentity);
+    }
+
+    private String createCheckpointConfigMapIfNotExists(JobID jobID) throws Exception {
+        final String configMapName = getConfigMapNameFunction.apply(jobID);
+        KubernetesUtils.createConfigMapIfItDoesNotExist(
+                kubeClient, configMapName, clusterId, ownerReferences);
+
+        if (!ownerReferences.isEmpty()) {
+            kubeClient.checkAndUpdateConfigMap(configMapName, this::updateOwnerReferences).get();
+        }
+        return configMapName;
+    }
+
+    private Optional<KubernetesConfigMap> updateOwnerReferences(KubernetesConfigMap configMap) {
+        final ObjectMeta metadata = configMap.getInternalResource().getMetadata();
+        if (ownerReferences.equals(metadata.getOwnerReferences())) {
+            return Optional.empty();
+        }
+        metadata.setOwnerReferences(ownerReferences);
+        return Optional.of(configMap);
     }
 
     public static KubernetesCheckpointRecoveryFactory withLeadershipValidation(

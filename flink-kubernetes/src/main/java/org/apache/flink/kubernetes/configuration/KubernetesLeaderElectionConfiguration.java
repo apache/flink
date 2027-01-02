@@ -19,8 +19,12 @@
 package org.apache.flink.kubernetes.configuration;
 
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.kubernetes.utils.KubernetesUtils;
+
+import io.fabric8.kubernetes.api.model.OwnerReference;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Configuration specific to {@link
@@ -34,6 +38,7 @@ public class KubernetesLeaderElectionConfiguration {
     private final Duration leaseDuration;
     private final Duration renewDeadline;
     private final Duration retryPeriod;
+    private final List<OwnerReference> ownerReferences;
 
     public KubernetesLeaderElectionConfiguration(
             String configMapName, String lockIdentity, Configuration config) {
@@ -46,6 +51,7 @@ public class KubernetesLeaderElectionConfiguration {
         this.renewDeadline =
                 config.get(KubernetesHighAvailabilityOptions.KUBERNETES_RENEW_DEADLINE);
         this.retryPeriod = config.get(KubernetesHighAvailabilityOptions.KUBERNETES_RETRY_PERIOD);
+        this.ownerReferences = KubernetesUtils.getHighAvailabilityConfigMapOwnerReferences(config);
     }
 
     public String getClusterId() {
@@ -70,5 +76,10 @@ public class KubernetesLeaderElectionConfiguration {
 
     public Duration getRetryPeriod() {
         return retryPeriod;
+    }
+
+    /** The owner references of the leader ConfigMap; empty if the ConfigMap has no owner. */
+    public List<OwnerReference> getConfigMapOwnerReferences() {
+        return ownerReferences;
     }
 }
