@@ -153,6 +153,47 @@ class MiniClusterITCase {
     }
 
     @Test
+    void closeAsyncStopsTheDelegationTokenManagerBetweenTheServicesItOutlivesAndTheOnesItNeeds()
+            throws Exception {
+        final CompletableFuture<Boolean> haServicesClosedAtStop = new CompletableFuture<>();
+        final CompletableFuture<Boolean> schedulerUsableAtStop = new CompletableFuture<>();
+        final MiniCluster miniCluster =
+                new MiniCluster(new MiniClusterConfiguration.Builder().withRandomPorts().build()) {
+                    @Override
+                    protected DelegationTokenManager createDelegationTokenManager(
+                            Configuration configuration,
+                            @Nullable PluginManager pluginManager,
+                            ScheduledExecutor scheduledExecutor,
+                            ExecutorService ioExecutor) {
+                        return new NoOpDelegationTokenManager() {
+                            @Override
+                            public void stop() {
+                                // The mini cluster drops its reference to the high availability
+                                // services when it has closed them.
+                                haServicesClosedAtStop.complete(getHaServices() == null);
+                                try {
+                                    scheduledExecutor.schedule(() -> {}, 0L, TimeUnit.MILLISECONDS);
+                                    schedulerUsableAtStop.complete(true);
+                                } catch (Throwable t) {
+                                    schedulerUsableAtStop.complete(false);
+                                }
+                            }
+                        };
+                    }
+                };
+        miniCluster.start();
+
+        miniCluster.closeAsync().get(30, TimeUnit.SECONDS);
+
+        // Stopping the manager closes the delegation token providers, which the cleanup of the
+        // blob and the high availability services may still need. The mini cluster closes these
+        // services in one step.
+        assertThat(haServicesClosedAtStop).isCompletedWithValue(true);
+        // The manager schedules its obtains with the scheduler of the RPC service.
+        assertThat(schedulerUsableAtStop).isCompletedWithValue(true);
+    }
+
+    @Test
     @Timeout(60)
     void startReportsItsFailureEvenIfTheDelegationTokenManagerFailsToStop(
             @TempDir Path workingDirectoryBase) throws Exception {

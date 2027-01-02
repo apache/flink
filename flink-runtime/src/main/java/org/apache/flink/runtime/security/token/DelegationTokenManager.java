@@ -19,6 +19,8 @@
 package org.apache.flink.runtime.security.token;
 
 import org.apache.flink.annotation.Internal;
+import org.apache.flink.api.common.JobID;
+import org.apache.flink.configuration.Configuration;
 
 /**
  * Manager for delegation tokens in a Flink cluster.
@@ -69,9 +71,61 @@ public interface DelegationTokenManager {
      * the attached one. A callback to the listener which is in progress is waited for, so none runs
      * after this method returns. Obtaining tokens, and with it the update of the local JVM
      * receivers, continues.
+     *
+     * <p>The jobs registered with {@link #registerJob(JobID, Configuration)} belong to the leader
+     * session, so implementations unregister them here. A job which is still running registers
+     * again with the next leader, a job which ended in the meantime never would.
      */
     void detachListener(Listener listener);
 
-    /** Stops obtaining tokens and releases the attached listener. */
+    /**
+     * Stops obtaining tokens, releases the attached listener, unregisters the jobs which are still
+     * registered and closes the providers. This is the end of the manager, it cannot be started
+     * again.
+     */
     void stop();
+
+    /**
+     * Requests an asynchronous obtain which is distributed like every other one, instead of waiting
+     * for the next scheduled obtain. May be called from any thread. Has no effect on a manager
+     * which is not running. Concurrent requests are coalesced and a configurable cooldown may
+     * apply, so a call does not necessarily map to exactly one obtain.
+     *
+     * <p>Backs {@link
+     * org.apache.flink.core.security.token.DelegationTokenManagerCallback#reobtainDelegationTokens()}.
+     */
+    default void reobtainDelegationTokens() {}
+
+    /**
+     * Called when a JobMaster registers with the ResourceManager. Fans the event out to all loaded
+     * {@link org.apache.flink.core.security.token.DelegationTokenProvider}s. On failure, the
+     * exception is rethrown so the caller can reject the registration attempt. If no successful
+     * registration is currently tracked for the job, the manager calls {@link
+     * org.apache.flink.core.security.token.DelegationTokenProvider#unregisterJob(JobID)} on all
+     * providers to attempt rollback. Otherwise, it keeps the existing registration and does not
+     * attempt rollback, because the job's tasks may still be running. A provider can request an
+     * asynchronous obtain, subject to the configured cooldown, via {@link
+     * org.apache.flink.core.security.token.DelegationTokenManagerCallback#reobtainDelegationTokens()}.
+     * Successful registration does not imply that tokens have been obtained or distributed, and
+     * does not gate job initialization.
+     *
+     * <p>A linkage error of a provider is neither handled nor rolled back: the deployment of the
+     * provider is broken, so the caller fails the process.
+     *
+     * @param jobId The ID of the job being registered.
+     * @param jobConfiguration The job's configuration.
+     */
+    default void registerJob(JobID jobId, Configuration jobConfiguration) throws Exception {}
+
+    /**
+     * Called when a job is being removed. Attempts to unregister it from all loaded providers. Must
+     * be idempotent. Provider failures are caught and logged, so cleanup continues for the other
+     * providers.
+     *
+     * <p>The job is removed from the manager even if cleanup fails. The manager does not retain it
+     * for a later cleanup attempt.
+     *
+     * @param jobId The ID of the job being removed.
+     */
+    default void unregisterJob(JobID jobId) {}
 }
