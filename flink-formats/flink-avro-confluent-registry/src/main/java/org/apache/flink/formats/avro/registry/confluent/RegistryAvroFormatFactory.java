@@ -107,8 +107,9 @@ public class RegistryAvroFormatFactory
                 final TypeInformation<RowData> rowDataTypeInfo =
                         context.createTypeInformation(producedDataType);
                 return new AvroRowDataDeserializationSchema(
+                        // the table schema declares enums as strings
                         ConfluentRegistryAvroDeserializationSchema.forGeneric(
-                                schema, schemaRegistryURL, optionalPropertiesMap),
+                                schema, schemaRegistryURL, optionalPropertiesMap, true),
                         AvroToRowDataConverters.createRowConverter(rowType),
                         rowDataTypeInfo);
             }

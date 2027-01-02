@@ -116,7 +116,10 @@ class RegistryAvroFormatFactoryTest {
         final AvroRowDataDeserializationSchema expectedDeser =
                 new AvroRowDataDeserializationSchema(
                         ConfluentRegistryAvroDeserializationSchema.forGeneric(
-                                AvroSchemaConverter.convertToSchema(ROW_TYPE), REGISTRY_URL),
+                                AvroSchemaConverter.convertToSchema(ROW_TYPE),
+                                REGISTRY_URL,
+                                null,
+                                true),
                         AvroToRowDataConverters.createRowConverter(ROW_TYPE),
                         InternalTypeInfo.of(ROW_TYPE));
 
@@ -174,7 +177,8 @@ class RegistryAvroFormatFactoryTest {
                         ConfluentRegistryAvroDeserializationSchema.forGeneric(
                                 new Parser().parse(SCHEMA_STRING),
                                 REGISTRY_URL,
-                                EXPECTED_OPTIONAL_PROPERTIES),
+                                EXPECTED_OPTIONAL_PROPERTIES,
+                                true),
                         AvroToRowDataConverters.createRowConverter(ROW_TYPE),
                         InternalTypeInfo.of(ROW_TYPE));
 
