@@ -3,7 +3,7 @@ title: Protobuf
 weight: 4
 type: docs
 aliases:
-- /dev/table/connectors/formats/protobuf.html
+  - /zh/dev/table/connectors/formats/protobuf.html
 ---
 <!--
 Licensed to the Apache Software Foundation (ASF) under one
@@ -24,24 +24,24 @@ specific language governing permissions and limitations
 under the License.
 -->
 
-# Protobuf Format
+# Protobuf 格式
 
 {{< label "Format: Serialization Schema" >}}
 {{< label "Format: Deserialization Schema" >}}
 
-The Protocol Buffers [Protobuf](https://developers.google.com/protocol-buffers) format allows you to read and write Protobuf data, based on Protobuf generated classes.
+Protocol Buffers [Protobuf](https://developers.google.com/protocol-buffers) 格式支持基于 Protobuf 生成的类读写 Protobuf 数据。
 
-Dependencies
+依赖
 ------------
 
 {{< sql_download_table "protobuf" >}}
 
-How to create a table with Protobuf format
+如何创建一张基于 Protobuf 格式的表
 ----------------
 
-Here is an example to create a table using the Kafka connector and Protobuf format.
+下面是一个使用 Kafka 连接器和 Protobuf 格式创建表的示例。
 
-Below is the proto definition file.
+以下是 proto 定义文件。
 
 ```
 syntax = "proto2";
@@ -77,9 +77,9 @@ message SimpleTest {
 }
 ```
 
-1. Use [`protoc`](https://developers.google.com/protocol-buffers/docs/javatutorial#compiling-your-protocol-buffers) command to compile the `.proto` file to java classes
-2. Then compile and package the classes (there is no need to package proto-java into the jar)
-3. Finally you should provide the `jar` in your classpath, e.g. pass it using `-j` in <a href="{{< ref "docs/sql/interfaces/sql-client" >}}">sql-client</a>
+1. 使用 [`protoc`](https://developers.google.com/protocol-buffers/docs/javatutorial#compiling-your-protocol-buffers) 命令将 `.proto` 文件编译为 Java 类
+2. 然后编译并打包这些类（无需将 proto-java 打包到 jar 中）
+3. 最后，需要在 classpath 中提供该 `jar`，例如在 <a href="{{< ref "docs/sql/interfaces/sql-client" >}}">sql-client</a> 中通过 `-j` 传入
 
 ```sql
 CREATE TABLE simple_test (
@@ -103,81 +103,81 @@ CREATE TABLE simple_test (
 )
 ```
 
-Format Options
+Format 参数
 ----------------
 
 <table class="table table-bordered">
     <thead>
       <tr>
-        <th class="text-left" style="width: 25%">Option</th>
-        <th class="text-center" style="width: 8%">Required</th>
-        <th class="text-center" style="width: 8%">Forwarded</th>
-        <th class="text-center" style="width: 7%">Default</th>
-        <th class="text-center" style="width: 10%">Type</th>
-        <th class="text-center" style="width: 42%">Description</th>
+        <th class="text-left" style="width: 25%">参数</th>
+        <th class="text-center" style="width: 8%">是否必选</th>
+        <th class="text-center" style="width: 8%">是否可转发</th>
+        <th class="text-center" style="width: 7%">默认值</th>
+        <th class="text-center" style="width: 10%">类型</th>
+        <th class="text-center" style="width: 42%">描述</th>
       </tr>
     </thead>
     <tbody>
     <tr>
       <td><h5>format</h5></td>
-      <td>required</td>
-      <td>no</td>
+      <td>必选</td>
+      <td>否</td>
       <td style="word-wrap: break-word;">(none)</td>
       <td>String</td>
-      <td>Specify what format to use, here should be <code>'protobuf'</code>.</td>
+      <td>指定要使用的格式，这里应为 <code>'protobuf'</code>。</td>
     </tr>
     <tr>
       <td><h5>protobuf.message-class-name</h5></td>
-      <td>required</td>
-      <td>no</td>
+      <td>必选</td>
+      <td>否</td>
       <td style="word-wrap: break-word;">(none)</td>
       <td>String</td>
-      <td>The full name of a Protobuf generated class. The name must match the message name in the proto definition file. <code>$</code> is supported for inner class names, like 'com.exmample.OuterClass$MessageClass'</td>
+      <td>Protobuf 生成类的全限定名。该名称必须与 proto 定义文件中的 message 名称一致。内部类名称支持使用 <code>$</code>，例如 'com.example.OuterClass$MessageClass'</td>
     </tr>
     <tr>
       <td><h5>protobuf.ignore-parse-errors</h5></td>
-      <td>optional</td>
-      <td>no</td>
+      <td>可选</td>
+      <td>否</td>
       <td style="word-wrap: break-word;">false</td>
       <td>Boolean</td>
-      <td>Optional flag to skip rows with parse errors instead of failing.</td>
+      <td>可选配置，用于在解析出错时跳过对应行，而不是让作业失败。</td>
     </tr>
     <tr>
       <td><h5>protobuf.read-default-values</h5></td>
-      <td>optional</td>
-      <td>yes</td>
+      <td>可选</td>
+      <td>是</td>
       <td style="word-wrap: break-word;">false</td>
       <td>Boolean</td>
       <td>
-          This option only works if the generated class's version is proto2. If this value is set to true, the format will read empty values as the default values defined in the proto file.
-          If the value is set to false, the format will generate null values if the data element does not exist in the binary protobuf message.
-          If the proto syntax is proto3, this value will forcibly be set to true, because proto3's standard is to use default values.
+          当该值设为 true 时，如果值为空，会读取 proto 文件中定义的默认值；当该值设为 false 时，如果二进制 protobuf 消息中不存在对应数据元素，则会生成 null 值。
+          Flink 当前使用的 protobuf 版本（4.33.6）已正确支持 proto3 的字段存在性（field presence），因此非基本类型也支持 null 处理。
+          请注意，将该值设为 true 会明显降低反序列化性能，具体取决于 schema 的复杂度和消息大小。
       </td>
     </tr>
     <tr>
       <td><h5>protobuf.write-null-string-literal</h5></td>
-      <td>optional</td>
-      <td>no</td>
+      <td>可选</td>
+      <td>否</td>
       <td style="word-wrap: break-word;">""</td>
       <td>String</td>
       <td>
-          When serializing to protobuf data, this is the optional config to specify the string literal in Protobuf's array/map in case of null values.
+          在序列化为 protobuf 数据时，可通过该可选配置指定 Protobuf 数组或 map 中出现 null 值时使用的字符串常量。
       </td>
     </tr>
     </tbody>
 </table>
 
-Data Type Mapping
+数据类型映射
 ----------------
 
-The following table lists the type mapping from Flink type to Protobuf type.
+下表列出了 Flink 类型到 Protobuf 类型的映射关系。
 
 <table class="table table-bordered">
     <thead>
       <tr>
-        <th class="text-left">Flink SQL type</th>
-        <th class="text-left">Protobuf type</th>
-        <th class="text-left">Description</th>
+        <th class="text-left">Flink SQL 类型</th>
+        <th class="text-left">Protobuf 类型</th>
+        <th class="text-left">描述</th>
       </tr>
     </thead>
     <tbody>
@@ -219,12 +219,12 @@ The following table lists the type mapping from Flink type to Protobuf type.
     <tr>
       <td><code>ARRAY</code></td>
       <td><code>repeated</code></td>
-      <td>Elements cannot be null, the string default value can be specified by <code>write-null-string-literal</code></td>
+      <td>元素不能为 null，字符串默认值可通过 <code>write-null-string-literal</code> 指定</td>
     </tr>
     <tr>
       <td><code>MAP</code></td>
       <td><code>map</code></td>
-      <td>Keys or values cannot be null, the string default value can be specified by <code>write-null-string-literal</code></td>
+      <td>key 或 value 不能为 null，字符串默认值可通过 <code>write-null-string-literal</code> 指定</td>
     </tr>
     <tr>
       <td><code>ROW</code></td>
@@ -234,25 +234,25 @@ The following table lists the type mapping from Flink type to Protobuf type.
     <tr>
       <td><code>VARCHAR / CHAR / TINYINT / SMALLINT / INTEGER / BIGINT</code></td>
       <td><code>enum</code></td>
-      <td>The enum value of protobuf can be mapped to string or number of flink row accordingly.</td>
+      <td>Protobuf 的 enum 值可以相应地映射为 Flink Row 的字符串或数字。</td>
     </tr>
     <tr>
       <td><code>ROW&lt;seconds BIGINT, nanos INT&gt;</code></td>
       <td><code>google.protobuf.timestamp</code></td>
-      <td>The google.protobuf.timestamp type can be mapped to seconds and fractions of seconds at nanosecond resolution in UTC epoch time using the row type as well as the protobuf definition.</td>
+      <td>google.protobuf.timestamp 类型可以结合 Row 类型和 protobuf 定义，映射为 UTC 纪元时间下的秒数和秒的小数部分（精度为纳秒）。</td>
     </tr>
     </tbody>
 </table>
 
-Null Values
+空值
 ----------------
-As protobuf does not permit null values in maps and array, we need to auto-generate default values when converting from Flink Rows to Protobuf.
+由于 Protobuf 的 map 和数组不允许出现 null 值，因此从 Flink Row 转换为 Protobuf 时需要自动生成默认值。
 
 <table class="table table-bordered">
     <thead>
       <tr>
-        <th class="text-left">Protobuf Data Type</th>
-        <th class="text-left">Default Value</th>
+        <th class="text-left">Protobuf 数据类型</th>
+        <th class="text-left">默认值</th>
       </tr>
     </thead>
     <tbody>
@@ -270,7 +270,7 @@ As protobuf does not permit null values in maps and array, we need to auto-gener
     </tr>
     <tr>
       <td>enum</td>
-      <td>first element of enum</td>
+      <td>enum 的第一个元素</td>
     </tr>
     <tr>
       <td>binary</td>
@@ -283,9 +283,43 @@ As protobuf does not permit null values in maps and array, we need to auto-gener
     </tbody>
 </table>
 
-OneOf field
+OneOf 字段
 ----------------
-In the serialization process, there's no guarantee that the Flink fields of the same one-of group only contain at most one valid value.
-When serializing, each field is set in the order of Flink schema, so the field in the higher position will override the field in lower position in the same one-of group.
+在序列化过程中，无法保证同一个 one-of 组内的 Flink 字段最多只包含一个有效值。
+序列化时，每个字段会按照 Flink schema 的顺序设置，因此同一个 one-of 组中位置靠后的字段会覆盖位置靠前的字段。
 
-You can refer to [Language Guide (proto2)](https://developers.google.com/protocol-buffers/docs/proto) or [Language Guide (proto3)](https://developers.google.com/protocol-buffers/docs/proto3) for more information about Protobuf types.
+支持的 Protobuf 版本
+------------
+
+Flink 使用 protobuf-java 4.33.6（对应 Protocol Buffers 版本 33），支持以下特性：
+
+- **Proto2 和 Proto3 语法**：传统的 `syntax = "proto2"` 和 `syntax = "proto3"` 定义
+- **Protobuf Editions**：Protocol Buffers v27+ 引入的 `edition = "2023"` 和 `edition = "2024"` 新语法
+- **改进的 proto3 字段存在性（field presence）检测**：更好地处理可选字段，不受旧版 protobuf 版本限制
+
+### 使用 Protobuf Editions
+
+Protobuf Editions 提供了融合 proto2 与 proto3 功能的统一语法。如果你的 `.proto` 文件中使用了 Editions，Flink 完全支持它们：
+
+```
+edition = "2023";
+package com.example;
+option java_package = "com.example";
+option java_multiple_files = true;
+
+message SimpleTest {
+    int64 uid = 1;
+    string name = 2 [features.field_presence = EXPLICIT];
+    // ... 消息定义的其余部分
+}
+```
+
+Editions 允许在文件、消息或字段级别对特性行为进行细粒度控制，同时保持与 proto2 和 proto3 的向后兼容性。更多信息请参考 [Protobuf Editions 文档](https://protobuf.dev/editions/overview/)。
+
+其他资源
+----------------
+关于 Protocol Buffers 的更多信息，请参考：
+- [语言指南（proto2）](https://developers.google.com/protocol-buffers/docs/proto)
+- [语言指南（proto3）](https://developers.google.com/protocol-buffers/docs/proto3)
+- [语言指南（Editions）](https://protobuf.dev/programming-guides/editions/) - 了解新的 Editions 语法
+- [Protobuf Editions 概览](https://protobuf.dev/editions/overview/) - 了解 Editions 的动机和优势
