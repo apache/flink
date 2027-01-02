@@ -723,6 +723,45 @@ class DataStreamJavaITCase {
     }
 
     @TestTemplate
+    void testToDataStreamWithNullRowtime() throws Exception {
+        final StreamTableEnvironment tableEnv = StreamTableEnvironment.create(env);
+
+        final String dataId =
+                TestValuesTableFactory.registerData(
+                        Arrays.asList(
+                                Row.of(1, LocalDateTime.parse("1970-01-01T00:00:01")),
+                                Row.of(2, null)));
+
+        tableEnv.createTemporaryTable(
+                "T",
+                TableDescriptor.forConnector("values")
+                        .option("data-id", dataId)
+                        .option("enable-watermark-push-down", "true")
+                        .option("disable-lookup", "true")
+                        .schema(
+                                Schema.newBuilder()
+                                        .column("i", INT())
+                                        .column("ts", TIMESTAMP(3))
+                                        .watermark("ts", "ts")
+                                        .build())
+                        .build());
+
+        final DataStream<Row> result =
+                tableEnv.toDataStream(tableEnv.from("T"))
+                        .process(
+                                new ProcessFunction<Row, Row>() {
+                                    @Override
+                                    public void processElement(
+                                            Row row, Context ctx, Collector<Row> out) {
+                                        out.collect(Row.of(row.getField("i"), ctx.timestamp()));
+                                    }
+                                })
+                        .returns(Types.ROW(Types.INT, Types.LONG));
+
+        testResult(result, Row.of(1, 1000L), Row.of(2, null));
+    }
+
+    @TestTemplate
     void testAttachAsDataStream() throws Exception {
         final StreamTableEnvironment tableEnv = StreamTableEnvironment.create(env);
 
