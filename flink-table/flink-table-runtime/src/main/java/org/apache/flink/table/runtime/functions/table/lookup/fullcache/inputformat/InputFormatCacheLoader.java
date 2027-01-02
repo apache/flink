@@ -18,6 +18,7 @@
 
 package org.apache.flink.table.runtime.functions.table.lookup.fullcache.inputformat;
 
+import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.io.InputFormat;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.core.io.InputSplit;
@@ -85,14 +86,16 @@ public class InputFormatCacheLoader extends CacheLoader {
                 Arrays.stream(inputSplits)
                         .map(split -> createCacheLoadTask(split, newCache))
                         .collect(Collectors.toCollection(ArrayDeque::new));
-        // run first task and create concurrencyLevel - 1 threads to run remaining tasks
+        // run first task and create concurrencyLevel - 1 threads, but at least one, to run
+        // remaining tasks
         ExecutorService cacheLoadTaskService = null;
         boolean wasInterrupted = false;
         try {
             InputSplitCacheLoadTask firstTask = cacheLoadTasks.pop();
             CompletableFuture<?> otherTasksFuture = null;
             if (!cacheLoadTasks.isEmpty()) {
-                cacheLoadTaskService = Executors.newFixedThreadPool(concurrencyLevel - 1);
+                cacheLoadTaskService =
+                        Executors.newFixedThreadPool(Math.max(1, concurrencyLevel - 1));
                 ExecutorService finalExecutor = cacheLoadTaskService;
                 CompletableFuture<?>[] futures =
                         cacheLoadTasks.stream()
@@ -154,7 +157,8 @@ public class InputFormatCacheLoader extends CacheLoader {
         return inputSplits;
     }
 
-    private int getConcurrencyLevel(int numSplits) {
+    @VisibleForTesting
+    protected int getConcurrencyLevel(int numSplits) {
         // creating many threads will cause performance issues because of context switching
         int numOfCores = Runtime.getRuntime().availableProcessors();
         return Math.min(numSplits, numOfCores);
