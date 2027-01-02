@@ -100,7 +100,6 @@ import org.apache.flink.table.types.logical.utils.LogicalTypeDefaultVisitor;
 import org.apache.flink.table.types.utils.TypeConversions;
 import org.apache.flink.types.Row;
 import org.apache.flink.types.RowKind;
-import org.apache.flink.util.Preconditions;
 
 import org.apache.flink.shaded.guava33.com.google.common.collect.LinkedHashMultiset;
 
@@ -227,15 +226,15 @@ public final class ArrowUtils {
             }
         } else if (logicalType instanceof MapType) {
             MapType mapType = (MapType) logicalType;
-            Preconditions.checkArgument(
-                    !mapType.getKeyType().isNullable(), "Map key type should be non-nullable");
+            // Arrow requires a non-nullable key field. MapWriter rejects actual NULL keys.
+            final LogicalType keyType = mapType.getKeyType().copy(false);
             children =
                     Collections.singletonList(
                             new Field(
                                     "items",
                                     new FieldType(false, ArrowType.Struct.INSTANCE, null),
                                     Arrays.asList(
-                                            toArrowField("key", mapType.getKeyType()),
+                                            toArrowField("key", keyType),
                                             toArrowField("value", mapType.getValueType()))));
         }
         return new Field(fieldName, fieldType, children);

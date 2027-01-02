@@ -144,6 +144,20 @@ class BatchPandasUDAFITTests(PyFlinkBatchTableTestCase):
         with result.execute().collect() as rows:
             self.assertEqual(list(rows), [Row(6, 3, None)])
 
+    def test_group_aggregate_on_map_with_nullable_key_type(self):
+        t = self.t_env.from_elements(
+            [(1, {'a': 1}), (1, {'b': 2, 'c': 3}), (2, None)],
+            DataTypes.ROW(
+                [DataTypes.FIELD("id", DataTypes.INT()),
+                 DataTypes.FIELD("m", DataTypes.MAP(DataTypes.STRING(), DataTypes.INT()))]))
+
+        @udaf(result_type=DataTypes.BIGINT(), func_type="pandas")
+        def sum_values(maps):
+            return sum(sum(dict(m).values()) for m in maps if m is not None)
+
+        with t.group_by(t.id).select(t.id, sum_values(t.m)).execute().collect() as rows:
+            self.assertEqual(sorted(rows, key=lambda row: row[0]), [Row(1, 6), Row(2, 0)])
+
     def test_group_aggregate_with_aux_group(self):
         t = self.t_env.from_elements(
             [(1, 2, 3), (3, 2, 3), (2, 1, 3), (1, 5, 4), (1, 8, 6), (2, 3, 4)],

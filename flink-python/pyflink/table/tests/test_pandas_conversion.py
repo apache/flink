@@ -19,6 +19,7 @@ import datetime
 import decimal
 
 from pandas.testing import assert_frame_equal
+from py4j.protocol import Py4JJavaError
 
 from pyflink.common import Row
 from pyflink.table.types import DataTypes
@@ -171,6 +172,15 @@ class PandasConversionITTests(PandasConversionTestBase):
                             "1970-01-01T00:00:00.123, [hello, 中文], +I[1, hello, "
                             "1970-01-01T00:00:00.123, [1, 2]]]"])
 
+    def test_from_pandas_with_nullable_map_key_type(self):
+        import pandas as pd
+
+        schema = DataTypes.ROW(
+            [DataTypes.FIELD('m', DataTypes.MAP(DataTypes.STRING(), DataTypes.INT()))])
+        table = self.t_env.from_pandas(pd.DataFrame({'m': [{'a': 1}, None]}), schema)
+        with table.execute().collect() as rows:
+            self.assertEqual([Row({'a': 1}), Row(None)], list(rows))
+
     def test_to_pandas(self):
         table = self.t_env.from_pandas(self.pdf, self.data_type)
         result_pdf = table.to_pandas()
@@ -213,6 +223,26 @@ class PandasConversionITTests(PandasConversionTestBase):
             with self.subTest(query=query):
                 value = self.t_env.sql_query(query).to_pandas().to_dict('records')[0]['value']
                 self.assertEqual(expected, self.to_python(value))
+
+    def test_to_pandas_with_nullable_map_key_type(self):
+        map_type = DataTypes.MAP(DataTypes.STRING(), DataTypes.INT())
+        table = self.t_env.from_elements(
+            [(1, {'a': 1, 'b': 2}, [{'c': 3}]), (2, None, None)],
+            DataTypes.ROW([DataTypes.FIELD('id', DataTypes.INT()),
+                           DataTypes.FIELD('m', map_type),
+                           DataTypes.FIELD('ms', DataTypes.ARRAY(map_type))]))
+
+        result = table.to_pandas().sort_values('id')
+
+        self.assertEqual({'a': 1, 'b': 2}, dict(result['m'].iloc[0]))
+        self.assertEqual([{'c': 3}], [dict(m) for m in result['ms'].iloc[0]])
+        self.assertIsNone(result['m'].iloc[1])
+        self.assertIsNone(result['ms'].iloc[1])
+
+    def test_to_pandas_rejects_null_map_key(self):
+        table = self.t_env.sql_query('SELECT MAP[CAST(NULL AS STRING), 1] AS m')
+        with self.assertRaisesRegex(Py4JJavaError, 'Arrow does not support NULL map keys'):
+            table.to_pandas()
 
     def test_to_pandas_still_rejects_nested_local_zoned_timestamps(self):
         timestamp = 'TO_TIMESTAMP_LTZ(1712910900000, 3)'

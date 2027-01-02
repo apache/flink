@@ -75,6 +75,8 @@ public abstract class MapWriter<T> extends ArrowFieldWriter<T> {
             ArrayData keys = map.keyArray();
             ArrayData values = map.valueArray();
             for (int i = 0; i < map.size(); i++) {
+                Preconditions.checkArgument(
+                        !keys.isNullAt(i), "Arrow does not support NULL map keys.");
                 structVector.setIndexDefined(keyWriter.getCount());
                 keyWriter.write(keys, i);
                 valueWriter.write(values, i);

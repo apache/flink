@@ -56,7 +56,7 @@ import org.apache.arrow.vector.ipc.ArrowStreamReader;
 import org.apache.arrow.vector.ipc.ArrowStreamWriter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -180,11 +180,11 @@ class ArrowReaderWriterTest extends ArrowReaderWriterTestBase<RowData> {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2})
-    void testMapsAcrossBatches(int batchSize) throws IOException {
-        final MapType mapType = new MapType(new IntType(false), new IntType());
-        final MapType nestedMapType =
-                new MapType(new IntType(false), RowType.of(RowType.of(new IntType())));
+    @CsvSource({"1, false", "2, false", "1, true", "2, true"})
+    void testMapsAcrossBatches(int batchSize, boolean nullableKeyType) throws IOException {
+        final IntType keyType = new IntType(nullableKeyType);
+        final MapType mapType = new MapType(keyType, new IntType());
+        final MapType nestedMapType = new MapType(keyType, RowType.of(RowType.of(new IntType())));
         final RowType type =
                 RowType.of(
                         mapType, new ArrayType(mapType), new ArrayType(RowType.of(nestedMapType)));

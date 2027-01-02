@@ -350,6 +350,22 @@ class PandasUDFITTests(object):
              "[1, 2], [hello, 中文, null], +I[1, hello, 1970-01-02T00:00:00.123, [1, 2]], "
              "{1=hello, 2=world}, [102, 108, 105, 110, 107]]"])
 
+    def test_map_with_nullable_key_type(self):
+        t = self.t_env.from_elements(
+            [(1, {'a': 1}), (2, {'b': 2, 'c': 3}), (3, None)],
+            DataTypes.ROW(
+                [DataTypes.FIELD("id", DataTypes.INT()),
+                 DataTypes.FIELD("m", DataTypes.MAP(DataTypes.STRING(), DataTypes.INT()))]))
+
+        @udf(result_type=DataTypes.STRING(), func_type="pandas")
+        def to_sorted_items(maps):
+            return maps.map(lambda m: None if m is None else str(sorted(dict(m).items())))
+
+        with t.select(t.id, to_sorted_items(t.m)).execute().collect() as rows:
+            self.assertEqual(
+                sorted(rows, key=lambda row: row[0]),
+                [Row(1, "[('a', 1)]"), Row(2, "[('b', 2), ('c', 3)]"), Row(3, None)])
+
     def test_invalid_pandas_udf(self):
 
         @udf(result_type=DataTypes.INT(), func_type="pandas")
