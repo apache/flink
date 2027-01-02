@@ -32,6 +32,7 @@ import org.apache.flink.table.planner.codegen.calls.CurrentTimePointCallGen
 import org.apache.flink.table.planner.plan.nodes.exec.spec.SortSpec
 import org.apache.flink.table.planner.plan.utils.SortUtil
 import org.apache.flink.table.planner.typeutils.SymbolUtil.calciteToCommon
+import org.apache.flink.table.runtime.operators.sort.{SortUtil => RuntimeSortUtil}
 import org.apache.flink.table.runtime.typeutils.TypeCheckUtils.{isCharacterString, isReference, isTemporal}
 import org.apache.flink.table.types.logical._
 import org.apache.flink.table.types.logical.LogicalTypeRoot._
@@ -662,8 +663,7 @@ object GenerateUtils {
     case BINARY | VARBINARY | UUID =>
       // UUID is stored as its 16-byte big-endian encoding, so it orders by the same unsigned
       // byte-wise comparison as binary strings.
-      val sortUtil =
-        classOf[org.apache.flink.table.runtime.operators.sort.SortUtil].getCanonicalName
+      val sortUtil = classOf[RuntimeSortUtil].getCanonicalName
       s"$sortUtil.compareBinary($leftTerm, $rightTerm)"
     case TINYINT | SMALLINT | INTEGER | BIGINT | FLOAT | DOUBLE | DATE | TIME_WITHOUT_TIME_ZONE |
         INTERVAL_YEAR_MONTH | INTERVAL_DAY_TIME =>
@@ -814,6 +814,22 @@ object GenerateUtils {
         val fieldB = newName(ctx, "fieldB")
         val isNullB = newName(ctx, "isNullB")
         val comp = newName(ctx, "comp")
+        val sourceType = t match {
+          case distinctType: DistinctType => distinctType.getSourceType
+          case _ => t
+        }
+        val compareCode = sourceType.getTypeRoot match {
+          case BINARY | VARBINARY | UUID =>
+            // compares in place, getBinary() would copy both values
+            val sortUtil = classOf[RuntimeSortUtil].getCanonicalName
+            s"int $comp = $sortUtil.compareBinary($leftTerm, $index, $rightTerm, $index);"
+          case _ =>
+            s"""
+               |$typeTerm $fieldA = ${rowFieldReadAccess(index, leftTerm, t)};
+               |$typeTerm $fieldB = ${rowFieldReadAccess(index, rightTerm, t)};
+               |int $comp = ${generateCompare(ctx, t, fieldSpec.getNullIsLast, fieldA, fieldB)};
+               |""".stripMargin
+        }
 
         val code =
           s"""
@@ -826,9 +842,7 @@ object GenerateUtils {
              |} else if ($isNullB) {
              |  return ${-nullIsLastRet};
              |} else {
-             |  $typeTerm $fieldA = ${rowFieldReadAccess(index, leftTerm, t)};
-             |  $typeTerm $fieldB = ${rowFieldReadAccess(index, rightTerm, t)};
-             |  int $comp = ${generateCompare(ctx, t, fieldSpec.getNullIsLast, fieldA, fieldB)};
+             |  $compareCode
              |  if ($comp != 0) {
              |    return $symbol$comp;
              |  }

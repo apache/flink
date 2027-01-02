@@ -21,12 +21,18 @@ package org.apache.flink.table.planner.codegen.sort;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.catalog.ObjectIdentifier;
 import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.StringData;
+import org.apache.flink.table.data.binary.BinaryRowData;
+import org.apache.flink.table.data.writer.BinaryRowWriter;
 import org.apache.flink.table.functions.FunctionContext;
 import org.apache.flink.table.functions.SpecializedFunction.GeneratedComparator;
 import org.apache.flink.table.functions.TableSemantics.SortDirection;
 import org.apache.flink.table.types.DataType;
+import org.apache.flink.table.types.logical.DistinctType;
+import org.apache.flink.table.types.logical.VarBinaryType;
+import org.apache.flink.table.types.utils.TypeConversions;
 
 import org.junit.jupiter.api.Test;
 
@@ -102,6 +108,47 @@ class ComparatorCodeGeneratorTest {
     }
 
     @Test
+    void testBinaryOrdersUnsignedInBinaryAndGenericRows() {
+        final DataType rowType =
+                DataTypes.ROW(DataTypes.FIELD("a", DataTypes.BYTES())).toInternal();
+        final GeneratedComparator comparator = open(rowType);
+        final byte[] small = {1, 2, 0x7f};
+        final byte[] large = {1, 2, (byte) 0x80};
+
+        assertThat(comparator.compare(binaryRow(small), binaryRow(large))).isNegative();
+        assertThat(comparator.compare(binaryRow(large), GenericRowData.of((Object) small)))
+                .isPositive();
+        assertThat(comparator.compare(GenericRowData.of((Object) small), binaryRow(small)))
+                .isZero();
+        assertThat(comparator.compare(binaryRow(new byte[] {1, 2}), binaryRow(small))).isNegative();
+
+        final GeneratedComparator desc = open(rowType, SortDirection.DESC_NULLS_LAST);
+        assertThat(desc.compare(binaryRow(small), binaryRow(large))).isPositive();
+    }
+
+    @Test
+    void testDistinctTypeOfBinaryOrdersLikeItsSourceType() {
+        final DistinctType distinctType =
+                DistinctType.newBuilder(
+                                ObjectIdentifier.of("cat", "db", "Bytes"),
+                                new VarBinaryType(VarBinaryType.MAX_LENGTH))
+                        .build();
+        final GeneratedComparator comparator =
+                open(
+                        DataTypes.ROW(
+                                        DataTypes.FIELD(
+                                                "a",
+                                                TypeConversions.fromLogicalToDataType(
+                                                        distinctType)))
+                                .toInternal());
+
+        assertThat(
+                        comparator.compare(
+                                binaryRow(new byte[] {0x7f}), binaryRow(new byte[] {(byte) 0x80})))
+                .isNegative();
+    }
+
+    @Test
     void testUnorderableTypeIsRejected() {
         assertThatThrownBy(
                         () ->
@@ -131,6 +178,14 @@ class ComparatorCodeGeneratorTest {
                         new Configuration(), classLoader, dataType, direction);
         comparator.open(new FunctionContext(null, classLoader, null));
         return comparator;
+    }
+
+    private static BinaryRowData binaryRow(final byte[] value) {
+        final BinaryRowData row = new BinaryRowData(1);
+        final BinaryRowWriter writer = new BinaryRowWriter(row);
+        writer.writeBinary(0, value);
+        writer.complete();
+        return row;
     }
 
     private static GenericRowData row(final Integer a, final String b) {
