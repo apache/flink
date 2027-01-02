@@ -732,6 +732,19 @@ class CodersTest(PyFlinkTestCase):
         self.check_coder(coder, decimal.Decimal('1.001'))
         self.assertEqual(decimal.getcontext().prec, 2)
 
+    def test_decimal_coder_restores_context_on_error(self):
+        # the value needs more digits than the precision of the coder allows
+        coder_impl = DecimalCoder(4, 2).get_impl()
+        too_large = decimal.Decimal('12345.6')
+        data = BigDecimalCoder().get_impl().encode(too_large)
+        # each action gets its own context, so a leak from encode does not
+        # change the context decode starts from
+        for action, argument in [(coder_impl.encode, too_large), (coder_impl.decode, data)]:
+            with self.subTest(action=action.__name__), decimal.localcontext() as context:
+                with self.assertRaises(decimal.InvalidOperation):
+                    action(argument)
+                self.assertIs(context, decimal.getcontext())
+
     def test_flatten_row_coder(self):
         field_coder = BigIntCoder()
         field_count = 10
