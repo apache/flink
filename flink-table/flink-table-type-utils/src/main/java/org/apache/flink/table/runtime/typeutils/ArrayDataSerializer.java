@@ -109,8 +109,12 @@ public class ArrayDataSerializer extends TypeSerializer<ArrayData> {
                 case SMALLINT:
                     return new GenericArrayData(Arrays.copyOf(array.toShortArray(), array.size()));
                 case INTEGER:
+                case DATE:
+                case TIME_WITHOUT_TIME_ZONE:
+                case INTERVAL_YEAR_MONTH:
                     return new GenericArrayData(Arrays.copyOf(array.toIntArray(), array.size()));
                 case BIGINT:
+                case INTERVAL_DAY_TIME:
                     return new GenericArrayData(Arrays.copyOf(array.toLongArray(), array.size()));
                 case FLOAT:
                     return new GenericArrayData(Arrays.copyOf(array.toFloatArray(), array.size()));
@@ -149,8 +153,10 @@ public class ArrayDataSerializer extends TypeSerializer<ArrayData> {
                 case INTEGER:
                 case DATE:
                 case TIME_WITHOUT_TIME_ZONE:
+                case INTERVAL_YEAR_MONTH:
                     return new GenericArrayData(from.toIntArray());
                 case BIGINT:
+                case INTERVAL_DAY_TIME:
                     return new GenericArrayData(from.toLongArray());
                 case FLOAT:
                     return new GenericArrayData(from.toFloatArray());
