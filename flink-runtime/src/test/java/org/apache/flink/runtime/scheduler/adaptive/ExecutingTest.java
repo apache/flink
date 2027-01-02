@@ -27,6 +27,7 @@ import org.apache.flink.runtime.blob.PermanentBlobKey;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinator;
 import org.apache.flink.runtime.checkpoint.CheckpointCoordinatorTestingUtils;
 import org.apache.flink.runtime.checkpoint.CheckpointScheduling;
+import org.apache.flink.runtime.checkpoint.DefaultCheckpointStatsTracker;
 import org.apache.flink.runtime.client.JobExecutionException;
 import org.apache.flink.runtime.concurrent.ComponentMainThreadExecutor;
 import org.apache.flink.runtime.concurrent.ManuallyTriggeredComponentMainThreadExecutor;
@@ -583,6 +584,7 @@ class ExecutingTest {
                             .setTimer(checkpointTimer)
                             .setClock(clock)
                             .build(EXECUTOR_EXTENSION.getExecutor());
+            coordinator.startCheckpointScheduler();
             StateTrackingMockExecutionGraph graph =
                     new StateTrackingMockExecutionGraph() {
                         @Nullable
@@ -888,50 +890,50 @@ class ExecutingTest {
 
     @Test
     void testActiveCheckpointTriggerFiresWhenAllGuardsPass() throws Exception {
-        try (MockExecutingContext ctx = new MockExecutingContext()) {
-            MockExecutionJobVertex mejv = new MockExecutionJobVertex(MockExecutionVertex::new);
+        try (ActiveCheckpointTestContext ctx = new ActiveCheckpointTestContext(1, false)) {
+            ctx.requestActiveCheckpoint();
+            ctx.checkpointTimer.triggerAll();
+            assertThat(ctx.coordinator.getNumberOfPendingCheckpoints()).isOne();
+        }
+    }
 
-            ManuallyTriggeredScheduledExecutor checkpointTimer =
-                    new ManuallyTriggeredScheduledExecutor();
-            CheckpointCoordinator coordinator =
-                    new CheckpointCoordinatorTestingUtils.CheckpointCoordinatorBuilder()
-                            .setTimer(checkpointTimer)
-                            .build(EXECUTOR_EXTENSION.getExecutor());
-            StateTrackingMockExecutionGraph graph =
-                    new StateTrackingMockExecutionGraph() {
-                        @Nullable
-                        @Override
-                        public CheckpointCoordinator getCheckpointCoordinator() {
-                            return coordinator;
-                        }
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void testActiveCheckpointTriggerDeduplicatesRequestsBeforeTimerRuns(int maxConcurrent)
+            throws Exception {
+        try (ActiveCheckpointTestContext ctx =
+                new ActiveCheckpointTestContext(maxConcurrent, false)) {
+            ctx.requestActiveCheckpoint();
+            ctx.requestActiveCheckpoint();
 
-                        @Override
-                        public Iterable<ExecutionJobVertex> getVerticesTopologically() {
-                            return Collections.singletonList(mejv);
-                        }
-                    };
-            ctx.setVertexParallelism(
-                    new VertexParallelism(
-                            graph.getAllVertices().values().stream()
-                                    .collect(
-                                            Collectors.toMap(
-                                                    AccessExecutionJobVertex::getJobVertexId,
-                                                    v -> v.getParallelism() + 1))));
+            // At a limit of one, counting pending checkpoints alone would miss a queued duplicate.
+            assertThat(ctx.checkpointTimer.numQueuedRunnables()).isOne();
+            ctx.checkpointTimer.triggerAll();
+            assertThat(ctx.coordinator.getNumberOfPendingCheckpoints()).isOne();
+        }
+    }
 
-            Executing exec =
-                    new ExecutingStateBuilder()
-                            .setExecutionGraph(graph)
-                            .setActiveCheckpointTriggerEnabled(true)
-                            .build(ctx);
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testStopWithSavepointCancelsActiveCheckpointBeforeTimerRuns(boolean unaligned)
+            throws Exception {
+        try (ActiveCheckpointTestContext ctx = new ActiveCheckpointTestContext(1, unaligned)) {
+            ctx.requestActiveCheckpoint();
+            assertThat(ctx.checkpointTimer.numQueuedRunnables()).isOne();
 
-            assertThat(coordinator.getNumberOfPendingCheckpoints()).isEqualTo(0);
+            ctx.setExpectStopWithSavepoint(assertNonNull());
+            ctx.executing.stopWithSavepoint(
+                    "file:///tmp/target", true, SavepointFormatType.CANONICAL);
+            ctx.checkpointTimer.triggerAll();
 
-            ManuallyTriggeredComponentMainThreadExecutor ctxExecutor =
-                    (ManuallyTriggeredComponentMainThreadExecutor) ctx.getMainThreadExecutor();
-            exec.requestActiveCheckpointTrigger();
-            ctxExecutor.triggerNonPeriodicScheduledTasks();
-            checkpointTimer.triggerAll();
-            assertThat(coordinator.getNumberOfPendingCheckpoints()).isGreaterThan(0);
+            assertThat(ctx.coordinator.getPendingCheckpoints().keySet())
+                    .extracting(
+                            id ->
+                                    ctx.statsTracker
+                                            .getPendingCheckpointStats(id)
+                                            .getProperties()
+                                            .isSynchronous())
+                    .containsExactly(true);
         }
     }
 
@@ -957,6 +959,7 @@ class ExecutingTest {
                             .setTimer(checkpointTimer)
                             .setClock(clock)
                             .build(EXECUTOR_EXTENSION.getExecutor());
+            coordinator.startCheckpointScheduler();
 
             StateTrackingMockExecutionGraph graph =
                     new StateTrackingMockExecutionGraph() {
@@ -1020,6 +1023,7 @@ class ExecutingTest {
                             .setTimer(checkpointTimer)
                             .setClock(clock)
                             .build(EXECUTOR_EXTENSION.getExecutor());
+            coordinator.startCheckpointScheduler();
 
             StateTrackingMockExecutionGraph graph =
                     new StateTrackingMockExecutionGraph() {
@@ -1245,6 +1249,56 @@ class ExecutingTest {
             ExecutionAttemptID attemptId, Exception exception) throws JobException {
         return new TaskExecutionStateTransition(
                 new TaskExecutionState(attemptId, ExecutionState.FAILED, exception));
+    }
+
+    private final class ActiveCheckpointTestContext extends MockExecutingContext {
+        private final ManuallyTriggeredScheduledExecutor checkpointTimer =
+                new ManuallyTriggeredScheduledExecutor();
+        private final DefaultCheckpointStatsTracker statsTracker =
+                new DefaultCheckpointStatsTracker(
+                        2, UnregisteredMetricGroups.createUnregisteredJobManagerJobMetricGroup());
+        private final CheckpointCoordinator coordinator;
+        private final Executing executing;
+
+        private ActiveCheckpointTestContext(int maxConcurrent, boolean unaligned) throws Exception {
+            CheckpointCoordinatorConfiguration config =
+                    CheckpointCoordinatorConfiguration.builder()
+                            .setCheckpointInterval(10_000L)
+                            .setMaxConcurrentCheckpoints(maxConcurrent)
+                            .setUnalignedCheckpointsEnabled(unaligned)
+                            .build();
+            coordinator =
+                    new CheckpointCoordinatorTestingUtils.CheckpointCoordinatorBuilder()
+                            .setCheckpointCoordinatorConfiguration(config)
+                            .setCheckpointStatsTracker(statsTracker)
+                            .setTimer(checkpointTimer)
+                            .build(EXECUTOR_EXTENSION.getExecutor());
+            coordinator.startCheckpointScheduler();
+
+            MockExecutionJobVertex vertex = new MockExecutionJobVertex(MockExecutionVertex::new);
+            ExecutionGraph graph =
+                    new MockExecutionGraph(() -> Collections.singletonList(vertex)) {
+                        @Override
+                        public CheckpointCoordinator getCheckpointCoordinator() {
+                            return coordinator;
+                        }
+                    };
+            setVertexParallelism(
+                    new VertexParallelism(
+                            Collections.singletonMap(
+                                    vertex.getJobVertexId(), vertex.getParallelism() + 1)));
+            executing =
+                    new ExecutingStateBuilder()
+                            .setExecutionGraph(graph)
+                            .setActiveCheckpointTriggerEnabled(true)
+                            .build(this);
+        }
+
+        private void requestActiveCheckpoint() {
+            executing.requestActiveCheckpointTrigger();
+            // Run the JobManager callback but leave the checkpoint timer paused.
+            triggerExecutors();
+        }
     }
 
     private final class ExecutingStateBuilder {
