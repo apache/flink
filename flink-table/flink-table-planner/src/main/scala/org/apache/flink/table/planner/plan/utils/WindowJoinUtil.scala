@@ -108,14 +108,14 @@ object WindowJoinUtil extends Logging {
         val remainingConditions = mutable.ArrayBuffer[RexNode]()
         val remainLeftKeysArray = mutable.ArrayBuffer[Int]()
         val remainRightKeysArray = mutable.ArrayBuffer[Int]()
+        val windowKeyPairs =
+          windowStartEqualityLeftKeys.zip(windowStartEqualityRightKeys).toSet ++
+            windowEndEqualityLeftKeys.zip(windowEndEqualityRightKeys)
         // convert remain pairs to RexInputRef tuple for building SqlStdOperatorTable.EQUALS calls
         // or SqlStdOperatorTable.IS_NOT_DISTINCT_FROM
         joinSpec.getLeftKeys.zip(joinSpec.getRightKeys).zip(joinSpec.getFilterNulls).foreach {
-          case ((source, target), filterNull) =>
-            if (
-              !windowStartEqualityLeftKeys.contains(source) &&
-              !windowEndEqualityLeftKeys.contains(source)
-            ) {
+          case (pair @ (source, target), filterNull) =>
+            if (!windowKeyPairs.contains(pair)) {
               val leftFieldType = leftChildFieldsType.get(source).getType
               val leftInputRef = new RexInputRef(source, leftFieldType)
               val rightFieldType = rightChildFieldsType.get(target).getType
@@ -127,9 +127,13 @@ object WindowJoinUtil extends Logging {
                 SqlStdOperatorTable.IS_NOT_DISTINCT_FROM
               }
               val remainEqual = rexBuilder.makeCall(op, leftInputRef, rightInputRef)
-              remainingConditions += remainEqual
-              remainLeftKeysArray += source
-              remainRightKeysArray += target
+              if (windowKeyPairs.exists(_._1 == source)) {
+                remainingConditions += rexBuilder.makeCall(SqlStdOperatorTable.IS_TRUE, remainEqual)
+              } else {
+                remainingConditions += remainEqual
+                remainLeftKeysArray += source
+                remainRightKeysArray += target
+              }
             }
         }
         val notEquiCondition = joinSpec.getNonEquiCondition
