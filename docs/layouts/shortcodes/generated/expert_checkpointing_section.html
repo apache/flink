@@ -27,6 +27,12 @@
             <td>The minimum size of state data files. All state chunks smaller than that are stored inline in the root checkpoint metadata file. The max memory threshold for this configuration is 1MB.</td>
         </tr>
         <tr>
+            <td><h5>execution.checkpointing.incremental-final-savepoints</h5></td>
+            <td style="word-wrap: break-word;">false</td>
+            <td>Boolean</td>
+            <td>Whether a final native savepoint reuses the files of earlier checkpoints, as an incremental checkpoint does, and stores only a diff to speed up the process. Savepoint files are added to the completed checkpoint store to be reused after job termination. By definition, incremental final savepoint isn't self contained: it must not be moved, and checkpoints directory must not be deleted as long as the savepoint may be used. Some state backends may not support incremental final savepoint and ignore this option.</td>
+        </tr>
+        <tr>
             <td><h5>execution.checkpointing.write-buffer-size</h5></td>
             <td style="word-wrap: break-word;">4096</td>
             <td>Integer</td>

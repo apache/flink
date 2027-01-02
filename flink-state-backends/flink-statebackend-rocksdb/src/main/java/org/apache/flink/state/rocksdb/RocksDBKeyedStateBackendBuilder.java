@@ -21,6 +21,7 @@ package org.apache.flink.state.rocksdb;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.api.common.ExecutionConfig;
 import org.apache.flink.api.common.typeutils.TypeSerializer;
+import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.metrics.MetricGroup;
 import org.apache.flink.runtime.execution.CancelTaskException;
@@ -139,6 +140,9 @@ public class RocksDBKeyedStateBackendBuilder<K> extends AbstractKeyedStateBacken
             INCREMENTAL_RESTORE_ASYNC_COMPACT_AFTER_RESCALE.defaultValue();
     private boolean rescalingUseDeleteFilesInRange =
             USE_DELETE_FILES_IN_RANGE_DURING_RESCALING.defaultValue();
+
+    private boolean enableIncrementalFinalSavepoint =
+            CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT.defaultValue();
 
     private double overlapFractionThreshold = RESTORE_OVERLAP_FRACTION_THRESHOLD.defaultValue();
     private boolean useIngestDbRestoreMode = USE_INGEST_DB_RESTORE_MODE.defaultValue();
@@ -310,6 +314,12 @@ public class RocksDBKeyedStateBackendBuilder<K> extends AbstractKeyedStateBacken
 
     RocksDBKeyedStateBackendBuilder<K> setIOExecutor(ExecutorService ioExecutor) {
         this.ioExecutor = ioExecutor;
+        return this;
+    }
+
+    RocksDBKeyedStateBackendBuilder<K> setEnableIncrementalFinalSavepoint(
+            boolean enableIncrementalFinalSavepoint) {
+        this.enableIncrementalFinalSavepoint = enableIncrementalFinalSavepoint;
         return this;
     }
 
@@ -636,7 +646,8 @@ public class RocksDBKeyedStateBackendBuilder<K> extends AbstractKeyedStateBacken
                             backendUID,
                             materializedSstFiles,
                             stateUploader,
-                            lastCompletedCheckpointId);
+                            lastCompletedCheckpointId,
+                            enableIncrementalFinalSavepoint);
         } else {
             checkpointSnapshotStrategy =
                     new RocksNativeFullSnapshotStrategy<>(

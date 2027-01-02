@@ -129,6 +129,9 @@ public class PendingCheckpoint implements Checkpoint {
 
     private boolean disposed;
 
+    /** Whether this is a savepoint in which a task reuses files of earlier checkpoints. */
+    private boolean incrementalFinalSavepoint;
+
     private boolean discarded;
 
     private volatile ScheduledFuture<?> cancellerHandle;
@@ -255,6 +258,14 @@ public class PendingCheckpoint implements Checkpoint {
 
     public boolean isAcknowledgedBy(ExecutionAttemptID executionAttemptId) {
         return !notYetAcknowledgedTasks.containsKey(executionAttemptId);
+    }
+
+    void markAsIncrementalFinalSavepoint() {
+        incrementalFinalSavepoint = true;
+    }
+
+    boolean isIncrementalFinalSavepoint() {
+        return incrementalFinalSavepoint;
     }
 
     public boolean isDisposed() {

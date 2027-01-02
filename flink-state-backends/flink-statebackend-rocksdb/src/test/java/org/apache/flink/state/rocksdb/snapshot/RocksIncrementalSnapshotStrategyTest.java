@@ -20,13 +20,17 @@ package org.apache.flink.state.rocksdb.snapshot;
 
 import org.apache.flink.api.common.state.StateDescriptor;
 import org.apache.flink.api.common.typeutils.base.IntSerializer;
+import org.apache.flink.core.execution.SavepointFormatType;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
+import org.apache.flink.runtime.checkpoint.SavepointType;
 import org.apache.flink.runtime.state.ArrayListSerializer;
+import org.apache.flink.runtime.state.CheckpointStorageLocationReference;
 import org.apache.flink.runtime.state.CompositeKeySerializationUtils;
 import org.apache.flink.runtime.state.IncrementalKeyedStateHandle.HandleAndLocalPath;
 import org.apache.flink.runtime.state.IncrementalRemoteKeyedStateHandle;
 import org.apache.flink.runtime.state.KeyGroupRange;
+import org.apache.flink.runtime.state.PlaceholderStreamStateHandle;
 import org.apache.flink.runtime.state.RegisteredKeyValueStateBackendMetaInfo;
 import org.apache.flink.runtime.state.TestLocalRecoveryConfig;
 import org.apache.flink.runtime.state.filesystem.FsCheckpointStreamFactory;
@@ -53,6 +57,7 @@ import java.util.LinkedHashMap;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.apache.flink.core.fs.Path.fromLocalFile;
 import static org.apache.flink.core.fs.local.LocalFileSystem.getSharedInstance;
@@ -131,8 +136,84 @@ class RocksIncrementalSnapshotStrategyTest {
         }
     }
 
+    @Test
+    void testIncrementalFinalSavepointReusesCheckpointFiles() throws Exception {
+
+        try (CloseableRegistry closeableRegistry = new CloseableRegistry();
+                RocksIncrementalSnapshotStrategy<?> checkpointSnapshotStrategy =
+                        createSnapshotStrategy(true)) {
+            FsCheckpointStreamFactory checkpointStreamFactory = createFsCheckpointStreamFactory();
+
+            // make and notify checkpoint with id 1
+            IncrementalRemoteKeyedStateHandle checkpoint =
+                    snapshot(
+                            1L,
+                            checkpointSnapshotStrategy,
+                            checkpointStreamFactory,
+                            closeableRegistry);
+            checkpointSnapshotStrategy.notifyCheckpointComplete(1L);
+
+            // make the savepoint that stops the job, with id 2
+            IncrementalRemoteKeyedStateHandle finalSavepoint =
+                    snapshot(
+                            2L,
+                            checkpointSnapshotStrategy,
+                            checkpointStreamFactory,
+                            closeableRegistry,
+                            new CheckpointOptions(
+                                    SavepointType.suspend(SavepointFormatType.NATIVE),
+                                    CheckpointStorageLocationReference.getDefault()));
+
+            // The savepoint refers to each file of the checkpoint by a placeholder, so it did
+            // not upload these files again.
+            assertThat(finalSavepoint.getSharedState())
+                    .filteredOn(file -> file.getHandle() instanceof PlaceholderStreamStateHandle)
+                    .extracting(HandleAndLocalPath::getLocalPath)
+                    .isNotEmpty()
+                    .containsExactlyInAnyOrderElementsOf(
+                            checkpoint.getSharedState().stream()
+                                    .map(HandleAndLocalPath::getLocalPath)
+                                    .collect(Collectors.toList()));
+        }
+    }
+
+    @Test
+    void testFinalSavepointWithDrainUploadsAllFiles() throws Exception {
+
+        try (CloseableRegistry closeableRegistry = new CloseableRegistry();
+                RocksIncrementalSnapshotStrategy<?> checkpointSnapshotStrategy =
+                        createSnapshotStrategy(true)) {
+            FsCheckpointStreamFactory checkpointStreamFactory = createFsCheckpointStreamFactory();
+
+            // make and notify checkpoint with id 1
+            snapshot(1L, checkpointSnapshotStrategy, checkpointStreamFactory, closeableRegistry);
+            checkpointSnapshotStrategy.notifyCheckpointComplete(1L);
+
+            // make the savepoint that drains and stops the job, with id 2
+            IncrementalRemoteKeyedStateHandle drainSavepoint =
+                    snapshot(
+                            2L,
+                            checkpointSnapshotStrategy,
+                            checkpointStreamFactory,
+                            closeableRegistry,
+                            new CheckpointOptions(
+                                    SavepointType.terminate(SavepointFormatType.NATIVE),
+                                    CheckpointStorageLocationReference.getDefault()));
+
+            // The savepoint has no placeholder, so it uploaded each file again.
+            assertThat(drainSavepoint.getSharedState())
+                    .isNotEmpty()
+                    .noneMatch(file -> file.getHandle() instanceof PlaceholderStreamStateHandle);
+        }
+    }
+
     public RocksIncrementalSnapshotStrategy<?> createSnapshotStrategy()
             throws IOException, RocksDBException {
+        return createSnapshotStrategy(false);
+    }
+
+    public RocksIncrementalSnapshotStrategy<?> createSnapshotStrategy(
+            boolean enableIncrementalFinalSavepoint) throws IOException, RocksDBException {
 
         ColumnFamilyHandle columnFamilyHandle = rocksDBExtension.createNewColumnFamily("test");
         RocksDB rocksDB = rocksDBExtension.getRocksDB();
@@ -177,7 +258,8 @@ class RocksIncrementalSnapshotStrategyTest {
                 UUID.randomUUID(),
                 materializedSstFiles,
                 rocksDBStateUploader,
-                lastCompletedCheckpointId);
+                lastCompletedCheckpointId,
+                enableIncrementalFinalSavepoint);
     }
 
     public FsCheckpointStreamFactory createFsCheckpointStreamFactory() throws IOException {
@@ -198,6 +280,21 @@ class RocksIncrementalSnapshotStrategyTest {
             FsCheckpointStreamFactory checkpointStreamFactory,
             CloseableRegistry closeableRegistry)
             throws Exception {
+        return snapshot(
+                checkpointId,
+                checkpointSnapshotStrategy,
+                checkpointStreamFactory,
+                closeableRegistry,
+                CheckpointOptions.forCheckpointWithDefaultLocation());
+    }
+
+    public IncrementalRemoteKeyedStateHandle snapshot(
+            long checkpointId,
+            RocksIncrementalSnapshotStrategy<?> checkpointSnapshotStrategy,
+            FsCheckpointStreamFactory checkpointStreamFactory,
+            CloseableRegistry closeableRegistry,
+            CheckpointOptions checkpointOptions)
+            throws Exception {
 
         RocksIncrementalSnapshotStrategy.NativeRocksDBSnapshotResources snapshotResources =
                 checkpointSnapshotStrategy.syncPrepareResources(checkpointId);
@@ -209,7 +306,7 @@ class RocksIncrementalSnapshotStrategyTest {
                                 checkpointId,
                                 checkpointId,
                                 checkpointStreamFactory,
-                                CheckpointOptions.forCheckpointWithDefaultLocation())
+                                checkpointOptions)
                         .get(closeableRegistry)
                         .getJobManagerOwnedSnapshot();
     }

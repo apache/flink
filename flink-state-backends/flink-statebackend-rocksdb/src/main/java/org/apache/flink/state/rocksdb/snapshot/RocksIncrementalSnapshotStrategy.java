@@ -19,9 +19,11 @@
 package org.apache.flink.state.rocksdb.snapshot;
 
 import org.apache.flink.api.common.typeutils.TypeSerializer;
+import org.apache.flink.configuration.CheckpointingOptions;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.runtime.checkpoint.CheckpointOptions;
 import org.apache.flink.runtime.checkpoint.CheckpointType;
+import org.apache.flink.runtime.checkpoint.SavepointType;
 import org.apache.flink.runtime.checkpoint.SnapshotType;
 import org.apache.flink.runtime.state.CheckpointStreamFactory;
 import org.apache.flink.runtime.state.CheckpointedStateScope;
@@ -90,6 +92,9 @@ public class RocksIncrementalSnapshotStrategy<K>
     /** The help class used to upload state files. */
     private final RocksDBStateUploader stateUploader;
 
+    /** Whether a savepoint that stops the job reuses the files of earlier checkpoints. */
+    private final boolean enableIncrementalFinalSavepoint;
+
     public RocksIncrementalSnapshotStrategy(
             @Nonnull RocksDB db,
             @Nonnull ResourceGuard rocksDBResourceGuard,
@@ -102,7 +107,8 @@ public class RocksIncrementalSnapshotStrategy<K>
             @Nonnull UUID backendUID,
             @Nonnull SortedMap<Long, Collection<HandleAndLocalPath>> uploadedStateHandles,
             @Nonnull RocksDBStateUploader rocksDBStateUploader,
-            long lastCompletedCheckpointId) {
+            long lastCompletedCheckpointId,
+            boolean enableIncrementalFinalSavepoint) {
 
         super(
                 DESCRIPTION,
@@ -119,6 +125,7 @@ public class RocksIncrementalSnapshotStrategy<K>
         this.uploadedSstFiles = new TreeMap<>(uploadedStateHandles);
         this.stateUploader = rocksDBStateUploader;
         this.lastCompletedCheckpointId = lastCompletedCheckpointId;
+        this.enableIncrementalFinalSavepoint = enableIncrementalFinalSavepoint;
     }
 
     @Override
@@ -140,7 +147,7 @@ public class RocksIncrementalSnapshotStrategy<K>
 
         final PreviousSnapshot previousSnapshot;
         final CheckpointType.SharingFilesStrategy sharingFilesStrategy =
-                checkpointOptions.getCheckpointType().getSharingFilesStrategy();
+                getSharingFilesStrategy(checkpointOptions.getCheckpointType());
         switch (sharingFilesStrategy) {
             case FORWARD_BACKWARD:
                 previousSnapshot = snapshotResources.previousSnapshot;
@@ -161,6 +168,32 @@ public class RocksIncrementalSnapshotStrategy<K>
                 previousSnapshot,
                 sharingFilesStrategy,
                 snapshotResources.stateMetaInfoSnapshots);
+    }
+
+    /**
+     * A savepoint that stops the job can share files like a checkpoint: the job takes no later
+     * snapshot that could depend on the files of the savepoint.
+     *
+     * <p>A savepoint that drains the job is not included. It has the state after the end of time,
+     * which a job must not continue from, so it stays a self-contained savepoint that Flink does
+     * not use for recovery.
+     */
+    private SnapshotType.SharingFilesStrategy getSharingFilesStrategy(SnapshotType snapshotType) {
+        if (enableIncrementalFinalSavepoint && snapshotType instanceof SavepointType) {
+            final SavepointType savepointType = (SavepointType) snapshotType;
+            if (savepointType.isSynchronous()) {
+                if (savepointType.shouldDrain()) {
+                    LOG.info(
+                            "{} is not supported for a stop-with-savepoint with drain ({}), falling back to {}.",
+                            CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT.key(),
+                            savepointType.getName(),
+                            snapshotType.getSharingFilesStrategy());
+                    return snapshotType.getSharingFilesStrategy();
+                }
+                return SnapshotType.SharingFilesStrategy.FORWARD_BACKWARD;
+            }
+        }
+        return snapshotType.getSharingFilesStrategy();
     }
 
     @Override

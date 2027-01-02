@@ -27,6 +27,7 @@ import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.CoreOptions;
 import org.apache.flink.configuration.MemorySize;
 import org.apache.flink.configuration.ReadableConfig;
+import org.apache.flink.configuration.StateChangelogOptions;
 import org.apache.flink.core.fs.CloseableRegistry;
 import org.apache.flink.core.fs.FileSystem;
 import org.apache.flink.core.fs.Path;
@@ -89,6 +90,8 @@ class RocksDBStateBackendConfigTest {
 
         EmbeddedRocksDBStateBackend backend = new EmbeddedRocksDBStateBackend();
         assertThat(backend.isIncrementalCheckpointsEnabled()).isEqualTo(defaultIncremental);
+        assertThat(backend.isEnableIncrementalFinalSavepoint())
+                .isEqualTo(CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT.defaultValue());
     }
 
     @Test
@@ -855,6 +858,37 @@ class RocksDBStateBackendConfigTest {
         rocksDBStateBackend =
                 rocksDBStateBackend.configure(configuration, getClass().getClassLoader());
         assertThat(rocksDBStateBackend.getUseIngestDbRestoreMode()).isTrue();
+    }
+
+    @Test
+    void testConfigureEnableIncrementalFinalSavepoint() {
+        EmbeddedRocksDBStateBackend rocksDBStateBackend = new EmbeddedRocksDBStateBackend(true);
+        Configuration configuration = new Configuration();
+        configuration.set(CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT, true);
+        rocksDBStateBackend =
+                rocksDBStateBackend.configure(configuration, getClass().getClassLoader());
+        assertThat(rocksDBStateBackend.isEnableIncrementalFinalSavepoint()).isTrue();
+    }
+
+    @Test
+    void testChangelogDisablesEnableIncrementalFinalSavepoint() {
+        EmbeddedRocksDBStateBackend rocksDBStateBackend = new EmbeddedRocksDBStateBackend(true);
+        Configuration configuration = new Configuration();
+        configuration.set(CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT, true);
+        configuration.set(StateChangelogOptions.ENABLE_STATE_CHANGE_LOG, true);
+        rocksDBStateBackend =
+                rocksDBStateBackend.configure(configuration, getClass().getClassLoader());
+        assertThat(rocksDBStateBackend.isEnableIncrementalFinalSavepoint()).isFalse();
+    }
+
+    @Test
+    void testNonIncrementalDisablesEnableIncrementalFinalSavepoint() {
+        EmbeddedRocksDBStateBackend rocksDBStateBackend = new EmbeddedRocksDBStateBackend(false);
+        Configuration configuration = new Configuration();
+        configuration.set(CheckpointingOptions.INCREMENTAL_FINAL_SAVEPOINT, true);
+        rocksDBStateBackend =
+                rocksDBStateBackend.configure(configuration, getClass().getClassLoader());
+        assertThat(rocksDBStateBackend.isEnableIncrementalFinalSavepoint()).isFalse();
     }
 
     @Test
