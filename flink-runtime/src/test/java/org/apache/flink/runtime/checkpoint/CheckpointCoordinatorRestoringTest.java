@@ -1126,6 +1126,63 @@ class CheckpointCoordinatorRestoringTest {
         assertThat(restoredState.isTaskDeployedAsFinished()).isTrue();
     }
 
+    /**
+     * While it is unknown whether a checkpoint was written to the store, the restore fails before
+     * the latest checkpoint of the store is used.
+     */
+    @Test
+    void testRestoreFailsWhileCheckpointOutcomeIsUnresolved() throws Exception {
+        final JobVertexID jobVertexID = new JobVertexID();
+        final ExecutionGraph graph =
+                new CheckpointCoordinatorTestingUtils.CheckpointExecutionGraphBuilder()
+                        .addJobVertex(jobVertexID, 1, 1)
+                        .build(EXECUTOR_RESOURCE.getExecutor());
+
+        final BooleanValue latestCheckpointRead = new BooleanValue(false);
+        final CompletedCheckpointStore completedCheckpointStore =
+                new EmbeddedCompletedCheckpointStore() {
+                    @Override
+                    public void resolveCheckpointsWithUnknownOutcome()
+                            throws UnresolvedCheckpointOutcomeException {
+                        throw new UnresolvedCheckpointOutcomeException(
+                                "Expected exception", new Exception());
+                    }
+
+                    @Override
+                    public CompletedCheckpoint getLatestCheckpoint() {
+                        latestCheckpointRead.set(true);
+                        return super.getLatestCheckpoint();
+                    }
+                };
+        // an older checkpoint that must not be restored
+        completedCheckpointStore.addCheckpointAndSubsumeOldestOne(
+                new CompletedCheckpoint(
+                        graph.getJobID(),
+                        2,
+                        System.currentTimeMillis(),
+                        System.currentTimeMillis() + 3000,
+                        Collections.emptyMap(),
+                        Collections.emptyList(),
+                        CheckpointProperties.forCheckpoint(
+                                CheckpointRetentionPolicy.NEVER_RETAIN_AFTER_TERMINATION),
+                        new TestCompletedCheckpointStorageLocation(),
+                        null),
+                new CheckpointsCleaner(),
+                () -> {});
+
+        final CheckpointCoordinator coordinator =
+                new CheckpointCoordinatorBuilder()
+                        .setCompletedCheckpointStore(completedCheckpointStore)
+                        .build(graph);
+
+        assertThatThrownBy(
+                        () ->
+                                coordinator.restoreLatestCheckpointedStateToAll(
+                                        new HashSet<>(graph.getAllVertices().values()), false))
+                .isInstanceOf(UnresolvedCheckpointOutcomeException.class);
+        assertThat(latestCheckpointRead.get()).isFalse();
+    }
+
     @Test
     void testJobGraphModificationsAreCheckedForInitialCheckpoint() throws Exception {
         final JobVertexID jobVertexID = new JobVertexID();

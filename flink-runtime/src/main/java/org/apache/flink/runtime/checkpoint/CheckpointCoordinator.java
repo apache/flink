@@ -1522,7 +1522,8 @@ public class CheckpointCoordinator {
             return subsumedCheckpoint;
         } catch (Exception exception) {
             pendingCheckpoint.getCompletionFuture().completeExceptionally(exception);
-            if (exception instanceof PossibleInconsistentStateException) {
+            final boolean unknownOutcome = exception instanceof PossibleInconsistentStateException;
+            if (unknownOutcome) {
                 LOG.warn(
                         "An error occurred while writing checkpoint {} to the underlying metadata"
                                 + " store. Flink was not able to determine whether the metadata was"
@@ -1541,7 +1542,11 @@ public class CheckpointCoordinator {
                             CheckpointFailureReason.FINALIZE_CHECKPOINT_FAILURE,
                             exception);
             reportFailedCheckpoint(pendingCheckpoint, checkpointException);
-            sendAbortedMessages(tasksToAbort, checkpointId, completedCheckpoint.getTimestamp());
+            if (!unknownOutcome) {
+                // An abort lets the tasks delete what they own of the checkpoint. While it is
+                // unknown whether the checkpoint was written, it can still be restored.
+                sendAbortedMessages(tasksToAbort, checkpointId, completedCheckpoint.getTimestamp());
+            }
             throw checkpointException;
         }
     }
@@ -1771,7 +1776,10 @@ public class CheckpointCoordinator {
                             .collect(Collectors.toSet()),
                     restoreTimestamp);
 
-            // Restore from the latest checkpoint
+            // Restore from the latest checkpoint. Resolving reads the HA store if a checkpoint
+            // has an unknown outcome, which can block the calling thread (the JobMaster main
+            // thread with the default scheduler) for as long as the HA client's timeouts.
+            completedCheckpointStore.resolveCheckpointsWithUnknownOutcome();
             CompletedCheckpoint latest = completedCheckpointStore.getLatestCheckpoint();
 
             if (latest == null) {
