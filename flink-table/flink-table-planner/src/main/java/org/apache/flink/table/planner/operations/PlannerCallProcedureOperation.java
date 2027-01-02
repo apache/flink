@@ -192,14 +192,21 @@ public class PlannerCallProcedureOperation implements CallProcedureOperation {
                             ExtractionUtils.createMethodSignatureString(
                                     callMethodName, inputClz, outputType.getConversionClass())));
         }
+        // like Java's overload resolution, a fixed-arity method takes precedence over a
+        // var-args method that also matches
+        final Method callMethod =
+                callMethods.stream()
+                        .filter(method -> !method.isVarArgs())
+                        .findFirst()
+                        .orElse(callMethods.get(0));
         if (callMethods.size() > 1) {
             LOGGER.warn(
                     "There are multiple methods matching the procedure calling: {}. "
-                            + " Only invoke the first method: {}.",
-                    methods,
-                    methods.get(0));
+                            + " Only invoke the method: {}.",
+                    callMethods,
+                    callMethod);
         }
-        return invokeCallMethod(procedure, callMethods.get(0), inputArgs);
+        return invokeCallMethod(procedure, callMethod, inputArgs);
     }
 
     private Object invokeCallMethod(Procedure procedure, Method calMethod, Object[] inputArgs) {
@@ -224,7 +231,10 @@ public class PlannerCallProcedureOperation implements CallProcedureOperation {
                         calMethod.getParameterTypes()[varargsIndex].getComponentType();
                 int varargsLength = inputArgs.length - varargsIndex;
                 Object varargs = Array.newInstance(varargsElementType, varargsLength);
-                System.arraycopy(inputArgs, varargsIndex, varargs, 0, varargsLength);
+                // Array.set unboxes the values when the var-args type is a primitive array
+                for (int i = 0; i < varargsLength; i++) {
+                    Array.set(varargs, i, inputArgs[varargsIndex + i]);
+                }
                 newInputArgs[varargsIndex] = varargs;
                 inputArgs = newInputArgs;
             }
