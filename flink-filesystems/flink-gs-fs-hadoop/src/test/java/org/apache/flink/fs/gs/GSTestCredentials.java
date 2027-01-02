@@ -58,6 +58,15 @@ class GSTestCredentials {
                 .isNotBlank();
     }
 
+    /**
+     * Returns the configuration for the tests. It doesn't set 'gs.auth.type': Flink sets it to
+     * APPLICATION_DEFAULT from GOOGLE_APPLICATION_CREDENTIALS, the file the recoverable writer
+     * uses.
+     */
+    static Configuration createConfiguration() {
+        return new Configuration();
+    }
+
     /** Returns the URI of the test bucket, e.g. {@code gs://my-bucket/temp/}. */
     static String getTestBucketUri() {
         if (GCS_TEST_BUCKET == null) {
@@ -105,7 +114,7 @@ class GSTestCredentials {
 
     private static Storage createStorage() {
         final GSFileSystemFactory factory = new GSFileSystemFactory();
-        factory.configure(new Configuration());
+        factory.configure(createConfiguration());
         return factory.getStorage();
     }
 }
