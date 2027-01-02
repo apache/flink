@@ -22,6 +22,8 @@ import org.apache.flink.table.planner.utils.TableTestBase
 
 import org.junit.jupiter.api.Test
 
+import java.sql.Timestamp
+
 class SingleRowJoinTest extends TableTestBase {
 
   @Test
@@ -92,5 +94,25 @@ class SingleRowJoinTest extends TableTestBase {
     util.addTableSource[(Int, Int)]("A", 'a1, 'a2)
     val sql = "SELECT a2, SUM(a1) FROM A GROUP BY a2 HAVING SUM(a1) > (SELECT SUM(a1) * 0.1 FROM A)"
     util.verifyExecPlan(sql)
+  }
+
+  @Test
+  def testCrossJoinWithGroupWindowAggregate(): Unit = {
+    val util = batchTestUtil()
+    util.addTableSource[(Int, Int)]("A", 'a1, 'a2)
+    util.addTableSource[(Int, Timestamp)]("B", 'b1, 'ts)
+    util.verifyExecPlan(
+      "SELECT a1, cnt FROM A, " +
+        "(SELECT COUNT(b1) AS cnt FROM B GROUP BY TUMBLE(ts, INTERVAL '4' SECOND))")
+  }
+
+  @Test
+  def testLeftJoinWithGroupWindowAggregate(): Unit = {
+    val util = batchTestUtil()
+    util.addTableSource[(Long, Int)]("A", 'a1, 'a2)
+    util.addTableSource[(Int, Timestamp)]("B", 'b1, 'ts)
+    util.verifyExecPlan(
+      "SELECT a1, cnt FROM A LEFT JOIN " +
+        "(SELECT COUNT(b1) AS cnt FROM B GROUP BY TUMBLE(ts, INTERVAL '4' SECOND)) ON a1 < cnt")
   }
 }

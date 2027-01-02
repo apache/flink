@@ -18,6 +18,7 @@
 package org.apache.flink.table.planner.plan.rules.physical.batch
 
 import org.apache.flink.table.planner.plan.nodes.FlinkConventions
+import org.apache.flink.table.planner.plan.nodes.calcite.WindowAggregate
 import org.apache.flink.table.planner.plan.nodes.logical.FlinkLogicalJoin
 import org.apache.flink.table.planner.plan.nodes.physical.batch.BatchPhysicalNestedLoopJoin
 import org.apache.flink.table.planner.utils.ShortcutUtils.unwrapTableConfig
@@ -68,6 +69,8 @@ class BatchPhysicalSingleRowJoinRule(config: Config)
       case lp: Project => isSingleRow(lp.getInput)
       case lf: Filter => isSingleRow(lf.getInput)
       case lc: Calc => isSingleRow(lc.getInput)
+      // emits one row per window, even if the group set is empty
+      case _: WindowAggregate => false
       case la: Aggregate => la.getGroupSet.isEmpty
       case _ => false
     }
