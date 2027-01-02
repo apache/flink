@@ -106,6 +106,8 @@ public class OperatorCoordinatorHolder
 
     private static final Logger LOG = LoggerFactory.getLogger(OperatorCoordinatorHolder.class);
 
+    private static final long NO_CHECKPOINT = Long.MIN_VALUE;
+
     private final OperatorCoordinator coordinator;
     private final OperatorID operatorId;
     private final LazyInitializedCoordinatorContext context;
@@ -122,6 +124,9 @@ public class OperatorCoordinatorHolder
     private final IncompleteFuturesTracker unconfirmedEvents;
 
     private final int operatorMaxParallelism;
+
+    /** The id of the latest synchronous savepoint, after which the subtasks finish. */
+    private long synchronousSavepointId = NO_CHECKPOINT;
 
     private GlobalFailureHandler globalFailureHandler;
     private ComponentMainThreadExecutor mainThreadExecutor;
@@ -217,10 +222,12 @@ public class OperatorCoordinatorHolder
             throws Exception {
         mainThreadExecutor.assertRunningInMainThread();
         if (event instanceof AcknowledgeCheckpointEvent) {
-            subtaskGatewayMap
-                    .get(subtask)
-                    .openGatewayAndUnmarkCheckpoint(
-                            ((AcknowledgeCheckpointEvent) event).getCheckpointID());
+            final long checkpointId = ((AcknowledgeCheckpointEvent) event).getCheckpointID();
+            final SubtaskGatewayImpl gateway = subtaskGatewayMap.get(subtask);
+            if (checkpointId == synchronousSavepointId) {
+                gateway.setFinishingAfterSavepoint(true);
+            }
+            gateway.openGatewayAndUnmarkCheckpoint(checkpointId);
             return;
         }
         coordinator.handleEventFromOperator(subtask, attemptNumber, event);
@@ -252,6 +259,11 @@ public class OperatorCoordinatorHolder
     }
 
     @Override
+    public void notifySynchronousSavepoint(long checkpointId) {
+        mainThreadExecutor.execute(() -> synchronousSavepointId = checkpointId);
+    }
+
+    @Override
     public void notifyCheckpointComplete(long checkpointId) {
         // unfortunately, this method does not run in the scheduler executor, but in the
         // checkpoint coordinator time thread.
@@ -259,6 +271,9 @@ public class OperatorCoordinatorHolder
         // scheduler's main thread executor
         mainThreadExecutor.execute(
                 () -> {
+                    if (checkpointId == synchronousSavepointId) {
+                        subtaskGatewayMap.values().forEach(x -> x.setFinishingAfterSavepoint(true));
+                    }
                     subtaskGatewayMap
                             .values()
                             .forEach(x -> x.openGatewayAndUnmarkCheckpoint(checkpointId));
@@ -274,6 +289,11 @@ public class OperatorCoordinatorHolder
         // scheduler's main thread executor
         mainThreadExecutor.execute(
                 () -> {
+                    if (checkpointId == synchronousSavepointId) {
+                        subtaskGatewayMap
+                                .values()
+                                .forEach(x -> x.setFinishingAfterSavepoint(false));
+                    }
                     subtaskGatewayMap
                             .values()
                             .forEach(x -> x.openGatewayAndUnmarkCheckpoint(checkpointId));

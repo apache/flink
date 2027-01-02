@@ -65,6 +65,8 @@ public class EventReceivingTasks implements SubtaskAccess.SubtaskAccessFactory {
 
     final ArrayList<EventWithSubtask> events = new ArrayList<>();
 
+    final List<Throwable> taskFailoverReasons = new ArrayList<>();
+
     private final CompletableFuture<Acknowledge> eventSendingResult;
 
     private final boolean createdTasksAreRunning;
@@ -229,6 +231,7 @@ public class EventReceivingTasks implements SubtaskAccess.SubtaskAccessFactory {
         @Override
         public void triggerTaskFailover(Throwable cause) {
             taskFailoverReasons.add(cause);
+            EventReceivingTasks.this.taskFailoverReasons.add(cause);
         }
 
         public List<Throwable> getTaskFailoverReasons() {

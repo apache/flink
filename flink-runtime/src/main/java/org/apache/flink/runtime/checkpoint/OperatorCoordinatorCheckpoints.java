@@ -80,6 +80,9 @@ final class OperatorCoordinatorCheckpoints {
             final Executor acknowledgeExecutor)
             throws Exception {
 
+        if (checkpoint.getProps().isSynchronous()) {
+            coordinators.forEach(c -> c.notifySynchronousSavepoint(checkpoint.getCheckpointID()));
+        }
         final CompletableFuture<AllCoordinatorSnapshots> snapshots =
                 triggerAllCoordinatorCheckpoints(coordinators, checkpoint.getCheckpointID());
 
