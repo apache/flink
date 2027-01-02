@@ -51,7 +51,7 @@ set_config_key "state.backend.rocksdb.metrics.num-immutable-mem-table" "true"
 set_config_key "state.backend.rocksdb.metrics.block-cache-usage" "true"
 set_config_key "state.backend.rocksdb.metrics.estimate-table-readers-mem" "true"
 set_config_key "metrics.fetcher.update-interval" "1000"
-setup_flink_slf4j_metric_reporter "numRecordsIn,block-cache-usage"
+setup_flink_slf4j_metric_reporter "numRecordsIn,rocksdb.block-cache-usage"
 start_cluster
 
 echo "Running RocksDB state backend memory control test"
@@ -80,16 +80,18 @@ function buildBaseJobCmd {
 function find_max_block_cache_usage() {
   OPERATOR=$1
   JOB_NAME="${2:-General purpose test job}"
-  N=$(grep ".${JOB_NAME}.$OPERATOR.rocksdb.block-cache-usage:" $FLINK_LOG_DIR/*taskexecutor*.log* | sed 's/.* //g' | sort -rn | head -n 1)
-  if [ -z $N ]; then
-    N=0
-  fi
-  echo $N
+  grep ".${JOB_NAME}.$OPERATOR.rocksdb.block-cache-usage:" $FLINK_LOG_DIR/*taskexecutor*.log* | sed 's/.* //g' | sort -rn | head -n 1
 }
 
 function memory_under_limit() {
     local MAX_BLOCK_CACHE_USAGE=$1
     local EXPECTED_MAX_MEMORY_USAGE=$2
+
+    # a missing metric must not be mistaken for zero usage
+    if [ -z "$MAX_BLOCK_CACHE_USAGE" ]; then
+      echo "[ERROR] No rocksdb.block-cache-usage metric found in the TaskManager logs, so the memory limit cannot be checked"
+      exit 1
+    fi
 
     echo "[INFO] Current block cache usage for RocksDB instance in slot was $MAX_BLOCK_CACHE_USAGE"
 
@@ -110,8 +112,8 @@ cancel_job $DATASTREAM_JOB
 
 MAX_BLOCK_CACHE_0_USAGE=$(find_max_block_cache_usage 'TumblingWindowOperator.0.window-contents' 'RocksDB test job')
 MAX_BLOCK_CACHE_1_USAGE=$(find_max_block_cache_usage 'TumblingWindowOperator.1.window-contents' 'RocksDB test job')
-memory_under_limit $MAX_BLOCK_CACHE_0_USAGE $EXPECTED_MAX_MEMORY_USAGE
-memory_under_limit $MAX_BLOCK_CACHE_1_USAGE $EXPECTED_MAX_MEMORY_USAGE
+memory_under_limit "$MAX_BLOCK_CACHE_0_USAGE" "$EXPECTED_MAX_MEMORY_USAGE"
+memory_under_limit "$MAX_BLOCK_CACHE_1_USAGE" "$EXPECTED_MAX_MEMORY_USAGE"
 
 
 
