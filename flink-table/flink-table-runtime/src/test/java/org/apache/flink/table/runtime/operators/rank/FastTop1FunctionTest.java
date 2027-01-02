@@ -21,9 +21,12 @@ package org.apache.flink.table.runtime.operators.rank;
 import org.apache.flink.runtime.checkpoint.OperatorSubtaskState;
 import org.apache.flink.streaming.util.OneInputStreamOperatorTestHarness;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.runtime.keyselector.RowDataKeySelector;
 import org.apache.flink.table.runtime.operators.rank.async.AsyncStateFastTop1Function;
 
 import org.junit.jupiter.api.TestTemplate;
+
+import javax.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,12 +45,29 @@ public class FastTop1FunctionTest extends TopNFunctionTestBase {
             boolean generateUpdateBefore,
             boolean outputRankNumber,
             boolean enableAsyncState) {
+        return createFunction(
+                rankType,
+                rankRange,
+                generateUpdateBefore,
+                outputRankNumber,
+                enableAsyncState,
+                null);
+    }
+
+    private AbstractTopNFunction createFunction(
+            RankType rankType,
+            RankRange rankRange,
+            boolean generateUpdateBefore,
+            boolean outputRankNumber,
+            boolean enableAsyncState,
+            @Nullable RowDataKeySelector inputRowKeySelector) {
         if (enableAsyncState) {
             return new AsyncStateFastTop1Function(
                     ttlConfig,
                     inputRowType,
                     generatedSortKeyComparator,
                     sortKeySelector,
+                    inputRowKeySelector,
                     rankType,
                     rankRange,
                     generateUpdateBefore,
@@ -59,12 +79,35 @@ public class FastTop1FunctionTest extends TopNFunctionTestBase {
                     inputRowType,
                     generatedSortKeyComparator,
                     sortKeySelector,
+                    inputRowKeySelector,
                     rankType,
                     rankRange,
                     generateUpdateBefore,
                     outputRankNumber,
                     cacheSize);
         }
+    }
+
+    @TestTemplate
+    void testDifferentRowUpdatingToTopSortKey() throws Exception {
+        AbstractTopNFunction func =
+                createFunction(
+                        RankType.ROW_NUMBER,
+                        new ConstantRankRange(1, 1),
+                        true,
+                        false,
+                        enableAsyncState,
+                        rowKeySelector);
+        OneInputStreamOperatorTestHarness<RowData, RowData> harness = createTestHarness(func);
+        harness.open();
+        harness.processElement(insertRecord("book", 1L, 12));
+        harness.processElement(insertRecord("book", 2L, 19));
+        harness.processElement(updateAfterRecord("book", 2L, 12));
+        harness.close();
+        assertorWithoutRowNumber.assertOutputEquals(
+                "A different row tying the top row must not replace it.",
+                List.of(insertRecord("book", 1L, 12)),
+                harness.getOutput());
     }
 
     @Override

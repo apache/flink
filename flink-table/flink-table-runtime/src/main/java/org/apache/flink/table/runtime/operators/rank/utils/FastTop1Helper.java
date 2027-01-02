@@ -20,6 +20,7 @@ package org.apache.flink.table.runtime.operators.rank.utils;
 
 import org.apache.flink.api.common.typeutils.TypeSerializer;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.runtime.keyselector.RowDataKeySelector;
 import org.apache.flink.table.runtime.operators.rank.AbstractTopNFunction;
 import org.apache.flink.table.runtime.operators.rank.FastTop1Function;
 import org.apache.flink.table.runtime.operators.rank.TopNBufferCacheRemovalListener;
@@ -46,6 +47,7 @@ public abstract class FastTop1Helper extends AbstractTopNFunction.AbstractTopNHe
     private static final Logger LOG = LoggerFactory.getLogger(FastTop1Helper.class);
 
     private final TypeSerializer<RowData> inputRowSer;
+    private final @Nullable RowDataKeySelector rowKeySelector;
 
     // the kvMap stores mapping from partition key to its current top-1 value
     private final Cache<RowData, RowData> kvCache;
@@ -55,11 +57,13 @@ public abstract class FastTop1Helper extends AbstractTopNFunction.AbstractTopNHe
     public FastTop1Helper(
             AbstractTopNFunction topNFunction,
             TypeSerializer<RowData> inputRowSer,
+            @Nullable RowDataKeySelector rowKeySelector,
             long cacheSize,
             long topNSize) {
         super(topNFunction);
 
         this.inputRowSer = inputRowSer;
+        this.rowKeySelector = rowKeySelector;
         this.topNSize = topNSize;
 
         int lruCacheSize = Math.max(1, (int) (cacheSize / topNSize));
@@ -101,8 +105,11 @@ public abstract class FastTop1Helper extends AbstractTopNFunction.AbstractTopNHe
         RowData curSortKey = sortKeySelector.getKey(input);
         RowData oldSortKey = sortKeySelector.getKey(prevRow);
         int compare = sortKeyComparator.compare(curSortKey, oldSortKey);
-        // current sort key is higher than old sort key
-        if (compare < 0) {
+        // A tied row replaces the current top only if it updates the same input row.
+        if (compare < 0
+                || (compare == 0
+                        && rowKeySelector != null
+                        && rowKeySelector.getKey(input).equals(rowKeySelector.getKey(prevRow)))) {
             kvCache.put(currentKey, inputRowSer.copy(input));
             // Note: partition key is unique key if only top-1 is desired,
             //  thus emitting UB and UA here

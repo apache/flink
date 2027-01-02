@@ -265,6 +265,7 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                                     inputRowTypeInfo,
                                     sortKeyComparator,
                                     sortKeySelector,
+                                    null,
                                     rankType,
                                     rankRange,
                                     generateUpdateBefore,
@@ -277,6 +278,7 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                                     inputRowTypeInfo,
                                     sortKeyComparator,
                                     sortKeySelector,
+                                    null,
                                     rankType,
                                     rankRange,
                                     generateUpdateBefore,
@@ -311,6 +313,15 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                 }
             }
         } else if (rankStrategy instanceof RankProcessStrategy.UpdateFastStrategy) {
+            RankProcessStrategy.UpdateFastStrategy updateFastStrategy =
+                    (RankProcessStrategy.UpdateFastStrategy) rankStrategy;
+            int[] primaryKeys = updateFastStrategy.getPrimaryKeys();
+            RowDataKeySelector rowKeySelector =
+                    KeySelectorUtil.getRowDataSelector(
+                            planner.getFlinkContext().getClassLoader(),
+                            primaryKeys,
+                            inputRowTypeInfo);
+
             if (RankUtil.isTop1(rankRange)) {
                 if (isAsyncStateEnabled) {
                     processFunction =
@@ -319,6 +330,7 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                                     inputRowTypeInfo,
                                     sortKeyComparator,
                                     sortKeySelector,
+                                    rowKeySelector,
                                     rankType,
                                     rankRange,
                                     generateUpdateBefore,
@@ -331,6 +343,7 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                                     inputRowTypeInfo,
                                     sortKeyComparator,
                                     sortKeySelector,
+                                    rowKeySelector,
                                     rankType,
                                     rankRange,
                                     generateUpdateBefore,
@@ -338,14 +351,6 @@ public class StreamExecRank extends ExecNodeBase<RowData>
                                     cacheSize);
                 }
             } else {
-                RankProcessStrategy.UpdateFastStrategy updateFastStrategy =
-                        (RankProcessStrategy.UpdateFastStrategy) rankStrategy;
-                int[] primaryKeys = updateFastStrategy.getPrimaryKeys();
-                RowDataKeySelector rowKeySelector =
-                        KeySelectorUtil.getRowDataSelector(
-                                planner.getFlinkContext().getClassLoader(),
-                                primaryKeys,
-                                inputRowTypeInfo);
                 processFunction =
                         new UpdatableTopNFunction(
                                 ttlConfig,
