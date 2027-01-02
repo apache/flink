@@ -18,9 +18,10 @@
 import datetime
 import decimal
 import os
+import unittest
 import uuid
 from collections import defaultdict
-from typing import Tuple
+from typing import Any, Iterable, Optional, Tuple, get_type_hints
 
 from pyflink.common import Row, Configuration
 from pyflink.common.time import Time
@@ -46,6 +47,14 @@ from pyflink.pyflink_gateway_server import get_log_dir, prepare_environment_vari
 from pyflink.testing.test_case_utils import (PyFlinkBatchTestCase, PyFlinkStreamingTestCase,
                                              PyFlinkTestCase)
 from pyflink.util.java_utils import get_j_env_configuration
+
+
+class KeyedProcessFunctionTypeTests(unittest.TestCase):
+    def test_callback_return_types(self):
+        for callback in (KeyedProcessFunction.process_element, KeyedProcessFunction.on_timer):
+            with self.subTest(callback=callback.__name__):
+                self.assertEqual(
+                    get_type_hints(callback).get("return"), Optional[Iterable[Any]])
 
 
 class DataStreamTests(object):

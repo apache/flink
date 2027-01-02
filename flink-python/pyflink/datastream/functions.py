@@ -713,7 +713,9 @@ class KeyedProcessFunction(Function):
             pass
 
     @abstractmethod
-    def process_element(self, value, ctx: 'KeyedProcessFunction.Context'):
+    def process_element(
+            self, value, ctx: 'KeyedProcessFunction.Context'
+    ) -> Optional[Iterable[Any]]:
         """
         Process one element from the input stream.
 
@@ -727,7 +729,9 @@ class KeyedProcessFunction(Function):
         """
         pass
 
-    def on_timer(self, timestamp: int, ctx: 'KeyedProcessFunction.OnTimerContext'):
+    def on_timer(
+            self, timestamp: int, ctx: 'KeyedProcessFunction.OnTimerContext'
+    ) -> Optional[Iterable[Any]]:
         """
         Called when a timer set using TimerService fires.
 
