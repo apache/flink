@@ -63,9 +63,8 @@ public class RowTimeMiniBatchAssignerOperator extends AbstractStreamOperator<Row
     public void open() throws Exception {
         super.open();
 
-        currentWatermark = 0;
-        nextWatermark =
-                getMiniBatchStart(currentWatermark, minibatchInterval) + minibatchInterval - 1;
+        currentWatermark = Long.MIN_VALUE;
+        nextWatermark = minibatchInterval - 1;
     }
 
     @Override
@@ -78,13 +77,20 @@ public class RowTimeMiniBatchAssignerOperator extends AbstractStreamOperator<Row
     public void processWatermark(Watermark mark) throws Exception {
         // if we receive a Long.MAX_VALUE watermark we forward it since it is used
         // to signal the end of input and to not block watermark progress downstream
-        if (mark.getTimestamp() == Long.MAX_VALUE && currentWatermark != Long.MAX_VALUE) {
+        if (mark.getTimestamp() <= currentWatermark) {
+            return;
+        }
+        if (mark.getTimestamp() == Long.MAX_VALUE) {
             currentWatermark = Long.MAX_VALUE;
             output.emitWatermark(mark);
             return;
         }
 
-        currentWatermark = Math.max(currentWatermark, mark.getTimestamp());
+        // For pre-epoch input, align the first batch to the incoming watermark.
+        if (currentWatermark == Long.MIN_VALUE && mark.getTimestamp() < 0) {
+            nextWatermark = getMiniBatchEnd(mark.getTimestamp());
+        }
+        currentWatermark = mark.getTimestamp();
         if (currentWatermark >= nextWatermark) {
             advanceWatermark();
         }
@@ -92,9 +98,7 @@ public class RowTimeMiniBatchAssignerOperator extends AbstractStreamOperator<Row
 
     private void advanceWatermark() {
         output.emitWatermark(new Watermark(currentWatermark));
-        long start = getMiniBatchStart(currentWatermark, minibatchInterval);
-        long end = start + minibatchInterval - 1;
-        nextWatermark = end > currentWatermark ? end : end + minibatchInterval;
+        nextWatermark = getMiniBatchEnd(currentWatermark + 1);
     }
 
     @Override
@@ -102,14 +106,13 @@ public class RowTimeMiniBatchAssignerOperator extends AbstractStreamOperator<Row
         super.finish();
 
         // emit the buffered watermark
-        advanceWatermark();
+        if (currentWatermark != Long.MIN_VALUE && currentWatermark != Long.MAX_VALUE) {
+            output.emitWatermark(new Watermark(currentWatermark));
+        }
     }
 
-    // ------------------------------------------------------------------------
-    //  Utilities
-    // ------------------------------------------------------------------------
-    /** Method to get the mini-batch start for a watermark. */
-    private static long getMiniBatchStart(long watermark, long interval) {
-        return watermark - (watermark + interval) % interval;
+    private long getMiniBatchEnd(long watermark) {
+        final long remaining = minibatchInterval - 1 - Math.floorMod(watermark, minibatchInterval);
+        return watermark > Long.MAX_VALUE - remaining ? Long.MAX_VALUE : watermark + remaining;
     }
 }

@@ -85,6 +85,35 @@ class RowTimeMiniBatchAssignerOperatorTest extends WatermarkAssignerOperatorTest
     }
 
     @Test
+    void testFirstWatermarkPastFirstBatchEnd() throws Exception {
+        final RowTimeMiniBatchAssignerOperator operator = new RowTimeMiniBatchAssignerOperator(5);
+        try (OneInputStreamOperatorTestHarness<RowData, RowData> harness =
+                new OneInputStreamOperatorTestHarness<>(operator)) {
+            harness.open();
+            harness.processWatermark(new Watermark(10));
+            assertThat(extractWatermarks(harness.getOutput())).containsExactly(new Watermark(10));
+        }
+    }
+
+    @Test
+    void testWatermarksAcrossEpoch() throws Exception {
+        final RowTimeMiniBatchAssignerOperator operator = new RowTimeMiniBatchAssignerOperator(5);
+        try (OneInputStreamOperatorTestHarness<RowData, RowData> harness =
+                new OneInputStreamOperatorTestHarness<>(operator)) {
+            harness.open();
+            for (long timestamp : new long[] {-13, -12, -11, -10, -9, -6, -5, -2, -1, 0, 4, 6}) {
+                harness.processWatermark(new Watermark(timestamp));
+            }
+            assertThat(extractWatermarks(harness.getOutput()))
+                    .containsExactly(
+                            new Watermark(-11),
+                            new Watermark(-6),
+                            new Watermark(-1),
+                            new Watermark(4));
+        }
+    }
+
+    @Test
     void testEndWatermarkIsForwarded() throws Exception {
         final RowTimeMiniBatchAssignerOperator operator = new RowTimeMiniBatchAssignerOperator(50);
         OneInputStreamOperatorTestHarness<RowData, RowData> testHarness =
