@@ -26,6 +26,7 @@ import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonParseExce
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonParser;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.JsonToken;
 import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.core.exc.InputCoercionException;
+import org.apache.flink.shaded.jackson2.com.fasterxml.jackson.databind.JsonNode;
 
 import javax.annotation.Nullable;
 
@@ -145,6 +146,20 @@ public class BinaryVariantInternalBuilder {
     /** A parser of UTF-8 encoded JSON bytes, as {@link #parseJson(byte[], boolean)} uses. */
     public static JsonParser createParser(byte[] bytes) throws IOException {
         return JSON_FACTORY.createParser(bytes);
+    }
+
+    /**
+     * Parse a JSON tree as a Variant value. Gives the same result as {@link #parseJson(String,
+     * boolean)} on {@code node.toString()}, without printing the tree to text and parsing it again.
+     *
+     * @throws IOException if the tree holds a number out of the range of a double.
+     */
+    public static BinaryVariant parseJson(JsonNode node, boolean allowDuplicateKeys)
+            throws IOException {
+        try (JsonParser parser = node.traverse()) {
+            parser.nextToken();
+            return parseJson(parser, allowDuplicateKeys);
+        }
     }
 
     /**
@@ -871,6 +886,17 @@ public class BinaryVariantInternalBuilder {
                 // doesn't fit any integer type, so a decimal or floating point
             }
         }
+        if (token == JsonToken.VALUE_NUMBER_FLOAT) {
+            // A parser over a JsonNode tree reports a decimal node printed as an integer, such as
+            // -11 for -11E+0, as a float. PARSE_JSON of that text stores an integer.
+            final Long value = longOf(parser.getText());
+            if (value != null) {
+                if (build) {
+                    appendNumeric(value);
+                }
+                return;
+            }
+        }
         final BigDecimal decimal = decimalOf(parser.getText());
         if (decimal != null) {
             if (build) {
@@ -912,6 +938,22 @@ public class BinaryVariantInternalBuilder {
                             parser.getText()));
         }
         return d;
+    }
+
+    // The integer text, such as "-11", as a long, or null.
+    @Nullable
+    private static Long longOf(String input) {
+        for (int i = 0; i < input.length(); ++i) {
+            char ch = input.charAt(i);
+            if (ch != '-' && !(ch >= '0' && ch <= '9')) {
+                return null;
+            }
+        }
+        try {
+            return Long.parseLong(input);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     // The JSON number as a decimal, or null. The input must only use the decimal format (an integer
