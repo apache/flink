@@ -61,34 +61,36 @@ public final class StringUtf8Utils {
         return new String(chars, 0, len);
     }
 
-    public static int decodeUTF8Strict(byte[] sa, int sp, int len, char[] da) {
-        return decodeUTF8Strict(sa, sp, sp + len, da, 0);
+    public static int decodeUTF8Strict(byte[] bytes, int offset, int len, char[] chars) {
+        return decodeUTF8Strict(bytes, offset, offset + len, chars, 0);
     }
 
-    // Decodes sa[sp, sl) to da from dp. Returns the end in da, or -1 if the input is malformed.
-    private static int decodeUTF8Strict(byte[] sa, int sp, int sl, char[] da, int dp) {
-        while (sp < sl) {
-            int b1 = sa[sp++];
+    // Decodes bytes[curPos, end) to chars from charPos. Returns the end in chars, -1 if malformed.
+    private static int decodeUTF8Strict(
+            byte[] bytes, int curPos, int end, char[] chars, int charPos) {
+        while (curPos < end) {
+            int b1 = bytes[curPos++];
             if (b1 >= 0) {
                 // 1 byte, 7 bits: 0xxxxxxx
-                da[dp++] = (char) b1;
+                chars[charPos++] = (char) b1;
             } else if ((b1 >> 5) == -2 && (b1 & 0x1e) != 0) {
                 // 2 bytes, 11 bits: 110xxxxx 10xxxxxx
-                if (sp < sl) {
-                    int b2 = sa[sp++];
+                if (curPos < end) {
+                    int b2 = bytes[curPos++];
                     if ((b2 & 0xc0) != 0x80) { // isNotContinuation(b2)
                         return -1;
                     } else {
-                        da[dp++] = (char) (((b1 << 6) ^ b2) ^ (((byte) 0xC0 << 6) ^ ((byte) 0x80)));
+                        chars[charPos++] =
+                                (char) (((b1 << 6) ^ b2) ^ (((byte) 0xC0 << 6) ^ ((byte) 0x80)));
                     }
                     continue;
                 }
                 return -1;
             } else if ((b1 >> 4) == -2) {
                 // 3 bytes, 16 bits: 1110xxxx 10xxxxxx 10xxxxxx
-                if (sp + 1 < sl) {
-                    int b2 = sa[sp++];
-                    int b3 = sa[sp++];
+                if (curPos + 1 < end) {
+                    int b2 = bytes[curPos++];
+                    int b3 = bytes[curPos++];
                     if ((b1 == (byte) 0xe0 && (b2 & 0xe0) == 0x80)
                             || (b2 & 0xc0) != 0x80
                             || (b3 & 0xc0) != 0x80) { // isMalformed3(b1, b2, b3)
@@ -105,7 +107,7 @@ public final class StringUtf8Utils {
                         if (Character.isSurrogate(c)) {
                             return -1;
                         } else {
-                            da[dp++] = c;
+                            chars[charPos++] = c;
                         }
                     }
                     continue;
@@ -113,10 +115,10 @@ public final class StringUtf8Utils {
                 return -1;
             } else if ((b1 >> 3) == -2) {
                 // 4 bytes, 21 bits: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
-                if (sp + 2 < sl) {
-                    int b2 = sa[sp++];
-                    int b3 = sa[sp++];
-                    int b4 = sa[sp++];
+                if (curPos + 2 < end) {
+                    int b2 = bytes[curPos++];
+                    int b3 = bytes[curPos++];
+                    int b4 = bytes[curPos++];
                     int uc =
                             ((b1 << 18)
                                     ^ (b2 << 12)
@@ -131,8 +133,8 @@ public final class StringUtf8Utils {
                             || !Character.isSupplementaryCodePoint(uc)) {
                         return -1;
                     } else {
-                        da[dp++] = Character.highSurrogate(uc);
-                        da[dp++] = Character.lowSurrogate(uc);
+                        chars[charPos++] = Character.highSurrogate(uc);
+                        chars[charPos++] = Character.lowSurrogate(uc);
                     }
                     continue;
                 }
@@ -141,7 +143,7 @@ public final class StringUtf8Utils {
                 return -1;
             }
         }
-        return dp;
+        return charPos;
     }
 
     /**
