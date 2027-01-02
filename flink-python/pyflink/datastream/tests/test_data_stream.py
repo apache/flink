@@ -1888,6 +1888,13 @@ class CommonDataStreamTests(PyFlinkTestCase):
             actual = [result for result in results]
             self.assert_equals_sorted(expected, actual)
 
+    def test_execute_and_collect_non_finite_float(self):
+        ds = self.env.from_collection([float('nan'), float('inf'), float('-inf')],
+                                      type_info=Types.FLOAT())
+        with ds.execute_and_collect() as results:
+            # NaN is not equal to itself, so compare the string form.
+            self.assertCountEqual(['nan', 'inf', '-inf'], [str(v) for v in results])
+
     def test_function_with_error(self):
         ds = self.env.from_collection([('a', 0), ('b', 0), ('c', 1), ('d', 1), ('e', 1)],
                                       type_info=Types.ROW([Types.STRING(), Types.INT()]))
