@@ -148,6 +148,19 @@ class WindowJoinTest extends TableTestBase {
   }
 
   @Test
+  def testLeftWindowJoinWithLeftSideFilter(): Unit = {
+    val sql =
+      """
+        |SELECT L.a, R.a
+        |FROM TUMBLE(TABLE MyTable, DESCRIPTOR(rowtime), INTERVAL '15' MINUTE) AS L
+        |LEFT JOIN TUMBLE(TABLE MyTable2, DESCRIPTOR(rowtime), INTERVAL '15' MINUTE) AS R
+        |ON L.window_start = R.window_start AND L.window_end = R.window_end
+        |  AND L.a = R.a AND L.c = 1
+      """.stripMargin
+    util.verifyRelPlan(sql)
+  }
+
+  @Test
   def testUnsupportedWindowTVF_TumbleOnProctime(): Unit = {
     val sql =
       """

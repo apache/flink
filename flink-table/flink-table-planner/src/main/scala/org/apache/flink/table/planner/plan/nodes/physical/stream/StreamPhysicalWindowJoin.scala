@@ -96,7 +96,7 @@ class StreamPhysicalWindowJoin(
       left,
       right,
       joinType,
-      remainingCondition,
+      conditionExpr,
       leftWindowing,
       rightWindowing)
   }
