@@ -156,6 +156,46 @@ class JoinInputLookupsTest {
     }
 
     // ------------------------------------------------------------------------
+    //  A DELETE of a record that is not stored
+    // ------------------------------------------------------------------------
+
+    /**
+     * An upsert input may delete a record that it never inserted or already deleted, so such a
+     * DELETE is dropped. The stored record is looked up by the unique key, so an input without one
+     * joins every DELETE.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("knownUpsertChangelogModes")
+    void testDropsDeletesOfRecordsNotStoredOfUpsertInput(RuntimeChangelogMode changelogMode) {
+        assertThat(
+                        leftInputLookups(UNIQUE_KEY, changelogMode, false)
+                                .dropsDeletesOfRecordsNotStored(true))
+                .isTrue();
+        assertThat(
+                        leftInputLookups(UNIQUE_KEY_CONTAINED_BY_JOIN_KEY, changelogMode, false)
+                                .dropsDeletesOfRecordsNotStored(true))
+                .isTrue();
+        assertThat(
+                        leftInputLookups(NO_UNIQUE_KEY, changelogMode, false)
+                                .dropsDeletesOfRecordsNotStored(true))
+                .isFalse();
+    }
+
+    /**
+     * For an input that retracts a record before updating it, a deleted record that is not stored
+     * expired, and so may have one of a plan compiled before Flink 2.4, whose input may be upsert.
+     * Their DELETEs are joined.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("notKnownUpsertChangelogModes")
+    void testJoinsDeletesOfRecordsNotStoredOfOtherInputs(
+            @Nullable RuntimeChangelogMode changelogMode) {
+        final JoinInputLookups lookups = leftInputLookups(UNIQUE_KEY, changelogMode, true);
+
+        assertThat(lookups.dropsDeletesOfRecordsNotStored(true)).isFalse();
+    }
+
+    // ------------------------------------------------------------------------
     //  Left and right inputs
     // ------------------------------------------------------------------------
 
@@ -191,8 +231,10 @@ class JoinInputLookupsTest {
             JoinInputLookups lookups, boolean inputIsLeft) {
         assertThat(lookups.needsReplacedRecord(inputIsLeft, false)).isTrue();
         assertThat(lookups.needsStoredRecordOfDelete(inputIsLeft)).isTrue();
+        assertThat(lookups.dropsDeletesOfRecordsNotStored(inputIsLeft)).isTrue();
         assertThat(lookups.needsReplacedRecord(!inputIsLeft, false)).isFalse();
         assertThat(lookups.needsStoredRecordOfDelete(!inputIsLeft)).isFalse();
+        assertThat(lookups.dropsDeletesOfRecordsNotStored(!inputIsLeft)).isFalse();
     }
 
     /** Returns lookups of the given left input, with a right input that never needs one. */
@@ -220,6 +262,18 @@ class JoinInputLookupsTest {
                 arguments(named("upsert with key-only deletes", UPSERT_WITH_KEY_ONLY_DELETES)),
                 arguments(named("upsert with full deletes", UPSERT_WITH_FULL_DELETES)),
                 unknownChangelogMode());
+    }
+
+    /** Inputs that are known to update a record without retracting it first. */
+    private static Stream<Arguments> knownUpsertChangelogModes() {
+        return Stream.of(
+                arguments(named("upsert with key-only deletes", UPSERT_WITH_KEY_ONLY_DELETES)),
+                arguments(named("upsert with full deletes", UPSERT_WITH_FULL_DELETES)));
+    }
+
+    /** Inputs that are not known to update a record without retracting it first. */
+    private static Stream<Arguments> notKnownUpsertChangelogModes() {
+        return Stream.concat(nonUpsertChangelogModes(), Stream.of(unknownChangelogMode()));
     }
 
     /** Inputs whose DELETEs may contain only the unique key. */

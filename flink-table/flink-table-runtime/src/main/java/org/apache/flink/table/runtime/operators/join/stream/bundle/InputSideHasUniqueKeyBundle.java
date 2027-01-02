@@ -33,6 +33,21 @@ import java.util.Set;
 /** For the case that input has uniqueKey which is not contained by joinKey. */
 public class InputSideHasUniqueKeyBundle extends BufferBundle<Map<RowData, List<RowData>>> {
 
+    private final boolean keepsOnlyLastRecord;
+
+    public InputSideHasUniqueKeyBundle() {
+        this(false);
+    }
+
+    /**
+     * @param keepsOnlyLastRecord whether to keep only the last record of a unique key instead of
+     *     folding by the rule below. An upsert input needs this: its +I/+U may replace a stored
+     *     record, which a following -D has to delete.
+     */
+    public InputSideHasUniqueKeyBundle(boolean keepsOnlyLastRecord) {
+        this.keepsOnlyLastRecord = keepsOnlyLastRecord;
+    }
+
     @Override
     public int addRecord(RowData joinKey, RowData uniqueKey, RowData record) {
         bundle.computeIfAbsent(joinKey, k -> new HashMap<>())
@@ -93,7 +108,10 @@ public class InputSideHasUniqueKeyBundle extends BufferBundle<Map<RowData, List<
                 list.isEmpty() ? Optional.empty() : Optional.of(list.get(list.size() - 1));
         if (prevRecord.isPresent()) {
             RowData last = prevRecord.get();
-            if (RowDataUtil.isAccumulateMsg(last)) {
+            if (keepsOnlyLastRecord) {
+                actualSize--;
+                list.remove(list.size() - 1);
+            } else if (RowDataUtil.isAccumulateMsg(last)) {
                 if (RowDataUtil.isRetractMsg(record)) {
                     shouldFoldRecord = true;
                 }
