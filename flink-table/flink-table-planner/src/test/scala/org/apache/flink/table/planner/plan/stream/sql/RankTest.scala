@@ -1115,5 +1115,22 @@ class RankTest extends TableTestBase {
     util.verifyExecPlan(sql)
   }
 
+  @Test
+  def testLimitOnTopOneWithoutRankNumber(): Unit = {
+    // A Top-1 has no deletes, so the outer Top-N doesn't need to handle retractions
+    val sql =
+      """
+        |SELECT a, cnt
+        |FROM (
+        |  SELECT a, cnt,
+        |    ROW_NUMBER() OVER (ORDER BY cnt DESC) AS rn
+        |  FROM (SELECT a, COUNT(*) AS cnt FROM MyTable GROUP BY a)
+        |) WHERE rn = 1
+        |ORDER BY cnt DESC LIMIT 3
+      """.stripMargin
+
+    util.verifyExecPlan(sql)
+  }
+
   // TODO add tests about multi-sinks and udf
 }
