@@ -521,12 +521,12 @@ The tables below generally feature 5 columns:
 
 * The "Type" column describes which metric type is used for the measurement.
 
-Note that all dots in the infix/metric name columns are still subject to the "metrics.delimiter" setting.
+Note that all dots in the infix/metric name columns are still subject to the "metrics.scope.delimiter" setting.
 
 Thus, in order to infer the metric identifier:
 
 1. Take the scope-format based on the "Scope" column
-2. Append the value in the "Infix" column if present, and account for the "metrics.delimiter" setting
+2. Append the value in the "Infix" column if present, and account for the "metrics.scope.delimiter" setting
 3. Append metric name.
 
 ### CPU
