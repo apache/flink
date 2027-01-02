@@ -54,9 +54,9 @@ public class MyClass {
                 .setStartTsMillis(startTs) // Optional
                 .setEndTsMillis(endTs) // Optional
                 .setAttribute("foo", "bar") // Optional
-                .addChild(Span.builder(MyClass.class, "ChildAction") // Optional
+                .addChild(Span.builder(MyClass.class, "ChildAction")) // Optional
                 .addChildren(List.of(
-                    Span.builder(MyClass.class, "AnotherChildAction")); // Optional
+                    Span.builder(MyClass.class, "AnotherChildAction")))); // Optional
     }
 }
 ```
