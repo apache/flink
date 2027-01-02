@@ -513,6 +513,7 @@ public abstract class AbstractProcessTableOperator extends AbstractStreamOperato
                             stateInfo.getStateName(),
                             kind,
                             stateInfo.isBroadcast(),
+                            stateDescriptors[i].getTtlConfig().isEnabled(),
                             stateHandle,
                             hashFunction,
                             equaliser);

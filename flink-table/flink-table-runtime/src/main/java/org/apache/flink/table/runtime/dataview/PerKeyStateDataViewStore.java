@@ -73,7 +73,8 @@ public final class PerKeyStateDataViewStore implements StateDataViewStore {
             final ValueState<EV> nullState = ctx.getState(nullStateDescriptor);
             return new StateMapView.KeyedStateMapViewWithKeysNullable<>(mapState, nullState);
         } else {
-            return new StateMapView.KeyedStateMapViewWithKeysNotNull<>(mapState);
+            return new StateMapView.KeyedStateMapViewWithKeysNotNull<>(
+                    mapState, !stateTtlConfig.isEnabled());
         }
     }
 

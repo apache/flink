@@ -327,6 +327,9 @@ public abstract class ProcessTableRunner extends AbstractRichFunction {
         /** Whether {@link #state} is an adapter for Flink's broadcast state. */
         private final boolean broadcast;
 
+        /** Whether {@link #state} has a time-to-live. */
+        private final boolean timeToLive;
+
         private final State state;
         private final @Nullable HashFunction hashFunction;
         private final @Nullable RecordEqualiser equaliser;
@@ -349,12 +352,14 @@ public abstract class ProcessTableRunner extends AbstractRichFunction {
                 String name,
                 Kind kind,
                 boolean broadcast,
+                boolean timeToLive,
                 State state,
                 @Nullable HashFunction hashFunction,
                 @Nullable RecordEqualiser equaliser) {
             this.name = name;
             this.kind = kind;
             this.broadcast = broadcast;
+            this.timeToLive = timeToLive;
             this.state = state;
             this.hashFunction = hashFunction;
             this.equaliser = equaliser;
@@ -366,6 +371,10 @@ public abstract class ProcessTableRunner extends AbstractRichFunction {
 
         public State getState() {
             return state;
+        }
+
+        public boolean hasTimeToLive() {
+            return timeToLive;
         }
 
         public @Nullable RowData getToFunction() {

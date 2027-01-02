@@ -287,20 +287,23 @@ object ProcessTableRunnerGenerator {
       externalStateTerm: String): Unit = {
     ctx.addReusableMember(s"private $externalStateTypeTerm $externalStateTerm;")
 
-    val (constructor, stateHandleTypeTerm) =
+    val (constructor, stateHandleTypeTerm, extraArgs) =
       if (DataViewUtils.isDataView(stateType, classOf[ListView[_]])) {
-        (className[KeyedStateListView[_, _]], className[ListState[_]])
+        (className[KeyedStateListView[_, _]], className[ListState[_]], "")
       } else if (DataViewUtils.isDataView(stateType, classOf[MapView[_, _]])) {
-        (className[KeyedStateMapViewWithKeysNotNull[_, _, _]], className[MapState[_, _]])
+        (
+          className[KeyedStateMapViewWithKeysNotNull[_, _, _]],
+          className[MapState[_, _]],
+          s", !$stateHandlesTerm[$pos].hasTimeToLive()")
       } else if (DataViewUtils.isDataView(stateType, classOf[ValueView[_]])) {
-        (className[KeyedStateValueView[_, _]], className[ValueState[_]])
+        (className[KeyedStateValueView[_, _]], className[ValueState[_]], "")
       } else {
         throw new IllegalStateException(s"Unsupported data view state type: $stateType")
       }
 
     val openCode =
       s"""
-         |$externalStateTerm = new $constructor(($stateHandleTypeTerm) $stateHandlesTerm[$pos].getState());
+         |$externalStateTerm = new $constructor(($stateHandleTypeTerm) $stateHandlesTerm[$pos].getState()$extraArgs);
          """.stripMargin
     ctx.addReusableOpenStatement(openCode)
   }

@@ -48,9 +48,10 @@ import java.util.Objects;
  * <p>For process table functions, the view can be used as a top-level state entry. Data views in
  * PTFs are always backed by state.
  *
- * <p>Note: Keys of a {@link MapView} must not be null. Nulls in values are supported. For
- * heap-based state backends, {@code hashCode/equals} of the original (i.e. external) class are
- * used. However, the serialization format will use internal data structures.
+ * <p>Note: Keys of a {@link MapView} must not be null. Nulls in values are supported, unless the
+ * view is backed by state with a time-to-live, such as the state of a process table function by
+ * default. For heap-based state backends, {@code hashCode/equals} of the original (i.e. external)
+ * class are used. However, the serialization format will use internal data structures.
  *
  * <p>The {@link DataType}s of the view's keys and values are reflectively extracted from the
  * accumulator definition. This includes the generic argument {@code K} and {@code V} of this class.

@@ -31,7 +31,9 @@ import org.apache.flink.table.api.DataTypes;
 import org.apache.flink.table.api.Table;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.table.api.TableResult;
+import org.apache.flink.table.api.TableRuntimeException;
 import org.apache.flink.table.api.ValidationException;
+import org.apache.flink.table.api.config.ExecutionConfigOptions;
 import org.apache.flink.table.api.dataview.MapView;
 import org.apache.flink.table.catalog.Catalog;
 import org.apache.flink.table.catalog.CatalogDatabaseImpl;
@@ -59,6 +61,7 @@ import org.apache.flink.table.types.inference.TypeStrategies;
 import org.apache.flink.table.types.logical.RawType;
 import org.apache.flink.testutils.junit.utils.TempDirUtils;
 import org.apache.flink.types.Row;
+import org.apache.flink.types.RowKind;
 import org.apache.flink.util.CloseableIterator;
 import org.apache.flink.util.CollectionUtil;
 import org.apache.flink.util.FlinkRuntimeException;
@@ -77,6 +80,7 @@ import java.lang.invoke.MethodHandle;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.HashMap;
@@ -90,6 +94,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static org.apache.flink.core.testutils.FlinkAssertions.anyCauseMatches;
 import static org.apache.flink.table.api.Expressions.$;
 import static org.apache.flink.table.utils.UserDefinedFunctions.GENERATED_LOWER_UDF_CLASS;
 import static org.apache.flink.table.utils.UserDefinedFunctions.GENERATED_LOWER_UDF_CODE;
@@ -106,6 +111,10 @@ import static org.assertj.core.api.Assertions.fail;
  * implementations.
  */
 public class FunctionITCase extends StreamingTestBase {
+
+    private static final String NULLABLE_MAP_VIEW_AGGREGATE_QUERY =
+            "SELECT NullableMapViewAggregateFunction(k, v) "
+                    + "FROM (VALUES ('a', 1), ('b', CAST(NULL AS INT))) AS t(k, v)";
 
     private static final String TEST_FUNCTION = TestUDF.class.getName();
 
@@ -1784,6 +1793,39 @@ public class FunctionITCase extends StreamingTestBase {
     }
 
     @Test
+    void testMapViewWithNullValue() throws Exception {
+        tEnv().createTemporarySystemFunction(
+                        "NullableMapViewAggregateFunction", NullableMapViewAggregateFunction.class);
+
+        final List<Row> result =
+                CollectionUtil.iteratorToList(
+                        tEnv().executeSql(NULLABLE_MAP_VIEW_AGGREGATE_QUERY).collect());
+
+        assertThat(result)
+                .containsExactly(
+                        Row.ofKind(RowKind.INSERT, "a=1"),
+                        Row.ofKind(RowKind.UPDATE_BEFORE, "a=1"),
+                        Row.ofKind(RowKind.UPDATE_AFTER, "a=1, b=null"));
+    }
+
+    @Test
+    void testMapViewWithNullValueAndStateTtl() {
+        tEnv().getConfig().set(ExecutionConfigOptions.IDLE_STATE_RETENTION, Duration.ofHours(1));
+        tEnv().createTemporarySystemFunction(
+                        "NullableMapViewAggregateFunction", NullableMapViewAggregateFunction.class);
+
+        assertThatThrownBy(
+                        () ->
+                                CollectionUtil.iteratorToList(
+                                        tEnv().executeSql(NULLABLE_MAP_VIEW_AGGREGATE_QUERY)
+                                                .collect()))
+                .satisfies(
+                        anyCauseMatches(
+                                TableRuntimeException.class,
+                                "Map views don't support null values when state TTL is enabled. Avoid null values or disable state TTL for this state."));
+    }
+
+    @Test
     void testLookupTableFunction() throws ExecutionException, InterruptedException {
         testLookupTableFunctionBase(LookupTableFunction.class.getName());
     }
@@ -2450,6 +2492,33 @@ public class FunctionITCase extends StreamingTestBase {
         @Override
         public String getValue(Row acc) {
             return (String) acc.getField(0);
+        }
+    }
+
+    /** Aggregate function that stores a nullable value per key in a map view. */
+    public static class NullableMapViewAggregateFunction
+            extends AggregateFunction<String, NullableMapViewAggregateFunction.Acc> {
+
+        /** Accumulator with a map view. */
+        public static class Acc {
+            public MapView<String, Integer> view = new MapView<>();
+        }
+
+        @Override
+        public Acc createAccumulator() {
+            return new Acc();
+        }
+
+        public void accumulate(Acc acc, String key, Integer value) throws Exception {
+            acc.view.put(key, value);
+        }
+
+        @Override
+        public String getValue(Acc acc) {
+            return acc.view.getMap().entrySet().stream()
+                    .map(Objects::toString)
+                    .sorted()
+                    .collect(Collectors.joining(", "));
         }
     }
 
