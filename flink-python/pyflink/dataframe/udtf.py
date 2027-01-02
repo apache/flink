@@ -21,8 +21,7 @@
 import collections.abc
 import functools
 import inspect
-import types
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from typing import (
     Annotated, Any, Callable, Iterator, List, Optional, Tuple, Type, Union, cast, get_args,
     get_origin, overload,
@@ -41,7 +40,6 @@ from pyflink.dataframe.udf import (
     _create_result_normalizer,
     _get_callable_inspection_target,
     _get_callable_return_type_hint,
-    _is_typed_dict,
     _preserves_method_binding,
     _resolve_callable_annotation,
     _resolve_udf,
@@ -51,6 +49,7 @@ from pyflink.dataframe.udf import (
 from pyflink.java_gateway import get_gateway
 from pyflink.table.expression import Expression
 from pyflink.table.expressions import col, with_columns
+from pyflink.table.typehints import _is_composite_type, _is_typed_dict, _is_union
 from pyflink.table.types import RowType, _to_java_data_type
 from pyflink.table.udf import (
     TableFunction,
@@ -92,6 +91,7 @@ class _DataFrameUDTFWrapper:
     _declaration_context: _UDFDeclarationContext
     return_dtype: DataType
     _has_named_fields: bool
+    _items_are_rows: bool
     _deterministic: bool
     _name: Optional[str]
 
@@ -117,6 +117,7 @@ class _DataFrameUDTFWrapper:
             _DataFrameTableFunctionAdapter(
                 self._func,
                 self.return_dtype,
+                self._items_are_rows,
                 self._deterministic,
                 input_columns,
             ),
@@ -255,13 +256,13 @@ def udtf(
     """
     def decorator(f: _UDTFInput) -> _DataFrameUDTFWrapper:
         actual_func, context = _resolve_udtf(f)
-        dtype, has_named_fields = _infer_udtf_return_dtype(context, return_dtype)
+        dtype, has_named_fields, items_are_rows = _infer_udtf_return_dtype(context, return_dtype)
         if not isinstance(deterministic, bool):
             raise TypeError("deterministic must be a bool.")
         if isinstance(actual_func, TableFunction):
             _validate_determinism_agreement(deterministic, actual_func.is_deterministic())
         return _DataFrameUDTFWrapper(
-            actual_func, context, dtype, has_named_fields, deterministic, name)
+            actual_func, context, dtype, has_named_fields, items_are_rows, deterministic, name)
 
     return decorator if func is None else decorator(func)
 
@@ -299,8 +300,13 @@ def _resolve_udtf(
 
 def _infer_udtf_return_dtype(
     context: _UDFDeclarationContext, return_dtype: Optional[_DataTypeLike]
-) -> Tuple[DataType, bool]:
-    if return_dtype is not None:
+) -> Tuple[DataType, bool, bool]:
+    """Returns the dtype, whether it has named fields, and whether items are composite rows."""
+    items_are_rows = False
+    explicit_tuple = _positional_tuple_hint(return_dtype)
+    if explicit_tuple is not None:
+        dtype, has_named_fields = _positional_struct(explicit_tuple), False
+    elif return_dtype is not None:
         dtype = _convert_to_dtype(return_dtype)
         has_named_fields = isinstance(dtype._to_table_data_type(), RowType)
     else:
@@ -314,22 +320,40 @@ def _infer_udtf_return_dtype(
             collections.abc.Iterator, collections.abc.Iterable, collections.abc.Generator, list
         ):
             raise TypeError("Cannot infer UDTF return type; specify return_dtype explicitly.")
-        if get_origin(hint) is tuple:
-            fields = get_args(hint)
-            if not fields or Ellipsis in fields:
-                raise TypeError("UDTF tuple outputs must have a fixed number of fields.")
-            dtype = DataType.struct([
-                (f"f{index}", DataType._from_type_hint(field))
-                for index, field in enumerate(fields)
-            ])
-            has_named_fields = False
+        inferred_tuple = _positional_tuple_hint(hint)
+        if inferred_tuple is not None:
+            dtype, has_named_fields = _positional_struct(inferred_tuple), False
         else:
             dtype = DataType._from_type_hint(hint)
             has_named_fields = isinstance(dtype._to_table_data_type(), RowType)
+            items_are_rows = _is_composite_type(_non_optional(hint))
     table_type = dtype._to_table_data_type()
     if isinstance(table_type, RowType) and not table_type.fields:
         raise ValueError("A UDTF must declare at least one output field.")
-    return dtype, has_named_fields
+    return dtype, has_named_fields, items_are_rows
+
+
+def _non_optional(hint: Any) -> Any:
+    if _is_union(hint):
+        members = [member for member in get_args(hint) if member is not type(None)]
+        if len(members) == 1:
+            return members[0]
+    return hint
+
+
+def _positional_tuple_hint(hint: Any) -> Optional[Any]:
+    """Returns the tuple hint when a UDTF return type, optionally ``Optional``, is a tuple."""
+    hint = _non_optional(hint)
+    return hint if get_origin(hint) is tuple else None
+
+
+def _positional_struct(tuple_hint: Any) -> DataType:
+    fields = get_args(tuple_hint)
+    if not fields or Ellipsis in fields:
+        raise TypeError("UDTF tuple outputs must have a fixed number of fields.")
+    return DataType.struct([
+        (f"f{index}", DataType._from_type_hint(field)) for index, field in enumerate(fields)
+    ])
 
 
 def _validate_flat_map_input(declaration: _DataFrameUDTFWrapper) -> None:
@@ -383,7 +407,7 @@ def _is_flat_map_row_hint(hint: Any) -> bool:
     origin = get_origin(hint)
     if origin is Annotated:
         return _is_flat_map_row_hint(get_args(hint)[0])
-    if origin in (Union, getattr(types, "UnionType", Union)):
+    if _is_union(hint):
         return any(_is_flat_map_row_hint(member) for member in get_args(hint))
     if _is_typed_dict(hint):
         return True
@@ -481,11 +505,13 @@ class _DataFrameTableFunctionAdapter(TableFunction):
         self,
         func: _UDTFInput,
         return_dtype: DataType,
+        items_are_rows: bool,
         deterministic: bool,
         input_columns: Optional[Tuple[str, ...]],
     ) -> None:
         self._func = func
         self._return_dtype = return_dtype
+        self._items_are_rows = items_are_rows
         self._deterministic = deterministic
         self._input_columns = input_columns
         self._bound_invocation: Optional[Callable[..., Any]] = None
@@ -528,6 +554,10 @@ class _DataFrameTableFunctionAdapter(TableFunction):
         normalizer = _create_result_normalizer(table_type)
         is_struct = isinstance(table_type, RowType)
         field_count = len(table_type.fields) if isinstance(table_type, RowType) else 1
+        wraps_single_field = is_struct and field_count == 1 and not self._items_are_rows
+        # A dataclass can only be the field's value when that field is a ROW.
+        dataclass_is_field = wraps_single_field and \
+            isinstance(cast(RowType, table_type).fields[0].data_type, RowType)
         input_columns = list(self._input_columns) if self._input_columns is not None else None
 
         def invoke(*args: Any) -> Iterator[Row]:
@@ -538,8 +568,9 @@ class _DataFrameTableFunctionAdapter(TableFunction):
             else:
                 result = invoke_func(*args)
             for item in _iter_user_results(result):
-                if is_struct and field_count == 1 and item is not None:
-                    if not isinstance(item, (Row, tuple, collections.abc.Mapping)):
+                if wraps_single_field and item is not None:
+                    if not isinstance(item, (Row, tuple, collections.abc.Mapping)) and \
+                            (dataclass_is_field or not is_dataclass(item)):
                         item = Row(item)
                 if not is_struct and isinstance(item, (Row, tuple)):
                     if len(item) != 1:
