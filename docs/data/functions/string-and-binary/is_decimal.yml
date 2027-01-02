@@ -30,8 +30,8 @@ arguments:
 
 returns:
   description: TRUE if `str` is an integer or a decimal number, with an optional sign, decimal point and exponent, such as `-12.5`, `.5` or `1e5`. Spaces around the number are ignored. FALSE otherwise, such as for `1,000` or an empty string.
-  nulls: Never returns NULL. A NULL `str` returns FALSE.
-  type: "`BOOLEAN NOT NULL`."
+  nulls: Returns NULL if `str` is NULL.
+  type: "`BOOLEAN`, NOT NULL if `str` is NOT NULL."
 
 notes:
   - "`NaN`, `Infinity` and `0x1p3` return TRUE, and so does an integer in the digits of another script without spaces around it, such as `٣٤٥`. A cast of these values to `DECIMAL` fails the job. To test whether a cast works, use `TRY_CAST`, which returns NULL for them."
@@ -72,8 +72,8 @@ examples:
       | ٣٤٥   | TRUE            | NULL                            |
       | 12.5  | TRUE            | 12.50                           |
 
-  - title: A NULL string returns FALSE
-    description: A NULL string returns FALSE, so `NOT IS_DECIMAL(str)` is TRUE for it.
+  - title: A NULL string returns NULL
+    description: A NULL string returns NULL, and so does `NOT IS_DECIMAL(str)`.
     sql: |
       SELECT str, IS_DECIMAL(str) AS `IS_DECIMAL(str)`, NOT IS_DECIMAL(str) AS `NOT IS_DECIMAL(str)`
       FROM (VALUES ('1.5'), ('abc'), (CAST(NULL AS STRING))) AS t(str);
@@ -82,4 +82,4 @@ examples:
       |------|-----------------|---------------------|
       | 1.5  | TRUE            | FALSE               |
       | abc  | FALSE           | TRUE                |
-      | NULL | FALSE           | TRUE                |
+      | NULL | NULL            | NULL                |

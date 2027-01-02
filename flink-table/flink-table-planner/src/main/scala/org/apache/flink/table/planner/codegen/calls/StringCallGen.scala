@@ -407,7 +407,7 @@ object StringCallGen {
       operands: Seq[GeneratedExpression],
       resultType: LogicalType): GeneratedExpression = {
     val className = classOf[SqlFunctionUtils].getCanonicalName
-    generateCallIfArgsNullable(ctx, resultType, operands) {
+    generateCallIfArgsNotNull(ctx, resultType, operands) {
       terms => s"$className.isDecimal(${safeToStringTerms(terms, operands)})"
     }
   }
@@ -417,7 +417,7 @@ object StringCallGen {
       operands: Seq[GeneratedExpression],
       resultType: LogicalType): GeneratedExpression = {
     val className = classOf[SqlFunctionUtils].getCanonicalName
-    generateCallIfArgsNullable(ctx, resultType, operands) {
+    generateCallIfArgsNotNull(ctx, resultType, operands) {
       terms => s"$className.isDigit(${safeToStringTerms(terms, operands)})"
     }
   }
@@ -436,7 +436,7 @@ object StringCallGen {
       operands: Seq[GeneratedExpression],
       resultType: LogicalType): GeneratedExpression = {
     val className = classOf[SqlFunctionUtils].getCanonicalName
-    generateCallIfArgsNullable(ctx, resultType, operands) {
+    generateCallIfArgsNotNull(ctx, resultType, operands) {
       terms => s"$className.isAlpha(${safeToStringTerms(terms, operands)})"
     }
   }
