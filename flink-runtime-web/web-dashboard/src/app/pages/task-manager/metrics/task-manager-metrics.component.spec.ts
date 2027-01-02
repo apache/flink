@@ -18,10 +18,10 @@
 
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, ParamMap } from '@angular/router';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
-import { TaskManagerDetail } from '@flink-runtime-web/interfaces';
+import { MetricMap, TaskManagerDetail } from '@flink-runtime-web/interfaces';
 import { StatusService, TaskManagerService } from '@flink-runtime-web/services';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -84,18 +84,25 @@ const mockMetrics = {
 describe('TaskManagerMetricsComponent', () => {
   let fixture: ComponentFixture<TaskManagerMetricsComponent>;
   let element: HTMLElement;
+  let paramMap: BehaviorSubject<ParamMap>;
+  let refresh$: BehaviorSubject<boolean>;
   const loadManager = vi.fn();
   const loadMetrics = vi.fn();
 
   beforeEach(async () => {
+    paramMap = new BehaviorSubject(convertToParamMap({ taskManagerId: 'tm-1' }));
+    refresh$ = new BehaviorSubject(true);
     loadManager.mockReset().mockReturnValue(of(mockDetail));
     loadMetrics.mockReset().mockReturnValue(of(mockMetrics));
     await TestBed.configureTestingModule({
       imports: [TaskManagerMetricsComponent],
       providers: [
         { provide: TaskManagerService, useValue: { loadManager, loadMetrics } },
-        { provide: StatusService, useValue: { refresh$: of(true) } },
-        { provide: ActivatedRoute, useValue: { parent: { snapshot: { params: { taskManagerId: 'tm-1' } } } } }
+        { provide: StatusService, useValue: { refresh$ } },
+        {
+          provide: ActivatedRoute,
+          useValue: { parent: { paramMap, snapshot: { params: { taskManagerId: 'tm-1' } } } }
+        }
       ]
     }).compileComponents();
     fixture = TestBed.createComponent(TaskManagerMetricsComponent);
@@ -125,6 +132,31 @@ describe('TaskManagerMetricsComponent', () => {
     expect(cells).toEqual(['Available', '1,234', 'Total', '5,678']);
   });
 
+  it('keeps the latest metrics when an earlier refresh responds late', () => {
+    const slowMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(slowMetrics);
+    fixture.detectChanges();
+
+    refresh$.next(true);
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
+
+    slowMetrics.next({ 'Status.JVM.Memory.Heap.Used': 999 });
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
+  });
+
+  it('shows a slow metrics response while later refreshes are still pending', () => {
+    const firstMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(firstMetrics).mockReturnValue(new Subject<MetricMap>());
+    fixture.detectChanges();
+
+    refresh$.next(true);
+    refresh$.next(true);
+    firstMetrics.next(mockMetrics);
+    firstMetrics.complete();
+
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
+  });
+
   it('does not load metrics when the manager cannot be fetched', () => {
     loadManager.mockReturnValue(throwError(() => new Error('gone')));
 
@@ -145,5 +177,61 @@ describe('TaskManagerMetricsComponent', () => {
     expect(text).not.toContain('Flink Memory Model');
     expect(text).not.toContain('Advanced');
     expect(text).not.toContain('NaN');
+  });
+
+  it('cancels pending metrics and clears the last sample when the TaskManager disappears', () => {
+    fixture.detectChanges();
+    const pendingMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(pendingMetrics);
+    refresh$.next(true);
+    expect(pendingMetrics.observed).toBe(true);
+
+    loadManager.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    refresh$.next(true);
+
+    expect(pendingMetrics.observed).toBe(false);
+    expect(fixture.componentInstance.metrics).toEqual({});
+  });
+
+  it('loads metrics for another TaskManager after the previous one returned 404', () => {
+    loadManager.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+    fixture.detectChanges();
+    expect(loadMetrics).not.toHaveBeenCalled();
+
+    loadManager.mockReturnValue(of({ ...mockDetail, id: 'tm-2' }));
+    paramMap.next(convertToParamMap({ taskManagerId: 'tm-2' }));
+    fixture.detectChanges();
+
+    expect(loadManager).toHaveBeenLastCalledWith('tm-2');
+    expect(loadMetrics).toHaveBeenCalledWith('tm-2', expect.arrayContaining(['Status.JVM.Memory.Heap.Used']));
+    expect(fixture.componentInstance.taskManagerDetail?.id).toBe('tm-2');
+    expect(element.textContent).toContain('Flink Memory Model');
+  });
+
+  it('clears stale detail and metrics while the next TaskManager is loading', () => {
+    fixture.detectChanges();
+    loadManager.mockReturnValue(new Subject<TaskManagerDetail>());
+
+    paramMap.next(convertToParamMap({ taskManagerId: 'tm-2' }));
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.taskManagerDetail).toBeUndefined();
+    expect(fixture.componentInstance.metrics).toEqual({});
+    expect(element.textContent).not.toContain('Flink Memory Model');
+  });
+
+  it('cancels metrics requests for the previous TaskManager when the route changes', () => {
+    const previousMetrics = new Subject<MetricMap>();
+    loadMetrics.mockReturnValueOnce(previousMetrics);
+    fixture.detectChanges();
+
+    loadManager.mockReturnValue(of({ ...mockDetail, id: 'tm-2' }));
+    paramMap.next(convertToParamMap({ taskManagerId: 'tm-2' }));
+    expect(previousMetrics.observed).toBe(false);
+    previousMetrics.next({ 'Status.JVM.Memory.Heap.Used': 999 });
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.taskManagerDetail?.id).toBe('tm-2');
+    expect(fixture.componentInstance.metrics).toEqual(mockMetrics);
   });
 });
